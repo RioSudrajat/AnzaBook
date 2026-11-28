@@ -8,6 +8,7 @@ import {
   listEventsQuerySchema,
   reportEventSchema,
   rsvpEventSchema,
+  searchEventCollaboratorsQuerySchema,
   updateCalendarMemberSchema,
   updateCalendarSchema,
   updateEventSchema,
@@ -44,6 +45,7 @@ import {
   removeCalendarMember,
   reportEvent,
   rsvpEvent,
+  searchEventCollaborators,
   toggleFollowCalendar,
   updateCalendar,
   updateCalendarMemberRole,
@@ -247,6 +249,20 @@ eventsRouter.get("/calendars/:slug/wallet", requireAuth, async (req, res) => {
 eventsRouter.get("/locations/suggestions", requireAuth, async (_req, res) => {
   const suggestions = await getLocationSuggestions();
   res.json({ data: suggestions });
+});
+
+const limitCollaboratorSearch = createUserWindowLimiter({
+  limit: 90,
+  code: "COLLABORATOR_SEARCH_RATE_LIMIT",
+  message:
+    "Terlalu banyak permintaan pencarian kolaborator. Coba lagi sebentar.",
+});
+
+eventsRouter.get("/collaborators/search", requireAuth, async (req, res) => {
+  limitCollaboratorSearch(getAuth(req).user.id);
+  const { q } = searchEventCollaboratorsQuerySchema.parse(req.query);
+  const data = await searchEventCollaborators(q);
+  res.json({ data });
 });
 
 // ==========================================

@@ -3,7 +3,6 @@ import {
   Bookmark,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
   Flag,
   MapPin,
   Navigation,
@@ -19,8 +18,6 @@ import { useSpotCities, useSpotDetail, useSpots } from "../hooks";
 import {
   FACILITY_CHIP_ORDER,
   SPOT_CATEGORY_LABELS,
-  SPOT_CATEGORY_STYLES,
-  buildGoogleMapsDirectionsUrl,
   formatDistanceMeters,
   formatSpotCategory,
   formatVerifiedBadge,
@@ -46,6 +43,7 @@ import {
   type MapCameraRequest,
 } from "./reading-spots-map";
 import { ReportSpotDialog } from "./report-spot-dialog";
+import { SpotCategoryIcon } from "./spot-category-icon";
 import { SpotDetailPanel } from "./spot-detail-panel";
 import { SpotReviewsSection } from "./spot-reviews-section";
 import { SubmitSpotDialog } from "./submit-spot-dialog";
@@ -119,6 +117,14 @@ export function SpotsExplorerView({
   const [showDesktopFacilities, setShowDesktopFacilities] = useState(false);
   const [showMobileFacilities, setShowMobileFacilities] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
+  const [userLocation, setUserLocation] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(() =>
+    savedRegion.source === "geolocation"
+      ? { lat: savedRegion.lat, lng: savedRegion.lng }
+      : null,
+  );
   const [gpsStatus, setGpsStatus] = useState<{
     tone: "info" | "error";
     text: string;
@@ -374,6 +380,7 @@ export function SpotsExplorerView({
           return;
         }
         setAppliedBbox(null);
+        setUserLocation({ lat, lng });
         setSavedRegion({
           city: "Lokasiku",
           lat,
@@ -619,14 +626,9 @@ export function SpotsExplorerView({
                           : "border-border bg-card text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      <span
-                        className="size-2 rounded-full shrink-0"
-                        style={{
-                          backgroundColor: active
-                            ? "currentColor"
-                            : SPOT_CATEGORY_STYLES[cat].colorHex,
-                        }}
-                        aria-hidden="true"
+                      <SpotCategoryIcon
+                        category={cat}
+                        className="size-3.5 shrink-0"
                       />
                       <span>{SPOT_CATEGORY_LABELS[cat]}</span>
                     </button>
@@ -858,14 +860,9 @@ export function SpotsExplorerView({
                         : "border-border bg-background text-muted-foreground"
                     }`}
                   >
-                    <span
-                      className="size-2 rounded-full shrink-0"
-                      style={{
-                        backgroundColor: active
-                          ? "currentColor"
-                          : SPOT_CATEGORY_STYLES[cat].colorHex,
-                      }}
-                      aria-hidden="true"
+                    <SpotCategoryIcon
+                      category={cat}
+                      className="size-3.5 shrink-0"
                     />
                     <span>{SPOT_CATEGORY_LABELS[cat]}</span>
                   </button>
@@ -907,6 +904,7 @@ export function SpotsExplorerView({
         <ReadingSpotsMap
           spots={spots}
           selectedSpotSlug={selectedSlug}
+          userLocation={userLocation}
           initialCenter={initialCenter}
           cameraRequest={cameraRequest}
           onSelectSpot={handleSelectSpot}
@@ -1296,8 +1294,6 @@ function SpotListBody({
         const verifiedLabel = formatVerifiedBadge(spot.verifiedBadge);
         const distanceLabel = formatDistanceMeters(spot.distanceMeters);
         const facilities = getActiveFacilityChips(spot.facilities).slice(0, 3);
-        const directionsUrl = buildGoogleMapsDirectionsUrl(spot);
-        const categoryStyle = SPOT_CATEGORY_STYLES[spot.category];
 
         return (
           <li
@@ -1320,10 +1316,9 @@ function SpotListBody({
                 className="min-h-11 flex-1 min-w-0 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-ring rounded-xs"
               >
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px]">
-                  <span
-                    className="size-2 rounded-full shrink-0"
-                    style={{ backgroundColor: categoryStyle.colorHex }}
-                    aria-hidden="true"
+                  <SpotCategoryIcon
+                    category={spot.category}
+                    className="size-3.5 shrink-0 text-muted-foreground"
                   />
                   <span className="font-medium text-muted-foreground">
                     {formatSpotCategory(spot.category)}
@@ -1385,17 +1380,6 @@ function SpotListBody({
                   </div>
                 )}
               </button>
-
-              <a
-                href={directionsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={`Buka rute Google Maps ke ${spot.name}`}
-                title="Buka di Google Maps"
-                className="size-11 shrink-0 rounded-lg border border-border/80 bg-background/80 flex items-center justify-center text-muted-foreground hover:border-foreground/40 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <ExternalLink className="size-4" aria-hidden="true" />
-              </a>
             </div>
           </li>
         );

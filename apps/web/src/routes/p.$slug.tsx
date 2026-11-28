@@ -28,6 +28,7 @@ import {
   type ProfileTabItem,
 } from "@/components/profile/profile-tabs";
 import { Button } from "@/components/ui/button";
+import { isUsableAssetUrl } from "@/lib/media-url";
 import { BookCatalogCard } from "@/features/books/components/book-catalog-card";
 import { useBooks } from "@/features/books/hooks";
 import { booksListQuery } from "@/features/books/queries";
@@ -740,7 +741,7 @@ function PublisherPublicProfilePage() {
                         key={writer.id}
                         className="flex items-start gap-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-3.5"
                       >
-                        {writer.image ? (
+                        {isUsableAssetUrl(writer.image) ? (
                           <img
                             src={writer.image}
                             alt={writer.name}

@@ -1,3 +1,4 @@
+import type { ShelfItemDto } from "@starter/shared/types";
 import {
   useMutation,
   useQueryClient,
@@ -33,8 +34,24 @@ export function useUpsertShelf() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: UpsertShelfInput) => upsertShelf(input),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: communityKeys.shelves() });
+    onSuccess: async (savedItem) => {
+      queryClient.setQueryData<ShelfItemDto[] | undefined>(
+        communityKeys.shelves(),
+        (prev) => {
+          if (!prev) return [savedItem];
+          const idx = prev.findIndex(
+            (item) => item.bookId === savedItem.bookId,
+          );
+          if (idx === -1) return [savedItem, ...prev];
+          const next = [...prev];
+          next[idx] = { ...next[idx], ...savedItem };
+          return next;
+        },
+      );
+      await queryClient.invalidateQueries({
+        queryKey: communityKeys.shelves(),
+        refetchType: "all",
+      });
     },
   });
 }

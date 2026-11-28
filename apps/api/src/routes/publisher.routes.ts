@@ -346,11 +346,12 @@ publisherRouter.delete(
   },
 );
 
-// Publisher Studio: List published books owned by publisher (owner/editor)
+// Publisher Studio: List published & archived/unpublished books owned by publisher (owner/editor)
 publisherRouter.get("/:slug/books", requireAuth, async (req, res) => {
   const userId = getAuth(req).user.id;
   const slug = String(req.params.slug);
-  const catalog = await listPublisherBooks(userId, slug);
+  const includeArchived = req.query.includeArchived === "true";
+  const catalog = await listPublisherBooks(userId, slug, { includeArchived });
   res.json({ data: catalog });
 });
 

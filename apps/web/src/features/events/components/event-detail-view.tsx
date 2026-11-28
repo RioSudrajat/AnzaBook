@@ -13,7 +13,6 @@ import {
   Info,
   Lock,
   MapPin,
-  Navigation,
   Settings2,
   Share2,
   Ticket,
@@ -256,7 +255,7 @@ export function EventDetailView({
     typeof event.longitude === "number" &&
     Number.isFinite(event.longitude);
   const googleMapsUrl = hasExactCoords
-    ? `https://www.google.com/maps/dir/?api=1&destination=${event.latitude},${event.longitude}`
+    ? `https://www.google.com/maps/search/?api=1&query=${event.latitude},${event.longitude}`
     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
         `${event.venueName || ""} ${event.district || ""} ${event.city || "Jakarta"}`.trim(),
       )}`;
@@ -271,7 +270,9 @@ export function EventDetailView({
   const isRejected = event.userRsvpStatus === "rejected";
 
   const eventTypeLabel =
-    EVENT_TYPE_BADGES[event.eventType] || "Agenda Komunitas";
+    EVENT_TYPE_BADGES[event.eventType] ||
+    event.eventType.trim() ||
+    "Agenda Komunitas";
   const meetingPlatform =
     event.meetingPlatform ?? detectMeetingPlatform(detail.onlineMeetingUrl);
   const platformMeta = getMeetingPlatformMeta(meetingPlatform);
@@ -452,11 +453,8 @@ export function EventDetailView({
                             rel="noopener noreferrer"
                             className="min-h-8 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-accent)] hover:underline"
                           >
-                            <Navigation
-                              className="size-3.5"
-                              aria-hidden="true"
-                            />
-                            <span>Buka rute di Google Maps</span>
+                            <MapPin className="size-3.5" aria-hidden="true" />
+                            <span>Profil Maps</span>
                             <ExternalLink
                               className="size-3"
                               aria-hidden="true"

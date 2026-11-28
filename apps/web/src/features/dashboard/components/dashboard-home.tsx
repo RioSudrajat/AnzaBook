@@ -14,6 +14,7 @@ import type {
   ShelfItemDto,
 } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
+import { isUsableAssetUrl } from "@/lib/media-url";
 import { BookAccessBadge } from "@/features/books/components/book-access-badge";
 import { BookCard } from "@/features/books/components/book-card";
 import { BookCover } from "@/features/books/components/book-cover";
@@ -184,11 +185,20 @@ export function DashboardHome({
               >
                 <div className="space-y-2">
                   <div className="aspect-square w-full rounded-lg overflow-hidden border border-border/40 bg-muted">
-                    <img
-                      src={ev.coverUrl}
-                      alt={ev.title}
-                      className="size-full object-cover group-hover:scale-105 transition-transform duration-200"
-                    />
+                    {isUsableAssetUrl(ev.coverUrl) ? (
+                      <img
+                        src={ev.coverUrl}
+                        alt={ev.title}
+                        className="size-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      />
+                    ) : (
+                      <div
+                        aria-hidden="true"
+                        className="size-full flex items-center justify-center text-muted-foreground/50"
+                      >
+                        <Calendar className="size-6" />
+                      </div>
+                    )}
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold uppercase text-amber-500">
@@ -280,7 +290,7 @@ export function DashboardHome({
                 className="flex w-24 shrink-0 snap-start flex-col items-center gap-2 text-center group cursor-pointer"
               >
                 <div className="flex size-16 sm:size-18 items-center justify-center overflow-hidden rounded-full border border-border/80 bg-muted font-serif text-lg font-bold text-foreground shadow-2xs group-hover:scale-105 group-hover:border-[var(--color-accent)] transition-all">
-                  {author.avatarUrl ? (
+                  {isUsableAssetUrl(author.avatarUrl) ? (
                     <img
                       src={author.avatarUrl}
                       alt={author.name}

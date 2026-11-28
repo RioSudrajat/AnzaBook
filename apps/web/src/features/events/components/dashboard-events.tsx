@@ -960,7 +960,9 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
             const seatInfo = getSeatSummaryText(ev);
             const locationLabel = getLocationLabel(ev);
             const eventTypeLabel =
-              EVENT_TYPE_LABELS[ev.eventType] || "Agenda Komunitas";
+              EVENT_TYPE_LABELS[ev.eventType] ||
+              ev.eventType.trim() ||
+              "Agenda Komunitas";
             return (
               <div
                 key={ev.id}
@@ -1409,7 +1411,10 @@ function LeadSpotlightCard({
 }) {
   const spec = parseEventThemeSpec(ev.themePreset);
   const themeVars = resolveEventThemeVars(spec);
-  const eventTypeLabel = EVENT_TYPE_LABELS[ev.eventType] || "Agenda Komunitas";
+  const eventTypeLabel =
+    EVENT_TYPE_LABELS[ev.eventType] ||
+    ev.eventType.trim() ||
+    "Agenda Komunitas";
   const locationLabel = getLocationLabel(ev);
   const linkedWork = getLinkedWorkLabel(ev);
   const rsvpBadge = getRsvpBadgeMeta(ev.userRsvpStatus);
@@ -1417,12 +1422,12 @@ function LeadSpotlightCard({
 
   return (
     <article
-      className={`group relative grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] overflow-hidden rounded-2xl border border-border bg-card hover:border-foreground/30 transition-all ${
+      className={`group relative grid grid-cols-1 lg:grid-cols-[1.35fr_0.65fr] overflow-hidden rounded-2xl border border-border bg-card hover:border-foreground/30 transition-all ${
         shouldReduceMotion ? "" : "hover:-translate-y-0.5 hover:shadow-sm"
       }`}
     >
-      <div className="min-w-0 flex flex-col justify-between gap-4 p-5 sm:p-7 order-2 lg:order-1">
-        <div className="space-y-3">
+      <div className="min-w-0 flex flex-col justify-between gap-3 p-4 sm:p-5 order-2 lg:order-1">
+        <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums text-muted-foreground">
             <span
               className="size-2.5 rounded-full shrink-0 border border-black/10"
@@ -1448,7 +1453,7 @@ function LeadSpotlightCard({
             )}
           </div>
 
-          <h3 className="font-serif text-2xl sm:text-3xl font-bold text-foreground group-hover:text-[var(--color-accent-text)] transition-colors leading-tight text-balance">
+          <h3 className="font-serif text-lg sm:text-xl font-bold text-foreground group-hover:text-[var(--color-accent-text)] transition-colors leading-snug text-balance">
             <Link
               to="/events/$slug"
               params={{ slug: ev.slug }}
@@ -1458,7 +1463,7 @@ function LeadSpotlightCard({
             </Link>
           </h3>
 
-          <p className="text-sm text-muted-foreground line-clamp-2 leading-relaxed text-pretty">
+          <p className="text-xs sm:text-sm text-muted-foreground line-clamp-2 leading-relaxed text-pretty">
             {excerpt}
           </p>
 
@@ -1473,7 +1478,7 @@ function LeadSpotlightCard({
           )}
         </div>
 
-        <div className="space-y-3 pt-4 border-t border-border/80">
+        <div className="space-y-2.5 pt-3 border-t border-border/80">
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
               <span className="font-semibold text-foreground">
@@ -1527,7 +1532,7 @@ function LeadSpotlightCard({
         </div>
       </div>
 
-      <div className="relative aspect-[16/10] lg:aspect-auto lg:min-h-[270px] w-full overflow-hidden bg-muted order-1 lg:order-2">
+      <div className="relative h-44 sm:h-48 lg:h-[220px] w-full overflow-hidden bg-muted order-1 lg:order-2">
         <img
           src={ev.coverUrl}
           alt={ev.title}
@@ -1553,7 +1558,10 @@ function EditorialEventCard({
 }) {
   const spec = parseEventThemeSpec(ev.themePreset);
   const themeVars = resolveEventThemeVars(spec);
-  const eventTypeLabel = EVENT_TYPE_LABELS[ev.eventType] || "Agenda Komunitas";
+  const eventTypeLabel =
+    EVENT_TYPE_LABELS[ev.eventType] ||
+    ev.eventType.trim() ||
+    "Agenda Komunitas";
   const locationLabel = getLocationLabel(ev);
   const linkedWork = getLinkedWorkLabel(ev);
   const rsvpBadge = getRsvpBadgeMeta(ev.userRsvpStatus);
@@ -1692,7 +1700,10 @@ function TimelineEventCard({
   const evSpec = parseEventThemeSpec(ev.themePreset);
   const evVars = resolveEventThemeVars(evSpec);
   const locationLabel = getLocationLabel(ev);
-  const eventTypeLabel = EVENT_TYPE_LABELS[ev.eventType] || "Agenda Komunitas";
+  const eventTypeLabel =
+    EVENT_TYPE_LABELS[ev.eventType] ||
+    ev.eventType.trim() ||
+    "Agenda Komunitas";
   const rsvpBadge = getRsvpBadgeMeta(ev.userRsvpStatus);
   const excerpt = eventDescriptionToPlainExcerpt(ev.description);
 

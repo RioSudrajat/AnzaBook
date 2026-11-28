@@ -1,4 +1,14 @@
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { db } from "../db";
 import {
@@ -10,6 +20,7 @@ import {
   communityWalletLedgers,
   eventReports,
   eventRsvps,
+  publishers,
   storeBranches,
   user,
 } from "../db/schema";
@@ -34,6 +45,7 @@ import type {
   CommunityEventSummaryDto,
   CommunityWalletDto,
   CommunityWalletLedgerDto,
+  EventCollaboratorSuggestionDto,
   EventRsvpDto,
   LocationSuggestionDto,
   PageMeta,
@@ -2298,4 +2310,135 @@ export async function getCommunityWallet(
     totalPayoutsWithdrawnIdr,
     recentLedgers,
   };
+}
+
+/**
+ * Searches users, verified authors, literacy communities, and verified publishers
+ * by username/slug or profile display name for event co-host assignment.
+ */
+export async function searchEventCollaborators(
+  rawQuery: string,
+  limitPerKind = 5,
+): Promise<EventCollaboratorSuggestionDto[]> {
+  const cleanQ = rawQuery.replace(/^@+/, "").trim();
+  if (!cleanQ) return [];
+  const pattern = `%${cleanQ}%`;
+
+  const [userRows, commRows, pubRows] = await Promise.all([
+    db
+      .select({
+        id: user.id,
+        name: user.name,
+        username: user.username,
+        image: user.image,
+        locationCity: user.locationCity,
+        authorStatus: user.authorStatus,
+        authorPenName: user.authorPenName,
+      })
+      .from(user)
+      .where(
+        and(
+          or(isNull(user.role), ne(user.role, "admin")),
+          or(
+            ilike(user.name, pattern),
+            ilike(user.username, pattern),
+            ilike(user.authorPenName, pattern),
+          ),
+        ),
+      )
+      .orderBy(desc(user.createdAt))
+      .limit(limitPerKind * 2),
+    db
+      .select({
+        id: communityCalendars.id,
+        name: communityCalendars.name,
+        slug: communityCalendars.slug,
+        avatarUrl: communityCalendars.avatarUrl,
+        city: communityCalendars.city,
+        verificationStatus: communityCalendars.verificationStatus,
+      })
+      .from(communityCalendars)
+      .where(
+        and(
+          ne(communityCalendars.verificationStatus, "rejected"),
+          or(
+            ilike(communityCalendars.name, pattern),
+            ilike(communityCalendars.slug, pattern),
+          ),
+        ),
+      )
+      .limit(limitPerKind),
+    db
+      .select({
+        id: publishers.id,
+        name: publishers.name,
+        slug: publishers.slug,
+        logoUrl: publishers.logoUrl,
+        city: publishers.city,
+      })
+      .from(publishers)
+      .where(
+        and(
+          eq(publishers.verificationStatus, "verified"),
+          or(ilike(publishers.name, pattern), ilike(publishers.slug, pattern)),
+        ),
+      )
+      .limit(limitPerKind),
+  ]);
+
+  const lowerQ = cleanQ.toLowerCase();
+  const suggestions: EventCollaboratorSuggestionDto[] = [];
+
+  for (const u of userRows) {
+    const isVerifiedAuthor = u.authorStatus === "verified";
+    const displayName = isVerifiedAuthor ? u.authorPenName || u.name : u.name;
+    suggestions.push({
+      key: `${isVerifiedAuthor ? "author" : "user"}:${u.id}`,
+      kind: isVerifiedAuthor ? "author" : "user",
+      userId: u.id,
+      name: displayName,
+      handle: u.username ?? null,
+      subtitle: isVerifiedAuthor
+        ? u.locationCity
+          ? `Penulis · ${u.locationCity}`
+          : "Penulis"
+        : u.locationCity
+          ? `Pengguna · ${u.locationCity}`
+          : "Pengguna",
+      avatarUrl: u.image ?? null,
+    });
+  }
+
+  for (const c of commRows) {
+    suggestions.push({
+      key: `community:${c.id}`,
+      kind: "community",
+      name: c.name,
+      handle: c.slug,
+      subtitle: c.city ? `Komunitas · ${c.city}` : "Komunitas",
+      avatarUrl: c.avatarUrl ?? null,
+    });
+  }
+
+  for (const p of pubRows) {
+    suggestions.push({
+      key: `publisher:${p.id}`,
+      kind: "publisher",
+      name: p.name,
+      handle: p.slug,
+      subtitle: p.city ? `Penerbit · ${p.city}` : "Penerbit",
+      avatarUrl: p.logoUrl ?? null,
+    });
+  }
+
+  const scoreItem = (item: EventCollaboratorSuggestionDto): number => {
+    const nameLower = item.name.toLowerCase();
+    const handleLower = (item.handle ?? "").toLowerCase();
+    if (handleLower === lowerQ || nameLower === lowerQ) return 0;
+    if (handleLower.startsWith(lowerQ) || nameLower.startsWith(lowerQ))
+      return 1;
+    return 2;
+  };
+
+  return suggestions.sort((a, b) => scoreItem(a) - scoreItem(b)).slice(0, 16);
 }

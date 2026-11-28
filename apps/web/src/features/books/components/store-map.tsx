@@ -108,7 +108,7 @@ export function StoreMap({
                 target="_blank"
                 rel="noreferrer"
                 className="shrink-0 p-2 rounded-[6px] border border-border/80 bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                title="Buka rute navigasi di Google Maps"
+                title="Buka profil lokasi di Google Maps"
               >
                 <Navigation className="size-4" />
               </a>

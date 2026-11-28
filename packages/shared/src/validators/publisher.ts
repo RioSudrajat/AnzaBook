@@ -372,6 +372,7 @@ export const updatePublisherBookSchema = z
       .max(10_000_000)
       .optional()
       .nullable(),
+    isArchived: z.boolean().optional(),
     hasPhysical: z.boolean().optional(),
     publishedYear: z.number().int().min(1900).max(2100).optional(),
     collectionName: z.string().trim().max(120).optional().nullable(),

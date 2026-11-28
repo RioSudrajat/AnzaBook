@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type PointerEvent,
   type ReactNode,
+  type TouchEvent,
 } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -153,6 +154,7 @@ export function ReaderSlideView({
   const scene = useRef<HTMLDivElement>(null);
   const frame = useRef(0);
   const gesture = useRef<Gesture | null>(null);
+  const touchSwipe = useRef<{ x: number; y: number } | null>(null);
   const activeTurn = useRef<Turn | null>(null);
   const [turn, setTurn] = useState<Turn | null>(null);
   const spread = spreads[index];
@@ -354,10 +356,41 @@ export function ReaderSlideView({
   const isSpread = turn && turn.bookWidth > turn.width + 1;
   const backSide = !isSpread || turn.step === 1 ? "left" : "right";
 
+  function handleTouchStart(event: TouchEvent<HTMLDivElement>) {
+    if (event.touches.length !== 1 || activeTurn.current) return;
+    if (
+      event.target instanceof HTMLElement &&
+      event.target.closest(".reader-corner, button, a")
+    ) {
+      return;
+    }
+    const touch = event.touches[0];
+    touchSwipe.current = { x: touch.clientX, y: touch.clientY };
+  }
+
+  function handleTouchEnd(event: TouchEvent<HTMLDivElement>) {
+    const startTouch = touchSwipe.current;
+    touchSwipe.current = null;
+    if (!startTouch || event.changedTouches.length !== 1) return;
+    const selectedText = window.getSelection()?.toString().trim();
+    if (selectedText) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - startTouch.x;
+    const dy = touch.clientY - startTouch.y;
+    if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (dx < 0 && canNext) {
+      turnPage(1);
+    } else if (dx > 0 && canPrev) {
+      turnPage(-1);
+    }
+  }
+
   return (
     <div className="reader-slide-shell relative flex min-h-0 flex-1 flex-col">
       <div
         ref={book}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
         className={`reader-book ${fontClass}`}
         style={
           {
@@ -507,7 +540,7 @@ export function ReaderSlideView({
         )}
       </div>
 
-      <footer className="pointer-events-none absolute inset-x-0 bottom-0 z-20 grid grid-cols-[1fr_auto_1fr] items-center gap-1 px-12 py-1.5 font-sans sm:px-16">
+      <footer className="pointer-events-none absolute inset-x-0 bottom-0 z-20 grid grid-cols-[1fr_auto_1fr] items-center gap-1 px-12 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] font-sans sm:px-16">
         <Button
           variant="ghost"
           onClick={onOpenRating}

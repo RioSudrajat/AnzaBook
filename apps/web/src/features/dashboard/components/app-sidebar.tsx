@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { AnzaLogoMark } from "@/components/brand";
+import { isUsableAssetUrl } from "@/lib/media-url";
 
 export type AppTab =
   "home" | "explore" | "events" | "library" | "profile" | "settings";
@@ -516,7 +517,7 @@ export function AppSidebar({
           title={`Profil ${user.name}`}
         >
           <div className="size-9 rounded-full bg-zinc-700/60 border border-border/80 flex items-center justify-center font-bold text-xs text-foreground shrink-0 overflow-hidden ring-1 ring-border/40">
-            {user.image ? (
+            {isUsableAssetUrl(user.image) ? (
               <img
                 src={user.image}
                 alt={user.name}

@@ -164,4 +164,33 @@ describe("Events & Calendars Validators", () => {
     );
     expect(coHostFieldSource).toContain("sanitizeCoHostAvatarUrl");
   });
+
+  it("accepts custom eventType values between 2 and 40 characters while enforcing limits", () => {
+    const baseInput = {
+      calendarId: "123e4567-e89b-12d3-a456-426614174000",
+      title: "Acara Sastra Custom",
+      description: "Uji jenis acara bebas di luar preset.",
+      coverUrl: "https://example.com/banner.jpg",
+      themePreset: "minimal",
+      visibility: "public",
+      format: "online",
+      onlineMeetingUrl: "https://meet.google.com/abc-defg-hij",
+      startsAt: "2026-11-15T10:00:00.000Z",
+      endsAt: "2026-11-15T12:00:00.000Z",
+    };
+
+    expect(
+      createEventSchema.safeParse({ ...baseInput, eventType: "Bedah Puisi" })
+        .success,
+    ).toBe(true);
+    expect(
+      createEventSchema.safeParse({ ...baseInput, eventType: "A" }).success,
+    ).toBe(false);
+    expect(
+      createEventSchema.safeParse({
+        ...baseInput,
+        eventType: "X".repeat(41),
+      }).success,
+    ).toBe(false);
+  });
 });

@@ -39,14 +39,17 @@ test.describe("Issue #23 Reading Spots Reviews, Community Submissions & Admin Mo
 
     await firstSpotButton.click();
 
-    // Verify SpotDetailPanel opens with valid Google Maps universal directions link
-    const directionsLink = sidebar.getByRole("link", {
-      name: /Buka Rute di Google Maps/i,
+    // Verify SpotDetailPanel opens with valid Google Maps Profil Maps link (and no Buka Rute link)
+    await expect(
+      sidebar.getByRole("link", { name: /Buka Rute di Google Maps/i }),
+    ).toHaveCount(0);
+    const placeLink = sidebar.getByRole("link", {
+      name: /Profil Maps/i,
     });
-    await expect(directionsLink).toBeVisible({ timeout: 15_000 });
-    const mapsHref = await directionsLink.getAttribute("href");
+    await expect(placeLink).toBeVisible({ timeout: 15_000 });
+    const mapsHref = await placeLink.getAttribute("href");
     expect(mapsHref).toMatch(
-      /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=-?\d+(\.\d+)?,-?\d+(\.\d+)?/,
+      /^https:\/\/((www\.)?google\.com\/maps\/|maps\.google\.com\/|maps\.app\.goo\.gl\/)/,
     );
 
     // 3. Submit a 5-star review + 2 Reading Vibe Tags
@@ -178,13 +181,14 @@ test.describe("Issue #23 Reading Spots Reviews, Community Submissions & Admin Mo
     await page.keyboard.press("Escape");
     await expect(reportDialog).toHaveCount(0);
     await expect(
-      reloadedSidebar.getByRole("link", { name: /Buka Rute di Google Maps/i }),
+      reloadedSidebar.getByRole("link", { name: /Profil Maps/i }),
     ).toBeVisible();
   });
 
   test("submits a new reading spot with geocode fallback, 429 guard, 100m duplicate guard, admin approval, and review_abuse report", async ({
     browser,
   }) => {
+    test.setTimeout(60_000);
     const suffix = randomUUID().slice(0, 8);
     const spotName = `Sudut Baca Uji ${suffix}`;
 

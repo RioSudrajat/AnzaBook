@@ -11,6 +11,7 @@ type GlossyProgressBarProps = {
   formattedPercent?: string;
   segments?: readonly ReaderProgressSegment[];
   onOpenRating?: () => void;
+  hiddenOnMobile?: boolean;
 };
 
 function buildFallbackSegments(
@@ -50,6 +51,7 @@ export function GlossyProgressBar({
   formattedPercent,
   segments,
   onOpenRating,
+  hiddenOnMobile = false,
 }: GlossyProgressBarProps) {
   const safeTotal = Math.max(1, totalChapters);
   const displayPercent =
@@ -61,12 +63,16 @@ export function GlossyProgressBar({
 
   return (
     <div
-      className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,30rem)] select-none pointer-events-auto"
+      className={`fixed bottom-0 inset-x-0 md:bottom-5 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-[min(92vw,30rem)] z-40 select-none pointer-events-auto transition-transform duration-200 motion-reduce:transition-none ${
+        hiddenOnMobile
+          ? "max-md:translate-y-full max-md:focus-within:translate-y-0"
+          : "max-md:translate-y-0"
+      }`}
       role="region"
       aria-label={`Progres membaca chapter ${currentChapter} dari ${safeTotal}, ${displayPercent}`}
     >
-      <div className="rounded-full px-5 py-2.5 bg-card/85 text-foreground backdrop-blur-xl border border-border/70 shadow-[0_12px_32px_-10px_color-mix(in_oklab,var(--color-ink)_16%,transparent)] transition-colors duration-200">
-        <div className="flex items-center justify-between gap-3 mb-2">
+      <div className="rounded-none border-t border-border/70 bg-card/95 px-4 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] text-foreground backdrop-blur-xl transition-colors duration-200 md:rounded-full md:border md:bg-card/85 md:px-5 md:py-2.5 md:shadow-[0_12px_32px_-10px_color-mix(in_oklab,var(--color-ink)_16%,transparent)]">
+        <div className="flex items-center justify-between gap-3 mb-1.5 md:mb-2">
           <span className="text-xs font-medium tracking-tight text-foreground/90 tabular-nums">
             {currentChapter}/{safeTotal}
           </span>

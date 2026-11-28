@@ -39,7 +39,7 @@ export function DashboardLibrary({
     (item) => item.shelfStatus === "reading",
   );
   const wantToRead = shelves.filter(
-    (item) => item.shelfStatus === "want_to_read",
+    (item) => item.shelfStatus === "want_to_read" || Boolean(item.favorite),
   );
   const completed = shelves.filter((item) => item.shelfStatus === "finished");
 

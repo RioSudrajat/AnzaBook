@@ -1170,4 +1170,150 @@ describe("Publisher Publishing Workflow, Topic-Ranked Targets & Team RBAC (Issue
     expect(unfollowRes.body.data.isFollowing).toBe(false);
     expect(unfollowRes.body.data.followerCount).toBe(initialCount);
   });
+
+  it("blocks self-publishing unsubmitted drafts, keeps drafts out of publisher inbox, searches targets by @username, and toggles publish/unpublish", async () => {
+    const suffix = randomUUID().slice(0, 6);
+    const pubSlug = `pub-sec-${suffix}`;
+    const pubName = `Penerbit Audit ${suffix}`;
+
+    const owner = agent();
+    const ownerEmail = await signUp(owner, "Pemilik Penulis Dual");
+    await setAuthorStatus(ownerEmail, "verified");
+
+    const applyRes = await owner
+      .post("/api/publisher/apply")
+      .set(originHeader)
+      .send({
+        name: pubName,
+        slug: pubSlug,
+        city: "Bandung",
+        isAcceptingSubmissions: true,
+        topics: ["Filsafat & Pemikiran"],
+      });
+    expect(applyRes.status).toBe(201);
+    const pubId = applyRes.body.data.id as string;
+
+    const admin = agent();
+    const adminEmail = await signUp(admin, "Admin Audit");
+    await setRole(adminEmail, "admin");
+    await admin
+      .patch(`/api/admin/publishers/${pubId}/verify`)
+      .set(originHeader)
+      .send({ status: "verified" });
+
+    // 1. Author searches submission targets by @username (slug)
+    const slugSearchRes = await owner.get(
+      `/api/publisher/submission-targets?q=${encodeURIComponent(`@${pubSlug}`)}`,
+    );
+    expect(slugSearchRes.status).toBe(200);
+    expect(
+      (slugSearchRes.body.data as Array<{ id: string }>).some(
+        (p) => p.id === pubId,
+      ),
+    ).toBe(true);
+
+    // 2. Draft pre-assigned to pubId MUST NOT leak into publisher inbox or allow direct publish
+    const draftRes = await owner
+      .post("/api/publisher/manuscripts/drafts")
+      .set(originHeader)
+      .send({
+        publisherId: pubId,
+        title: `Naskah Draf Audit ${suffix}`,
+        synopsis: "Sinopsis draf audit keamanan alur penulis ke penerbit.",
+        chapters: [
+          {
+            chapterNumber: 1,
+            titleId: "Bab 1",
+            contentId:
+              '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Isi bab pertama naskah uji."}]}]}',
+          },
+        ],
+      });
+    expect(draftRes.status).toBe(201);
+    const draftId = draftRes.body.data.id as string;
+
+    const inboxBeforeSubmit = await owner.get(
+      `/api/publisher/${pubSlug}/manuscripts`,
+    );
+    expect(inboxBeforeSubmit.status).toBe(200);
+    expect(
+      (inboxBeforeSubmit.body.data as Array<{ id: string }>).some(
+        (m) => m.id === draftId,
+      ),
+    ).toBe(false);
+
+    // Even a dual-role owner+author CANNOT publish an unsubmitted draft directly
+    const directPublishDraft = await owner
+      .post(`/api/publisher/${pubSlug}/manuscripts/${draftId}/publish`)
+      .set(originHeader)
+      .send({ digitalPolicy: "free_open" });
+    expect(directPublishDraft.status).toBe(409);
+    expect(directPublishDraft.body.error.code).toBe("UNSUBMITTED_DRAFT");
+
+    // 3. Submit draft -> now appears in inbox -> publish -> toggle Unpublish & Publish Kembali
+    const submitRes = await owner
+      .post(`/api/publisher/manuscripts/${draftId}/submit`)
+      .set(originHeader)
+      .send({ publisherId: pubId });
+    expect(submitRes.status).toBe(200);
+    expect(submitRes.body.data.status).toBe("pending_review");
+
+    const inboxAfterSubmit = await owner.get(
+      `/api/publisher/${pubSlug}/manuscripts`,
+    );
+    expect(
+      (inboxAfterSubmit.body.data as Array<{ id: string }>).some(
+        (m) => m.id === draftId,
+      ),
+    ).toBe(true);
+
+    const publishRes = await owner
+      .post(`/api/publisher/${pubSlug}/manuscripts/${draftId}/publish`)
+      .set(originHeader)
+      .send({ digitalPolicy: "free_open" });
+    expect(publishRes.status).toBe(200);
+    const publishedBookId = publishRes.body.data.book.id as string;
+
+    // Unpublish book -> hidden from public /api/books, visible with isArchived: true in ?includeArchived=true
+    const unpubRes = await owner
+      .patch(`/api/publisher/${pubSlug}/books/${publishedBookId}`)
+      .set(originHeader)
+      .send({ isArchived: true });
+    expect(unpubRes.status).toBe(200);
+    expect(unpubRes.body.data.isArchived).toBe(true);
+
+    const publicAfterUnpub = await owner.get("/api/books");
+    expect(
+      (publicAfterUnpub.body.data as Array<{ id: string }>).some(
+        (b) => b.id === publishedBookId,
+      ),
+    ).toBe(false);
+
+    const studioIncludeArchived = await owner.get(
+      `/api/publisher/${pubSlug}/books?includeArchived=true`,
+    );
+    expect(studioIncludeArchived.status).toBe(200);
+    const archivedItem = (
+      studioIncludeArchived.body.data as Array<{
+        id: string;
+        isArchived?: boolean;
+      }>
+    ).find((b) => b.id === publishedBookId);
+    expect(archivedItem?.isArchived).toBe(true);
+
+    // Republish -> returns to public /api/books with isArchived: false
+    const repubRes = await owner
+      .patch(`/api/publisher/${pubSlug}/books/${publishedBookId}`)
+      .set(originHeader)
+      .send({ isArchived: false });
+    expect(repubRes.status).toBe(200);
+    expect(repubRes.body.data.isArchived).toBe(false);
+
+    const publicAfterRepub = await owner.get("/api/books");
+    expect(
+      (publicAfterRepub.body.data as Array<{ id: string }>).some(
+        (b) => b.id === publishedBookId,
+      ),
+    ).toBe(true);
+  });
 });

@@ -167,10 +167,14 @@ export function publisherDetailQuery(slug: string) {
   });
 }
 
-export function publisherBooksQuery(slug: string) {
+export function publisherBooksQuery(slug: string, includeArchived = false) {
   return queryOptions({
-    queryKey: publisherKeys.books(slug),
-    queryFn: ({ signal }) => listPublisherBooks(slug, signal),
+    queryKey: [
+      ...publisherKeys.books(slug),
+      includeArchived ? "includeArchived" : "active",
+    ] as const,
+    queryFn: ({ signal }) =>
+      listPublisherBooks(slug, { includeArchived, signal }),
     enabled: Boolean(slug),
   });
 }

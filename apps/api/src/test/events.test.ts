@@ -1567,4 +1567,89 @@ describe("Community Calendars & Events API", () => {
     expect(approvedSearch.body.data).toHaveLength(1);
     expect(approvedSearch.body.data[0].slug).toBe(slug);
   });
+
+  it("searches collaborators across users, authors, communities, and publishers and supports custom event types", async () => {
+    const host = agent();
+    const hostEmail = await signUp(host, "Host Kolaborasi Sastra");
+    await setRole(hostEmail, "admin");
+    const targetUser = agent();
+    await signUp(targetUser, "Rina Novelist");
+    const targetProfileRes = await targetUser.get("/api/social/me");
+    const handle = targetProfileRes.body?.data?.username;
+    const calRes = await host
+      .post("/api/events/calendars")
+      .set(originHeader)
+      .send({
+        name: "Komunitas Puitika Nusantara",
+        slug: `puitika-nusantara-${Date.now()}`,
+        type: "community",
+        description: "Komunitas sastra dan penerjemahan.",
+      });
+    expect(calRes.status).toBe(201);
+    const calId = calRes.body.data.id;
+
+    // Unauthenticated search returns 401
+    const unauthSearch = await agent().get(
+      "/api/events/collaborators/search?q=Rina",
+    );
+    expect(unauthSearch.status).toBe(401);
+
+    // Search by display name matches user and community
+    const searchByName = await host.get(
+      "/api/events/collaborators/search?q=Rina%20Novelist",
+    );
+    expect(searchByName.status).toBe(200);
+    expect(
+      searchByName.body.data.some(
+        (item: { name: string; kind: string }) =>
+          item.name === "Rina Novelist" && item.kind === "user",
+      ),
+    ).toBe(true);
+
+    // Search by @username handle
+    expect(handle).toBeTruthy();
+    if (handle) {
+      const searchByHandle = await host.get(
+        `/api/events/collaborators/search?q=@${encodeURIComponent(handle)}`,
+      );
+      expect(searchByHandle.status).toBe(200);
+      expect(
+        searchByHandle.body.data.some(
+          (item: { handle: string | null }) => item.handle === handle,
+        ),
+      ).toBe(true);
+    }
+
+    const searchCommunity = await host.get(
+      "/api/events/collaborators/search?q=Puitika",
+    );
+    expect(searchCommunity.status).toBe(200);
+    expect(
+      searchCommunity.body.data.some(
+        (item: { name: string; kind: string }) =>
+          item.name === "Komunitas Puitika Nusantara" &&
+          item.kind === "community",
+      ),
+    ).toBe(true);
+
+    // Custom eventType persists on create & detail
+    const customEventRes = await host
+      .post("/api/events")
+      .set(originHeader)
+      .send({
+        calendarId: calId,
+        title: "Malam Bincang Penerjemah Sastra",
+        description: "Acara diskusi penerjemahan novel lintas bahasa.",
+        coverUrl: "https://example.com/banner.jpg",
+        themePreset: "minimal",
+        visibility: "public",
+        eventType: "Bincang Penerjemah",
+        format: "online",
+        onlineMeetingUrl: "https://meet.google.com/abc-defg-hij",
+        startsAt: new Date(Date.now() + 86400_000).toISOString(),
+        endsAt: new Date(Date.now() + 90000_000).toISOString(),
+      });
+    expect(customEventRes.status).toBe(201);
+    expect(customEventRes.body.data.eventType).toBe("Bincang Penerjemah");
+  });
 });

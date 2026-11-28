@@ -165,7 +165,7 @@ export function ReaderBookHeader({
 
   return (
     <header
-      className={`w-full pt-8 pb-10 mb-8 border-b border-[var(--color-rule)] flex flex-col-reverse sm:flex-row sm:items-start justify-between gap-6 ${className}`}
+      className={`w-full pt-3 pb-5 mb-5 sm:pt-8 sm:pb-10 sm:mb-8 border-b border-[var(--color-rule)] flex flex-row items-start justify-between gap-4 sm:gap-6 ${className}`}
     >
       {/* Hidden file input for device cover upload */}
       <input
@@ -180,14 +180,14 @@ export function ReaderBookHeader({
       />
 
       {/* Left: Author, Title, and Inline Synopsis */}
-      <div className="flex-1 space-y-3 min-w-0">
-        <p className="text-xs sm:text-sm font-sans tracking-wide text-[var(--color-muted)] uppercase font-medium">
+      <div className="flex-1 space-y-2 sm:space-y-3 min-w-0">
+        <p className="text-[11px] sm:text-sm font-sans tracking-wide text-[var(--color-muted)] uppercase font-medium truncate">
           {authorOrPublisher || "Penulis Resmi AnzaBook"}
         </p>
 
         {isEditMode ? (
           <div
-            className="editorial-title-grow font-serif font-bold text-2xl sm:text-3xl md:text-4xl leading-tight"
+            className="editorial-title-grow font-serif font-bold text-xl sm:text-3xl md:text-4xl leading-tight"
             data-replicated-value={title}
           >
             <textarea
@@ -203,11 +203,11 @@ export function ReaderBookHeader({
                 onTitleChange?.(e.target.value.replace(/\r?\n/g, " "))
               }
               placeholder="Ketik judul buku atau naskah..."
-              className="editorial-title-textarea bg-transparent font-serif font-bold text-2xl sm:text-3xl md:text-4xl leading-tight text-[var(--color-ink)] outline-none border-b border-dashed border-[var(--color-rule)] focus:border-[var(--color-accent)] placeholder:text-[var(--color-muted)]/50 py-1 transition-colors"
+              className="editorial-title-textarea bg-transparent font-serif font-bold text-xl sm:text-3xl md:text-4xl leading-tight text-[var(--color-ink)] outline-none border-b border-dashed border-[var(--color-rule)] focus:border-[var(--color-accent)] placeholder:text-[var(--color-muted)]/50 py-1 transition-colors"
             />
           </div>
         ) : (
-          <h1 className="font-serif font-bold text-2xl sm:text-3xl md:text-4xl text-[var(--color-ink)] leading-tight">
+          <h1 className="font-serif font-bold text-xl sm:text-3xl md:text-4xl text-[var(--color-ink)] leading-tight text-balance">
             {trimmedTitle || (
               <span className="italic text-[var(--color-muted)]">
                 Naskah Tanpa Judul
@@ -250,8 +250,8 @@ export function ReaderBookHeader({
           <div className="space-y-1 pt-0.5">
             <p
               ref={synopsisPreviewRef}
-              className={`font-sans text-[15px] sm:text-base leading-relaxed text-[var(--color-ink-2)] whitespace-pre-line ${
-                isSynopsisExpanded ? "" : "line-clamp-3"
+              className={`font-sans text-[13.5px] sm:text-base leading-relaxed text-[var(--color-ink-2)] whitespace-pre-line ${
+                isSynopsisExpanded ? "" : "line-clamp-2 sm:line-clamp-3"
               }`}
             >
               {trimmedSynopsis}
@@ -268,7 +268,7 @@ export function ReaderBookHeader({
             )}
           </div>
         ) : canEditSynopsis ? (
-          <p className="pt-0.5 text-sm italic text-[var(--color-muted)]">
+          <p className="pt-0.5 text-xs sm:text-sm italic text-[var(--color-muted)]">
             Sinopsis belum diisi. Aktifkan mode Edit untuk menulis ringkasan
             buku di bawah judul.
           </p>
@@ -277,7 +277,7 @@ export function ReaderBookHeader({
 
       {/* Right: 2:3 Book Cover Preview / Clickable Placeholder */}
       <div className="shrink-0 self-start sm:self-center">
-        <div className="relative group w-24 sm:w-28 md:w-32 aspect-[2/3]">
+        <div className="relative group w-16 sm:w-28 md:w-32 aspect-[2/3]">
           {showBookCover ? (
             <>
               <BookCover
@@ -298,11 +298,11 @@ export function ReaderBookHeader({
                 <button
                   type="button"
                   onClick={() => setIsCoverModalOpen(true)}
-                  className="absolute inset-0 z-30 rounded-[6px] bg-black/65 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 flex flex-col items-center justify-center gap-1.5 text-white text-xs font-medium transition-opacity cursor-pointer p-2 text-center"
+                  className="absolute inset-0 z-30 rounded-[6px] bg-black/55 sm:bg-black/65 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 flex flex-col items-center justify-center gap-1 text-white text-[10px] sm:text-xs font-medium transition-opacity cursor-pointer p-1.5 sm:p-2 text-center"
                   title="Atur warna template atau unggah gambar sampul"
                 >
-                  <Camera className="size-4" aria-hidden="true" />
-                  <span>Ganti Sampul</span>
+                  <Camera className="size-3.5 sm:size-4" aria-hidden="true" />
+                  <span className="leading-tight">Ganti Sampul</span>
                 </button>
               )}
             </>
@@ -318,9 +318,9 @@ export function ReaderBookHeader({
                 title={trimmedTitle}
                 className="size-full group-hover:border-[var(--color-accent)] group-hover:text-[var(--color-ink)] transition-colors"
               />
-              <span className="absolute inset-x-1.5 bottom-2 flex items-center justify-center gap-1 rounded-md bg-[var(--color-paper-2)]/90 px-1.5 py-1 text-[10px] font-medium text-[var(--color-ink)] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity shadow-xs">
-                <Camera className="size-3" aria-hidden="true" />
-                <span>Atur Sampul</span>
+              <span className="absolute inset-x-1 bottom-1.5 sm:inset-x-1.5 sm:bottom-2 flex items-center justify-center gap-1 rounded-md bg-[var(--color-paper-2)]/90 px-1.5 py-1 text-[9px] sm:text-[10px] font-medium text-[var(--color-ink)] opacity-100 sm:opacity-0 sm:group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity shadow-xs">
+                <Camera className="size-3 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Atur Sampul</span>
               </span>
             </button>
           ) : (

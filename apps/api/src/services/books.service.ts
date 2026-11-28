@@ -878,6 +878,7 @@ export function toBookSummary(
     authorUserId: row.authorUserId,
     authorUsername: authorUsername ?? null,
     digitalPriceIdr: row.digitalPriceIdr,
+    isArchived: row.isArchived,
   };
 }
 

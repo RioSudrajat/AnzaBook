@@ -280,7 +280,7 @@ function EditProfileForm({
   const avatarLetter = (name || profile?.name || "N").slice(0, 1).toUpperCase();
 
   return (
-    <div className="space-y-6 max-w-3xl pb-12">
+    <div className="mx-auto w-full max-w-3xl space-y-6 pb-12">
       {/* Top Breadcrumb & Action Header */}
       <div className="flex items-center justify-between gap-4 pb-4 border-b border-border">
         <button

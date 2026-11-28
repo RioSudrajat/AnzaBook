@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   createFileRoute,
   Link,
@@ -32,6 +33,7 @@ import { AppShell } from "@/features/dashboard/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api/client";
+import { isUsableAssetUrl } from "@/lib/media-url";
 import { sanitizeReturnTo } from "@/lib/navigation-return";
 import { formatRupiah } from "@/features/membership/presentation";
 import {
@@ -53,6 +55,7 @@ import {
 } from "@/features/books/hooks";
 import { bookDetailQuery } from "@/features/books/queries";
 import { useUpsertShelf } from "@/features/community/hooks";
+import { userShelvesQuery } from "@/features/community/queries";
 
 const bookDetailSearchSchema = z.object({
   returnTo: z.string().optional(),
@@ -108,13 +111,11 @@ function B2B2CActionButtons({
   book,
   isLoggedIn,
   onStartReading,
-  onReadSample,
   returnTo,
 }: {
   book: BookDetailDto;
   isLoggedIn: boolean;
   onStartReading: () => void;
-  onReadSample: () => void;
   returnTo?: string | null;
 }) {
   const policy = book.digitalPolicy;
@@ -200,7 +201,6 @@ function B2B2CActionButtons({
           book={book}
           isLoggedIn={isLoggedIn}
           onStartReading={onStartReading}
-          onReadSample={onReadSample}
           returnTo={returnTo}
         />
       )}
@@ -251,6 +251,15 @@ function BookDetailPage() {
   );
 
   const upsertShelfMutation = useUpsertShelf();
+  const { data: userShelves } = useQuery({
+    ...userShelvesQuery(),
+    enabled: isLoggedIn,
+  });
+  const existingShelf = userShelves?.find((item) => item.bookId === book.id);
+  const isBookSaved =
+    shelfSaved ||
+    Boolean(existingShelf?.favorite) ||
+    existingShelf?.shelfStatus === "want_to_read";
   const createReviewMutation = useCreateReview(slug);
 
   // Capture Affiliate Referral ref=cal_<slug> to sessionStorage
@@ -275,20 +284,6 @@ function BookDetailPage() {
     });
   };
 
-  const handleReadSample = () => {
-    const targetReturn = isLoggedIn
-      ? (safeReturnTo ?? `/books/${book.slug}`)
-      : undefined;
-    navigate({
-      to: "/read/$slug",
-      params: { slug: book.slug },
-      search: {
-        chapter: 1,
-        ...(targetReturn ? { returnTo: targetReturn } : {}),
-      },
-    });
-  };
-
   // Simpan ke rak baca
   const handleSaveToLibrary = async () => {
     if (!isLoggedIn) {
@@ -304,6 +299,7 @@ function BookDetailPage() {
       await upsertShelfMutation.mutateAsync({
         bookId: book.id,
         shelfStatus: "want_to_read",
+        favorite: true,
       });
       setShelfSaved(true);
       setTimeout(() => {
@@ -311,7 +307,7 @@ function BookDetailPage() {
           to: "/app",
           search: { tab: "library" },
         });
-      }, 600);
+      }, 450);
     } catch {
       setShelfError(true);
     }
@@ -440,17 +436,17 @@ function BookDetailPage() {
                     onClick={handleSaveToLibrary}
                     variant="outline"
                     size="icon"
-                    disabled={upsertShelfMutation.isPending || shelfSaved}
+                    disabled={upsertShelfMutation.isPending || isBookSaved}
                     aria-label={
-                      shelfSaved ? "Tersimpan di Rak!" : "Simpan ke Rak Baca"
+                      isBookSaved ? "Tersimpan di Rak!" : "Simpan ke Rak Baca"
                     }
-                    aria-pressed={shelfSaved}
+                    aria-pressed={isBookSaved}
                     title={
-                      shelfSaved ? "Tersimpan di Rak!" : "Simpan ke Rak Baca"
+                      isBookSaved ? "Tersimpan di Rak!" : "Simpan ke Rak Baca"
                     }
                     className="size-11 rounded-lg border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] cursor-pointer"
                   >
-                    {shelfSaved ? (
+                    {isBookSaved ? (
                       <Check
                         className="size-4 text-[var(--color-green)]"
                         aria-hidden="true"
@@ -495,7 +491,7 @@ function BookDetailPage() {
                       }}
                       className="flex items-center gap-2 hover:underline group cursor-pointer"
                     >
-                      {book.authorAvatar ? (
+                      {isUsableAssetUrl(book.authorAvatar) ? (
                         <img
                           src={book.authorAvatar}
                           alt={book.author}
@@ -512,7 +508,7 @@ function BookDetailPage() {
                     </Link>
                   ) : (
                     <div className="flex items-center gap-2">
-                      {book.authorAvatar ? (
+                      {isUsableAssetUrl(book.authorAvatar) ? (
                         <img
                           src={book.authorAvatar}
                           alt={book.author}
@@ -541,7 +537,9 @@ function BookDetailPage() {
                       }}
                       className="flex items-center gap-2 hover:underline group cursor-pointer"
                     >
-                      {book.publisherLogoUrl || book.editorAvatar ? (
+                      {isUsableAssetUrl(
+                        book.publisherLogoUrl || book.editorAvatar,
+                      ) ? (
                         <img
                           src={book.publisherLogoUrl || book.editorAvatar || ""}
                           alt={book.publisherName || book.editor || "AnzaBook"}
@@ -556,7 +554,9 @@ function BookDetailPage() {
                     </Link>
                   ) : (
                     <div className="flex items-center gap-2">
-                      {book.publisherLogoUrl || book.editorAvatar ? (
+                      {isUsableAssetUrl(
+                        book.publisherLogoUrl || book.editorAvatar,
+                      ) ? (
                         <img
                           src={book.publisherLogoUrl || book.editorAvatar || ""}
                           alt={book.publisherName || book.editor || "AnzaBook"}
@@ -615,7 +615,6 @@ function BookDetailPage() {
                   book={book}
                   isLoggedIn={isLoggedIn}
                   onStartReading={handleStartReading}
-                  onReadSample={handleReadSample}
                   returnTo={safeReturnTo}
                 />
               </div>
@@ -957,7 +956,6 @@ function BookDetailPage() {
               book={book}
               isLoggedIn={isLoggedIn}
               onStartReading={handleStartReading}
-              onReadSample={handleReadSample}
               returnTo={safeReturnTo}
             />
           </div>

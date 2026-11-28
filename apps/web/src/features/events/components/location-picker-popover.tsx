@@ -243,7 +243,7 @@ export function LocationPickerPopover({
 
       {isOpen && (
         <div
-          className="absolute top-full left-0 z-40 mt-2 w-full min-w-0 max-w-full rounded-xl border border-border bg-card p-3 text-foreground shadow-2xl"
+          className="absolute top-full left-0 z-50 mt-2 w-full min-w-0 max-w-full rounded-xl border border-border bg-card p-3 text-foreground shadow-2xl"
           style={{ overscrollBehavior: "contain" }}
         >
           <div className="relative mb-3">

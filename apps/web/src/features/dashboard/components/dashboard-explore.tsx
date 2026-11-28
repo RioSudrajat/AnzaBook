@@ -22,6 +22,7 @@ import { EntityDirectoryCard } from "@/components/profile/entity-directory-card"
 import { VerifiedBadge } from "@/components/profile/verified-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isUsableAssetUrl } from "@/lib/media-url";
 import { BookCatalogCard } from "@/features/books/components/book-catalog-card";
 import { useCatalogBooks, useCategories } from "@/features/books/hooks";
 import { PostShareDialog } from "@/features/share/components/post-share-dialog";
@@ -712,7 +713,7 @@ function UserSearchRow({
         to={profileLink}
         className="flex items-center gap-3.5 min-w-0 flex-1 group"
       >
-        {user.image ? (
+        {isUsableAssetUrl(user.image) ? (
           <img
             src={user.image}
             alt={user.name}
@@ -799,7 +800,7 @@ function PostFeedItem({ post }: { post: ExplorePostItemDto }) {
           params={{ username: post.author.username || post.author.id }}
           className="flex items-center gap-2.5 min-w-0 group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] rounded-md"
         >
-          {post.author.image ? (
+          {isUsableAssetUrl(post.author.image) ? (
             <img
               src={post.author.image}
               alt={post.author.name}

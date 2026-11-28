@@ -273,11 +273,20 @@ export async function unfollowPublisher(
 
 export async function listPublisherBooks(
   slug: string,
-  signal?: AbortSignal,
+  options?: { includeArchived?: boolean; signal?: AbortSignal } | AbortSignal,
 ): Promise<PublisherCatalogBookDto[]> {
+  const signal = options && "aborted" in options ? options : options?.signal;
+  const includeArchived =
+    options && !("aborted" in options)
+      ? Boolean(options.includeArchived)
+      : false;
+
   const { data } = await apiFetch<DataResponse<PublisherCatalogBookDto[]>>(
     `/api/publisher/${encodeURIComponent(slug)}/books`,
-    { signal },
+    {
+      query: includeArchived ? { includeArchived: "true" } : undefined,
+      signal,
+    },
   );
   return data;
 }

@@ -829,3 +829,12 @@
 .spots-city-select::picker-icon {
   display: none;
 }
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

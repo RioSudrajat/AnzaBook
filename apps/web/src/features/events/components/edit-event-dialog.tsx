@@ -8,6 +8,7 @@ import {
   Lock,
   MapPin,
   Pencil,
+  Plus,
   Video,
   X,
 } from "lucide-react";
@@ -34,11 +35,12 @@ import {
   formatLocalDateInput,
   formatLocalTimeInput,
   normalizeOptionalHttpUrl,
-  type EventTypeOption,
 } from "../event-description-doc";
 import { useEventDetail, useUpdateEvent } from "../hooks";
+import { getEventTypeLabel } from "../event-share";
 import { EventCoHostsField } from "./event-cohosts-field";
 import { EventDescriptionInlineEditor } from "./event-description-dialog";
+import { EventTypePickerModal } from "./event-type-picker-modal";
 import {
   EVENT_THEME_ACCENTS,
   EVENT_THEME_FONTS,
@@ -46,18 +48,6 @@ import {
   EVENT_THEME_PRESETS,
   EVENT_THEME_STYLES,
 } from "./event-theme-atmosphere";
-
-const EDIT_EVENT_TYPE_OPTIONS: ReadonlyArray<{
-  id: EventTypeOption;
-  label: string;
-}> = [
-  { id: "book_club", label: "Klub Buku" },
-  { id: "film_discussion", label: "Diskusi Film" },
-  { id: "silent_reading", label: "Silent Reading" },
-  { id: "book_launch", label: "Peluncuran Buku" },
-  { id: "writing_session", label: "Sesi Menulis" },
-  { id: "community_meetup", label: "Temu Komunitas" },
-];
 
 interface EditEventDialogProps {
   open: boolean;
@@ -93,13 +83,14 @@ function EditEventForm({ onClose, event }: EditEventFormProps) {
   const isWaitingForDetail = isLoadingDetail && !fullEvent;
 
   const [title, setTitle] = React.useState(event.title);
+  const [isTypeModalOpen, setIsTypeModalOpen] = React.useState(false);
   const [description, setDescription] = React.useState(event.description);
   const [coverUrl, setCoverUrl] = React.useState(event.coverUrl);
   const [themeSpec, setThemeSpec] = React.useState<EventThemeSpec>(() =>
     parseEventThemeSpec(event.themePreset),
   );
-  const [eventType, setEventType] = React.useState<EventTypeOption>(
-    (event.eventType as EventTypeOption) || "book_club",
+  const [eventType, setEventType] = React.useState<string>(
+    event.eventType || "book_club",
   );
   const [categoryTag, setCategoryTag] = React.useState(
     event.categoryTag || "Literasi",
@@ -449,30 +440,24 @@ function EditEventForm({ onClose, event }: EditEventFormProps) {
             <span className="font-semibold text-foreground block">
               Jenis Acara
             </span>
-            <div
-              role="radiogroup"
-              aria-label="Jenis acara"
-              className="flex flex-wrap gap-2"
-            >
-              {EDIT_EVENT_TYPE_OPTIONS.map((item) => {
-                const active = eventType === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => setEventType(item.id)}
-                    className={`min-h-11 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-                      active
-                        ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-foreground font-semibold"
-                        : "border-border bg-[var(--color-paper-2)] text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-[var(--color-paper-2)] px-3.5 py-2.5">
+              <div className="min-w-0">
+                <span className="block text-[11px] font-mono text-muted-foreground">
+                  Terpilih
+                </span>
+                <span className="block text-sm font-semibold text-foreground truncate">
+                  {getEventTypeLabel(eventType)}
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsTypeModalOpen(true)}
+                className="min-h-10 rounded-lg text-xs font-semibold shrink-0 cursor-pointer"
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>Add / Pilih Jenis</span>
+              </Button>
             </div>
           </div>
 
@@ -1040,6 +1025,13 @@ function EditEventForm({ onClose, event }: EditEventFormProps) {
           </div>
         </form>
       </div>
+
+      <EventTypePickerModal
+        open={isTypeModalOpen}
+        value={eventType}
+        onSelect={setEventType}
+        onClose={() => setIsTypeModalOpen(false)}
+      />
     </div>
   );
 }

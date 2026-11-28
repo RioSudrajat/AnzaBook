@@ -237,9 +237,13 @@ export function useUnfollowPublisher(slug: string) {
   });
 }
 
-export function usePublisherBooks(slug: string, enabled = true) {
+export function usePublisherBooks(
+  slug: string,
+  enabled = true,
+  includeArchived = false,
+) {
   return useQuery({
-    ...publisherBooksQuery(slug),
+    ...publisherBooksQuery(slug, includeArchived),
     enabled: Boolean(slug) && enabled,
   });
 }
@@ -355,6 +359,9 @@ export function useUpdatePublisherBook() {
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({
         queryKey: publisherKeys.books(variables.slug),
+      });
+      queryClient.invalidateQueries({
+        queryKey: publisherKeys.detail(variables.slug),
       });
       queryClient.invalidateQueries({ queryKey: booksKeys.all });
     },

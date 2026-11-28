@@ -210,10 +210,10 @@ export function useCalendarMembers(slug: string) {
   });
 }
 
-export function useCommunityWallet(slug: string) {
+export function useCommunityWallet(slug: string, enabled = true) {
   return useQuery({
     ...communityWalletQuery(slug),
-    enabled: Boolean(slug),
+    enabled: Boolean(slug) && enabled,
   });
 }
 

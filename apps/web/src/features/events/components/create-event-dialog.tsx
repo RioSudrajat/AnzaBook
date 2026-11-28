@@ -42,12 +42,13 @@ import {
   eventDescriptionToPlainExcerpt,
   formatEventApiError,
   normalizeOptionalHttpUrl,
-  type EventTypeOption,
 } from "../event-description-doc";
 import { useCalendars, useCreateEvent } from "../hooks";
+import { getEventTypeLabel } from "../event-share";
 import { EventAtmosphereDock } from "./event-atmosphere-dock";
 import { EventCoHostsField } from "./event-cohosts-field";
 import { EventDescriptionInlineEditor } from "./event-description-dialog";
+import { EventTypePickerModal } from "./event-type-picker-modal";
 import {
   EventAtmosphereBackdrop,
   resolveEventThemeVars,
@@ -62,18 +63,6 @@ interface CreateEventDialogProps {
   onClose: () => void;
   onSuccess?: (eventSlug: string) => void;
 }
-
-const EVENT_TYPE_OPTIONS: ReadonlyArray<{
-  id: EventTypeOption;
-  label: string;
-}> = [
-  { id: "book_club", label: "Klub Buku" },
-  { id: "film_discussion", label: "Diskusi Film" },
-  { id: "silent_reading", label: "Silent Reading" },
-  { id: "book_launch", label: "Peluncuran Buku" },
-  { id: "writing_session", label: "Sesi Menulis" },
-  { id: "community_meetup", label: "Temu Komunitas" },
-];
 
 const INDONESIAN_WEEKDAYS = [
   "Minggu",
@@ -224,6 +213,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
   const [isCalendarMenuOpen, setIsCalendarMenuOpen] = React.useState(false);
   const [isPaymentPopoverOpen, setIsPaymentPopoverOpen] = React.useState(false);
   const [isBookPickerOpen, setIsBookPickerOpen] = React.useState(false);
+  const [isTypeModalOpen, setIsTypeModalOpen] = React.useState(false);
   const [bookSearch, setBookSearch] = React.useState("");
   const [isUploadingPoster, setIsUploadingPoster] = React.useState(false);
 
@@ -235,9 +225,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
   const [visibility, setVisibility] = React.useState<"public" | "private_link">(
     defaults.visibility,
   );
-  const [eventType, setEventType] = React.useState<EventTypeOption>(
-    defaults.eventType,
-  );
+  const [eventType, setEventType] = React.useState<string>(defaults.eventType);
   const [categoryTag, setCategoryTag] = React.useState(defaults.categoryTag);
 
   const [startDate, setStartDate] = React.useState(defaults.startDate);
@@ -564,9 +552,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
   };
 
   const themeVars = resolveEventThemeVars(themeSpec);
-  const currentEventType =
-    EVENT_TYPE_OPTIONS.find((item) => item.id === eventType) ||
-    EVENT_TYPE_OPTIONS[0];
+  const currentEventTypeLabel = getEventTypeLabel(eventType);
   const descriptionExcerpt = eventDescriptionToPlainExcerpt(description);
   const effectiveMeetingUrl = locationState.onlineMeetingUrl || "";
   const isTemplateMeetingUrl =
@@ -830,7 +816,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
               noValidate
               onSubmit={handleSubmit}
               data-lenis-prevent
-              className={`h-full overflow-y-auto px-4 sm:px-8 lg:px-10 py-6 ${
+              className={`h-full overflow-y-auto scrollbar-none px-4 sm:px-8 lg:px-10 py-6 ${
                 mobilePane === "compose" ? "block" : "hidden lg:block"
               }`}
               style={{ overscrollBehavior: "contain" }}
@@ -849,7 +835,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
 
                 <section
                   style={themeVars.glassSurfaceStyle}
-                  className="evt-glass rounded-2xl border p-5 sm:p-6 space-y-5"
+                  className="relative z-30 evt-glass rounded-2xl border p-5 sm:p-6 space-y-5"
                 >
                   {managedCalendars.length > 0 && (
                     <div className="md:hidden space-y-1.5">
@@ -907,29 +893,30 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
                       Jenis Acara
                     </span>
                     <div
-                      role="radiogroup"
-                      aria-label="Jenis acara"
-                      className="flex flex-wrap gap-2"
+                      style={{
+                        borderColor: "var(--evt-border-subtle, var(--border))",
+                        backgroundColor:
+                          "var(--evt-control-bg, var(--background))",
+                      }}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5"
                     >
-                      {EVENT_TYPE_OPTIONS.map((item) => {
-                        const active = eventType === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            onClick={() => setEventType(item.id)}
-                            className={`min-h-11 rounded-xl border px-3.5 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-                              active
-                                ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-foreground font-semibold"
-                                : "border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] text-muted-foreground hover:text-foreground"
-                            }`}
-                          >
-                            {item.label}
-                          </button>
-                        );
-                      })}
+                      <div className="min-w-0">
+                        <span className="block text-[11px] font-mono text-muted-foreground">
+                          Terpilih
+                        </span>
+                        <span className="block text-sm font-semibold text-foreground truncate">
+                          {currentEventTypeLabel}
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setIsTypeModalOpen(true)}
+                        className="min-h-10 rounded-lg text-xs font-semibold shrink-0 cursor-pointer"
+                      >
+                        <Plus className="size-3.5" aria-hidden="true" />
+                        <span>Add / Pilih Jenis</span>
+                      </Button>
                     </div>
                   </div>
 
@@ -998,7 +985,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
 
                 <section
                   style={themeVars.glassSurfaceStyle}
-                  className="evt-glass rounded-2xl border p-5 sm:p-6 space-y-5"
+                  className="relative z-20 evt-glass rounded-2xl border p-5 sm:p-6 space-y-5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-serif text-lg font-bold text-foreground">
@@ -1238,7 +1225,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
 
                 <section
                   style={themeVars.glassSurfaceStyle}
-                  className="evt-glass rounded-2xl border p-5 sm:p-6 space-y-4"
+                  className="relative z-10 evt-glass rounded-2xl border p-5 sm:p-6 space-y-4"
                 >
                   <div>
                     <h2 className="font-serif text-lg font-bold text-foreground">
@@ -1258,7 +1245,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
 
                 <section
                   style={themeVars.glassSurfaceStyle}
-                  className="evt-glass rounded-2xl border p-5 sm:p-6 space-y-5 text-xs"
+                  className="relative z-10 evt-glass rounded-2xl border p-5 sm:p-6 space-y-5 text-xs"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
@@ -1640,7 +1627,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
             <aside
               data-lenis-prevent
               aria-label="Pratinjau undangan dan poster"
-              className={`h-full overflow-y-auto px-4 sm:px-6 lg:pr-8 py-6 space-y-5 ${
+              className={`h-full overflow-y-auto scrollbar-none px-4 sm:px-6 lg:pr-8 py-6 space-y-5 ${
                 mobilePane === "preview" ? "block" : "hidden lg:block"
               }`}
               style={{ overscrollBehavior: "contain" }}
@@ -1721,7 +1708,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
                     style={themeVars.badgeStyle}
                     className="rounded-md border px-2.5 py-0.5 font-medium"
                   >
-                    {currentEventType.label}
+                    {currentEventTypeLabel}
                   </span>
                   {categoryTag.trim() && (
                     <span
@@ -1839,6 +1826,13 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
 
         <EventAtmosphereDock value={themeSpec} onChange={setThemeSpec} />
       </div>
+
+      <EventTypePickerModal
+        open={isTypeModalOpen}
+        value={eventType}
+        onSelect={setEventType}
+        onClose={() => setIsTypeModalOpen(false)}
+      />
     </div>
   );
 }
