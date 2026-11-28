@@ -8,7 +8,6 @@ import {
   Flag,
   Loader2,
   MapPin,
-  Navigation,
   RefreshCw,
   RotateCcw,
   Search,
@@ -39,7 +38,6 @@ import {
   SPOT_PRICE_RANGE_OPTIONS,
   SPOT_REPORT_REASON_LABELS,
   SPOT_STATUS_META,
-  buildGoogleMapsDirectionsUrl,
   buildGoogleMapsPlaceUrl,
   formatSpotApiError,
   formatSpotCategory,
@@ -399,7 +397,6 @@ function SpotModerationCard({
 
   const status: SpotStatus = spot.status ?? "pending_review";
   const verifiedLabel = formatVerifiedBadge(spot.verifiedBadge);
-  const directionsUrl = buildGoogleMapsDirectionsUrl(spot);
   const placeUrl = buildGoogleMapsPlaceUrl(spot);
 
   const buildEditPatch = (): Partial<ModerateSpotInput> => {
@@ -508,21 +505,10 @@ function SpotModerationCard({
               size="sm"
               className="min-h-11 text-xs"
             >
-              <a href={directionsUrl} target="_blank" rel="noopener noreferrer">
-                <Navigation className="size-3.5" aria-hidden="true" />
-                <span>Cek Pin Maps</span>
-                <ExternalLink className="size-3" aria-hidden="true" />
-              </a>
-            </Button>
-
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="min-h-11 text-xs"
-            >
               <a href={placeUrl} target="_blank" rel="noopener noreferrer">
+                <MapPin className="size-3.5" aria-hidden="true" />
                 <span>Profil Maps</span>
+                <ExternalLink className="size-3" aria-hidden="true" />
               </a>
             </Button>
 

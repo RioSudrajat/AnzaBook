@@ -106,16 +106,6 @@ export function sanitizeExternalHttpUrl(
   return safeExternalHref(rawUrl);
 }
 
-export function buildGoogleMapsDirectionsUrl(
-  spot: Pick<ReadingSpotSummaryDto, "latitude" | "longitude" | "googlePlaceId">,
-): string {
-  const base = `https://www.google.com/maps/dir/?api=1&destination=${spot.latitude},${spot.longitude}`;
-  if (spot.googlePlaceId && spot.googlePlaceId.trim().length > 0) {
-    return `${base}&destination_place_id=${encodeURIComponent(spot.googlePlaceId.trim())}`;
-  }
-  return base;
-}
-
 export function buildGoogleMapsPlaceUrl(
   spot: Pick<ReadingSpotSummaryDto, "googleMapsUrl" | "name" | "city">,
 ): string {

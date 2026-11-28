@@ -22,8 +22,6 @@ import { isUsableAssetUrl } from "@/lib/media-url";
 import { safeExternalHref, safeSocialHref } from "@/lib/safe-url";
 import { useToggleSpotBookmark } from "../hooks";
 import {
-  SPOT_CATEGORY_STYLES,
-  buildGoogleMapsDirectionsUrl,
   buildGoogleMapsPlaceUrl,
   formatDistanceMeters,
   formatNoiseLevel,
@@ -34,6 +32,7 @@ import {
   getActiveFacilityChips,
 } from "../spots-helpers";
 import type { ReadingSpotDetailDto, ReadingSpotSummaryDto } from "../types";
+import { SpotCategoryIcon } from "./spot-category-icon";
 
 type SpotDetailPanelProps = {
   spot: ReadingSpotDetailDto | ReadingSpotSummaryDto;
@@ -67,7 +66,6 @@ export function SpotDetailPanel({
   const verifiedLabel = formatVerifiedBadge(spot.verifiedBadge);
   const distanceLabel = formatDistanceMeters(spot.distanceMeters);
   const facilityChips = getActiveFacilityChips(spot.facilities);
-  const directionsUrl = buildGoogleMapsDirectionsUrl(spot);
   const placeUrl = buildGoogleMapsPlaceUrl(spot);
   const safeWebsiteUrl = safeExternalHref(spot.websiteUrl);
   const safeInstagramUrl = safeSocialHref(spot.instagramHandle, "instagram");
@@ -138,12 +136,9 @@ export function SpotDetailPanel({
 
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-          <span
-            className="size-2.5 rounded-full shrink-0"
-            style={{
-              backgroundColor: SPOT_CATEGORY_STYLES[spot.category].colorHex,
-            }}
-            aria-hidden="true"
+          <SpotCategoryIcon
+            category={spot.category}
+            className="size-3.5 shrink-0 text-muted-foreground"
           />
           <span className="font-medium text-muted-foreground">
             {formatSpotCategory(spot.category)}
@@ -205,9 +200,9 @@ export function SpotDetailPanel({
           asChild
           className="w-full min-h-11 bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 font-semibold"
         >
-          <a href={directionsUrl} target="_blank" rel="noopener noreferrer">
-            <Navigation className="size-4" aria-hidden="true" />
-            <span>Buka Rute di Google Maps</span>
+          <a href={placeUrl} target="_blank" rel="noopener noreferrer">
+            <MapPin className="size-4" aria-hidden="true" />
+            <span>Profil Maps</span>
             <ExternalLink
               className="size-3.5 ml-auto opacity-80"
               aria-hidden="true"
@@ -215,7 +210,7 @@ export function SpotDetailPanel({
           </a>
         </Button>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <Button
             type="button"
             variant="outline"
@@ -247,13 +242,6 @@ export function SpotDetailPanel({
               <Share2 className="size-4" aria-hidden="true" />
             )}
             <span>{shareCopied ? "Tersalin" : "Bagikan"}</span>
-          </Button>
-
-          <Button asChild variant="outline" className="min-h-11 text-xs">
-            <a href={placeUrl} target="_blank" rel="noopener noreferrer">
-              <MapPin className="size-4" aria-hidden="true" />
-              <span>Profil Maps</span>
-            </a>
           </Button>
         </div>
 

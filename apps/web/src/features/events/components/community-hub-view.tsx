@@ -154,7 +154,10 @@ export function CommunityHubView({
   };
 
   const { data: members = [] } = useCalendarMembers(slug);
-  const { data: wallet } = useCommunityWallet(slug);
+  const canViewWallet = Boolean(
+    calendar && (isOwner || isManager || session?.user?.role === "admin"),
+  );
+  const { data: wallet } = useCommunityWallet(slug, canViewWallet);
 
   const handleCopyAffiliateLink = () => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";

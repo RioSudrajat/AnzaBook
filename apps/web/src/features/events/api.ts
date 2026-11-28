@@ -5,6 +5,7 @@ import type {
   CommunityEventSummaryDto,
   CommunityWalletDto,
   DataResponse,
+  EventCollaboratorSuggestionDto,
   EventRsvpDto,
   LocationSuggestionDto,
   PageMeta,
@@ -268,5 +269,18 @@ export async function getLocationSuggestions(signal?: AbortSignal) {
     "/api/events/locations/suggestions",
     { signal },
   );
+  return data;
+}
+
+export async function searchEventCollaborators(
+  q: string,
+  signal?: AbortSignal,
+) {
+  const { data } = await apiFetch<
+    DataResponse<EventCollaboratorSuggestionDto[]>
+  >("/api/events/collaborators/search", {
+    query: { q },
+    signal,
+  });
   return data;
 }

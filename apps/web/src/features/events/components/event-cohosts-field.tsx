@@ -1,280 +1,354 @@
 import * as React from "react";
-import { ChevronDown, Plus, Users, X } from "lucide-react";
+import { Loader2, Plus, Search, Trash2, Users, X } from "lucide-react";
 import { sanitizeCoHostAvatarUrl } from "@starter/shared/validators/community";
 import type {
-  CommunityCalendarDto,
+  CollaboratorEntityKind,
   EventCoHostDto,
+  EventCollaboratorSuggestionDto,
 } from "@starter/shared/types";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useCalendarMembers } from "../hooks";
-
-const MAX_COHOSTS = 5;
+import { searchEventCollaborators } from "../api";
 
 interface EventCoHostsFieldProps {
   coHosts: EventCoHostDto[];
   onChange: (next: EventCoHostDto[]) => void;
   calendarSlug?: string;
-  calendars?: CommunityCalendarDto[];
-  variant?: "card" | "ruled";
+  variant?: "default" | "ruled";
+  calendars?: unknown[];
 }
+
+const KIND_BADGE_LABELS: Record<CollaboratorEntityKind, string> = {
+  user: "Pengguna",
+  author: "Penulis",
+  community: "Komunitas",
+  publisher: "Penerbit",
+};
 
 export function EventCoHostsField({
   coHosts,
   onChange,
-  calendarSlug,
-  calendars = [],
-  variant = "card",
 }: EventCoHostsFieldProps) {
-  const [isOpen, setIsOpen] = React.useState(coHosts.length > 0);
-  const [isQuickPickOpen, setIsQuickPickOpen] = React.useState(false);
-  const [name, setName] = React.useState("");
-  const [roleLabel, setRoleLabel] = React.useState("Co-Host");
-  const { data: members = [] } = useCalendarMembers(calendarSlug || "");
+  const [isAdding, setIsAdding] = React.useState(false);
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [selectedSuggestion, setSelectedSuggestion] =
+    React.useState<EventCollaboratorSuggestionDto | null>(null);
+  const [roleDraft, setRoleDraft] = React.useState("Co-Host");
+  const [suggestions, setSuggestions] = React.useState<
+    EventCollaboratorSuggestionDto[]
+  >([]);
+  const [isSearching, setIsSearching] = React.useState(false);
 
-  const partnerOptions = React.useMemo(() => {
-    const existingNames = new Set(
-      coHosts.map((item) => item.name.trim().toLowerCase()),
-    );
-    const items: Array<{
-      key: string;
-      label: string;
-      coHost: EventCoHostDto;
-    }> = [];
-
-    for (const member of members) {
-      if (member.role === "member") continue;
-      if (existingNames.has(member.name.trim().toLowerCase())) continue;
-      items.push({
-        key: `member:${member.id}`,
-        label: `${member.name} (${
-          member.role === "owner"
-            ? "Pemilik Komunitas"
-            : member.role === "admin"
-              ? "Host Pengelola"
-              : "Petugas Check-in"
-        })`,
-        coHost: {
-          name: member.name,
-          avatarUrl: sanitizeCoHostAvatarUrl(member.image),
-          roleLabel:
-            member.role === "owner" || member.role === "admin"
-              ? "Co-Host"
-              : "Tim Acara",
-        },
-      });
+  React.useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (
+      !isAdding ||
+      !trimmed ||
+      (selectedSuggestion && selectedSuggestion.name === searchQuery)
+    ) {
+      return;
     }
 
-    for (const cal of calendars) {
-      if (cal.slug === calendarSlug) continue;
-      if (existingNames.has(cal.name.trim().toLowerCase())) continue;
-      items.push({
-        key: `cal:${cal.id}`,
-        label: `${cal.name} (Kolaborasi Komunitas)`,
-        coHost: {
-          name: cal.name,
-          avatarUrl: sanitizeCoHostAvatarUrl(cal.avatarUrl),
-          roleLabel: "Kolaborator Komunitas",
-        },
-      });
-    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setIsSearching(true);
+      void searchEventCollaborators(trimmed, controller.signal)
+        .then((items) => {
+          if (!controller.signal.aborted) {
+            setSuggestions(items);
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setSuggestions([]);
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setIsSearching(false);
+          }
+        });
+    }, 180);
 
-    return items;
-  }, [members, calendars, calendarSlug, coHosts]);
+    return () => {
+      clearTimeout(timer);
+      setIsSearching(false);
+      controller.abort();
+    };
+  }, [isAdding, searchQuery, selectedSuggestion]);
 
   const addCoHostEntry = (entry: EventCoHostDto) => {
-    if (coHosts.length >= MAX_COHOSTS) return;
-    const cleanName = entry.name.trim();
-    if (!cleanName) return;
-    const exists = coHosts.some(
-      (item) => item.name.trim().toLowerCase() === cleanName.toLowerCase(),
+    if (coHosts.length >= 5) return;
+    const trimmedName = entry.name.trim();
+    if (!trimmedName) return;
+    const duplicate = coHosts.some(
+      (item) =>
+        item.name.toLowerCase() === trimmedName.toLowerCase() ||
+        (entry.userId && item.userId === entry.userId),
     );
-    if (exists) return;
+    if (duplicate) return;
 
-    const cleanRole = entry.roleLabel?.trim();
     const cleanAvatarUrl = sanitizeCoHostAvatarUrl(entry.avatarUrl);
     onChange([
       ...coHosts,
       {
-        name: cleanName,
+        ...(entry.userId ? { userId: entry.userId } : {}),
+        name: trimmedName.slice(0, 100),
         ...(cleanAvatarUrl ? { avatarUrl: cleanAvatarUrl } : {}),
-        ...(cleanRole ? { roleLabel: cleanRole } : {}),
+        ...(entry.roleLabel?.trim()
+          ? { roleLabel: entry.roleLabel.trim().slice(0, 60) }
+          : {}),
       },
     ]);
   };
 
-  const handleManualAdd = () => {
-    if (!name.trim() || coHosts.length >= MAX_COHOSTS) return;
-    addCoHostEntry({ name, roleLabel });
-    setName("");
+  const handleSelectSuggestion = (item: EventCollaboratorSuggestionDto) => {
+    setSelectedSuggestion(item);
+    setSearchQuery(item.name);
+    setSuggestions([]);
+  };
+
+  const handleAdd = () => {
+    const name = (selectedSuggestion?.name ?? searchQuery).trim();
+    if (!name) return;
+
+    const roleLabel = roleDraft.trim() || "Co-Host";
+    addCoHostEntry({
+      ...(selectedSuggestion?.userId
+        ? { userId: selectedSuggestion.userId }
+        : {}),
+      name,
+      ...(selectedSuggestion?.avatarUrl
+        ? { avatarUrl: selectedSuggestion.avatarUrl }
+        : {}),
+      roleLabel,
+    });
+
+    setSearchQuery("");
+    setSelectedSuggestion(null);
+    setSuggestions([]);
+    setRoleDraft("Co-Host");
+    setIsAdding(false);
   };
 
   const handleRemove = (index: number) => {
     onChange(coHosts.filter((_, idx) => idx !== index));
   };
 
+  const showDropdown =
+    isAdding &&
+    searchQuery.trim().length > 0 &&
+    !selectedSuggestion &&
+    (isSearching || suggestions.length > 0);
+
   return (
-    <div
-      className={
-        variant === "ruled"
-          ? "text-xs"
-          : "rounded-xl border border-border bg-[var(--color-paper-2)] p-3.5 text-xs"
-      }
-    >
+    <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Users
             className="size-4 text-[var(--color-accent)] shrink-0"
             aria-hidden="true"
           />
-          <span className="font-medium text-foreground">
+          <span className="text-xs font-semibold text-foreground">
             Co-Host &amp; Kolaborator
           </span>
-          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-            ({coHosts.length}/{MAX_COHOSTS})
+          <span className="text-[11px] font-mono text-muted-foreground">
+            ({coHosts.length}/5)
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => setIsOpen(!isOpen)}
-          aria-expanded={isOpen}
-          className="min-h-11 px-2 text-xs text-[var(--color-accent)] hover:underline font-semibold cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          {isOpen ? "Tutup" : "+ Tambah"}
-        </button>
+
+        {coHosts.length < 5 && !isAdding && (
+          <button
+            type="button"
+            onClick={() => setIsAdding(true)}
+            className="min-h-11 px-2 text-xs font-medium text-[var(--color-accent-text)] hover:underline cursor-pointer"
+          >
+            + Tambah
+          </button>
+        )}
       </div>
 
       {coHosts.length > 0 && (
-        <ul className="mt-2.5 flex flex-wrap gap-2">
-          {coHosts.map((ch, idx) => (
+        <ul className="space-y-1.5">
+          {coHosts.map((host, idx) => (
             <li
-              key={`${ch.name}-${idx}`}
-              className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-foreground"
+              key={`${host.userId || host.name}-${idx}`}
+              className="flex items-center justify-between gap-2 rounded-lg border border-border bg-[var(--color-paper-2)] px-3 py-2 text-xs"
             >
-              {ch.avatarUrl ? (
-                <img
-                  src={ch.avatarUrl}
-                  alt={ch.name}
-                  className="size-5 rounded-full object-cover border border-border shrink-0"
-                />
-              ) : (
-                <span className="flex size-5 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-[10px] font-bold text-foreground shrink-0">
-                  {ch.name.slice(0, 1).toUpperCase()}
+              <div className="flex items-center gap-2 min-w-0">
+                {host.avatarUrl ? (
+                  <img
+                    src={host.avatarUrl}
+                    alt={host.name}
+                    className="size-6 rounded-full object-cover border border-border shrink-0"
+                  />
+                ) : (
+                  <div className="size-6 rounded-full bg-[var(--color-accent-soft)] flex items-center justify-center font-bold text-[10px] text-[var(--color-accent-text)] shrink-0">
+                    {host.name.slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+                <span className="font-medium text-foreground truncate">
+                  {host.name}
                 </span>
-              )}
-              <span className="font-medium max-w-[140px] truncate">
-                {ch.name}
-              </span>
-              {ch.roleLabel && (
-                <span className="text-[11px] text-muted-foreground">
-                  ({ch.roleLabel})
-                </span>
-              )}
+                {host.roleLabel && (
+                  <span className="rounded bg-card px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground border border-border shrink-0">
+                    {host.roleLabel}
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => handleRemove(idx)}
-                aria-label={`Hapus kolaborator ${ch.name}`}
-                className="ml-0.5 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                aria-label={`Hapus ${host.name}`}
+                className="size-9 flex items-center justify-center text-muted-foreground hover:text-[var(--color-error)] cursor-pointer shrink-0"
               >
-                <X className="size-3" aria-hidden="true" />
+                <Trash2 className="size-3.5" aria-hidden="true" />
               </button>
             </li>
           ))}
         </ul>
       )}
 
-      {isOpen && (
-        <div className="mt-3 space-y-2.5 border-t border-border pt-3">
-          {partnerOptions.length > 0 && coHosts.length < MAX_COHOSTS && (
-            <div className="relative space-y-1">
-              <button
-                type="button"
-                aria-expanded={isQuickPickOpen}
-                onClick={() => setIsQuickPickOpen((prev) => !prev)}
-                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 text-left text-xs text-foreground hover:border-foreground/30 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <span>
-                  Pilih cepat dari pengurus atau komunitas (
-                  {partnerOptions.length})
-                </span>
-                <ChevronDown
-                  className={`size-3.5 text-muted-foreground transition-transform ${
-                    isQuickPickOpen ? "rotate-180" : ""
-                  }`}
-                  aria-hidden="true"
-                />
-              </button>
-
-              {isQuickPickOpen && (
-                <div className="max-h-52 overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-lg space-y-0.5">
-                  {partnerOptions.map((opt) => (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => {
-                        addCoHostEntry(opt.coHost);
-                        if (coHosts.length + 1 >= MAX_COHOSTS) {
-                          setIsQuickPickOpen(false);
-                        }
-                      }}
-                      className="flex w-full min-h-11 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-foreground hover:bg-muted transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      <span className="truncate">{opt.label}</span>
-                      <Plus
-                        className="size-3.5 shrink-0 text-[var(--color-accent)]"
-                        aria-hidden="true"
-                      />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_10rem_auto] gap-2 items-center">
+      {isAdding && (
+        <div className="rounded-xl border border-border bg-card p-3 space-y-2.5">
+          <div className="relative">
+            <Search
+              className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
             <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSearchQuery(next);
+                if (!next.trim()) {
+                  setSuggestions([]);
+                  setIsSearching(false);
+                }
+                if (selectedSuggestion) setSelectedSuggestion(null);
+              }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  handleManualAdd();
+                  if (suggestions.length > 0 && !selectedSuggestion) {
+                    handleSelectSuggestion(suggestions[0]);
+                  } else {
+                    handleAdd();
+                  }
                 }
               }}
-              disabled={coHosts.length >= MAX_COHOSTS}
-              placeholder="Nama co-host / pembicara / mitra"
+              placeholder="Cari @username atau nama (pengguna, penulis, komunitas, penerbit)..."
               aria-label="Nama kolaborator acara"
-              className="bg-background border-border text-xs h-11"
+              className="h-11 bg-[var(--color-paper-2)] border-border text-xs pl-9 pr-9"
+              autoFocus
             />
+            {isSearching && (
+              <Loader2
+                className="size-3.5 animate-spin text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              />
+            )}
+
+            {showDropdown && (
+              <ul
+                role="listbox"
+                aria-label="Hasil pencarian kolaborator"
+                className="absolute top-full left-0 right-0 z-50 mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1"
+              >
+                {isSearching && suggestions.length === 0 ? (
+                  <li className="px-3 py-2 text-xs text-muted-foreground">
+                    Mencari profil...
+                  </li>
+                ) : (
+                  suggestions.map((item) => {
+                    const safeAvatar = sanitizeCoHostAvatarUrl(item.avatarUrl);
+                    return (
+                      <li key={item.key}>
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={false}
+                          onClick={() => handleSelectSuggestion(item)}
+                          className="w-full min-h-11 flex items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[var(--color-paper-2)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {safeAvatar ? (
+                              <img
+                                src={safeAvatar}
+                                alt={item.name}
+                                className="size-7 rounded-full object-cover border border-border shrink-0"
+                              />
+                            ) : (
+                              <div className="size-7 rounded-full bg-[var(--color-accent-soft)] flex items-center justify-center font-bold text-[10px] text-[var(--color-accent-text)] shrink-0">
+                                {item.name.slice(0, 1).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-medium text-foreground truncate">
+                                {item.name}
+                              </p>
+                              <p className="text-[11px] font-mono text-muted-foreground truncate">
+                                {item.handle ? `@${item.handle}` : ""}
+                                {item.handle && item.subtitle ? " · " : ""}
+                                {item.subtitle || ""}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="rounded bg-[var(--color-paper-2)] border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground shrink-0">
+                            {KIND_BADGE_LABELS[item.kind]}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })
+                )}
+              </ul>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2">
             <Input
-              value={roleLabel}
-              onChange={(e) => setRoleLabel(e.target.value)}
+              type="text"
+              value={roleDraft}
+              onChange={(e) => setRoleDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  handleManualAdd();
+                  handleAdd();
                 }
               }}
-              disabled={coHosts.length >= MAX_COHOSTS}
-              placeholder="Peran (mis. Moderator)"
+              placeholder="Peran (mis. Co-Host, Moderator, Pembicara)"
               aria-label="Peran kolaborator acara"
-              className="bg-background border-border text-xs h-11"
+              maxLength={60}
+              className="h-11 flex-1 bg-[var(--color-paper-2)] border-border text-xs"
             />
-            <button
-              type="button"
-              onClick={handleManualAdd}
-              disabled={!name.trim() || coHosts.length >= MAX_COHOSTS}
-              className="inline-flex h-11 min-h-11 items-center justify-center gap-1 rounded-lg border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] px-3.5 text-xs font-semibold text-foreground hover:opacity-90 disabled:opacity-40 transition-opacity cursor-pointer"
-            >
-              <Plus className="size-3.5" aria-hidden="true" />
-              <span>Tambah</span>
-            </button>
+            <div className="flex gap-2 shrink-0">
+              <Button
+                type="button"
+                onClick={handleAdd}
+                disabled={!searchQuery.trim()}
+                className="min-h-11 bg-[var(--color-accent)] text-[var(--color-accent-ink)] text-xs font-semibold cursor-pointer"
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>Tambah</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setIsAdding(false);
+                  setSearchQuery("");
+                  setSelectedSuggestion(null);
+                  setSuggestions([]);
+                }}
+                aria-label="Batal tambah kolaborator"
+                className="min-h-11 px-3 text-xs cursor-pointer"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            Kolaborator tampil di kartu dan halaman acara. Untuk memberi akses
-            kelola/edit/check-in, tambahkan mereka di tab{" "}
-            <strong className="text-foreground">Pengurus &amp; Anggota</strong>{" "}
-            komunitas.
-          </p>
         </div>
       )}
     </div>

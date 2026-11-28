@@ -99,9 +99,23 @@ test.describe("Issue #6 Payments Alignment & Event Host / Co-Host Flows", () => 
     await popover.getByRole("button", { name: "Mengerti" }).click();
     await expect(popover).toHaveCount(0);
 
-    // Fill title, virtual location, description, and add Co-Host
+    // Fill title, custom event type, virtual location, description, and add Co-Host
     const eventTitle = `Diskusi Sastra Kolaboratif ${suffix}`;
     await partnerPage.getByPlaceholder("Nama Acara").fill(eventTitle);
+
+    await partnerPage
+      .getByRole("button", { name: /Add \/ Pilih Jenis/i })
+      .click();
+    const typeModal = partnerPage.locator("dialog[open]");
+    await expect(typeModal).toBeVisible();
+    await typeModal
+      .getByPlaceholder(/Lokakarya Zine, Bedah Puisi/i)
+      .fill("Bincang Penerjemah");
+    await typeModal.getByRole("button", { name: /Gunakan Jenis/i }).click();
+    await expect(typeModal).toHaveCount(0);
+    await expect(
+      partnerPage.getByText("Bincang Penerjemah").first(),
+    ).toBeVisible();
 
     await partnerPage.getByText("Tambahkan Lokasi Acara").click();
     await partnerPage.getByRole("button", { name: "Buat Google Meet" }).click();
@@ -269,5 +283,70 @@ test.describe("Issue #6 Payments Alignment & Event Host / Co-Host Flows", () => 
     await expect(
       page.getByRole("link", { name: "Mulai Membaca Buku" }),
     ).toHaveAttribute("href", `/read/${bookSlug}`);
+  });
+
+  test("falls back to sandbox simulation dialog for single_purchase when Midtrans key is unset and shows Mulai Membaca CTA", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signUp(page.request, "Pembeli Sandbox Uji");
+
+    const suffix = randomUUID().slice(0, 8);
+    const bookSlug = `buku-sandbox-e2e-${suffix}`;
+    const bookTitle = `Buku Uji Sandbox ${suffix}`;
+    const pool = new Pool({
+      connectionString: process.env.STARTER_TEST_DATABASE_URL,
+      max: 1,
+    });
+    try {
+      const inserted = await pool.query<{ id: string }>(
+        `INSERT INTO books (slug, title, author, cover_url, synopsis, page_count, total_chapters, digital_policy, digital_price_idr, access_tier)
+         VALUES ($1, $2, $3, $4, $5, 100, 2, 'single_purchase', 79000, 'premium')
+         RETURNING id`,
+        [
+          bookSlug,
+          bookTitle,
+          "Penulis Uji",
+          "/covers/default-book.jpg",
+          "Sinopsis buku uji fallback simulasi sandbox tanpa Midtrans key.",
+        ],
+      );
+      const bookId = inserted.rows[0].id;
+      await pool.query(
+        `INSERT INTO book_chapters (book_id, chapter_number, title_id, content_id)
+         VALUES ($1, 1, 'Bab 1', 'Paragraf pembuka.\n\nParagraf kedua.'),
+                ($1, 2, 'Bab 2', 'Paragraf bab dua.\n\nParagraf penutup.')`,
+        [bookId],
+      );
+    } finally {
+      await pool.end();
+    }
+
+    await page.goto(`/books/${bookSlug}`);
+    await page.waitForLoadState("networkidle");
+
+    // Secondary CTA says Mulai Membaca (never Baca Cuplikan Chapter 1)
+    await expect(
+      page.getByRole("button", { name: /Baca Cuplikan Chapter 1/i }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Mulai Membaca", exact: true }).first(),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: /Beli Buku Digital — Rp79\.000/i })
+      .first()
+      .click();
+
+    const dialog = page.getByRole("dialog", {
+      name: "Simulasi Pembelian Buku Digital",
+    });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Konfirmasi Simulasi" }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      page.getByText(/Simulasi Pembelian Berhasil/i).first(),
+    ).toBeVisible();
   });
 });

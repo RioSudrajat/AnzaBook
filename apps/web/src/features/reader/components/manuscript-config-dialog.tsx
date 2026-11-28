@@ -1,15 +1,24 @@
-import { useDeferredValue, useMemo, useState, type FormEvent } from "react";
+import {
+  useDeferredValue,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   AlertCircle,
   Check,
+  CheckCircle2,
   Globe,
   Layers,
   LoaderCircle,
   MapPin,
   PenTool,
+  Save,
   Search,
   Send,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import { StudioDrawer } from "@/components/profile/studio-drawer";
 import type {
@@ -53,7 +62,9 @@ interface ManuscriptConfigDialogProps {
   isOpen: boolean;
   onClose: () => void;
   initialData?: Partial<ManuscriptConfigData>;
+  onSaveConfig?: (config: ManuscriptConfigData) => Promise<void>;
   onSubmit: (config: ManuscriptConfigData) => Promise<void>;
+  isSavingConfig?: boolean;
   isSubmitting?: boolean;
 }
 
@@ -88,7 +99,9 @@ const DISTRIBUTION_MODELS: ReadonlyArray<{
 function ManuscriptConfigFormContent({
   onClose,
   initialData,
+  onSaveConfig,
   onSubmit,
+  isSavingConfig = false,
   isSubmitting = false,
 }: Omit<ManuscriptConfigDialogProps, "isOpen">) {
   const title = initialData?.title || "";
@@ -131,33 +144,100 @@ function ManuscriptConfigFormContent({
     initialData?.authorNotes || "",
   );
   const [searchQuery, setSearchQuery] = useState("");
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [useTopicRanking, setUseTopicRanking] = useState(true);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(
+    null,
+  );
+  const [savedSnapshot, setSavedSnapshot] = useState(() => ({
+    category: initialData?.category || "Fiksi Sastra",
+    sourceLanguage: initialData?.sourceLanguage || "id",
+    digitalPolicy: initialData?.digitalPolicy || "nakama_subscription",
+    publisherId: initialData?.publisherId || "",
+    authorNotes: initialData?.authorNotes || "",
+    isbn: initialData?.isbn || "",
+    targetAudience: initialData?.targetAudience || "general",
+    estimatedPages: initialData?.estimatedPages || 180,
+    proposedDigitalPriceIdr:
+      initialData?.proposedDigitalPriceIdr != null
+        ? String(initialData.proposedDigitalPriceIdr)
+        : String(DEFAULT_DIGITAL_BOOK_PRICE_IDR),
+  }));
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const deferredSearch = useDeferredValue(searchQuery.trim());
+  const normalizedQuery = searchQuery.trim().replace(/^@+/, "");
+  const deferredSearch = useDeferredValue(normalizedQuery);
+
   const {
-    data: submissionTargets = [],
+    data: allSubmissionTargets = [],
     isLoading: isTargetsLoading,
     isError: isTargetsError,
   } = useSubmissionTargets(
+    {
+      topic: useTopicRanking ? category : undefined,
+      limit: 100,
+    },
+    true,
+  );
+
+  const { data: remoteSearchTargets = [] } = useSubmissionTargets(
     {
       q: deferredSearch || undefined,
       topic: useTopicRanking ? category : undefined,
       limit: 50,
     },
-    true,
+    Boolean(deferredSearch),
   );
 
-  const selectedPublisherId = useMemo(() => {
-    if (
-      publisherId &&
-      submissionTargets.some((target) => target.id === publisherId)
-    ) {
-      return publisherId;
+  const mergedTargets = useMemo(() => {
+    const map = new Map<string, (typeof allSubmissionTargets)[number]>();
+    for (const item of allSubmissionTargets) map.set(item.id, item);
+    for (const item of remoteSearchTargets) map.set(item.id, item);
+    return Array.from(map.values());
+  }, [allSubmissionTargets, remoteSearchTargets]);
+
+  const displayedTargets = useMemo(() => {
+    const qLower = normalizedQuery.toLowerCase();
+    if (!qLower) {
+      // Show top 3 curated recommendations when search input is focused cleanly.
+      return allSubmissionTargets.slice(0, 3);
     }
-    if (publisherId && isTargetsLoading) return publisherId;
-    return submissionTargets[0]?.id || publisherId || "";
-  }, [publisherId, submissionTargets, isTargetsLoading]);
+
+    const filtered = mergedTargets.filter((pub) => {
+      const haystack = [
+        pub.name,
+        pub.slug,
+        `@${pub.slug}`,
+        pub.city ?? "",
+        pub.description ?? "",
+        ...(pub.topics ?? []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(qLower);
+    });
+
+    filtered.sort((a, b) => {
+      const aPrefix =
+        a.name.toLowerCase().startsWith(qLower) ||
+        a.slug.toLowerCase().startsWith(qLower)
+          ? 1
+          : 0;
+      const bPrefix =
+        b.name.toLowerCase().startsWith(qLower) ||
+        b.slug.toLowerCase().startsWith(qLower)
+          ? 1
+          : 0;
+      if (aPrefix !== bPrefix) return bPrefix - aPrefix;
+      return a.name.localeCompare(b.name, "id");
+    });
+
+    return filtered.slice(0, 10);
+  }, [allSubmissionTargets, mergedTargets, normalizedQuery]);
+
+  // Never auto-select any publisher (including AnzaBook) unless explicitly chosen or saved.
+  const selectedPublisherId = publisherId;
 
   const readinessItems = [
     {
@@ -175,23 +255,7 @@ function ManuscriptConfigFormContent({
   ];
   const isManuscriptReady = readinessItems.every((item) => item.ready);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setValidationError(null);
-
-    if (!isManuscriptReady) {
-      setValidationError(
-        "Lengkapi judul, sinopsis, dan isi chapter di Editor sebelum mengajukan naskah.",
-      );
-      return;
-    }
-    if (!selectedPublisherId) {
-      setValidationError(
-        "Pilih mitra penerbit tujuan yang terverifikasi terlebih dahulu.",
-      );
-      return;
-    }
-
+  const buildConfigPayload = (): ManuscriptConfigData | null => {
     const availableLanguages =
       sourceLanguage === "en"
         ? ["en", "id"]
@@ -213,32 +277,88 @@ function ManuscriptConfigFormContent({
       setValidationError(
         "Usulan harga beli satuan harus antara Rp1 hingga Rp10.000.000.",
       );
-      return;
+      return null;
     }
 
-    const selectedModel =
+    const activeModel =
       DISTRIBUTION_MODELS.find((m) => m.policy === digitalPolicy) ??
       DISTRIBUTION_MODELS[0];
 
+    return {
+      title: title.trim(),
+      synopsis: synopsis.trim(),
+      category,
+      sourceLanguage,
+      availableLanguages,
+      accessTier: activeModel.accessTier,
+      digitalPolicy,
+      proposedDigitalPriceIdr: parsedPrice,
+      targetAudience,
+      estimatedPages: Math.min(
+        3000,
+        Math.max(1, Number(estimatedPages) || 180),
+      ),
+      isbn: isbn.trim() || undefined,
+      publisherId: selectedPublisherId,
+      authorNotes: authorNotes.trim() || undefined,
+    };
+  };
+
+  const handleSaveOnly = async () => {
+    if (!onSaveConfig) return;
+    setValidationError(null);
+    setSaveSuccessMessage(null);
+    const payload = buildConfigPayload();
+    if (!payload) return;
+
     try {
-      await onSubmit({
-        title: title.trim(),
-        synopsis: synopsis.trim(),
+      await onSaveConfig(payload);
+      setSavedSnapshot({
         category,
         sourceLanguage,
-        availableLanguages,
-        accessTier: selectedModel.accessTier,
         digitalPolicy,
-        proposedDigitalPriceIdr: parsedPrice,
-        targetAudience,
-        estimatedPages: Math.min(
-          3000,
-          Math.max(1, Number(estimatedPages) || 180),
-        ),
-        isbn: isbn.trim() || undefined,
         publisherId: selectedPublisherId,
-        authorNotes: authorNotes.trim() || undefined,
+        authorNotes,
+        isbn,
+        targetAudience,
+        estimatedPages,
+        proposedDigitalPriceIdr,
       });
+      setSaveSuccessMessage("Konfigurasi naskah berhasil disimpan ke draf.");
+    } catch (error) {
+      setValidationError(
+        error instanceof Error
+          ? error.message
+          : "Gagal menyimpan konfigurasi naskah.",
+      );
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+    setSaveSuccessMessage(null);
+
+    if (!isManuscriptReady) {
+      setValidationError(
+        "Lengkapi judul, sinopsis, dan isi chapter di Editor sebelum mengajukan naskah.",
+      );
+      return;
+    }
+    if (!selectedPublisherId) {
+      setValidationError(
+        "Cari dan pilih mitra penerbit tujuan yang terverifikasi terlebih dahulu.",
+      );
+      setIsSearchOpen(true);
+      searchInputRef.current?.focus();
+      return;
+    }
+
+    const payload = buildConfigPayload();
+    if (!payload) return;
+
+    try {
+      await onSubmit(payload);
     } catch (error) {
       setValidationError(
         error instanceof Error
@@ -250,9 +370,8 @@ function ManuscriptConfigFormContent({
 
   const selectedTarget = useMemo(
     () =>
-      submissionTargets.find((target) => target.id === selectedPublisherId) ??
-      null,
-    [submissionTargets, selectedPublisherId],
+      mergedTargets.find((target) => target.id === selectedPublisherId) ?? null,
+    [mergedTargets, selectedPublisherId],
   );
 
   const selectedModel =
@@ -261,11 +380,17 @@ function ManuscriptConfigFormContent({
 
   const hasCover = isUsableAssetUrl(coverUrl) || coverUrl === "template";
   const isDirty =
-    category !== (initialData?.category || "Fiksi Sastra") ||
-    sourceLanguage !== (initialData?.sourceLanguage || "id") ||
-    digitalPolicy !== (initialData?.digitalPolicy || "nakama_subscription") ||
-    authorNotes !== (initialData?.authorNotes || "") ||
-    isbn !== (initialData?.isbn || "");
+    category !== savedSnapshot.category ||
+    sourceLanguage !== savedSnapshot.sourceLanguage ||
+    digitalPolicy !== savedSnapshot.digitalPolicy ||
+    selectedPublisherId !== savedSnapshot.publisherId ||
+    authorNotes !== savedSnapshot.authorNotes ||
+    isbn !== savedSnapshot.isbn ||
+    targetAudience !== savedSnapshot.targetAudience ||
+    estimatedPages !== savedSnapshot.estimatedPages ||
+    proposedDigitalPriceIdr !== savedSnapshot.proposedDigitalPriceIdr;
+
+  const showSuggestions = isSearchOpen || normalizedQuery.length > 0;
 
   return (
     <StudioDrawer
@@ -394,6 +519,19 @@ function ManuscriptConfigFormContent({
           </div>
         )}
 
+        {saveSuccessMessage && (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-xl border border-[var(--color-green)]/40 bg-[var(--color-green-soft)] p-3.5 text-xs text-[var(--color-ink)]"
+          >
+            <CheckCircle2
+              className="size-4 shrink-0 text-[var(--color-green)]"
+              aria-hidden="true"
+            />
+            <span>{saveSuccessMessage}</span>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-5 text-xs" noValidate>
           {/* 1. Kategori */}
           <div className="space-y-1.5">
@@ -422,7 +560,7 @@ function ManuscriptConfigFormContent({
             </select>
           </div>
 
-          {/* 2. Searchable Topic-Ranked Publisher Picker */}
+          {/* 2. Searchable Publisher Picker (Top 3 recommendations on focus + live search by name/@username) */}
           <fieldset className="space-y-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-4">
             <legend className="px-1 text-xs font-semibold text-[var(--color-ink)]">
               Mitra Penerbit Tujuan (Terverifikasi IKAPI)
@@ -431,18 +569,23 @@ function ManuscriptConfigFormContent({
             <search className="flex flex-col sm:flex-row sm:items-center gap-2">
               <div className="relative flex-1">
                 <Label htmlFor="publisher-target-search" className="sr-only">
-                  Cari nama penerbit, kota, atau topik kurasi
+                  Cari nama penerbit, username @slug, kota, atau topik kurasi
                 </Label>
                 <Search
                   className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-[var(--color-muted)]"
                   aria-hidden="true"
                 />
                 <Input
+                  ref={searchInputRef}
                   id="publisher-target-search"
                   type="search"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari penerbit atau topik (misal: sastra, sejarah, jogja)..."
+                  onFocus={() => setIsSearchOpen(true)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setIsSearchOpen(true);
+                  }}
+                  placeholder="Klik untuk 3 rekomendasi atau ketik nama / @username penerbit..."
                   autoCorrect="off"
                   autoCapitalize="none"
                   spellCheck={false}
@@ -464,139 +607,232 @@ function ManuscriptConfigFormContent({
               </button>
             </search>
 
-            {isTargetsLoading ? (
-              <div className="flex min-h-28 items-center justify-center">
-                <LoaderCircle
-                  className="size-5 animate-spin text-[var(--color-muted)]"
-                  aria-hidden="true"
-                />
-              </div>
-            ) : isTargetsError ? (
-              <p
-                role="alert"
-                className="rounded-lg border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3 text-xs"
-              >
-                Gagal memuat daftar mitra penerbit. Coba muat ulang dialog ini.
-              </p>
-            ) : submissionTargets.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-[var(--color-rule)] p-5 text-center space-y-2 text-[var(--color-muted)]">
-                <p>Tidak ada penerbit aktif yang cocok dengan pencarian ini.</p>
-                {searchQuery && (
+            {selectedTarget && !showSuggestions && (
+              <div className="rounded-xl border border-[var(--color-accent)] bg-[var(--color-accent-soft)]/70 p-3.5 flex items-start justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-serif text-sm font-bold text-[var(--color-ink)]">
+                      {selectedTarget.name}
+                    </span>
+                    <span className="font-mono text-[11px] text-[var(--color-muted)]">
+                      @{selectedTarget.slug}
+                    </span>
+                    {isOfficialAnzaBookPublisher(selectedTarget) && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-ink)]">
+                        <ShieldCheck className="size-3" aria-hidden="true" />
+                        Penerbit Resmi AnzaBook
+                      </span>
+                    )}
+                  </div>
+                  {selectedTarget.city && (
+                    <p className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--color-muted)]">
+                      <MapPin className="size-3" aria-hidden="true" />
+                      {selectedTarget.city}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setSearchQuery("")}
-                    className="min-h-9 px-3 rounded-lg border border-[var(--color-rule)] text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] cursor-pointer"
+                    onClick={() => {
+                      setIsSearchOpen(true);
+                      searchInputRef.current?.focus();
+                    }}
+                    className="min-h-9 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 text-[11px] font-medium hover:bg-[var(--color-paper-3)] cursor-pointer"
                   >
-                    Reset Pencarian
+                    Ganti
                   </button>
-                )}
-              </div>
-            ) : (
-              <div
-                role="radiogroup"
-                aria-label="Daftar pilihan mitra penerbit"
-                className="max-h-60 overflow-y-auto space-y-2 pr-1"
-              >
-                {submissionTargets.map((pub) => {
-                  const isSelected = pub.id === selectedPublisherId;
-                  const isOfficial = isOfficialAnzaBookPublisher(pub);
-                  const matchedSet = new Set(
-                    (pub.matchedTopics ?? []).map((t) => t.toLowerCase()),
-                  );
-                  const allTopics = pub.topics ?? [];
-                  const visibleTopics = allTopics.slice(0, 3);
-                  const remainingTopicsCount = Math.max(
-                    0,
-                    allTopics.length - 3,
-                  );
-
-                  return (
-                    <button
-                      key={pub.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      onClick={() => {
-                        setPublisherId(pub.id);
-                        if (validationError) setValidationError(null);
-                      }}
-                      className={`w-full min-h-11 text-left rounded-xl border p-3.5 transition-colors cursor-pointer flex items-start justify-between gap-3 ${
-                        isSelected
-                          ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/70"
-                          : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)]"
-                      }`}
-                    >
-                      <div className="space-y-1.5 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-serif text-sm font-bold text-[var(--color-ink)]">
-                            {pub.name}
-                          </span>
-                          {isOfficial && (
-                            <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-ink)]">
-                              <ShieldCheck
-                                className="size-3"
-                                aria-hidden="true"
-                              />
-                              Penerbit Resmi AnzaBook
-                            </span>
-                          )}
-                          {pub.city && (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--color-muted)]">
-                              <MapPin className="size-3" aria-hidden="true" />
-                              {pub.city}
-                            </span>
-                          )}
-                        </div>
-
-                        {visibleTopics.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {visibleTopics.map((topic) => {
-                              const isMatched = matchedSet.has(
-                                topic.toLowerCase(),
-                              );
-                              return (
-                                <span
-                                  key={topic}
-                                  className={`rounded px-2 py-0.5 text-[10px] font-medium border ${
-                                    isMatched
-                                      ? "border-[var(--color-accent)] bg-[var(--color-paper-2)] font-semibold text-[var(--color-ink)]"
-                                      : "border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-muted)]"
-                                  }`}
-                                >
-                                  {topic}
-                                </span>
-                              );
-                            })}
-                            {remainingTopicsCount > 0 && (
-                              <span className="rounded px-2 py-0.5 text-[10px] font-mono border border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-muted)]">
-                                +{remainingTopicsCount}
-                              </span>
-                            )}
-                          </div>
-                        )}
-
-                        {pub.submissionGuidelines && (
-                          <p className="text-[11px] text-[var(--color-muted)] line-clamp-1">
-                            {pub.submissionGuidelines}
-                          </p>
-                        )}
-                      </div>
-
-                      <span
-                        aria-hidden="true"
-                        className={`mt-1 flex size-5 shrink-0 items-center justify-center rounded-full border ${
-                          isSelected
-                            ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-accent-ink)]"
-                            : "border-[var(--color-rule)] bg-[var(--color-paper)]"
-                        }`}
-                      >
-                        {isSelected && <Check className="size-3" />}
-                      </span>
-                    </button>
-                  );
-                })}
+                  <button
+                    type="button"
+                    aria-label="Hapus pilihan penerbit"
+                    onClick={() => {
+                      setPublisherId("");
+                      setIsSearchOpen(true);
+                      searchInputRef.current?.focus();
+                    }}
+                    className="size-9 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] inline-flex items-center justify-center text-[var(--color-muted)] hover:text-[var(--color-ink)] cursor-pointer"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             )}
+
+            {!selectedTarget && !showSuggestions && (
+              <p className="text-[11px] text-[var(--color-muted)] leading-relaxed">
+                Belum ada penerbit dipilih. Klik kolom pencarian di atas untuk
+                melihat <strong>3 rekomendasi penerbit</strong> atau ketik nama
+                / <span className="font-mono">@username</span> penerbit.
+              </p>
+            )}
+
+            {showSuggestions &&
+              (isTargetsLoading ? (
+                <div className="flex min-h-24 items-center justify-center">
+                  <LoaderCircle
+                    className="size-5 animate-spin text-[var(--color-muted)]"
+                    aria-hidden="true"
+                  />
+                </div>
+              ) : isTargetsError ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3 text-xs"
+                >
+                  Gagal memuat daftar mitra penerbit. Coba muat ulang dialog
+                  ini.
+                </p>
+              ) : displayedTargets.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[var(--color-rule)] p-5 text-center space-y-2 text-[var(--color-muted)]">
+                  <p>
+                    Tidak ada penerbit aktif yang cocok dengan pencarian ini.
+                  </p>
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery("");
+                        searchInputRef.current?.focus();
+                      }}
+                      className="min-h-9 px-3 rounded-lg border border-[var(--color-rule)] text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] cursor-pointer"
+                    >
+                      Reset Pencarian
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-mono text-[var(--color-muted)]">
+                    <span>
+                      {normalizedQuery
+                        ? `Hasil pencarian (${displayedTargets.length})`
+                        : `3 Rekomendasi Penerbit`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsSearchOpen(false)}
+                      className="hover:text-[var(--color-ink)] underline cursor-pointer"
+                    >
+                      Tutup daftar
+                    </button>
+                  </div>
+
+                  <div
+                    role="radiogroup"
+                    aria-label="Daftar pilihan mitra penerbit"
+                    className="max-h-60 overflow-y-auto space-y-2 pr-1"
+                  >
+                    {displayedTargets.map((pub) => {
+                      const isSelected = pub.id === selectedPublisherId;
+                      const isOfficial = isOfficialAnzaBookPublisher(pub);
+                      const matchedSet = new Set(
+                        (pub.matchedTopics ?? []).map((t) => t.toLowerCase()),
+                      );
+                      const allTopics = pub.topics ?? [];
+                      const visibleTopics = allTopics.slice(0, 3);
+                      const remainingTopicsCount = Math.max(
+                        0,
+                        allTopics.length - 3,
+                      );
+
+                      return (
+                        <button
+                          key={pub.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          onClick={() => {
+                            setPublisherId(pub.id);
+                            setSearchQuery("");
+                            setIsSearchOpen(false);
+                            if (validationError) setValidationError(null);
+                            if (saveSuccessMessage) setSaveSuccessMessage(null);
+                          }}
+                          className={`w-full min-h-11 text-left rounded-xl border p-3.5 transition-colors cursor-pointer flex items-start justify-between gap-3 ${
+                            isSelected
+                              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/70"
+                              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)]"
+                          }`}
+                        >
+                          <div className="space-y-1.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-serif text-sm font-bold text-[var(--color-ink)]">
+                                {pub.name}
+                              </span>
+                              <span className="font-mono text-[11px] text-[var(--color-muted)]">
+                                @{pub.slug}
+                              </span>
+                              {isOfficial && (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-ink)]">
+                                  <ShieldCheck
+                                    className="size-3"
+                                    aria-hidden="true"
+                                  />
+                                  Penerbit Resmi AnzaBook
+                                </span>
+                              )}
+                              {pub.city && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--color-muted)]">
+                                  <MapPin
+                                    className="size-3"
+                                    aria-hidden="true"
+                                  />
+                                  {pub.city}
+                                </span>
+                              )}
+                            </div>
+
+                            {visibleTopics.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {visibleTopics.map((topic) => {
+                                  const isMatched = matchedSet.has(
+                                    topic.toLowerCase(),
+                                  );
+                                  return (
+                                    <span
+                                      key={topic}
+                                      className={`rounded px-2 py-0.5 text-[10px] font-medium border ${
+                                        isMatched
+                                          ? "border-[var(--color-accent)] bg-[var(--color-paper-2)] font-semibold text-[var(--color-ink)]"
+                                          : "border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-muted)]"
+                                      }`}
+                                    >
+                                      {topic}
+                                    </span>
+                                  );
+                                })}
+                                {remainingTopicsCount > 0 && (
+                                  <span className="rounded px-2 py-0.5 text-[10px] font-mono border border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-muted)]">
+                                    +{remainingTopicsCount}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            {pub.submissionGuidelines && (
+                              <p className="text-[11px] text-[var(--color-muted)] line-clamp-1">
+                                {pub.submissionGuidelines}
+                              </p>
+                            )}
+                          </div>
+
+                          <span
+                            aria-hidden="true"
+                            className={`mt-1 flex size-5 shrink-0 items-center justify-center rounded-full border ${
+                              isSelected
+                                ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-accent-ink)]"
+                                : "border-[var(--color-rule)] bg-[var(--color-paper)]"
+                            }`}
+                          >
+                            {isSelected && <Check className="size-3" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
           </fieldset>
 
           {/* 3. Model Distribusi & Harga (3 Digital Models) */}
@@ -809,15 +1045,30 @@ function ManuscriptConfigFormContent({
               type="button"
               variant="outline"
               onClick={onClose}
-              disabled={isSubmitting}
+              disabled={isSubmitting || isSavingConfig}
               className="min-h-11 px-4 text-xs font-medium cursor-pointer"
             >
               Batal
             </Button>
 
+            {onSaveConfig && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void handleSaveOnly()}
+                disabled={isSubmitting || isSavingConfig}
+                className="min-h-11 px-4 text-xs font-semibold border-[var(--color-ink)]/30 bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)] text-[var(--color-ink)] cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Save className="size-3.5" aria-hidden="true" />
+                <span>
+                  {isSavingConfig ? "Menyimpan..." : "Simpan Konfigurasi"}
+                </span>
+              </Button>
+            )}
+
             <Button
               type="submit"
-              disabled={!isManuscriptReady || isSubmitting}
+              disabled={!isManuscriptReady || isSubmitting || isSavingConfig}
               className="min-h-11 px-6 text-xs font-semibold bg-[var(--color-accent)] hover:brightness-95 text-[var(--color-accent-ink)] cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               <Send className="size-3.5" aria-hidden="true" />
@@ -836,7 +1087,9 @@ export function ManuscriptConfigDialog({
   isOpen,
   onClose,
   initialData,
+  onSaveConfig,
   onSubmit,
+  isSavingConfig = false,
   isSubmitting = false,
 }: ManuscriptConfigDialogProps) {
   if (!isOpen) return null;
@@ -845,7 +1098,9 @@ export function ManuscriptConfigDialog({
       key={`${initialData?.publisherId ?? ""}-${initialData?.title ?? ""}`}
       onClose={onClose}
       initialData={initialData}
+      onSaveConfig={onSaveConfig}
       onSubmit={onSubmit}
+      isSavingConfig={isSavingConfig}
       isSubmitting={isSubmitting}
     />
   );

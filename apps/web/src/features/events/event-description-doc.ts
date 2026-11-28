@@ -52,13 +52,7 @@ export const PRESET_EVENT_BANNERS = [
 
 export type EventThemePreset = EventTheme;
 
-export type EventTypeOption =
-  | "book_club"
-  | "film_discussion"
-  | "silent_reading"
-  | "book_launch"
-  | "writing_session"
-  | "community_meetup";
+export type EventTypeOption = string;
 
 export type DefaultEventFormState = {
   title: string;

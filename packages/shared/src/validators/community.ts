@@ -74,7 +74,20 @@ export const eventTypeValues = [
   "writing_session",
   "community_meetup",
 ] as const;
-export type EventType = (typeof eventTypeValues)[number];
+export type PresetEventType = (typeof eventTypeValues)[number];
+export type EventType = string;
+
+export const eventTypeSchema = z
+  .string()
+  .trim()
+  .min(2, "Jenis acara minimal 2 karakter")
+  .max(40, "Jenis acara maksimal 40 karakter");
+
+export const searchEventCollaboratorsQuerySchema = z
+  .object({
+    q: z.string().trim().min(1).max(80),
+  })
+  .strict();
 
 export const eventFormatValues = ["offline", "online", "hybrid"] as const;
 export type EventFormat = (typeof eventFormatValues)[number];
@@ -441,7 +454,7 @@ export const eventBaseSchema = z
     coverUrl: bannerUrlSchema,
     themePreset: eventThemeSchema,
     visibility: z.enum(eventVisibilityValues).default("public"),
-    eventType: z.enum(eventTypeValues).default("book_club"),
+    eventType: eventTypeSchema.default("book_club"),
     categoryTag: z.string().max(50).default("Literasi"),
     coHosts: z.array(coHostSchema).max(5).default([]),
     format: z.enum(eventFormatValues).default("offline"),
@@ -541,7 +554,7 @@ export const updateEventSchema = eventBaseSchema
     featuredWork: featuredWorkSchema.nullable().optional(),
     themePreset: eventThemeInputSchema,
     visibility: z.enum(eventVisibilityValues),
-    eventType: z.enum(eventTypeValues),
+    eventType: eventTypeSchema,
     categoryTag: z.string().max(50),
     coHosts: z.array(coHostSchema).max(5),
     format: z.enum(eventFormatValues),
@@ -618,7 +631,7 @@ export const listEventsQuerySchema = z
     city: z.string().optional(),
     q: z.string().trim().max(120).optional(),
     format: z.enum(eventFormatValues).optional(),
-    eventType: z.enum(eventTypeValues).optional(),
+    eventType: eventTypeSchema.optional(),
     filter: z
       .enum(["upcoming", "past", "my_rsvps", "hosting"])
       .default("upcoming"),

@@ -147,6 +147,7 @@ export type BookSummaryDto = {
   authorUserId?: string | null;
   authorUsername?: string | null;
   digitalPriceIdr?: number | null;
+  isArchived?: boolean;
 };
 
 export type BookDetailDto = BookSummaryDto & {
@@ -156,7 +157,6 @@ export type BookDetailDto = BookSummaryDto & {
   hasClaimedDigital: boolean;
   hasPurchasedDigital?: boolean;
   checkoutAvailable?: boolean;
-  isArchived?: boolean;
   totalShelved: number;
   upcomingEvents?: CommunityEventSummaryDto[];
 };
@@ -383,6 +383,19 @@ export type EventCoHostDto = {
   roleLabel?: string;
 };
 
+export type CollaboratorEntityKind =
+  "user" | "author" | "community" | "publisher";
+
+export type EventCollaboratorSuggestionDto = {
+  key: string;
+  kind: CollaboratorEntityKind;
+  userId?: string;
+  name: string;
+  handle: string | null;
+  subtitle: string | null;
+  avatarUrl: string | null;
+};
+
 export type EventAttendeePreviewDto = {
   userId: string;
   name: string;
@@ -404,13 +417,7 @@ export type CommunityEventSummaryDto = {
   coverUrl: string;
   themePreset: EventTheme;
   visibility: "public" | "private_link";
-  eventType:
-    | "book_club"
-    | "film_discussion"
-    | "silent_reading"
-    | "book_launch"
-    | "writing_session"
-    | "community_meetup";
+  eventType: string;
   categoryTag: string;
   coHosts: EventCoHostDto[];
   format: "offline" | "online" | "hybrid";

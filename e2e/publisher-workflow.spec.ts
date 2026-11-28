@@ -183,13 +183,41 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
 
     const searchInput = configDialog.locator("#publisher-target-search");
     await expect(searchInput).toBeVisible();
-    await searchInput.fill(publisherName);
+    // Clearing pre-targeted publisher opens recommendations cleanly; closing list shows unpicked state
+    await configDialog
+      .getByRole("button", { name: "Hapus pilihan penerbit", exact: true })
+      .click();
+    await expect(
+      configDialog.getByText(/3 Rekomendasi Penerbit/i),
+    ).toBeVisible();
+    await configDialog
+      .getByRole("button", { name: "Tutup daftar", exact: true })
+      .click();
+    await expect(
+      configDialog.getByText(/Belum ada penerbit dipilih/i),
+    ).toBeVisible();
+    // Focusing search with empty query reopens the 3 recommendations
+    await searchInput.click();
+    await expect(
+      configDialog.getByText(/3 Rekomendasi Penerbit/i),
+    ).toBeVisible();
 
+    // Typing @slug searches by username as well as name
+    await searchInput.fill(`@${publisherSlug}`);
     const targetRadio = configDialog.getByRole("radio", {
       name: new RegExp(publisherName, "i"),
     });
     await expect(targetRadio).toBeVisible();
     await targetRadio.click();
+
+    // Verify "Simpan Konfigurasi" persists config without submitting
+    await configDialog
+      .getByRole("button", { name: "Simpan Konfigurasi", exact: true })
+      .click();
+    await expect(
+      configDialog.getByText(/Konfigurasi naskah berhasil disimpan ke draf/i),
+    ).toBeVisible();
+    await expect(authorPage).toHaveURL(/\/read\/manuscript-/);
 
     await configDialog
       .getByRole("button", { name: /Kirim Naskah ke Penerbit/i })
@@ -444,6 +472,8 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
       .getByLabel(/Catatan Pengantar untuk Redaksi/i)
       .fill("Siap didiskusikan bersama editor bahasa.");
 
+    const targetSearch = configDialog.locator("#publisher-target-search");
+    await targetSearch.fill(publisherName);
     const targetRadio = configDialog.getByRole("radio", {
       name: new RegExp(publisherName, "i"),
     });
@@ -564,7 +594,7 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
     ).toBeVisible();
 
     await ownerPage
-      .getByRole("button", { name: "Review & Terbitkan", exact: true })
+      .getByRole("button", { name: "Konfig & Terbitkan", exact: true })
       .click();
     const publishDialog = ownerPage.locator("dialog[open]");
     await expect(publishDialog).toBeVisible();
@@ -584,7 +614,7 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
       publishDialog.getByText("Buku Resmi Diterbitkan"),
     ).toBeVisible();
 
-    // Navigate to Studio Catalog -> inspect Publish | Draft toggle & ⋮ drawer (no Stok Toko / Halaman Buku)
+    // Navigate to Studio Catalog -> inspect Publish | Unpublish | Draft toggle & ⋮ drawer
     await publishDialog
       .getByRole("link", { name: "Lihat di Studio Penerbit" })
       .click();
@@ -592,6 +622,10 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
     await expect(
       ownerPage.getByRole("button", { name: new RegExp(`^Publish`, "i") }),
     ).toBeVisible();
+    const unpublishSubTab = ownerPage.getByRole("button", {
+      name: new RegExp(`^Unpublish`, "i"),
+    });
+    await expect(unpublishSubTab).toBeVisible();
     await expect(
       ownerPage.getByRole("button", { name: new RegExp(`^Draft`, "i") }),
     ).toBeVisible();
@@ -617,10 +651,32 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
     await expect(
       ownerPage.getByRole("menuitem", { name: /Edit Buku/i }),
     ).toBeVisible();
+    const unpublishMenuBtn = ownerPage.getByRole("menuitem", {
+      name: /Unpublish Buku/i,
+    });
+    await expect(unpublishMenuBtn).toBeVisible();
     await expect(
       ownerPage.getByRole("menuitem", { name: /Hapus Buku/i }),
     ).toBeVisible();
-    await ownerPage.keyboard.press("Escape");
+
+    // Test Unpublish -> switch to Unpublish subtab -> Publish Kembali
+    await unpublishMenuBtn.click();
+    await expect(
+      ownerPage.getByText(/dipindahkan ke Unpublish/i),
+    ).toBeVisible();
+    await unpublishSubTab.click();
+    await expect(
+      ownerPage.getByRole("heading", { name: bookTitle }),
+    ).toBeVisible();
+    await ownerPage
+      .getByRole("button", { name: "Publish Kembali", exact: true })
+      .click();
+    await expect(
+      ownerPage.getByText(/berhasil dipublish kembali/i),
+    ).toBeVisible();
+    await ownerPage
+      .getByRole("button", { name: new RegExp(`^Publish\\s+`, "i") })
+      .click();
 
     // Clicking published book card title navigates directly to Book Detail page
     await ownerPage

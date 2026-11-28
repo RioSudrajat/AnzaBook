@@ -598,7 +598,7 @@ export async function listSubmissionTargets(
     loadUserRolesMap(currentUserId, pubIds),
   ]);
 
-  const q = query.q?.trim().toLowerCase() ?? "";
+  const q = (query.q?.trim().toLowerCase() ?? "").replace(/^@+/, "");
   const topicQuery = query.topic?.trim() ?? "";
   const topicQueryLower = topicQuery.toLowerCase();
   const topicTokens = topicQueryLower
@@ -975,6 +975,14 @@ export async function getManuscript(
       403,
       "FORBIDDEN",
       "Anda tidak memiliki akses ke naskah ini.",
+    );
+  }
+
+  if (!isAuthor && sub.submission.status === "draft") {
+    throw new HttpError(
+      403,
+      "FORBIDDEN",
+      "Naskah masih berstatus draf pribadi penulis dan belum diajukan ke penerbit.",
     );
   }
 
@@ -1557,6 +1565,7 @@ export async function listPublisherManuscripts(
         and(
           eq(manuscriptSubmissions.publisherId, pub.id),
           eq(manuscriptSubmissions.isCatalogRevision, false),
+          ne(manuscriptSubmissions.status, "draft"),
         ),
       )
       .orderBy(desc(manuscriptSubmissions.updatedAt)),

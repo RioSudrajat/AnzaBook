@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Map as MapLibreMap, Marker as MapLibreMarker } from "maplibre-gl";
 import { Compass, MapPin } from "lucide-react";
+import { loadPositronMapStyle } from "../map-style";
 import {
   PARTNER_SPOT_COLOR_HEX,
   clampIndonesiaCoordinate,
@@ -17,9 +18,6 @@ type SpotPinPickerMapProps = {
     meta?: { city?: string; province?: string },
   ) => void;
 };
-
-const OPENFREEMAP_BASEMAP_STYLE =
-  "https://tiles.openfreemap.org/styles/positron";
 
 function prefersReducedMotion(): boolean {
   if (
@@ -88,9 +86,10 @@ export function SpotPinPickerMap({
       }
 
       try {
-        const [maplibregl, workerUrlModule] = await Promise.all([
+        const [maplibregl, workerUrlModule, style] = await Promise.all([
           import("maplibre-gl"),
           import("maplibre-gl/dist/maplibre-gl-worker.mjs?url"),
+          loadPositronMapStyle(),
           import("maplibre-gl/dist/maplibre-gl.css"),
         ]);
 
@@ -107,7 +106,7 @@ export function SpotPinPickerMap({
 
         const map = new maplibregl.Map({
           container: containerRef.current,
-          style: OPENFREEMAP_BASEMAP_STYLE,
+          style,
           center: [startCoords.lng, startCoords.lat],
           zoom: 15,
           minZoom: 4,

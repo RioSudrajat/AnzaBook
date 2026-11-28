@@ -5,7 +5,9 @@ import {
   BookOpen,
   CheckCircle2,
   ExternalLink,
+  EyeOff,
   FileEdit,
+  Globe,
   Inbox,
   LoaderCircle,
   PenTool,
@@ -45,6 +47,7 @@ import {
   usePublisherMembers,
   useRemovePublisherApprovedWriter,
   useRemovePublisherMember,
+  useUpdatePublisherBook,
   useUpdatePublisherMember,
 } from "@/features/social/hooks";
 import { ApiError } from "@/lib/api/client";
@@ -68,7 +71,7 @@ import { EditPublisherProfileDialog } from "./edit-publisher-profile-dialog";
 import { PublishManuscriptDialog } from "./publish-manuscript-dialog";
 
 export type PublisherStudioTab = "inbox" | "catalog" | "team";
-export type PublisherCatalogView = "publish" | "draft";
+export type PublisherCatalogView = "publish" | "unpublish" | "draft";
 
 const STUDIO_TABS: ReadonlyArray<{
   id: PublisherStudioTab;
@@ -179,7 +182,10 @@ export function PublisherStudioView({
   const [draftDiscardError, setDraftDiscardError] = useState<string | null>(
     null,
   );
-  const [catalogFeedback, setCatalogFeedback] = useState<string | null>(null);
+  const [catalogFeedback, setCatalogFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   // Team & approved writers state
   const [inviteEmail, setInviteEmail] = useState("");
@@ -208,6 +214,7 @@ export function PublisherStudioView({
   const { data: books = [], isLoading: isCatalogLoading } = usePublisherBooks(
     publisher.slug,
     canEditBooks,
+    true,
   );
   const { data: members = [], isLoading: isTeamLoading } = usePublisherMembers(
     publisher.slug,
@@ -218,6 +225,7 @@ export function PublisherStudioView({
 
   const deleteManuscriptMutation = useDeletePublisherManuscript();
   const createRevisionMutation = useCreateBookRevisionDraft();
+  const updateBookMutation = useUpdatePublisherBook();
   const deleteBookMutation = useDeletePublisherBook();
   const addMemberMutation = useAddPublisherMember();
   const updateMemberMutation = useUpdatePublisherMember();
@@ -242,6 +250,8 @@ export function PublisherStudioView({
       .includes(q);
   });
 
+  const publishedBooks = books.filter((b) => !b.isArchived);
+  const unpublishedBooks = books.filter((b) => Boolean(b.isArchived));
   const draftRevisionBooks = books.filter(
     (b) => b.activeRevisionManuscriptId !== null,
   );
@@ -254,7 +264,7 @@ export function PublisherStudioView({
           : null
         : tab.id === "catalog"
           ? canEditBooks
-            ? books.length
+            ? publishedBooks.length
             : null
           : tab.id === "team"
             ? canManageTeam
@@ -305,9 +315,40 @@ export function PublisherStudioView({
         },
       });
     } catch (error) {
-      setCatalogFeedback(
-        extractErrorMessage(error, "Gagal menyiapkan draf revisi buku."),
-      );
+      setCatalogFeedback({
+        type: "error",
+        text: extractErrorMessage(error, "Gagal menyiapkan draf revisi buku."),
+      });
+    }
+  };
+
+  const handleToggleBookArchive = async (
+    book: PublisherCatalogBookDto,
+    nextArchived: boolean,
+  ) => {
+    setCatalogFeedback(null);
+    try {
+      await updateBookMutation.mutateAsync({
+        slug: publisher.slug,
+        bookId: book.id,
+        input: { isArchived: nextArchived },
+      });
+      setCatalogFeedback({
+        type: "success",
+        text: nextArchived
+          ? `"${book.title}" dipindahkan ke Unpublish dan disembunyikan dari katalog publik.`
+          : `"${book.title}" berhasil dipublish kembali ke katalog publik.`,
+      });
+    } catch (error) {
+      setCatalogFeedback({
+        type: "error",
+        text: extractErrorMessage(
+          error,
+          nextArchived
+            ? "Gagal memindahkan buku ke Unpublish."
+            : "Gagal mempublikasikan buku kembali.",
+        ),
+      });
     }
   };
 
@@ -785,19 +826,19 @@ export function PublisherStudioView({
           </section>
         )}
 
-        {/* Tab 2: Katalog Terbit (Publish | Draft) */}
+        {/* Tab 2: Katalog Terbit (Publish | Unpublish | Draft) */}
         {activeTab === "catalog" && (
           <section
             role="tabpanel"
             aria-labelledby="studio-tab-catalog"
             className="space-y-4"
           >
-            {/* Publish | Draft Segmented Toggle */}
+            {/* Publish | Unpublish | Draft Segmented Toggle */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div
                 role="group"
                 aria-label="Filter tampilan katalog terbit"
-                className="inline-flex items-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-1 text-xs"
+                className="inline-flex flex-wrap items-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-1 text-xs"
               >
                 <button
                   type="button"
@@ -811,7 +852,22 @@ export function PublisherStudioView({
                 >
                   <span>Publish</span>
                   <span className="font-mono text-[11px] opacity-80">
-                    {books.length}
+                    {publishedBooks.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={catalogView === "unpublish"}
+                  onClick={() => setCatalogView("unpublish")}
+                  className={`min-h-10 rounded-lg px-4 font-semibold transition-colors cursor-pointer inline-flex items-center gap-2 ${
+                    catalogView === "unpublish"
+                      ? "bg-[var(--color-ink)] text-[var(--color-paper)]"
+                      : "text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+                  }`}
+                >
+                  <span>Unpublish</span>
+                  <span className="font-mono text-[11px] opacity-80">
+                    {unpublishedBooks.length}
                   </span>
                 </button>
                 <button
@@ -834,10 +890,14 @@ export function PublisherStudioView({
 
             {catalogFeedback && (
               <div
-                role="alert"
-                className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-4 py-3 text-xs"
+                role={catalogFeedback.type === "error" ? "alert" : "status"}
+                className={`rounded-xl border px-4 py-3 text-xs ${
+                  catalogFeedback.type === "error"
+                    ? "border-[var(--color-error)]/40 bg-[var(--color-error-soft)]"
+                    : "border-[var(--color-green)]/40 bg-[var(--color-green-soft)]"
+                }`}
               >
-                {catalogFeedback}
+                {catalogFeedback.text}
               </div>
             )}
 
@@ -849,7 +909,7 @@ export function PublisherStudioView({
                 />
               </div>
             ) : catalogView === "publish" ? (
-              books.length === 0 ? (
+              publishedBooks.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-10 text-center space-y-2">
                   <BookOpen
                     className="mx-auto size-8 text-[var(--color-muted)]"
@@ -865,7 +925,7 @@ export function PublisherStudioView({
                 </div>
               ) : (
                 <ul className="space-y-3">
-                  {books.map((book) => {
+                  {publishedBooks.map((book) => {
                     const openPublishedBook = () => {
                       void navigate({
                         to: "/books/$slug",
@@ -968,6 +1028,17 @@ export function PublisherStudioView({
                                     },
                                   },
                                   {
+                                    id: "unpublish-book",
+                                    label: "Unpublish Buku",
+                                    description:
+                                      "Sembunyikan sementara dari katalog publik dan simpan ke daftar Unpublish.",
+                                    icon: <EyeOff className="size-4" />,
+                                    disabled: updateBookMutation.isPending,
+                                    onSelect: () => {
+                                      void handleToggleBookArchive(book, true);
+                                    },
+                                  },
+                                  {
                                     id: "delete-book",
                                     label:
                                       book.paidPurchaseCount > 0
@@ -991,6 +1062,125 @@ export function PublisherStudioView({
                       </li>
                     );
                   })}
+                </ul>
+              )
+            ) : catalogView === "unpublish" ? (
+              unpublishedBooks.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-10 text-center space-y-2">
+                  <EyeOff
+                    className="mx-auto size-8 text-[var(--color-muted)]"
+                    aria-hidden="true"
+                  />
+                  <p className="font-serif text-base font-semibold">
+                    Belum ada buku pada daftar Unpublish.
+                  </p>
+                  <p className="text-xs text-[var(--color-muted)] max-w-md mx-auto leading-relaxed">
+                    Pilih <strong>Unpublish Buku</strong> pada menu tindakan (⋮)
+                    buku di tab Publish untuk menurunkan buku sementara dari
+                    katalog publik tanpa menghapus akses pembeli.
+                  </p>
+                </div>
+              ) : (
+                <ul className="space-y-3">
+                  {unpublishedBooks.map((book) => (
+                    <li
+                      key={book.id}
+                      className="group rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 sm:p-5 flex items-start justify-between gap-4 hover:border-[var(--color-ink)]/40 hover:bg-[var(--color-paper)] transition-colors"
+                    >
+                      <div className="flex items-start gap-4 min-w-0 flex-1">
+                        <div className="w-16 shrink-0 aspect-[2/3]">
+                          <BookCover
+                            book={book}
+                            className="w-full h-full aspect-[2/3]"
+                            decorative
+                          />
+                        </div>
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="font-serif text-base font-bold text-[var(--color-ink)]">
+                              {book.title}
+                            </h2>
+                            <span className="rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">
+                              Unpublish
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--color-muted)]">
+                            {book.author} &bull; {book.totalChapters} chapter
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 pt-1 text-xs font-mono">
+                            <span className="rounded border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 text-[var(--color-ink-2)]">
+                              {formatDigitalPolicy(book.digitalPolicy)}
+                            </span>
+                            <span className="text-[var(--color-muted)]">
+                              {formatPriceIdr(book.digitalPriceIdr)}
+                            </span>
+                            {book.paidPurchaseCount > 0 && (
+                              <span className="rounded border border-[var(--color-green)]/40 bg-[var(--color-green-soft)] px-2 py-0.5 text-[11px] text-[var(--color-ink)]">
+                                {book.paidPurchaseCount} pembeli tetap memiliki
+                                akses
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {canEditBooks && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={updateBookMutation.isPending}
+                            onClick={() =>
+                              void handleToggleBookArchive(book, false)
+                            }
+                            className="min-h-11 px-3.5 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+                          >
+                            <Globe className="size-3.5" aria-hidden="true" />
+                            <span>Publish Kembali</span>
+                          </Button>
+                        )}
+                        <ItemActionDrawer
+                          ariaLabel={`Opsi buku unpublish ${book.title}`}
+                          title={book.title}
+                          items={[
+                            ...(canEditBooks
+                              ? [
+                                  {
+                                    id: "republish-book",
+                                    label: "Publish Kembali",
+                                    description:
+                                      "Tampilkan kembali buku ini di katalog publik AnzaBook.",
+                                    icon: <Globe className="size-4" />,
+                                    disabled: updateBookMutation.isPending,
+                                    onSelect: () => {
+                                      void handleToggleBookArchive(book, false);
+                                    },
+                                  },
+                                  {
+                                    id: "delete-book",
+                                    label:
+                                      book.paidPurchaseCount > 0
+                                        ? "Tetap Arsipkan"
+                                        : "Hapus Buku Permanen",
+                                    description:
+                                      book.paidPurchaseCount > 0
+                                        ? "Sudah memiliki pembeli lunas, tetap tersimpan di Unpublish/Arsip."
+                                        : "Hapus permanen buku tanpa pembelian dari basis data.",
+                                    icon: <Trash2 className="size-4" />,
+                                    variant: "destructive" as const,
+                                    disabled: book.paidPurchaseCount > 0,
+                                    onSelect: () => {
+                                      setBookDeleteError(null);
+                                      setDeletingBook(book);
+                                    },
+                                  },
+                                ]
+                              : []),
+                          ]}
+                        />
+                      </div>
+                    </li>
+                  ))}
                 </ul>
               )
             ) : draftRevisionBooks.length === 0 ? (

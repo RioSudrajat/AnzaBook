@@ -26,7 +26,7 @@ type DrmShieldProps = {
   children: React.ReactNode;
 };
 
-const CONTENT_BASE_CLASS = "blur-none opacity-100";
+const CONTENT_BASE_CLASS = "opacity-100";
 const CONTENT_LOCKED_CLASS =
   "transition-none blur-2xl opacity-0 invisible pointer-events-none filter select-none";
 const CURTAIN_HIDDEN_CLASS =

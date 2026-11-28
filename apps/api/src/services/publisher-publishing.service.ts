@@ -184,6 +184,22 @@ export async function publishPublisherManuscript(
       );
     }
 
+    if (manuscript.status === "draft") {
+      throw new HttpError(
+        409,
+        "UNSUBMITTED_DRAFT",
+        "Naskah masih berstatus draf penulis dan harus dikirim ke penerbit terlebih dahulu sebelum dapat diterbitkan.",
+      );
+    }
+
+    if (manuscript.status === "revision_requested") {
+      throw new HttpError(
+        409,
+        "REVISION_PENDING",
+        "Naskah sedang dikembalikan ke penulis untuk revisi. Tunggu penulis mengirim ulang sebelum menerbitkan.",
+      );
+    }
+
     if (
       manuscript.status !== "pending_review" &&
       manuscript.status !== "in_editing"
@@ -445,9 +461,14 @@ export async function publishPublisherManuscript(
 export async function listPublisherBooks(
   userId: string,
   publisherSlug: string,
+  options?: { includeArchived?: boolean },
 ): Promise<PublisherCatalogBookDto[]> {
   const pub = await resolvePublisherBySlugOrId(publisherSlug);
   await requirePublisherMember(pub.id, userId, ["owner", "editor"]);
+
+  const whereClause = options?.includeArchived
+    ? eq(books.publisherId, pub.id)
+    : and(eq(books.publisherId, pub.id), eq(books.isArchived, false));
 
   const rows = await db
     .select({
@@ -457,7 +478,7 @@ export async function listPublisherBooks(
     })
     .from(books)
     .leftJoin(user, eq(books.authorUserId, user.id))
-    .where(and(eq(books.publisherId, pub.id), eq(books.isArchived, false)))
+    .where(whereClause)
     .orderBy(desc(books.createdAt), books.id);
 
   const bookIds = rows.map((r) => r.book.id);
@@ -784,6 +805,14 @@ export async function updatePublisherBook(
     );
   }
 
+  if (input.isArchived === false && pub.verificationStatus !== "verified") {
+    throw new HttpError(
+      403,
+      "PUBLISHER_NOT_VERIFIED",
+      "Penerbit harus terverifikasi sebelum mempublikasikan buku kembali ke katalog.",
+    );
+  }
+
   const nextPolicy: BookDistributionModel =
     input.digitalPolicy ??
     (existingBook.digitalPolicy as BookDistributionModel);
@@ -811,6 +840,7 @@ export async function updatePublisherBook(
     patch.rakyatPriceIdr = input.rakyatPriceIdr;
   if (input.standardPriceIdr !== undefined)
     patch.standardPriceIdr = input.standardPriceIdr;
+  if (input.isArchived !== undefined) patch.isArchived = input.isArchived;
 
   patch.digitalPolicy = nextPolicy;
   patch.hasPhysical = false;

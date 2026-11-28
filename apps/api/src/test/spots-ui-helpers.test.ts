@@ -14,7 +14,6 @@ import {
   SPOT_REVIEW_TAG_LABELS,
   SPOT_STATUS_META,
   applySpotPinLocation,
-  buildGoogleMapsDirectionsUrl,
   buildGoogleMapsPlaceUrl,
   buildSpotSubmissionPayload,
   calculateDistanceMeters,
@@ -91,26 +90,6 @@ function makeSpot(
 }
 
 describe("Reading Spots UI & Cartographic Helpers (Issue #22)", () => {
-  it("builds Google Maps universal directions URL with and without googlePlaceId", () => {
-    const basicSpot = makeSpot({
-      latitude: -6.8832,
-      longitude: 107.6054,
-      googlePlaceId: null,
-    });
-    expect(buildGoogleMapsDirectionsUrl(basicSpot)).toBe(
-      "https://www.google.com/maps/dir/?api=1&destination=-6.8832,107.6054",
-    );
-
-    const placeSpot = makeSpot({
-      latitude: -6.8832,
-      longitude: 107.6054,
-      googlePlaceId: "ChIJabc123+xyz",
-    });
-    expect(buildGoogleMapsDirectionsUrl(placeSpot)).toBe(
-      "https://www.google.com/maps/dir/?api=1&destination=-6.8832,107.6054&destination_place_id=ChIJabc123%2Bxyz",
-    );
-  });
-
   it("builds Google Maps place search URL safely and rejects javascript: URIs", () => {
     const withCustom = makeSpot({
       googleMapsUrl: "https://maps.app.goo.gl/xyz123",

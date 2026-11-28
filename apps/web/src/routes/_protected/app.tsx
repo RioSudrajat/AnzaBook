@@ -50,7 +50,8 @@ const appSearchSchema = z.object({
       "publisher",
       "community",
     ])
-    .optional(),
+    .optional()
+    .catch(undefined),
   slug: z.string().optional(),
   view: z.string().optional(),
   subtab: z

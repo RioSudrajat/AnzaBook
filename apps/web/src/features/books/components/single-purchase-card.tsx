@@ -1,4 +1,10 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   BookOpen,
@@ -10,7 +16,7 @@ import {
 import type { BookDetailDto } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/client";
-import { useStartBookCheckout } from "../hooks";
+import { usePurchaseDigitalBook, useStartBookCheckout } from "../hooks";
 import { ClaimCodeDialog } from "./claim-code-dialog";
 
 const rupiahFormatter = new Intl.NumberFormat("id-ID");
@@ -34,7 +40,6 @@ type SinglePurchaseCardProps = {
   book: BookDetailDto;
   isLoggedIn: boolean;
   onStartReading: () => void;
-  onReadSample: () => void;
   returnTo?: string | null;
 };
 
@@ -42,16 +47,34 @@ export function SinglePurchaseCard({
   book,
   isLoggedIn,
   onStartReading,
-  onReadSample,
   returnTo,
 }: SinglePurchaseCardProps) {
   const navigate = useNavigate();
   const startCheckout = useStartBookCheckout(book.slug);
+  const purchaseSandbox = usePurchaseDigitalBook(book.slug);
   const requestIdRef = useRef<{ slug: string; id: string } | null>(null);
+  const sandboxDialogRef = useRef<HTMLDialogElement>(null);
+  const pressedOutsideSandboxRef = useRef(false);
+  const sandboxTitleId = useId();
+  const [isSandboxDialogOpen, setIsSandboxDialogOpen] = useState(false);
+  const [sandboxError, setSandboxError] = useState<string | null>(null);
+  const [sandboxUnlockedSlug, setSandboxUnlockedSlug] = useState<string | null>(
+    null,
+  );
   const [checkoutErrorState, setCheckoutErrorState] = useState<{
     slug: string;
     message: string;
   } | null>(null);
+
+  useEffect(() => {
+    const dialog = sandboxDialogRef.current;
+    if (!dialog) return;
+    if (isSandboxDialogOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!isSandboxDialogOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [isSandboxDialogOpen]);
 
   const affiliateCalendarSlug = useSyncExternalStore(
     subscribeNoop,
@@ -63,7 +86,9 @@ export function SinglePurchaseCard({
     checkoutErrorState?.slug === book.slug ? checkoutErrorState.message : null;
 
   const hasFullAccess = Boolean(
-    book.hasPurchasedDigital || book.hasClaimedDigital,
+    book.hasPurchasedDigital ||
+    book.hasClaimedDigital ||
+    sandboxUnlockedSlug === book.slug,
   );
   const hasPrice =
     typeof book.digitalPriceIdr === "number" && book.digitalPriceIdr > 0;
@@ -89,6 +114,16 @@ export function SinglePurchaseCard({
         params: { slug: book.slug, purchaseId: order.id },
       });
     } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.status === 503 &&
+        error.code === "PAYMENT_UNAVAILABLE"
+      ) {
+        requestIdRef.current = null;
+        setSandboxError(null);
+        setIsSandboxDialogOpen(true);
+        return;
+      }
       setCheckoutErrorState({
         slug: book.slug,
         message:
@@ -99,13 +134,34 @@ export function SinglePurchaseCard({
     }
   };
 
+  const handleConfirmSandboxPurchase = async () => {
+    if (purchaseSandbox.isPending) return;
+    setSandboxError(null);
+    try {
+      await purchaseSandbox.mutateAsync({
+        bookId: book.id,
+        affiliateCalendarSlug,
+      });
+      setSandboxUnlockedSlug(book.slug);
+      setIsSandboxDialogOpen(false);
+    } catch (error) {
+      setSandboxError(
+        error instanceof ApiError
+          ? error.message
+          : "Simulasi pembayaran gagal diproses. Silakan coba lagi.",
+      );
+    }
+  };
+
   if (hasFullAccess) {
     return (
       <div className="w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-3.5 text-left">
         <div className="flex items-start gap-2.5 text-xs font-sans text-[var(--color-green)]">
           <CheckCircle2 className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
           <p className="font-semibold leading-snug">
-            Akses Digital Penuh Aktif — Milik Anda Selamanya
+            {sandboxUnlockedSlug === book.slug
+              ? "Simulasi Pembelian Berhasil — Akses Digital Penuh Aktif"
+              : "Akses Digital Penuh Aktif — Milik Anda Selamanya"}
           </p>
         </div>
 
@@ -116,7 +172,7 @@ export function SinglePurchaseCard({
           className="w-full min-h-11 bg-[var(--color-accent)] hover:brightness-95 text-[var(--color-accent-ink)] font-semibold text-xs gap-2 cursor-pointer"
         >
           <BookOpen className="size-4" aria-hidden="true" />
-          <span>Mulai Membaca Buku Lengkap</span>
+          <span>Mulai Membaca</span>
         </Button>
       </div>
     );
@@ -197,13 +253,13 @@ export function SinglePurchaseCard({
 
         <Button
           type="button"
-          onClick={onReadSample}
+          onClick={onStartReading}
           variant="outline"
           size="lg"
           className="w-full min-h-11 border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] font-medium text-xs gap-2 cursor-pointer"
         >
           <BookOpen className="size-4" aria-hidden="true" />
-          <span>Baca Cuplikan Chapter 1</span>
+          <span>Mulai Membaca</span>
         </Button>
       </div>
 
@@ -233,6 +289,113 @@ export function SinglePurchaseCard({
           </Button>
         )}
       </div>
+
+      <dialog
+        ref={sandboxDialogRef}
+        aria-labelledby={sandboxTitleId}
+        {...({ closedby: "any" } as Record<string, string>)}
+        onClose={() => {
+          if (sandboxDialogRef.current)
+            sandboxDialogRef.current.returnValue = "";
+          if (isSandboxDialogOpen) setIsSandboxDialogOpen(false);
+        }}
+        onPointerDown={(e) => {
+          const dialog = sandboxDialogRef.current;
+          if (!dialog) return;
+          const r = dialog.getBoundingClientRect();
+          pressedOutsideSandboxRef.current =
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom;
+        }}
+        onPointerUp={(e) => {
+          const dialog = sandboxDialogRef.current;
+          if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+          const r = dialog.getBoundingClientRect();
+          const releasedOutside =
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom;
+          if (pressedOutsideSandboxRef.current && releasedOutside) {
+            setIsSandboxDialogOpen(false);
+          }
+          pressedOutsideSandboxRef.current = false;
+        }}
+        className="m-auto w-[min(92vw,28rem)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-6 text-[var(--color-ink)] shadow-2xl backdrop:bg-black/60"
+      >
+        {isSandboxDialogOpen && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--color-ink)]">
+                Simulasi Sandbox (Demo)
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              <h2
+                id={sandboxTitleId}
+                className="font-serif text-xl font-bold text-[var(--color-ink)]"
+              >
+                Simulasi Pembelian Buku Digital
+              </h2>
+              <p className="text-xs text-[var(--color-muted)]">
+                {book.title} · {book.author}
+              </p>
+            </div>
+
+            {formattedPrice && (
+              <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-4 flex items-center justify-between">
+                <span className="text-xs font-medium text-[var(--color-ink-2)]">
+                  Total Simulasi
+                </span>
+                <span className="font-mono text-lg font-bold text-[var(--color-ink)] tabular-nums">
+                  {formattedPrice}
+                </span>
+              </div>
+            )}
+
+            <p className="text-xs leading-relaxed text-[var(--color-muted)]">
+              Kunci Midtrans QRIS belum dikonfigurasi di server lokal ini, jadi
+              pembelian dapat disimulasikan langsung dalam mode sandbox untuk
+              membuka akses penuh semua chapter.
+            </p>
+
+            {sandboxError && (
+              <p
+                role="alert"
+                className="text-xs font-sans text-[var(--color-error)]"
+              >
+                {sandboxError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--color-rule)]">
+              <Button
+                type="button"
+                variant="outline"
+                autoFocus
+                disabled={purchaseSandbox.isPending}
+                onClick={() => setIsSandboxDialogOpen(false)}
+                className="min-h-11 px-4 text-xs border-[var(--color-rule)] cursor-pointer"
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                disabled={purchaseSandbox.isPending}
+                onClick={() => void handleConfirmSandboxPurchase()}
+                className="min-h-11 px-5 text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 cursor-pointer"
+              >
+                {purchaseSandbox.isPending
+                  ? "Memproses..."
+                  : "Konfirmasi Simulasi"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 }

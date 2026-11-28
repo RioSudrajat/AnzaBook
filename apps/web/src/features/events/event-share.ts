@@ -282,7 +282,9 @@ const WEEKDAYS_ID = [
 ] as const;
 
 export function getEventTypeLabel(eventType: string): string {
-  return EVENT_TYPE_LABELS[eventType] ?? "Agenda Komunitas";
+  return (
+    EVENT_TYPE_LABELS[eventType] ?? (eventType.trim() || "Agenda Komunitas")
+  );
 }
 
 export function resolveEventSharePalette(

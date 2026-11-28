@@ -109,7 +109,7 @@ export function rankSubmissionTargets(
   publishers: readonly PublisherDto[],
   params?: { q?: string; topic?: string },
 ): PublisherDto[] {
-  const q = params?.q?.trim().toLowerCase() ?? "";
+  const q = (params?.q?.trim().toLowerCase() ?? "").replace(/^@+/, "");
   const topicQuery = params?.topic?.trim() ?? "";
   const topicQueryLower = topicQuery.toLowerCase();
   const topicTokens = tokenizeTopicQuery(topicQuery);

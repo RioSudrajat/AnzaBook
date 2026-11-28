@@ -399,6 +399,7 @@ function ReaderPage() {
 const paragraphsPerPage = 5;
 
 function chapterSection(chapterNumber: number) {
+  if (typeof document === "undefined") return null;
   return document.getElementById(`chapter-sec-${chapterNumber}`);
 }
 
@@ -418,6 +419,10 @@ function ReaderBook() {
     (BookReaderPayloadDto & { watermark: string }) | null
   >(null);
   const prefetchingChaptersRef = useRef<Set<number>>(new Set());
+  const failedPrefetchChaptersRef = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    failedPrefetchChaptersRef.current.clear();
+  }, [slug]);
   const pendingChapterNavRef = useRef<{
     chapter: number;
     layout: ReadingLayout;
@@ -546,22 +551,33 @@ function ReaderBook() {
   const isAuthorOwner = Boolean(
     isManuscript && manuscript?.authorUserId === user.id,
   );
-  const managedTargetPublisher = manuscript?.publisherId
-    ? myManagedPublishers.find((pub) => pub.id === manuscript.publisherId)
+  const requestedPublisherSlug = search.publisherSlug?.trim() || "";
+  const isPublisherStudioContext = Boolean(
+    isManuscript && requestedPublisherSlug,
+  );
+  const managedTargetPublisher = isPublisherStudioContext
+    ? myManagedPublishers.find((pub) => pub.slug === requestedPublisherSlug)
     : undefined;
   const isPublisherCurator = Boolean(
-    isManuscript &&
+    isPublisherStudioContext &&
     managedTargetPublisher &&
-    canReviewManuscripts(managedTargetPublisher.role),
+    canReviewManuscripts(managedTargetPublisher.role) &&
+    (!manuscript?.publisherId ||
+      manuscript.publisherId === managedTargetPublisher.id),
   );
   const activePublisherSlug =
-    search.publisherSlug || managedTargetPublisher?.slug || "";
+    managedTargetPublisher?.slug || requestedPublisherSlug;
   const canAuthorWriteManuscript = Boolean(
     myProfile?.authorStatus === "verified" || myProfile?.isApprovedWriter,
   );
-  const isAuthorOrPublisher = Boolean(
+  const isAuthorEditorialMode = Boolean(
     isManuscript &&
-    (isPublisherCurator || (isAuthorOwner && canAuthorWriteManuscript)),
+    !isPublisherStudioContext &&
+    isAuthorOwner &&
+    canAuthorWriteManuscript,
+  );
+  const isAuthorOrPublisher = Boolean(
+    isManuscript && (isPublisherCurator || isAuthorEditorialMode),
   );
 
   const [editMode, setEditMode] = useState<"preview" | "edit">(
@@ -764,11 +780,27 @@ function ReaderBook() {
   }, [editor, editMode]);
 
   const isPublisherReview = Boolean(
+    isPublisherStudioContext &&
     isPublisherCurator &&
     isManuscript &&
     manuscript &&
     (manuscript.status === "pending_review" ||
       manuscript.status === "in_editing" ||
+      manuscript.status === "revision_requested"),
+  );
+  const canPublishInStudio = Boolean(
+    isPublisherStudioContext &&
+    isPublisherCurator &&
+    isManuscript &&
+    manuscript &&
+    (manuscript.status === "pending_review" ||
+      manuscript.status === "in_editing"),
+  );
+  const canSubmitAsAuthor = Boolean(
+    isAuthorEditorialMode &&
+    isManuscript &&
+    manuscript &&
+    (manuscript.status === "draft" ||
       manuscript.status === "revision_requested"),
   );
 
@@ -878,6 +910,9 @@ function ReaderBook() {
   );
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
   const [isExitPromptOpen, setIsExitPromptOpen] = useState<boolean>(false);
+  const [isToolbarMenuOpen, setIsToolbarMenuOpen] = useState(false);
+  const [isMobileChromeHidden, setIsMobileChromeHidden] = useState(false);
+  const lastChromeScrollYRef = useRef(0);
   const [sessionSummary, setSessionSummary] =
     useState<PostReadingSessionSummary | null>(null);
   const [postSessionError, setPostSessionError] = useState<string | null>(null);
@@ -1013,7 +1048,7 @@ function ReaderBook() {
   );
 
   const prefetchChapter = useCallback(
-    async (targetChapter: number) => {
+    async (targetChapter: number, forceRetry = false) => {
       if (isManuscript || isAuthorOrPublisher || !payload?.hasFullAccess) {
         return;
       }
@@ -1021,6 +1056,9 @@ function ReaderBook() {
         (c) => c.chapterNumber === targetChapter,
       );
       if (!existsInBook) return;
+      if (!forceRetry && failedPrefetchChaptersRef.current.has(targetChapter)) {
+        return;
+      }
       if (
         loadedChapters.some((c) => c.chapterNumber === targetChapter) ||
         prefetchingChaptersRef.current.has(targetChapter)
@@ -1028,6 +1066,9 @@ function ReaderBook() {
         return;
       }
 
+      if (forceRetry) {
+        failedPrefetchChaptersRef.current.delete(targetChapter);
+      }
       prefetchingChaptersRef.current.add(targetChapter);
       try {
         const nextPayload = await getBookReader(slug, {
@@ -1038,16 +1079,23 @@ function ReaderBook() {
         const nextChapterObj =
           nextPayload.chapters?.find(
             (c) => c.chapterNumber === targetChapter,
-          ) ?? nextPayload.currentChapter;
+          ) ??
+          (nextPayload.currentChapter?.chapterNumber === targetChapter
+            ? nextPayload.currentChapter
+            : null);
         if (nextChapterObj) {
+          failedPrefetchChaptersRef.current.delete(targetChapter);
           setExtraChapters((prev) =>
             prev.some((c) => c.chapterNumber === nextChapterObj.chapterNumber)
               ? prev
               : [...prev, nextChapterObj],
           );
+        } else {
+          failedPrefetchChaptersRef.current.add(targetChapter);
         }
       } catch {
-        // Silent fallback on background prefetch (rate limit or offline) so active reading stays uninterrupted.
+        // Latch failed chapter so scrolling never spams repeated GET /read requests until manual retry.
+        failedPrefetchChaptersRef.current.add(targetChapter);
       } finally {
         prefetchingChaptersRef.current.delete(targetChapter);
       }
@@ -1584,6 +1632,33 @@ function ReaderBook() {
       }
 
       const position = capturePosition();
+      const maxScroll = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight,
+      );
+      const clampedY = Math.max(0, Math.min(window.scrollY, maxScroll));
+      const lastY = lastChromeScrollYRef.current;
+      const shouldKeepChromeVisible =
+        isToolbarMenuOpen ||
+        isAudioOpen ||
+        isHighlightsOpen ||
+        isRatingOpen ||
+        Boolean(share) ||
+        (isAuthorOrPublisher && editMode === "edit") ||
+        clampedY <= 56 ||
+        maxScroll - clampedY <= 48;
+
+      if (shouldKeepChromeVisible) {
+        setIsMobileChromeHidden(false);
+        lastChromeScrollYRef.current = clampedY;
+      } else if (clampedY - lastY > 12) {
+        setIsMobileChromeHidden(true);
+        lastChromeScrollYRef.current = clampedY;
+      } else if (lastY - clampedY > 12) {
+        setIsMobileChromeHidden(false);
+        lastChromeScrollYRef.current = clampedY;
+      }
+
       if (
         !position ||
         pendingLayoutRestoreRef.current ||
@@ -1631,12 +1706,18 @@ function ReaderBook() {
     isAuthorOrPublisher,
     isManuscript,
     loadedChapters,
+    editMode,
+    isAudioOpen,
+    isHighlightsOpen,
+    isRatingOpen,
+    isToolbarMenuOpen,
     payload?.allChapters,
     payload?.accessExpiresAt,
     payload?.hasFullAccess,
     prefetchChapter,
     queueCheckpoint,
     readingLayout,
+    share,
   ]);
 
   function turnPage(target: SlideSpread) {
@@ -2462,7 +2543,7 @@ function ReaderBook() {
         </p>
         <Button asChild size="lg">
           <Link to="/read/$slug" params={{ slug }} search={{ chapter: 1 }}>
-            Baca cuplikan
+            Mulai Membaca
           </Link>
         </Button>
         <Button asChild size="lg" variant="outline">
@@ -2586,7 +2667,17 @@ function ReaderBook() {
           className={
             readingLayout === "slide"
               ? "pointer-events-none absolute inset-x-0 top-0 z-40 w-full"
-              : "sticky top-0 z-40 w-full bg-background/95 backdrop-blur-md border-b border-border/40 transition-colors"
+              : `sticky top-0 z-40 w-full bg-background/95 backdrop-blur-md border-b border-border/40 transition-[transform,colors] duration-200 motion-reduce:transition-none ${
+                  isMobileChromeHidden &&
+                  !isToolbarMenuOpen &&
+                  !isAudioOpen &&
+                  !isHighlightsOpen &&
+                  !isRatingOpen &&
+                  !share &&
+                  !(isAuthorOrPublisher && editMode === "edit")
+                    ? "max-md:-translate-y-full max-md:focus-within:translate-y-0"
+                    : "max-md:translate-y-0"
+                }`
           }
         >
           <ReaderToolbar
@@ -2645,17 +2736,20 @@ function ReaderBook() {
             previewLockNote={previewLockNote}
             onSaveDraft={handleSaveDraft}
             onSubmitDraft={
-              isPublisherReview
+              canPublishInStudio
                 ? () => {
                     void handleSaveDraft();
                     setIsPublishDialogOpen(true);
                   }
-                : () => setIsConfigDialogOpen(true)
+                : canSubmitAsAuthor
+                  ? () => setIsConfigDialogOpen(true)
+                  : undefined
             }
             submitDraftLabel={
-              isPublisherReview ? "Review & Terbitkan" : "Ajukan Naskah"
+              isPublisherStudioContext ? "Konfig & Terbitkan" : "Ajukan Naskah"
             }
             isSavingDraft={isSavingDraft}
+            onMenuOpenChange={setIsToolbarMenuOpen}
           />
 
           {/* Substack-Style Rich Formatting Toolbar (Active when in Edit Mode) */}
@@ -2712,10 +2806,33 @@ function ReaderBook() {
         <main
           id="main-content"
           ref={readerCanvasRef}
+          onClick={(event) => {
+            if (
+              readingLayout !== "scroll" ||
+              typeof window === "undefined" ||
+              window.innerWidth >= 768 ||
+              isToolbarMenuOpen ||
+              (isAuthorOrPublisher && editMode === "edit")
+            ) {
+              return;
+            }
+            const target = event.target as HTMLElement | null;
+            if (
+              target?.closest(
+                "a, button, input, textarea, select, mark, [role='button'], summary, details",
+              )
+            ) {
+              return;
+            }
+            if (window.getSelection()?.toString().trim()) {
+              return;
+            }
+            setIsMobileChromeHidden((prev) => !prev);
+          }}
           className={`w-full ${
             readingLayout === "slide"
               ? "px-0 py-0 flex min-h-0 flex-1 flex-col"
-              : "mx-auto max-w-2xl sm:max-w-[700px] px-4 sm:px-6 py-10 pb-40"
+              : "mx-auto max-w-2xl sm:max-w-[700px] px-4 sm:px-6 pt-4 pb-24 sm:py-10 sm:pb-40"
           }`}
         >
           {saveError && (
@@ -3049,7 +3166,7 @@ function ReaderBook() {
                     variant="outline"
                     size="sm"
                     onClick={() =>
-                      void prefetchChapter(lastLoadedChapterNum + 1)
+                      void prefetchChapter(lastLoadedChapterNum + 1, true)
                     }
                     className="font-mono text-xs"
                   >
@@ -3169,6 +3286,15 @@ function ReaderBook() {
             formattedPercent={progressBarState.formattedPercent}
             segments={progressBarState.segments}
             onOpenRating={() => setIsRatingOpen(true)}
+            hiddenOnMobile={
+              isMobileChromeHidden &&
+              !isToolbarMenuOpen &&
+              !isAudioOpen &&
+              !isHighlightsOpen &&
+              !isRatingOpen &&
+              !share &&
+              !(isAuthorOrPublisher && editMode === "edit")
+            }
           />
         )}
 
@@ -3345,8 +3471,8 @@ function ReaderBook() {
             setIsSessionComposerOpen(true);
           }}
         />
-        {/* Author Manuscript Submission & Configuration Dialog */}
-        {isAuthorOwner && (
+        {/* Author Manuscript Submission & Configuration Dialog (Author Studio ONLY) */}
+        {isAuthorEditorialMode && !isPublisherStudioContext && (
           <ManuscriptConfigDialog
             isOpen={isConfigDialogOpen}
             onClose={() => setIsConfigDialogOpen(false)}
@@ -3375,12 +3501,34 @@ function ReaderBook() {
                 manuscript?.proposedDigitalPriceIdr ??
                 DEFAULT_DIGITAL_BOOK_PRICE_IDR,
             }}
+            onSaveConfig={async (config) => {
+              await handleSaveDraft();
+              if (isManuscript && manuscriptId) {
+                await updateManuscriptMutation.mutateAsync({
+                  idOrSlug: manuscriptId,
+                  input: {
+                    publisherId: config.publisherId || null,
+                    category: config.category,
+                    sourceLanguage: config.sourceLanguage,
+                    targetAudience: config.targetAudience,
+                    authorNotes: config.authorNotes || null,
+                    isbn: config.isbn || null,
+                    estimatedPages: config.estimatedPages,
+                    proposedDigitalPolicy: config.digitalPolicy,
+                    proposedDigitalPriceIdr:
+                      config.proposedDigitalPriceIdr ?? null,
+                  },
+                });
+                await refetchManuscript();
+              }
+            }}
             onSubmit={async (config) => {
               await handleSaveDraft();
               if (isManuscript && manuscriptId) {
                 await updateManuscriptMutation.mutateAsync({
                   idOrSlug: manuscriptId,
                   input: {
+                    publisherId: config.publisherId || null,
                     category: config.category,
                     sourceLanguage: config.sourceLanguage,
                     targetAudience: config.targetAudience,
@@ -3404,12 +3552,15 @@ function ReaderBook() {
                 });
               }
             }}
+            isSavingConfig={updateManuscriptMutation.isPending}
             isSubmitting={submitDraftMutation.isPending}
           />
         )}
 
-        {/* Publisher Atomic Catalog Publish Dialog */}
-        {(isPublisherReview || isPublishDialogOpen) &&
+        {/* Publisher Atomic Catalog Publish Dialog (Publisher Studio ONLY) */}
+        {isPublisherStudioContext &&
+          isPublisherCurator &&
+          (canPublishInStudio || isPublishDialogOpen) &&
           isManuscript &&
           manuscript &&
           activePublisherSlug && (
@@ -3545,14 +3696,24 @@ function ReaderBook() {
 
                     <Button
                       type="button"
-                      disabled={reviewPublisherMutation.isPending}
+                      disabled={
+                        reviewPublisherMutation.isPending || !canPublishInStudio
+                      }
                       onClick={() => {
+                        if (!canPublishInStudio) return;
                         setReviewError(null);
                         setIsPublishDialogOpen(true);
                       }}
-                      className="min-h-11 px-4 text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 rounded-xl cursor-pointer"
+                      title={
+                        canPublishInStudio
+                          ? "Konfigurasi dan terbitkan naskah ke katalog"
+                          : "Menunggu penulis mengajukan ulang setelah revisi"
+                      }
+                      className="min-h-11 px-4 text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 rounded-xl cursor-pointer disabled:opacity-50"
                     >
-                      Setujui &amp; Terbitkan
+                      {canPublishInStudio
+                        ? "Setujui & Terbitkan"
+                        : "Menunggu Revisi Penulis"}
                     </Button>
 
                     <Button

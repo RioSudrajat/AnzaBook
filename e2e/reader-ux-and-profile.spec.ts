@@ -589,4 +589,55 @@ test.describe("E-Reader UX, Themes, Progress Sync & Profile Safeguards", () => {
       page.getByRole("button", { name: "Ganti Sampul" }),
     ).toBeVisible();
   });
+
+  test("mobile e-reader uses single-row compact header, flush bottom progress bar, auto-hide chrome on scroll/tap, and overflow menu", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem("anzabook-preloader-v1", "1");
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signUp(page.request, "Pembaca Mobile E2E");
+
+    await page.goto("/read/madilog-tan-malaka", { waitUntil: "networkidle" });
+    await expect(page.locator("#chapter-sec-1")).toBeVisible();
+
+    const mobileHeader = page.locator("header").first();
+    const headerBox = await mobileHeader.boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(headerBox!.height).toBeLessThanOrEqual(68);
+
+    const progressRegion = page.getByRole("region", {
+      name: /Progres membaca chapter/i,
+    });
+    await expect(progressRegion).toBeVisible();
+    const progressBox = await progressRegion.boundingBox();
+    expect(progressBox).not.toBeNull();
+    expect(progressBox!.y + progressBox!.height).toBeGreaterThanOrEqual(842);
+
+    // Scroll down hides mobile chrome; tapping canvas or scrolling up reveals it
+    await page.evaluate(() => window.scrollTo(0, 600));
+    await expect
+      .poll(async () => {
+        const box = await progressRegion.boundingBox();
+        return box ? box.y : 0;
+      })
+      .toBeGreaterThanOrEqual(840);
+
+    await page.evaluate(() => window.scrollTo(0, 200));
+    await expect
+      .poll(async () => {
+        const box = await progressRegion.boundingBox();
+        return box ? box.y : 999;
+      })
+      .toBeLessThan(840);
+
+    // Overflow menu exposes Scroll / Slide switch cleanly on mobile
+    await page.getByRole("button", { name: "Menu pembaca lainnya" }).click();
+    await expect(
+      page.getByRole("region", { name: "Menu pembaca lainnya" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Slide", exact: true }).click();
+    await expect(page.getByText(/^Page \d+ of \d+$/)).toBeVisible();
+  });
 });

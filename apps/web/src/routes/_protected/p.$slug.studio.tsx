@@ -15,7 +15,10 @@ import { ApiError } from "@/lib/api/client";
 
 const studioSearchSchema = z.object({
   tab: z.enum(["inbox", "catalog", "team"]).optional().catch(undefined),
-  catalogView: z.enum(["publish", "draft"]).optional().catch(undefined),
+  catalogView: z
+    .enum(["publish", "unpublish", "draft"])
+    .optional()
+    .catch(undefined),
   returnTo: z.string().optional().catch(undefined),
 });
 
