@@ -6,11 +6,12 @@ import { agent, originHeader, signUp } from "./helpers";
 
 const app = createApp();
 
-describe("Public cache headers & Better Auth cookieCache", () => {
-  it("enables Better Auth cookieCache for fast SSR session checks", () => {
-    expect(auth.options.session?.cookieCache).toMatchObject({
-      enabled: true,
-    });
+describe("Public cache headers & live session checks", () => {
+  it("keeps cookieCache disabled so DB role and ban updates take effect immediately", () => {
+    const sessionOpts = (
+      auth.options as { session?: { cookieCache?: { enabled?: boolean } } }
+    ).session;
+    expect(sessionOpts?.cookieCache?.enabled).not.toBe(true);
   });
 
   it("sets public SWR Cache-Control on anonymous public endpoints and private no-store on authenticated or personal endpoints", async () => {

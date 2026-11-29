@@ -139,13 +139,6 @@ export const auth = betterAuth({
     // sign-up, and password routes keep their strict per-client limits.
     customRules: { "/get-session": false },
   },
-  session: {
-    cookieCache: {
-      enabled: true,
-      maxAge: 5 * 60,
-      strategy: "compact",
-    },
-  },
   advanced: {
     cookiePrefix: siteConfig.id,
     // Rate limits and session IPs use the address Express resolved, never a

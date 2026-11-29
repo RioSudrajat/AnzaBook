@@ -10,7 +10,6 @@ import {
   userShelvesQuery,
 } from "@/features/community/queries";
 import { calendarsQuery, eventsQuery } from "@/features/events/queries";
-import { membershipSummaryQuery } from "@/features/membership/queries";
 import {
   mySocialProfileQuery,
   unifiedExploreQuery,
@@ -50,7 +49,6 @@ export async function prefetchAppTab(
         queryClient.prefetchQuery(authorsQuery()),
         queryClient.prefetchQuery(collectionsQuery()),
         queryClient.prefetchQuery(eventsQuery({ limit: 4 })),
-        queryClient.prefetchQuery(membershipSummaryQuery()),
       ]);
       return;
     case "explore":
@@ -88,9 +86,6 @@ export async function prefetchAppTab(
       ]);
       return;
     case "settings":
-      await Promise.allSettled([
-        queryClient.prefetchQuery(membershipSummaryQuery()),
-      ]);
       return;
     default:
       return;

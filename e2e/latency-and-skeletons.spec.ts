@@ -7,17 +7,17 @@ test.describe("Latency & Skeleton Loading System", () => {
     const email = `skeleton-${crypto.randomUUID()}@example.test`;
 
     await page.goto("/sign-up");
-    await page.getByLabel("Nama", { exact: true }).fill("Uji Skeleton");
+    await page.getByLabel("Name", { exact: true }).fill("Uji Skeleton");
     await page.getByLabel("Email", { exact: true }).fill(email);
-    await page.getByLabel("Kata sandi", { exact: true }).fill("SandiKuat123!");
-    await page.getByRole("button", { name: "Buat akun" }).click();
+    await page.getByLabel("Password", { exact: true }).fill("SandiKuat123!");
+    await page.getByRole("button", { name: "Create account" }).click();
 
     await expect(page).toHaveURL(/\/app/);
 
     // Curtain preloader must not block non-landing routes
     await expect(page.locator("#anza-preloader")).toHaveCount(0);
 
-    // Throttle explore endpoint to observe ExploreSkeleton
+    // Throttle explore endpoint to observe ExploreSkeleton during SPA tab switch
     let releaseExplore!: () => void;
     const exploreGate = new Promise<void>((resolve) => {
       releaseExplore = resolve;
@@ -28,7 +28,7 @@ test.describe("Latency & Skeleton Loading System", () => {
       await route.continue();
     });
 
-    await page.goto("/app?tab=explore");
+    await page.getByRole("button", { name: "Explore" }).click();
     await expect(
       page.getByRole("status").filter({ hasText: "Memuat halaman jelajah" }),
     ).toBeVisible();

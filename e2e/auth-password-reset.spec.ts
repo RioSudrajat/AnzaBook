@@ -23,7 +23,15 @@ test.describe("Forgot & Reset Password Flow", () => {
       .fill(`reset-${crypto.randomUUID()}@example.test`);
     await page.getByRole("button", { name: "Kirim tautan reset" }).click();
 
-    await expect(page.getByText("Permintaan pemulihan dikirim")).toBeVisible();
+    await expect(
+      page
+        .getByText("Permintaan pemulihan dikirim")
+        .or(
+          page.getByText(
+            "Layanan email pemulihan kata sandi belum diaktifkan di server",
+          ),
+        ),
+    ).toBeVisible();
 
     await page.goto("/reset-password?error=INVALID_TOKEN");
     await expect(

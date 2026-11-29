@@ -574,7 +574,10 @@ test.describe("E-Reader UX, Themes, Progress Sync & Profile Safeguards", () => {
     await coverDialog.getByRole("button", { name: "Selesai" }).click();
     await expect(coverDialog).toHaveCount(0);
 
-    const saveButton = page.getByRole("button", { name: "Simpan" });
+    const saveButton = page.getByRole("button", {
+      name: "Simpan",
+      exact: true,
+    });
     await expect(saveButton).toBeVisible();
     await expect(saveButton).toBeEnabled();
 
