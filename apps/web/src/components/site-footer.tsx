@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { Check, Mail, MessageSquare, Send, Users, X } from "lucide-react";
 import { Brand } from "@/components/brand";
@@ -22,18 +22,42 @@ export function SiteFooter() {
   >(null);
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [feedbackSent, setFeedbackSent] = useState(false);
+  const [feedbackCopied, setFeedbackCopied] = useState(false);
   const [feedbackCategory, setFeedbackCategory] = useState("Katalog & Naskah");
   const [feedbackMessage, setFeedbackMessage] = useState("");
 
+  useEffect(() => {
+    if (!activeModal) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setActiveModal(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeModal]);
+
   const handleFeedbackSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!feedbackMessage.trim()) return;
+    const message = feedbackMessage.trim();
+    if (!message) return;
+    const subject = encodeURIComponent(
+      `[Umpan Balik AnzaBook - ${feedbackCategory}]`,
+    );
+    const body = encodeURIComponent(message);
+    window.location.href = `mailto:naskah@anzabook.id?subject=${subject}&body=${body}`;
     setFeedbackSent(true);
-    setTimeout(() => {
-      setFeedbackSent(false);
-      setFeedbackMessage("");
-      setActiveModal(null);
-    }, 2000);
+    setFeedbackCopied(false);
+  };
+
+  const handleCopyFeedback = async () => {
+    const text = `Kepada: naskah@anzabook.id\nSubjek: [Umpan Balik AnzaBook - ${feedbackCategory}]\n\n${feedbackMessage.trim()}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setFeedbackCopied(true);
+    } catch {
+      setFeedbackCopied(false);
+    }
   };
 
   return (
@@ -494,7 +518,7 @@ export function SiteFooter() {
             {/* Modal Content: Tentang Kami */}
             {activeModal === "about" && (
               <div className="space-y-3.5">
-                <div className="inline-flex items-center px-2.5 py-1 rounded bg-[var(--color-accent)]/15 text-[var(--color-accent)] text-xs font-mono font-medium">
+                <div className="inline-flex items-center px-2.5 py-1 rounded bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)] dark:text-[var(--color-accent-text)] text-xs font-mono font-semibold">
                   <span>Kedaulatan Membaca</span>
                 </div>
                 <h3 className="font-serif text-2xl font-bold tracking-tight">
@@ -593,12 +617,53 @@ export function SiteFooter() {
                 </p>
 
                 {feedbackSent ? (
-                  <div className="p-4 rounded-lg bg-green-500/10 border border-green-500/30 text-green-700 dark:text-green-300 flex items-center gap-3">
-                    <Check className="size-5 shrink-0" />
-                    <span className="text-sm font-medium">
-                      Terima kasih! Feedback Anda telah diterima redaksi
-                      AnzaBook.
-                    </span>
+                  <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <Check className="size-4 shrink-0 mt-0.5" />
+                      <div className="text-xs leading-relaxed space-y-1">
+                        <p className="font-semibold">
+                          Aplikasi email dibuka untuk mengirim ke
+                          naskah@anzabook.id.
+                        </p>
+                        <p className="text-muted-foreground">
+                          Jika aplikasi email tidak terbuka otomatis, salin teks
+                          masukan di bawah dan kirim manual ke{" "}
+                          <a
+                            href="mailto:naskah@anzabook.id"
+                            className="underline font-medium text-foreground"
+                          >
+                            naskah@anzabook.id
+                          </a>
+                          .
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleCopyFeedback()}
+                        className="text-xs"
+                      >
+                        {feedbackCopied
+                          ? "Pesan & email tersalin"
+                          : "Salin pesan & email"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setFeedbackSent(false);
+                          setFeedbackMessage("");
+                          setActiveModal(null);
+                        }}
+                        className="text-xs"
+                      >
+                        Tutup
+                      </Button>
+                    </div>
                   </div>
                 ) : (
                   <form onSubmit={handleFeedbackSubmit} className="space-y-3">
@@ -650,7 +715,7 @@ export function SiteFooter() {
                       <Button
                         type="submit"
                         size="sm"
-                        className="bg-[var(--color-accent)] text-white hover:opacity-90"
+                        className="bg-[var(--color-accent)] text-[var(--color-accent-ink)] font-semibold hover:opacity-90"
                       >
                         <Send className="size-3.5 mr-1" />
                         Kirim Feedback
@@ -684,7 +749,7 @@ export function SiteFooter() {
                   >
                     <div className="font-semibold text-foreground flex items-center justify-between">
                       <span>Telegram Nakama Literasi</span>
-                      <span className="text-[10px] font-mono text-[var(--color-accent)]">
+                      <span className="text-[10px] font-mono font-semibold text-[var(--color-accent-text)]">
                         Aktif
                       </span>
                     </div>
@@ -702,7 +767,7 @@ export function SiteFooter() {
                   >
                     <div className="font-semibold text-foreground flex items-center justify-between">
                       <span>Discord Kolektif Pembaca</span>
-                      <span className="text-[10px] font-mono text-[var(--color-accent)]">
+                      <span className="text-[10px] font-mono font-semibold text-[var(--color-accent-text)]">
                         Komunitas
                       </span>
                     </div>
@@ -748,7 +813,7 @@ export function SiteFooter() {
                     ke{" "}
                     <a
                       href="mailto:naskah@anzabook.id"
-                      className="text-[var(--color-accent)] underline font-medium"
+                      className="text-[var(--color-accent-text)] underline font-medium"
                     >
                       naskah@anzabook.id
                     </a>{" "}
@@ -801,7 +866,7 @@ export function SiteFooter() {
                   Kirim portofolio atau perkenalan diri ke{" "}
                   <a
                     href="mailto:karir@anzabook.id"
-                    className="text-[var(--color-accent)] underline font-medium"
+                    className="text-[var(--color-accent-text)] underline font-medium"
                   >
                     karir@anzabook.id
                   </a>

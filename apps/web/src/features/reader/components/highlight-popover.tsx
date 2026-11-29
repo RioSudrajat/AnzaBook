@@ -35,91 +35,116 @@ export function HighlightPopover({
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const handleMouseUp = () => {
-      // Small timeout to allow selection to finalize
-      setTimeout(() => {
-        const selection = window.getSelection();
-        if (!selection || selection.isCollapsed) {
-          return;
-        }
+    let selectionTimer: ReturnType<typeof setTimeout> | null = null;
 
-        const text = selection.toString().trim();
-        if (text.length < 2) {
-          return;
-        }
+    const inspectSelection = () => {
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed) {
+        return;
+      }
 
-        // Check if selection is within the reader container
-        if (
-          containerRef.current &&
-          !containerRef.current.contains(selection.anchorNode)
-        ) {
-          return;
-        }
+      const text = selection.toString().trim();
+      if (text.length < 2) {
+        return;
+      }
 
-        // Detect chapter number and paragraph index from the DOM hierarchy
-        let detectedChapter: number | undefined;
-        let detectedParagraph: number | undefined;
-        let node: Node | null = selection.anchorNode;
-        while (node) {
-          if (node instanceof HTMLElement) {
-            if (
-              detectedParagraph === undefined &&
-              node.dataset.readerParagraph !== undefined
-            ) {
-              const pNum = parseInt(node.dataset.readerParagraph, 10);
-              if (!isNaN(pNum)) {
-                detectedParagraph = pNum;
-              }
-            }
-            if (
-              detectedChapter === undefined &&
-              node.dataset.chapterNumber !== undefined
-            ) {
-              const num = parseInt(node.dataset.chapterNumber, 10);
-              if (!isNaN(num)) {
-                detectedChapter = num;
-              }
-            }
-            if (
-              detectedChapter !== undefined &&
-              detectedParagraph !== undefined
-            ) {
-              break;
+      // Check if selection is within the reader container
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(selection.anchorNode)
+      ) {
+        return;
+      }
+
+      // Detect chapter number and paragraph index from the DOM hierarchy
+      let detectedChapter: number | undefined;
+      let detectedParagraph: number | undefined;
+      let node: Node | null = selection.anchorNode;
+      while (node) {
+        if (node instanceof HTMLElement) {
+          if (
+            detectedParagraph === undefined &&
+            node.dataset.readerParagraph !== undefined
+          ) {
+            const pNum = parseInt(node.dataset.readerParagraph, 10);
+            if (!isNaN(pNum)) {
+              detectedParagraph = pNum;
             }
           }
-          node = node.parentNode;
+          if (
+            detectedChapter === undefined &&
+            node.dataset.chapterNumber !== undefined
+          ) {
+            const num = parseInt(node.dataset.chapterNumber, 10);
+            if (!isNaN(num)) {
+              detectedChapter = num;
+            }
+          }
+          if (
+            detectedChapter !== undefined &&
+            detectedParagraph !== undefined
+          ) {
+            break;
+          }
         }
+        node = node.parentNode;
+      }
 
-        const range = selection.getRangeAt(0);
-        const rect = range.getBoundingClientRect();
+      if (selection.rangeCount === 0) return;
+      const range = selection.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
 
-        setSelectedText(text);
-        setSelectedChapterNumber(detectedChapter);
-        setSelectedParagraphIndex(detectedParagraph);
-        setPosition({
-          x: Math.max(16, rect.left + rect.width / 2),
-          y: Math.max(10, rect.top - 10),
-        });
-      }, 50);
+      const viewportWidth =
+        typeof window !== "undefined" ? window.innerWidth : 390;
+      const safeMarginX = Math.min(124, Math.floor(viewportWidth / 2) - 12);
+      const clampedX = Math.min(
+        Math.max(safeMarginX, rect.left + rect.width / 2),
+        Math.max(safeMarginX, viewportWidth - safeMarginX),
+      );
+      const clampedY = Math.max(72, rect.top - 10);
+
+      setSelectedText(text);
+      setSelectedChapterNumber(detectedChapter);
+      setSelectedParagraphIndex(detectedParagraph);
+      setPosition({
+        x: clampedX,
+        y: clampedY,
+      });
     };
 
-    const handleMouseDown = (e: MouseEvent) => {
-      // If clicking inside popover, do nothing
+    const scheduleInspect = (delayMs: number) => {
+      if (selectionTimer) clearTimeout(selectionTimer);
+      selectionTimer = setTimeout(inspectSelection, delayMs);
+    };
+
+    const handlePointerEnd = () => scheduleInspect(50);
+    const handleSelectionChange = () => scheduleInspect(120);
+
+    const handleOutsideStart = (e: MouseEvent | TouchEvent) => {
       if (popoverRef.current && popoverRef.current.contains(e.target as Node)) {
         return;
       }
-      // If clicking outside, close popover
       setPosition(null);
       setShowNoteInput(false);
       setNote("");
     };
 
-    document.addEventListener("mouseup", handleMouseUp);
-    document.addEventListener("mousedown", handleMouseDown);
+    document.addEventListener("mouseup", handlePointerEnd);
+    document.addEventListener("touchend", handlePointerEnd);
+    document.addEventListener("selectionchange", handleSelectionChange);
+    document.addEventListener("mousedown", handleOutsideStart);
+    document.addEventListener("touchstart", handleOutsideStart, {
+      passive: true,
+    });
 
     return () => {
-      document.removeEventListener("mouseup", handleMouseUp);
-      document.removeEventListener("mousedown", handleMouseDown);
+      if (selectionTimer) clearTimeout(selectionTimer);
+      document.removeEventListener("mouseup", handlePointerEnd);
+      document.removeEventListener("touchend", handlePointerEnd);
+      document.removeEventListener("selectionchange", handleSelectionChange);
+      document.removeEventListener("mousedown", handleOutsideStart);
+      document.removeEventListener("touchstart", handleOutsideStart);
     };
   }, [containerRef]);
 

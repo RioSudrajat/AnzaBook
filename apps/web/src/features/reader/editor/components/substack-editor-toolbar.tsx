@@ -37,6 +37,7 @@ import {
   Users,
   Utensils,
   Video,
+  X,
 } from "lucide-react";
 import {
   SubstackInsertDialog,
@@ -68,6 +69,7 @@ export function SubstackEditorToolbar({
   const [currentTextColor, setCurrentTextColor] = React.useState("#ef4444"); // Red underline by default like Substack
   const [currentHighlightColor, setCurrentHighlightColor] =
     React.useState("#fef08a"); // Yellow highlighter bar by default
+  const [mediaError, setMediaError] = React.useState<string | null>(null);
 
   // Hidden native file inputs for direct device selection (zero prompt / zero link typing)
   const imageInputRef = React.useRef<HTMLInputElement>(null);
@@ -137,29 +139,76 @@ export function SubstackEditorToolbar({
   // --- Direct Device File Upload Handlers (Zero Dialog, Native File Picker) ---
   const handleAddImage = () => {
     closeAllMenus();
+    setMediaError(null);
     imageInputRef.current?.click();
   };
 
   const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    setMediaError(null);
+
     const reader = new FileReader();
     reader.onload = () => {
-      const dataUrl = reader.result as string;
-      editor.chain().focus().setImage({ src: dataUrl, alt: file.name }).run();
+      const rawDataUrl = reader.result as string;
+      const img = new Image();
+      img.onload = () => {
+        const maxWidth = 960;
+        const scale =
+          img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
+        const targetWidth = Math.max(1, Math.round(img.naturalWidth * scale));
+        const targetHeight = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          setMediaError("Gagal memproses gambar di browser.");
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+        const compressedUrl = canvas.toDataURL("image/jpeg", 0.72);
+        // API JSON bodies are capped at 100 kB; keep inline images well below that ceiling.
+        if (compressedUrl.length > 60_000) {
+          setMediaError(
+            "Gambar terlalu besar untuk disimpan langsung di draf (maks ~60 KB setelah kompresi). Gunakan gambar lebih kecil atau sisipkan lewat menu Gambar > Tautan URL.",
+          );
+          return;
+        }
+        editor
+          .chain()
+          .focus()
+          .setImage({ src: compressedUrl, alt: file.name })
+          .run();
+      };
+      img.onerror = () => {
+        setMediaError(
+          "Berkas gambar tidak dapat dibaca. Gunakan format PNG/JPG atau tautan URL.",
+        );
+      };
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
-    e.target.value = "";
   };
 
   const handleAddAudio = () => {
     closeAllMenus();
+    setMediaError(null);
     audioInputRef.current?.click();
   };
 
   const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    setMediaError(null);
+    if (file.size > 45 * 1024) {
+      setMediaError(
+        "Audio lokal dibatasi maks 45 KB agar draf tetap bisa disimpan. Gunakan menu Lainnya > Embed Audio/Spotify/SoundCloud dengan tautan URL.",
+      );
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = reader.result as string;
@@ -173,17 +222,25 @@ export function SubstackEditorToolbar({
         .run();
     };
     reader.readAsDataURL(file);
-    e.target.value = "";
   };
 
   const handleAddVideo = () => {
     closeAllMenus();
+    setMediaError(null);
     videoInputRef.current?.click();
   };
 
   const handleVideoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    setMediaError(null);
+    if (file.size > 45 * 1024) {
+      setMediaError(
+        "Video lokal terlalu besar (maks 45 KB untuk draf inline). Sisipkan video melalui tautan YouTube atau Vimeo pada menu Embed.",
+      );
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = reader.result as string;
@@ -197,7 +254,6 @@ export function SubstackEditorToolbar({
         .run();
     };
     reader.readAsDataURL(file);
-    e.target.value = "";
   };
 
   const handleAddLink = () => {
@@ -1067,7 +1123,7 @@ export function SubstackEditorToolbar({
           onClick={handleAddLink}
           className={`size-8 rounded-lg flex items-center justify-center text-xs transition-colors cursor-pointer ${
             editor.isActive("link")
-              ? "bg-[var(--color-accent)] text-white shadow-2xs"
+              ? "bg-[var(--color-accent)] text-[var(--color-accent-ink)] shadow-2xs"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
           }`}
           title="Sisipkan Tautan (Link)"
@@ -1510,7 +1566,7 @@ export function SubstackEditorToolbar({
             }}
             className={`h-8 px-2.5 rounded-lg flex items-center gap-1 text-xs font-semibold border transition-all cursor-pointer ${
               isMoreMenuOpen
-                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                ? "bg-[var(--color-accent)] text-[var(--color-accent-ink)] border-[var(--color-accent)]"
                 : "border-border/80 bg-muted/40 hover:bg-muted text-foreground"
             }`}
             title="Menu Tambahan Naskah"
@@ -1808,6 +1864,25 @@ export function SubstackEditorToolbar({
         initialValue1={insertInitial1}
         onConfirm={handleConfirmInsert}
       />
+
+      {mediaError && (
+        <div
+          role="alert"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,32rem)] rounded-xl border border-destructive/40 bg-card text-foreground px-4 py-3 text-xs shadow-xl flex items-start justify-between gap-3"
+        >
+          <p className="leading-relaxed text-destructive font-medium">
+            {mediaError}
+          </p>
+          <button
+            type="button"
+            onClick={() => setMediaError(null)}
+            aria-label="Tutup peringatan media"
+            className="min-h-8 min-w-8 shrink-0 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

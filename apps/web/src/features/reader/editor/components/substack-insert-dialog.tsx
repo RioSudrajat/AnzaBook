@@ -382,7 +382,7 @@ export function SubstackInsertDialog({
             <Button
               type="submit"
               size="sm"
-              className="h-9 px-4 text-xs font-semibold bg-[var(--color-accent)] hover:opacity-90 text-white"
+              className="h-9 px-4 text-xs font-semibold bg-[var(--color-accent)] hover:opacity-90 text-[var(--color-accent-ink)]"
             >
               {config.confirmLabel}
             </Button>

@@ -4,8 +4,6 @@ import {
   ArrowRight,
   BookOpen,
   ExternalLink,
-  Heart,
-  MessageSquare,
   Search,
   Share2,
   Star,
@@ -781,7 +779,6 @@ function UserSearchRow({
 }
 
 function PostFeedItem({ post }: { post: ExplorePostItemDto }) {
-  const [isLiked, setIsLiked] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
 
   const formattedDate = new Date(post.createdAt).toLocaleDateString("id-ID", {
@@ -816,7 +813,7 @@ function PostFeedItem({ post }: { post: ExplorePostItemDto }) {
               {post.author.name}
             </span>
             <span className="text-[11px] font-mono text-[var(--color-muted)]">
-              @{post.author.username || "reader"} — {formattedDate}
+              @{post.author.username || "reader"} · {formattedDate}
             </span>
           </div>
         </Link>
@@ -865,26 +862,7 @@ function PostFeedItem({ post }: { post: ExplorePostItemDto }) {
       )}
 
       {/* Social interaction footer */}
-      <div className="flex flex-wrap items-center gap-3 pt-1 text-muted-foreground text-xs">
-        <button
-          type="button"
-          onClick={() => setIsLiked(!isLiked)}
-          className={`inline-flex min-h-10 items-center gap-1.5 px-2 rounded-md hover:text-red-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] cursor-pointer ${
-            isLiked ? "text-red-500 font-semibold" : ""
-          }`}
-        >
-          <Heart className={`size-4 ${isLiked ? "fill-current" : ""}`} />
-          <span>{isLiked ? 1 : 0}</span>
-        </button>
-
-        <button
-          type="button"
-          className="inline-flex min-h-10 items-center gap-1.5 px-2 rounded-md hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] cursor-pointer"
-        >
-          <MessageSquare className="size-4" />
-          <span>Balas</span>
-        </button>
-
+      <div className="flex flex-wrap items-center gap-2 pt-1 text-muted-foreground text-xs">
         <div className="ml-auto flex items-center gap-1.5">
           {isShareablePost && (
             <Link

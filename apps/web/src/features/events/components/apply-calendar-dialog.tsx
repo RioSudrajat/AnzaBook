@@ -96,29 +96,52 @@ export function ApplyCalendarDialog({
     }
   };
 
+  React.useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="apply-calendar-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-200 select-none"
       style={{ overscrollBehavior: "contain" }}
     >
       <div
         data-lenis-prevent
-        className="relative flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#16171b] text-white shadow-2xl"
+        className="relative flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
         style={{ overscrollBehavior: "contain" }}
       >
-        <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-border px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <CalendarIcon className="size-5 text-amber-400" />
-            <h2 className="text-base font-semibold text-white">
+            <CalendarIcon className="size-5 text-[var(--color-accent-text)]" />
+            <h2
+              id="apply-calendar-title"
+              className="text-base font-semibold text-foreground"
+            >
               Buat Kalender Acara
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex size-8 items-center justify-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"
+            aria-label="Tutup"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
           >
             <X className="size-4" />
           </button>
@@ -129,43 +152,53 @@ export function ApplyCalendarDialog({
           className="flex-1 overflow-y-auto p-6 space-y-4 text-xs"
         >
           {errorMsg && (
-            <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-red-300">
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-destructive">
               {errorMsg}
             </div>
           )}
 
           <div className="space-y-1.5">
-            <label className="text-white/80 font-medium">
+            <label
+              htmlFor="apply-calendar-name"
+              className="text-foreground font-medium block"
+            >
               Nama Kalender / Komunitas
             </label>
             <Input
+              id="apply-calendar-name"
               value={name}
               onChange={(e) => handleNameChange(e.target.value)}
               placeholder="Contoh: Klub Buku Senja Jakarta"
-              className="bg-white/5 border-white/10 text-white placeholder-white/30"
+              className="bg-background border-input text-foreground"
               required
             />
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-white/80 font-medium">
+            <label
+              htmlFor="apply-calendar-slug"
+              className="text-foreground font-medium block"
+            >
               Slug Tautan Unik
             </label>
-            <div className="flex items-center rounded-md border border-white/10 bg-white/5 px-3 text-xs text-white/50">
+            <div className="flex items-center rounded-md border border-input bg-background px-3 text-xs text-muted-foreground">
               <span>anzabook.com/c/</span>
               <input
+                id="apply-calendar-slug"
                 type="text"
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
                 placeholder="klub-buku-senja"
-                className="flex-1 bg-transparent py-2 pl-1 text-white outline-none"
+                className="flex-1 bg-transparent py-2 pl-1 text-foreground outline-none"
                 required
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-white/80 font-medium">Tipe Kalender</label>
+            <span className="text-foreground font-medium block">
+              Tipe Kalender
+            </span>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
@@ -178,10 +211,10 @@ export function ApplyCalendarDialog({
                   key={t.id}
                   type="button"
                   onClick={() => setType(t.id)}
-                  className={`rounded-lg border px-3 py-2 text-center font-medium transition-colors ${
+                  className={`min-h-10 rounded-lg border px-3 py-2 text-center font-medium transition-colors cursor-pointer ${
                     type === t.id
-                      ? "border-amber-400 bg-amber-400/10 text-amber-300"
-                      : "border-white/10 bg-white/5 text-white/60 hover:bg-white/10"
+                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)] dark:text-[var(--color-accent-text)] font-semibold"
+                      : "border-border bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
                 >
                   {t.label}
@@ -191,56 +224,74 @@ export function ApplyCalendarDialog({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-white/80 font-medium">
+            <label
+              htmlFor="apply-calendar-desc"
+              className="text-foreground font-medium block"
+            >
               Deskripsi Singkat
             </label>
             <Textarea
+              id="apply-calendar-desc"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Tentang agenda, rutinitas pertemuan, atau visi komunitas Anda..."
-              className="bg-white/5 border-white/10 text-white placeholder-white/30 min-h-[80px]"
+              className="bg-background border-input text-foreground min-h-[80px]"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-white/80 font-medium">
+              <label
+                htmlFor="apply-calendar-city"
+                className="text-foreground font-medium block"
+              >
                 Kota / Wilayah
               </label>
               <Input
+                id="apply-calendar-city"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 placeholder="Jakarta Selatan"
-                className="bg-white/5 border-white/10 text-white placeholder-white/30"
+                className="bg-background border-input text-foreground"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-white/80 font-medium">Email Kontak</label>
+              <label
+                htmlFor="apply-calendar-email"
+                className="text-foreground font-medium block"
+              >
+                Email Kontak
+              </label>
               <Input
+                id="apply-calendar-email"
                 type="email"
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
                 placeholder="halo@komunitas.id"
-                className="bg-white/5 border-white/10 text-white placeholder-white/30"
+                className="bg-background border-input text-foreground"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-white/80 font-medium">
+            <label
+              htmlFor="apply-calendar-instagram"
+              className="text-foreground font-medium block"
+            >
               Instagram (Opsional)
             </label>
             <Input
+              id="apply-calendar-instagram"
               value={instagram}
               onChange={(e) => setInstagram(e.target.value)}
               placeholder="@klubbukusenja"
-              className="bg-white/5 border-white/10 text-white placeholder-white/30"
+              className="bg-background border-input text-foreground"
             />
           </div>
 
-          <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-[11px] text-amber-200 flex items-start gap-2">
-            <Sparkles className="size-4 shrink-0 mt-0.5 text-amber-400" />
+          <div className="rounded-lg bg-[var(--color-accent-soft)]/70 border border-[var(--color-accent)]/30 p-3 text-[11px] text-foreground flex items-start gap-2">
+            <Sparkles className="size-4 shrink-0 mt-0.5 text-[var(--color-accent-text)]" />
             <div>
               Setelah dibuat, Anda dapat langsung menerbitkan acara publik atau
               privat ke kalender ini.
@@ -251,14 +302,14 @@ export function ApplyCalendarDialog({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 px-4 py-2 text-xs font-medium text-white transition-colors cursor-pointer"
+              className="min-h-10 rounded-xl border border-border bg-muted/40 hover:bg-muted px-4 py-2 text-xs font-medium text-foreground transition-colors cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={createCalendarMutation.isPending}
-              className="rounded-xl bg-white px-5 py-2 text-xs font-semibold text-black hover:bg-white/90 disabled:opacity-50 transition-all cursor-pointer shadow-sm"
+              className="min-h-10 rounded-xl bg-[var(--color-accent)] px-5 py-2 text-xs font-semibold text-[var(--color-accent-ink)] hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer shadow-sm"
             >
               {createCalendarMutation.isPending
                 ? "Menyimpan..."

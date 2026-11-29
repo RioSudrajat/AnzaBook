@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Bell, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -60,6 +61,17 @@ export function NotificationsDialog({
   unreadCount,
   onMarkAllRead,
 }: NotificationsDialogProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
@@ -67,6 +79,11 @@ export function NotificationsDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="notifications-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
       className="fixed inset-0 z-50 flex items-start justify-end p-4 sm:p-6 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150 text-foreground"
     >
       <div className="w-full max-w-sm bg-card border border-border rounded-2xl shadow-2xl overflow-hidden mt-12 sm:mt-14 animate-in slide-in-from-top-2 duration-200">

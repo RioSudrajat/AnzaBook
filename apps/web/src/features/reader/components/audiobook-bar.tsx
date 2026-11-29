@@ -172,8 +172,9 @@ export function AudiobookBar({
               setCurrentTime(next);
               if (audioRef.current) audioRef.current.currentTime = next;
             }}
-            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+            className="size-10 p-0 text-muted-foreground hover:text-foreground"
             title="Mundur 10 Detik"
+            aria-label="Mundur 10 Detik"
           >
             <RotateCcw className="size-3.5" />
           </Button>
@@ -181,7 +182,7 @@ export function AudiobookBar({
           <Button
             onClick={togglePlay}
             size="sm"
-            className="h-8 w-8 rounded-full p-0 bg-[var(--color-accent)] text-[var(--color-accent-foreground)] shadow-xs hover:brightness-110"
+            className="size-10 rounded-full p-0 bg-[var(--color-accent)] text-[var(--color-accent-ink)] shadow-xs hover:brightness-110"
             aria-label={isPlaying ? "Jeda Audio" : "Putar Audio"}
           >
             {isPlaying ? (
@@ -199,8 +200,9 @@ export function AudiobookBar({
               setCurrentTime(next);
               if (audioRef.current) audioRef.current.currentTime = next;
             }}
-            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+            className="size-10 p-0 text-muted-foreground hover:text-foreground"
             title="Maju 10 Detik"
+            aria-label="Maju 10 Detik"
           >
             <FastForward className="size-3.5" />
           </Button>

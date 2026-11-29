@@ -63,7 +63,7 @@ export function GlossyProgressBar({
 
   return (
     <div
-      className={`fixed bottom-0 inset-x-0 md:bottom-5 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-[min(92vw,30rem)] z-40 select-none pointer-events-auto transition-transform duration-200 motion-reduce:transition-none ${
+      className={`fixed bottom-0 inset-x-0 z-40 select-none pointer-events-auto border-t border-border/70 bg-background/92 backdrop-blur-xl transition-transform duration-200 motion-reduce:transition-none ${
         hiddenOnMobile
           ? "max-md:translate-y-full max-md:focus-within:translate-y-0"
           : "max-md:translate-y-0"
@@ -71,7 +71,7 @@ export function GlossyProgressBar({
       role="region"
       aria-label={`Progres membaca chapter ${currentChapter} dari ${safeTotal}, ${displayPercent}`}
     >
-      <div className="rounded-none border-t border-border/70 bg-card/95 px-4 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] text-foreground backdrop-blur-xl transition-colors duration-200 md:rounded-full md:border md:bg-card/85 md:px-5 md:py-2.5 md:shadow-[0_12px_32px_-10px_color-mix(in_oklab,var(--color-ink)_16%,transparent)]">
+      <div className="mx-auto w-full max-w-[700px] px-4 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:py-2 text-foreground">
         <div className="flex items-center justify-between gap-3 mb-1.5 md:mb-2">
           <span className="text-xs font-medium tracking-tight text-foreground/90 tabular-nums">
             {currentChapter}/{safeTotal}

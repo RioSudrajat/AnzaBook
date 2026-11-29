@@ -136,7 +136,7 @@ test.describe("E-Reader UX, Themes, Progress Sync & Profile Safeguards", () => {
     // Switch to Slide mode and verify full-bleed spread + centered toggle + per-leaf numbering
     const slideBtn = page.getByRole("button", { name: "Slide", exact: true });
     await slideBtn.click();
-    const pageCounter = page.getByText(/^Page \d+ of \d+$/);
+    const pageCounter = page.getByText(/^Hal\. \d+ dari \d+$/);
     await expect(pageCounter).toBeVisible();
 
     const bookBox = await page.locator(".reader-book").boundingBox();
@@ -156,7 +156,7 @@ test.describe("E-Reader UX, Themes, Progress Sync & Profile Safeguards", () => {
     await expect(leafNums.nth(1)).toHaveText("2");
 
     await page.getByRole("button", { name: "Halaman selanjutnya" }).click();
-    await expect(pageCounter).toHaveText(/^Page 2 of \d+$/);
+    await expect(pageCounter).toHaveText(/^Hal\. 2 dari \d+$/);
     await expect(leafNums.nth(0)).toHaveText("3");
 
     // Switching Slide -> Scroll keeps non-zero progress (never drops to 0%)
@@ -638,6 +638,6 @@ test.describe("E-Reader UX, Themes, Progress Sync & Profile Safeguards", () => {
       page.getByRole("region", { name: "Menu pembaca lainnya" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Slide", exact: true }).click();
-    await expect(page.getByText(/^Page \d+ of \d+$/)).toBeVisible();
+    await expect(page.getByText(/^Hal\. \d+ dari \d+$/)).toBeVisible();
   });
 });

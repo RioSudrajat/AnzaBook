@@ -97,6 +97,10 @@ import {
 } from "@/features/reader/components/reader-toolbar";
 import { useActiveReadingTimer } from "@/features/reader/hooks/use-active-reading-timer";
 import {
+  extractParagraphsFromContent,
+  sanitizeReaderHtml,
+} from "@/features/reader/content-utils";
+import {
   buildBookWordMap,
   computeReaderProgressBarState,
   computeSessionMetrics,
@@ -238,39 +242,7 @@ export const Route = createFileRoute("/_protected/read/$slug")({
 });
 
 function splitParagraphs(text?: string | null): string[] {
-  if (!text) return [];
-  if (!text.includes("<")) {
-    return text
-      .split(/\n\n+/)
-      .map((p) => p.trim())
-      .filter(Boolean);
-  }
-  // Content is HTML from Tiptap or rich editor
-  if (typeof document !== "undefined") {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(text, "text/html");
-    doc
-      .querySelectorAll(
-        '[data-type="chapter-break"], [data-type="page-break"], .tiptap-chapter-break, .tiptap-page-break',
-      )
-      .forEach((el) => el.remove());
-
-    const paras: string[] = [];
-    doc.body
-      .querySelectorAll("p, h1, h2, h3, h4, blockquote, li")
-      .forEach((el) => {
-        const t = el.textContent?.trim();
-        if (t) paras.push(t);
-      });
-    if (paras.length > 0) return paras;
-    const fallback = doc.body.textContent?.trim();
-    return fallback ? [fallback] : [];
-  }
-  return text
-    .replace(/<[^>]*>/g, "\n\n")
-    .split(/\n\n+/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  return extractParagraphsFromContent(text);
 }
 
 // Helper to embed an invisible zero-width forensic session fingerprint inside prose
@@ -611,8 +583,11 @@ function ReaderBook() {
       setEditorialSynopsis(manuscript.synopsis ?? "");
       setEditorialCoverUrl(manuscript.coverUrl ?? null);
       setEditorialCoverColor(manuscript.coverColor || "#181614");
+      if (!search.editorial && manuscript.status === "draft") {
+        setEditMode("edit");
+      }
     });
-  }, [isManuscript, manuscript]);
+  }, [isManuscript, manuscript, search.editorial]);
 
   const bookId = payload?.book?.id || "";
   const scope = payload?.hasFullAccess ? "full" : "preview";
@@ -855,13 +830,43 @@ function ReaderBook() {
     }
   };
 
-  // Reader Settings State
+  // Reader Settings State (falls back to saved device preferences from Pengaturan)
   const [theme, setTheme] = useState<ReaderTheme>("manila");
   const [fontFamily, setFontFamily] = useState<ReaderFont>("serif");
   const [fontSize, setFontSize] = useState<number>(16);
   // Default language: Bahasa Indonesia (not split)
   const [languageView, setLanguageView] = useState<LanguageView>("id");
   const [readingLayout, setReadingLayout] = useState<ReadingLayout>("scroll");
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const savedTheme = window.localStorage.getItem(
+          "anzabook_reader_default_theme",
+        );
+        if (
+          savedTheme === "manila" ||
+          savedTheme === "sepia" ||
+          savedTheme === "night"
+        ) {
+          setTheme(savedTheme);
+        }
+        const savedLayout = window.localStorage.getItem(
+          "anzabook_reader_default_layout",
+        );
+        if (savedLayout === "scroll" || savedLayout === "slide") {
+          setReadingLayout(savedLayout);
+        }
+      } catch {
+        // Ignore storage errors in restricted environments.
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [isAudioOpen, setIsAudioOpen] = useState(false);
   const [drmToggleState, setDrmToggleState] = useState<boolean>(
     IS_DRM_TOGGLE_ENABLED ? (search.drm ?? true) : true,
@@ -1225,6 +1230,10 @@ function ReaderBook() {
         setHasRestoredSessionAnchor(true);
         requestAnimationFrame(() => resetActiveTimer());
       };
+
+      if (savedChapter && checkpoint?.layout === "scroll") {
+        setReadingLayout("scroll");
+      }
 
       if (savedChapter && checkpoint?.layout === "slide") {
         setReadingLayout("slide");
@@ -2423,7 +2432,7 @@ function ReaderBook() {
             )}
 
             {status === "appeal_pending" ? (
-              <div className="border-l-2 border-[var(--color-accent)] pl-3.5 py-0.5 text-xs space-y-1.5">
+              <div className="rounded-lg border border-border/80 bg-muted/30 p-3 text-xs space-y-1.5">
                 <p className="font-semibold text-foreground">
                   Permintaan Peninjauan Terkirim
                 </p>
@@ -3121,7 +3130,7 @@ function ReaderBook() {
                                         <div
                                           className="leading-relaxed mb-6 select-text"
                                           dangerouslySetInnerHTML={{
-                                            __html: text,
+                                            __html: sanitizeReaderHtml(text),
                                           }}
                                         />
                                       ) : (
@@ -3195,7 +3204,7 @@ function ReaderBook() {
                       onClick={() => void saveSession("summary", true)}
                       disabled={isSaving}
                       size="default"
-                      className="gap-2 font-mono text-xs bg-[var(--color-accent)] text-white hover:brightness-110 shadow-md"
+                      className="gap-2 font-mono text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-110 shadow-md"
                     >
                       <CheckCircle2 className="size-4" />
                       Simpan sesi baca

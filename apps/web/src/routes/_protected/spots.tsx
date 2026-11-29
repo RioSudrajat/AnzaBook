@@ -87,7 +87,7 @@ function SpotsPage() {
   };
 
   return (
-    <AppShell user={user} activeTab="home" title="Peta Sudut Baca" fullBleed>
+    <AppShell user={user} activeTab={null} title="Peta Sudut Baca" fullBleed>
       <SpotsExplorerView
         currentUserId={user.id}
         search={search}

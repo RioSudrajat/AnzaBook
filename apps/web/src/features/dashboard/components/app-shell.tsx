@@ -34,7 +34,7 @@ type ShellUser = {
 
 type AppShellProps = {
   user: ShellUser;
-  activeTab: SidebarTab;
+  activeTab: SidebarTab | null;
   title: string;
   children: ReactNode;
   /** Page content width; detail pages read better a bit narrower. */

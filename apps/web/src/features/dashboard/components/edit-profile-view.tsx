@@ -240,26 +240,30 @@ function EditProfileForm({
     }
 
     try {
-      // 1. Update Social Profile via API
+      // 1. Update Social Profile via API (empty strings/null explicitly clear saved values)
+      const trimmedImage = image.trim();
+      const trimmedHeaderImage = headerImage.trim();
+      const trimmedCity = locationCity.trim();
       await updateProfileMutation.mutateAsync({
         name: trimmedName,
         username: username.trim() || undefined,
         bio: bio.trim(),
-        image: image || undefined,
-        locationCity: locationCity.trim() || undefined,
+        image: trimmedImage ? trimmedImage : null,
+        headerImage: trimmedHeaderImage ? trimmedHeaderImage : null,
+        locationCity: trimmedCity ? trimmedCity : null,
         socialLinks: {
-          instagram: instagram.trim() || undefined,
-          twitter: twitter.trim() || undefined,
-          linkedin: linkedin.trim() || undefined,
-          website: website.trim() || undefined,
-          headerImage: headerImage || undefined,
+          instagram: instagram.trim(),
+          twitter: twitter.trim(),
+          linkedin: linkedin.trim(),
+          website: website.trim(),
+          headerImage: trimmedHeaderImage,
         },
       });
 
-      // 2. Also sync auth user record if name or image changed
+      // 2. Also sync auth user record (Better Auth clears image when null is sent)
       await authClient.updateUser({
         name: trimmedName,
-        image: image || undefined,
+        image: trimmedImage ? trimmedImage : null,
       });
 
       setSuccessMsg("Profil berhasil diperbarui!");
@@ -383,7 +387,7 @@ function EditProfileForm({
                 {/* Avatar Click to Upload */}
                 <div
                   onClick={() => avatarFileInputRef.current?.click()}
-                  className="size-24 sm:size-28 rounded-full bg-zinc-800 border-4 border-card flex items-center justify-center font-bold text-3xl text-foreground shrink-0 overflow-hidden shadow-lg cursor-pointer group relative z-10 ring-1 ring-border/80"
+                  className="size-24 sm:size-28 rounded-full bg-muted border-4 border-card flex items-center justify-center font-bold text-3xl text-foreground shrink-0 overflow-hidden shadow-lg cursor-pointer group relative z-10 ring-1 ring-border/80"
                   title="Klik untuk memilih foto profil dari perangkat"
                 >
                   {image ? (

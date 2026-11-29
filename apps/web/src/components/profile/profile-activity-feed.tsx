@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Clock, ExternalLink, Heart, Quote, Share2, Star } from "lucide-react";
+import { Clock, ExternalLink, Quote, Share2, Star } from "lucide-react";
 import type { BookSummaryDto, ExplorePostItemDto } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
 import { BookCover } from "@/features/books/components/book-cover";
@@ -168,7 +168,6 @@ function ActivityItemCard({
   isOwner: boolean;
 }) {
   const { post, isPosted, onOwnerShare } = entry;
-  const [isLiked, setIsLiked] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
 
   const formattedDate = new Date(post.createdAt).toLocaleDateString("id-ID", {
@@ -275,17 +274,6 @@ function ActivityItemCard({
         ) : null
       ) : (
         <div className="flex flex-wrap items-center gap-3 border-t border-[var(--color-rule)] pt-2.5 text-xs text-[var(--color-muted)]">
-          <button
-            type="button"
-            onClick={() => setIsLiked((prev) => !prev)}
-            className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-md px-2 transition-colors hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)] ${
-              isLiked ? "font-semibold text-destructive" : ""
-            }`}
-          >
-            <Heart className={`size-4 ${isLiked ? "fill-current" : ""}`} />
-            <span>{isLiked ? 1 : 0}</span>
-          </button>
-
           <div className="ml-auto flex items-center gap-1.5">
             {showDetailLink && (
               <Link

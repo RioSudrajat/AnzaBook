@@ -300,14 +300,14 @@ export function AdminCmsDashboard({
       {/* 3. Mobile Bottom Navigation Bar (WCAG AA 44px+ touch targets) */}
       <nav
         aria-label="Navigasi Admin Mobile"
-        className="md:hidden fixed bottom-0 inset-x-0 bg-background/95 backdrop-blur-md border-t border-border z-40 flex items-center justify-between gap-1 overflow-x-auto scrollbar-none py-1.5 px-2 shadow-lg"
+        className="md:hidden fixed bottom-0 inset-x-0 bg-background/95 backdrop-blur-md border-t border-border z-40 flex items-center justify-start sm:justify-between gap-1 overflow-x-auto py-1.5 px-2 shadow-lg [mask-image:linear-gradient(to_right,black_0,black_calc(100%-20px),transparent_100%)] sm:[mask-image:none]"
       >
         <button
           type="button"
           onClick={() => setActiveTab("calendars")}
-          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[54px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
             activeTab === "calendars"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -318,9 +318,9 @@ export function AdminCmsDashboard({
         <button
           type="button"
           onClick={() => setActiveTab("spots")}
-          className={`relative shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+          className={`relative shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[56px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
             activeTab === "spots"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -334,9 +334,9 @@ export function AdminCmsDashboard({
         <button
           type="button"
           onClick={() => setActiveTab("partners")}
-          className={`flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
             activeTab === "partners"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -347,9 +347,9 @@ export function AdminCmsDashboard({
         <button
           type="button"
           onClick={() => setActiveTab("claim-batches")}
-          className={`flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
             activeTab === "claim-batches"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -360,9 +360,9 @@ export function AdminCmsDashboard({
         <button
           type="button"
           onClick={() => setActiveTab("financials")}
-          className={`flex flex-col items-center justify-center min-h-[48px] min-w-[44px] px-1 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
             activeTab === "financials"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -373,9 +373,9 @@ export function AdminCmsDashboard({
         <button
           type="button"
           onClick={() => setActiveTab("drm-security")}
-          className={`flex flex-col items-center justify-center min-h-[48px] min-w-[44px] px-1 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[48px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
             activeTab === "drm-security"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -386,9 +386,9 @@ export function AdminCmsDashboard({
         <button
           type="button"
           onClick={() => setActiveTab("notes")}
-          className={`flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-1.5 py-1 pr-3 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
             activeTab === "notes"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
