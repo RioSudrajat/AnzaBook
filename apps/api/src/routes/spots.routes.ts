@@ -11,6 +11,7 @@ import {
 import { HttpError } from "../lib/http-error";
 import { getAuth, optionalAuth, requireAuth } from "../middleware/auth";
 import { jsonBody } from "../middleware/body";
+import { publicEdgeCache } from "../middleware/no-store";
 import { requireTrustedOrigin } from "../middleware/origin";
 import {
   getGeocodeRateLimit,
@@ -35,6 +36,12 @@ import {
 
 export const spotsRouter = Router();
 
+const spotsPublicCache = publicEdgeCache({
+  maxAgeSeconds: 15,
+  sMaxAgeSeconds: 60,
+  swrSeconds: 300,
+});
+
 const reviewsPaginationSchema = z
   .object({
     limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -43,7 +50,7 @@ const reviewsPaginationSchema = z
   .strict();
 
 // GET /api/spots - Query reading spots (BBox or nearby + filters)
-spotsRouter.get("/", optionalAuth, async (req, res) => {
+spotsRouter.get("/", spotsPublicCache, optionalAuth, async (req, res) => {
   const query = listSpotsQuerySchema.parse(req.query);
   const viewerUserId = req.auth?.user.id;
   const result = await listPublishedSpots(query, viewerUserId);
@@ -51,7 +58,7 @@ spotsRouter.get("/", optionalAuth, async (req, res) => {
 });
 
 // GET /api/spots/meta/cities - Public city summary & centroids
-spotsRouter.get("/meta/cities", async (_req, res) => {
+spotsRouter.get("/meta/cities", spotsPublicCache, async (_req, res) => {
   const cities = await listSpotCities();
   res.json({ data: cities });
 });

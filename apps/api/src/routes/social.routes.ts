@@ -10,6 +10,7 @@ import {
 } from "@starter/shared/validators/social";
 import { getAuth, optionalAuth, requireAuth } from "../middleware/auth";
 import { jsonBody } from "../middleware/body";
+import { publicEdgeCache } from "../middleware/no-store";
 import { requireTrustedOrigin } from "../middleware/origin";
 import {
   postAuthorApplicationRateLimit,
@@ -34,6 +35,12 @@ import {
 } from "../services/social.service";
 
 export const socialRouter = Router();
+
+const socialPublicCache = publicEdgeCache({
+  maxAgeSeconds: 15,
+  sMaxAgeSeconds: 45,
+  swrSeconds: 180,
+});
 
 // Current user profile
 socialRouter.get("/me", requireAuth, async (req, res) => {
@@ -71,6 +78,7 @@ socialRouter.patch(
 // Unified Explore Search Engine (Substack / Instagram style)
 socialRouter.get(
   "/explore",
+  socialPublicCache,
   publicExploreRateLimit,
   optionalAuth,
   async (req, res) => {
@@ -87,6 +95,7 @@ socialRouter.get(
 // 4D Explore Directories: Authors & Readers
 socialRouter.get(
   "/explore/authors",
+  socialPublicCache,
   publicExploreRateLimit,
   optionalAuth,
   async (req, res) => {
@@ -100,6 +109,7 @@ socialRouter.get(
 
 socialRouter.get(
   "/explore/readers",
+  socialPublicCache,
   publicExploreRateLimit,
   optionalAuth,
   async (req, res) => {
