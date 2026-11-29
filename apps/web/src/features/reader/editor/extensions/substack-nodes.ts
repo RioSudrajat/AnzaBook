@@ -1,4 +1,5 @@
 import { Node, mergeAttributes } from "@tiptap/core";
+import { isAllowedEmbedUrl } from "@/features/reader/content-utils";
 
 export const SubstackButton = Node.create({
   name: "substackButton",
@@ -54,7 +55,7 @@ export const SubstackButton = Node.create({
           class: `inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs font-semibold shadow-xs transition-all cursor-pointer ${
             isPaid
               ? "bg-amber-500 hover:bg-amber-600 text-black font-bold"
-              : "bg-[var(--color-accent)] hover:opacity-90 text-white font-medium"
+              : "bg-[var(--color-accent)] hover:opacity-90 text-[var(--color-accent-ink)] font-semibold"
           }`,
         },
         HTMLAttributes.text,
@@ -173,11 +174,15 @@ export const VideoEmbed = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
+    const src =
+      typeof HTMLAttributes.src === "string" ? HTMLAttributes.src.trim() : "";
+    const isTrustedEmbed = isAllowedEmbedUrl(src);
+
     return [
       "div",
       mergeAttributes(HTMLAttributes, {
         "data-type": "video-embed",
-        "data-src": HTMLAttributes.src,
+        "data-src": src,
         "data-title": HTMLAttributes.title,
         class:
           "my-8 rounded-2xl border border-border/80 overflow-hidden bg-black/90 shadow-sm",
@@ -188,17 +193,26 @@ export const VideoEmbed = Node.create({
           class:
             "aspect-video w-full flex items-center justify-center bg-muted/20 relative",
         },
-        [
-          "iframe",
-          {
-            src: HTMLAttributes.src,
-            title: HTMLAttributes.title,
-            class: "w-full h-full border-0",
-            allow:
-              "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
-            allowfullscreen: "true",
-          },
-        ],
+        isTrustedEmbed
+          ? [
+              "iframe",
+              {
+                src,
+                title: HTMLAttributes.title,
+                class: "w-full h-full border-0",
+                allow:
+                  "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
+                allowfullscreen: "true",
+              },
+            ]
+          : [
+              "div",
+              {
+                class:
+                  "p-6 text-center text-xs text-muted-foreground font-mono space-y-1",
+              },
+              "Tautan video eksternal tidak termasuk host embed yang diizinkan (YouTube, Vimeo, Spotify, SoundCloud).",
+            ],
       ],
       [
         "div",
@@ -235,7 +249,7 @@ export const CalloutBox = Node.create({
       mergeAttributes(HTMLAttributes, {
         "data-type": "callout-box",
         class:
-          "my-6 p-4 rounded-xl border-l-4 border-l-[var(--color-accent)] bg-muted/40 border border-border/60 text-sm font-sans leading-relaxed shadow-2xs",
+          "my-6 p-4 rounded-xl bg-muted/40 border border-border/80 text-sm font-sans leading-relaxed shadow-2xs",
       }),
       [
         "div",

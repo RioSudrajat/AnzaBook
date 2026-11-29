@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -12,6 +13,17 @@ export function AppDownloadDialog({
   onClose,
   platform,
 }: AppDownloadDialogProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const isAndroid = platform === "android";
@@ -22,6 +34,11 @@ export function AppDownloadDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="app-download-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150 text-foreground"
     >
       <div className="max-w-sm w-full bg-card border border-border rounded-2xl p-6 shadow-2xl relative text-center space-y-4">
@@ -88,7 +105,7 @@ export function AppDownloadDialog({
         <Button
           type="button"
           onClick={onClose}
-          className="w-full bg-[var(--color-accent)] text-white hover:opacity-90 font-medium cursor-pointer"
+          className="w-full min-h-11 bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 font-semibold cursor-pointer"
         >
           {isAndroid ? "Unduh APK (v1.4.0)" : "Buka di TestFlight"}
         </Button>

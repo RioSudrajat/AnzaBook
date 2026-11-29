@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Copy, Check, Gift, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,17 @@ export function GiftVoucherDialog({
   const [copied, setCopied] = useState(false);
   const [isSent, setIsSent] = useState(false);
   const giftCode = DEFAULT_GIFT_CODE;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -46,6 +57,11 @@ export function GiftVoucherDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="voucher-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150 text-foreground"
     >
       <div className="max-w-md w-full bg-card border border-border rounded-2xl p-6 shadow-2xl relative space-y-5">
@@ -58,7 +74,7 @@ export function GiftVoucherDialog({
           <X className="size-4" />
         </button>
 
-        <div className="flex items-center gap-2.5 text-xs font-mono text-[var(--color-accent)] font-semibold">
+        <div className="flex items-center gap-2.5 text-xs font-mono text-[var(--color-accent-text)] font-semibold">
           <Gift className="size-4" />
           <span>Hadiahkan Literasi</span>
         </div>
@@ -78,7 +94,7 @@ export function GiftVoucherDialog({
             <span className="text-xs text-muted-foreground font-mono">
               Kode Voucher Eksklusif
             </span>
-            <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-[var(--color-accent)]/15 text-[var(--color-accent)] font-bold">
+            <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-[var(--color-accent-soft)] text-[var(--color-accent-ink)] dark:text-[var(--color-accent-text)] font-bold">
               1 Bulan Nakama
             </span>
           </div>
@@ -129,7 +145,7 @@ export function GiftVoucherDialog({
             <Button
               type="submit"
               disabled={isSent}
-              className="bg-[var(--color-accent)] text-white hover:opacity-90 font-medium cursor-pointer"
+              className="bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 font-semibold cursor-pointer"
             >
               {isSent ? "Terkirim!" : "Kirim Hadiah"}
             </Button>

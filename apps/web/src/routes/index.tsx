@@ -6,11 +6,10 @@ import {
   BookOpen,
   Clock,
   Crown,
+  FileText,
   Search,
-  Share2,
   Star,
   Unlock,
-  Users,
 } from "lucide-react";
 import type { BookSummaryDto } from "@starter/shared/types";
 import { HeroBookStage } from "@/components/motion/hero-book-stage";
@@ -128,7 +127,7 @@ function LandingPage() {
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
               <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-8">
                 <div>
-                  <span className="text-xs font-mono uppercase tracking-widest text-[var(--color-accent)] font-semibold block mb-1">
+                  <span className="text-xs font-mono uppercase tracking-widest text-[var(--color-accent-text)] font-semibold block mb-1">
                     Buletin Mingguan AnzaBook
                   </span>
                   <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight">
@@ -171,7 +170,7 @@ function LandingPage() {
                       {bulletin.title}
                     </h3>
 
-                    <blockquote className="mt-4 p-4 rounded-[6px] bg-muted/40 border-l-3 border-[var(--color-accent)] text-sm md:text-base font-serif italic text-foreground/90 leading-relaxed">
+                    <blockquote className="mt-4 p-4 rounded-[6px] bg-muted/40 border border-border/80 text-sm md:text-base font-serif italic text-foreground/90 leading-relaxed">
                       &ldquo;{bulletin.bulletinExcerpt || bulletin.synopsis}
                       &rdquo;
                     </blockquote>
@@ -181,132 +180,115 @@ function LandingPage() {
                     </p>
                   </div>
 
-                  {(() => {
-                    const bulletinReadersCount = Math.max(
-                      140,
-                      bulletin.ratingCount * 12 +
-                        ((bulletin.pageCount * 3) % 180),
-                    );
-                    const bulletinSharesCount = Math.max(
-                      35,
-                      Math.floor(bulletin.ratingCount * 2.4) +
-                        ((bulletin.readingMinutes * 4) % 95),
-                    );
+                  <div className="mt-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-6 border-t border-border/70">
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {bulletin.accessTier === "premium" ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-mono text-[11px] font-semibold text-foreground border border-border/40">
+                            <Crown
+                              className="size-3.5 text-foreground/85"
+                              aria-hidden="true"
+                            />
+                            Premium
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-mono text-[11px] font-semibold text-foreground border border-border/40">
+                            <Unlock
+                              className="size-3.5 text-foreground/85"
+                              aria-hidden="true"
+                            />
+                            Free
+                          </span>
+                        )}
 
-                    return (
-                      <div className="mt-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-6 border-t border-border/70">
-                        <div className="flex flex-col gap-2">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {bulletin.accessTier === "premium" ? (
-                              <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-mono text-[11px] font-semibold text-foreground border border-border/40">
-                                <Crown
-                                  className="size-3.5 text-foreground/85"
-                                  aria-hidden="true"
-                                />
-                                Premium
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-mono text-[11px] font-semibold text-foreground border border-border/40">
-                                <Unlock
-                                  className="size-3.5 text-foreground/85"
-                                  aria-hidden="true"
-                                />
-                                Free
-                              </span>
-                            )}
+                        {bulletin.hasPhysical && (
+                          <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-mono text-[11px] font-semibold text-foreground border border-border/40">
+                            <Book
+                              className="size-3.5 text-foreground/85"
+                              aria-hidden="true"
+                            />
+                            Fisik
+                          </span>
+                        )}
+                      </div>
 
-                            {bulletin.hasPhysical && (
-                              <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-mono text-[11px] font-semibold text-foreground border border-border/40">
-                                <Book
-                                  className="size-3.5 text-foreground/85"
-                                  aria-hidden="true"
-                                />
-                                Fisik
-                              </span>
-                            )}
-                          </div>
+                      <div className="flex items-center gap-3 text-xs font-mono text-muted-foreground flex-wrap">
+                        <span className="flex items-center gap-1.5">
+                          <FileText
+                            className="size-3.5 text-muted-foreground/80"
+                            aria-hidden="true"
+                          />
+                          <span className="font-semibold text-foreground">
+                            {bulletin.pageCount}
+                          </span>
+                          <span className="text-muted-foreground/75 text-[11px]">
+                            halaman
+                          </span>
+                        </span>
 
-                          <div className="flex items-center gap-3 text-xs font-mono text-muted-foreground flex-wrap">
-                            <span
-                              className="flex items-center gap-1.5"
-                              title={`${bulletinReadersCount.toLocaleString("id-ID")} pembaca`}
-                            >
-                              <Users className="size-3.5 text-muted-foreground/80" />
-                              <span className="font-semibold text-foreground">
-                                {bulletinReadersCount >= 1000
-                                  ? `${(bulletinReadersCount / 1000).toFixed(1)}k`
-                                  : bulletinReadersCount}
-                              </span>
-                              <span className="text-muted-foreground/75 text-[11px]">
-                                dibaca
-                              </span>
-                            </span>
+                        <span className="text-border/80 text-[10px]">
+                          &bull;
+                        </span>
 
+                        <span className="flex items-center gap-1.5">
+                          <Clock
+                            className="size-3.5 text-muted-foreground/80"
+                            aria-hidden="true"
+                          />
+                          <span className="font-semibold text-foreground">
+                            {bulletin.readingMinutes}
+                          </span>
+                          <span className="text-muted-foreground/75 text-[11px]">
+                            mnt baca
+                          </span>
+                        </span>
+
+                        {bulletin.ratingCount > 0 && (
+                          <>
                             <span className="text-border/80 text-[10px]">
                               &bull;
                             </span>
-
-                            <span
-                              className="flex items-center gap-1.5"
-                              title={`${bulletinSharesCount} kali dibagikan`}
-                            >
-                              <Share2 className="size-3.5 text-muted-foreground/80" />
+                            <div className="flex items-center gap-1 text-amber-500">
+                              <Star className="size-3.5 fill-amber-500 text-amber-500" />
                               <span className="font-semibold text-foreground">
-                                {bulletinSharesCount}
+                                {bulletin.ratingAvg.toFixed(1)}
                               </span>
-                              <span className="text-muted-foreground/75 text-[11px]">
-                                share
+                              <span className="text-muted-foreground text-[11px]">
+                                ({bulletin.ratingCount})
                               </span>
-                            </span>
-
-                            {bulletin.ratingCount > 0 && (
-                              <>
-                                <span className="text-border/80 text-[10px]">
-                                  &bull;
-                                </span>
-                                <div className="flex items-center gap-1 text-amber-500">
-                                  <Star className="size-3.5 fill-amber-500 text-amber-500" />
-                                  <span className="font-semibold text-foreground">
-                                    {bulletin.ratingAvg.toFixed(1)}
-                                  </span>
-                                  <span className="text-muted-foreground text-[11px]">
-                                    ({bulletin.ratingCount})
-                                  </span>
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
-                          <Button
-                            asChild
-                            variant="outline"
-                            className="w-full sm:w-auto"
-                          >
-                            <Link
-                              to="/read/$slug"
-                              params={{ slug: bulletin.slug }}
-                              search={{ chapter: 1 }}
-                            >
-                              <BookOpen className="size-4 mr-2" />
-                              Baca Chapter 1 (Sampel)
-                            </Link>
-                          </Button>
-
-                          <Button asChild className="w-full sm:w-auto">
-                            <Link
-                              to="/books/$slug"
-                              params={{ slug: bulletin.slug }}
-                            >
-                              Detail & Cek Stok
-                              <ArrowRight className="size-4 ml-2" />
-                            </Link>
-                          </Button>
-                        </div>
+                            </div>
+                          </>
+                        )}
                       </div>
-                    );
-                  })()}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
+                      <Button
+                        asChild
+                        variant="outline"
+                        className="w-full sm:w-auto"
+                      >
+                        <Link
+                          to="/read/$slug"
+                          params={{ slug: bulletin.slug }}
+                          search={{ chapter: 1 }}
+                        >
+                          <BookOpen className="size-4 mr-2" />
+                          Baca Chapter 1 (Sampel)
+                        </Link>
+                      </Button>
+
+                      <Button asChild className="w-full sm:w-auto">
+                        <Link
+                          to="/books/$slug"
+                          params={{ slug: bulletin.slug }}
+                        >
+                          Detail & Cek Stok
+                          <ArrowRight className="size-4 ml-2" />
+                        </Link>
+                      </Button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -321,7 +303,7 @@ function LandingPage() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col md:flex-row items-start md:items-end justify-between gap-4 mb-8">
               <div>
-                <span className="text-xs font-mono uppercase tracking-widest text-[var(--color-accent)] font-semibold">
+                <span className="text-xs font-mono uppercase tracking-widest text-[var(--color-accent-text)] font-semibold">
                   Pustaka Lengkap
                 </span>
                 <h2 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight mt-1">
@@ -437,7 +419,7 @@ function LandingPage() {
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="text-center max-w-3xl mx-auto mb-12">
-              <span className="text-xs font-mono uppercase tracking-widest text-[var(--color-accent)] font-semibold">
+              <span className="text-xs font-mono uppercase tracking-widest text-[var(--color-accent-text)] font-semibold">
                 Transparansi Industri Buku
               </span>
               <h2 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight mt-1">
@@ -451,8 +433,78 @@ function LandingPage() {
               </p>
             </div>
 
-            {/* Price Breakdown Table */}
-            <div className="bg-background border border-border rounded-[10px] overflow-hidden shadow-xs mb-12">
+            {/* Price Breakdown: Stacked Mobile Cards + Desktop Comparison Table */}
+            <div className="sm:hidden space-y-3 mb-12">
+              {[
+                {
+                  component: "Bahan Kertas Isi & Cover",
+                  conventional: "Rp18.500 (Bookpaper 72 gsm)",
+                  anzabook: "Rp10.500 (Newsprint halus 48.8 gsm)",
+                  tone: "positive" as const,
+                },
+                {
+                  component: "Potongan Toko Buku Mall",
+                  conventional: "45% - 50% (Rp40.000 - Rp45.000)",
+                  anzabook: "0% (Distribusi Komunitas & Lapak Mandiri)",
+                  tone: "positive" as const,
+                },
+                {
+                  component: "Biaya Distributor Utama",
+                  conventional: "15% (Rp12.000)",
+                  anzabook: "5% (Hub Gudang Langsung)",
+                  tone: "positive" as const,
+                },
+                {
+                  component: "Royalti Penulis",
+                  conventional: "8% - 10% (Sering tertunda 6 bulan)",
+                  anzabook: "12% Transparan per cetak",
+                  tone: "neutral" as const,
+                },
+                {
+                  component: "Harga Jual Akhir ke Pembaca",
+                  conventional: "Rp85.000 - Rp95.000",
+                  anzabook: "Rp29.000 - Rp35.000 (Hemat 60%+)",
+                  tone: "highlight" as const,
+                },
+              ].map((row) => (
+                <div
+                  key={row.component}
+                  className={`rounded-[10px] border border-border bg-background p-4 space-y-2.5 shadow-xs ${
+                    row.tone === "highlight" ? "bg-muted/30" : ""
+                  }`}
+                >
+                  <h3 className="font-serif text-sm font-semibold text-foreground">
+                    {row.component}
+                  </h3>
+                  <div className="grid grid-cols-1 gap-2 text-xs font-mono">
+                    <div className="rounded-md bg-muted/40 px-3 py-2 space-y-0.5">
+                      <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
+                        Toko Konvensional
+                      </span>
+                      <span className="block text-muted-foreground font-medium">
+                        {row.conventional}
+                      </span>
+                    </div>
+                    <div
+                      className={`rounded-md px-3 py-2 space-y-0.5 ${
+                        row.tone === "highlight"
+                          ? "bg-[var(--color-accent)]/15 text-[var(--color-accent-text)] font-bold"
+                          : row.tone === "positive"
+                            ? "bg-[var(--color-accent)]/10 text-emerald-800 dark:text-emerald-300 font-semibold"
+                            : "bg-[var(--color-accent)]/10 text-foreground font-semibold"
+                      }`}
+                    >
+                      <span className="block text-[10px] uppercase tracking-wider opacity-80">
+                        AnzaBook Edisi Rakyat
+                      </span>
+                      <span className="block">{row.anzabook}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden sm:block bg-background border border-border rounded-[10px] overflow-hidden shadow-xs mb-12">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="bg-muted/40 font-mono text-xs uppercase border-b border-border/80">
@@ -518,7 +570,7 @@ function LandingPage() {
                       <td className="py-4 px-4 sm:px-6 font-mono text-muted-foreground">
                         Rp85.000 - Rp95.000
                       </td>
-                      <td className="py-4 px-4 sm:px-6 font-mono text-[var(--color-accent)] bg-[var(--color-accent)]/15 text-lg">
+                      <td className="py-4 px-4 sm:px-6 font-mono text-[var(--color-accent-text)] bg-[var(--color-accent)]/15 text-lg">
                         Rp29.000 - Rp35.000 (Hemat 60%+)
                       </td>
                     </tr>
@@ -557,7 +609,7 @@ function LandingPage() {
         <section id="faq" className="py-16 md:py-24 border-b border-border/60">
           <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="text-center mb-12">
-              <span className="text-xs font-mono uppercase tracking-widest text-[var(--color-accent)] font-semibold">
+              <span className="text-xs font-mono uppercase tracking-widest text-[var(--color-accent-text)] font-semibold">
                 Bantuan & Jawaban
               </span>
               <h2 className="font-serif text-3xl font-bold tracking-tight mt-1">

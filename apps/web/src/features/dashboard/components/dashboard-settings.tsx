@@ -1,4 +1,10 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -116,6 +122,13 @@ export function DashboardSettings({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [isQrOpen, setIsQrOpen] = useState(false);
+  const [defaultLayout, setDefaultLayout] = useState<"scroll" | "slide">(
+    "scroll",
+  );
+  const [defaultTheme, setDefaultTheme] = useState<
+    "manila" | "sepia" | "night"
+  >("manila");
+  const [readingPrefSaved, setReadingPrefSaved] = useState(false);
   const [username, setUsername] = useState("");
   const [usernameError, setUsernameError] = useState<string>();
   const [cancelExpiry, setCancelExpiry] = useState<string | null>(null);
@@ -134,6 +147,55 @@ export function DashboardSettings({
   const navigate = useNavigate();
   const router = useRouter();
   const since = memberSince ? formatMembershipDate(memberSince) : undefined;
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const savedLayout = window.localStorage.getItem(
+          "anzabook_reader_default_layout",
+        );
+        if (savedLayout === "scroll" || savedLayout === "slide") {
+          setDefaultLayout(savedLayout);
+        }
+        const savedTheme = window.localStorage.getItem(
+          "anzabook_reader_default_theme",
+        );
+        if (
+          savedTheme === "manila" ||
+          savedTheme === "sepia" ||
+          savedTheme === "night"
+        ) {
+          setDefaultTheme(savedTheme);
+        }
+      } catch {
+        // Ignore storage access errors in restricted environments.
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleReadingPrefChange = (key: "layout" | "theme", value: string) => {
+    try {
+      if (key === "layout" && (value === "scroll" || value === "slide")) {
+        setDefaultLayout(value);
+        window.localStorage.setItem("anzabook_reader_default_layout", value);
+      }
+      if (
+        key === "theme" &&
+        (value === "manila" || value === "sepia" || value === "night")
+      ) {
+        setDefaultTheme(value);
+        window.localStorage.setItem("anzabook_reader_default_theme", value);
+      }
+      setReadingPrefSaved(true);
+    } catch {
+      setReadingPrefSaved(false);
+    }
+  };
 
   const handleLogout = async () => {
     setLogoutPending(true);
@@ -740,7 +802,11 @@ export function DashboardSettings({
               <select
                 id="settings-default-layout"
                 name="defaultLayout"
-                className="w-full bg-card border border-border rounded-[6px] p-2 text-foreground focus:outline-none"
+                value={defaultLayout}
+                onChange={(e) =>
+                  handleReadingPrefChange("layout", e.target.value)
+                }
+                className="w-full bg-card border border-border rounded-[6px] p-2 text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <option value="scroll">Scroll Vertikal Berkelanjutan</option>
                 <option value="slide">Slide Horizontal Per Halaman</option>
@@ -757,13 +823,27 @@ export function DashboardSettings({
               <select
                 id="settings-default-theme"
                 name="defaultTheme"
-                className="w-full bg-card border border-border rounded-[6px] p-2 text-foreground focus:outline-none"
+                value={defaultTheme}
+                onChange={(e) =>
+                  handleReadingPrefChange("theme", e.target.value)
+                }
+                className="w-full bg-card border border-border rounded-[6px] p-2 text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <option value="manila">Kertas Manila Hangat (Newsprint)</option>
                 <option value="sepia">Sepia Nostalgia</option>
                 <option value="night">Mode Gelap (Malam)</option>
               </select>
             </div>
+
+            {readingPrefSaved && (
+              <p
+                role="status"
+                className="text-xs text-emerald-700 dark:text-emerald-400 font-medium"
+              >
+                Preferensi pembacaan default tersimpan untuk sesi baca baru di
+                perangkat ini.
+              </p>
+            )}
           </div>
         </div>
       )}

@@ -566,7 +566,7 @@ export function ReaderSlideView({
             className="whitespace-nowrap px-1.5 font-mono text-xs tabular-nums text-foreground/85"
           >
             {spread &&
-              `Page ${pageMeta.displayPage} of ${pageMeta.displayTotal}`}
+              `Hal. ${pageMeta.displayPage} dari ${pageMeta.displayTotal}`}
           </span>
           <Button
             variant="ghost"

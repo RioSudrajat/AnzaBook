@@ -75,7 +75,12 @@ export function CommunityHubView({
 }: CommunityHubViewProps) {
   const { data: session } = authClient.useSession();
   const currentUserId = session?.user?.id;
-  const { data: calendar, isLoading: isCalendarLoading } = useCalendar(slug);
+  const {
+    data: calendar,
+    isLoading: isCalendarLoading,
+    isError: isCalendarError,
+    refetch: refetchCalendar,
+  } = useCalendar(slug);
   const { data: eventsData, isLoading: isEventsLoading } = useEvents({
     calendarSlug: slug,
   });
@@ -174,6 +179,41 @@ export function CommunityHubView({
       <div className="py-24 text-center text-[var(--color-muted)] text-xs space-y-2">
         <div className="size-6 animate-spin rounded-full border-2 border-[var(--color-accent)] border-t-transparent mx-auto" />
         <p>Memuat profil komunitas...</p>
+      </div>
+    );
+  }
+
+  if (isCalendarError) {
+    return (
+      <div className="py-20 text-center space-y-3">
+        <p className="text-sm font-semibold text-foreground">
+          Gagal memuat profil komunitas.
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Periksa koneksi lalu coba muat ulang.
+        </p>
+        <div className="flex items-center justify-center gap-2 pt-1">
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            onClick={() => void refetchCalendar()}
+            className="min-h-11 bg-[var(--color-accent)] text-[var(--color-accent-ink)] font-semibold text-xs"
+          >
+            Coba Lagi
+          </Button>
+          {onBack && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onBack}
+              className="min-h-11 text-xs"
+            >
+              Kembali
+            </Button>
+          )}
+        </div>
       </div>
     );
   }

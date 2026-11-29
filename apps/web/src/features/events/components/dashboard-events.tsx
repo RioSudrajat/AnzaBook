@@ -510,7 +510,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
           <div
             role="tablist"
             aria-label="Kategori daftar agenda"
-            className="flex flex-nowrap overflow-x-auto items-center gap-1 rounded-xl border border-border bg-[var(--color-paper-2)] p-1 text-xs"
+            className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-[var(--color-paper-2)] p-1 text-xs"
           >
             {navTabs.map((tab) => {
               const active = filterTab === tab.id;
@@ -717,7 +717,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
             <div
               role="group"
               aria-label="Filter jenis acara"
-              className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap"
+              className="flex flex-wrap items-center gap-1.5"
             >
               {EVENT_TYPE_FILTERS.map((item) => {
                 const active = selectedEventType === item.id;

@@ -134,23 +134,21 @@ export function ReaderToolbar({
   };
 
   const toggleMenu = (target: "settings" | "toc" | "language" | "more") => {
-    setActiveMenu((prev) => {
-      const next = prev === target ? null : target;
-      onMenuOpenChange?.(next !== null);
-      return next;
-    });
+    const next = activeMenu === target ? null : target;
+    setMenu(next);
   };
 
   useEffect(() => {
     if (!activeMenu) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setMenu(null);
+        setActiveMenu(null);
+        onMenuOpenChange?.(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  });
+  }, [activeMenu, onMenuOpenChange]);
 
   const isSlideMode = readingLayout === "slide";
   const displayBookTitle = bookTitle.trim();
@@ -482,7 +480,7 @@ export function ReaderToolbar({
             <button
               type="button"
               onClick={onSubmitDraft}
-              className="min-h-9 px-3.5 text-xs font-semibold rounded-full bg-[var(--color-accent)] hover:opacity-90 text-white shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+              className="min-h-9 px-3.5 text-xs font-semibold rounded-full bg-[var(--color-accent)] hover:opacity-90 text-[var(--color-accent-ink)] shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
               title={submitDraftLabel}
             >
               <Send className="size-3.5" />
@@ -839,13 +837,13 @@ export function ReaderToolbar({
 
       {/* 3. Language Switcher Sheet */}
       {isLanguageOpen && (
-        <div className="pointer-events-auto fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:right-6 sm:top-14 sm:w-52 bg-[#161413]/95 text-[#EDE8DF] border border-white/10 rounded-[14px] shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 backdrop-blur-md">
-          <div className="flex items-center justify-between px-2 py-1 text-[11px] font-mono uppercase tracking-wider text-white/60 border-b border-white/10 mb-1">
+        <div className="pointer-events-auto fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:right-6 sm:top-14 sm:w-52 bg-popover/95 text-popover-foreground border border-border rounded-[14px] shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 backdrop-blur-md">
+          <div className="flex items-center justify-between px-2 py-1 text-[11px] font-mono uppercase tracking-wider text-muted-foreground border-b border-border/80 mb-1">
             <span>Bahasa Naskah</span>
             <button
               type="button"
               onClick={() => setMenu(null)}
-              className="p-1 text-white/60 hover:text-white cursor-pointer"
+              className="p-1 text-muted-foreground hover:text-foreground cursor-pointer"
               aria-label="Tutup"
             >
               <X className="size-3.5" />
@@ -859,15 +857,17 @@ export function ReaderToolbar({
             }}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-[8px] text-xs font-sans transition-colors cursor-pointer ${
               languageView === "id"
-                ? "bg-white/15 text-white font-semibold"
-                : "text-white/80 hover:bg-white/10 hover:text-white"
+                ? "bg-muted text-foreground font-semibold"
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
             }`}
           >
             <span className="flex items-center gap-2.5">
               <FlagIcon lang="id" size="sm" />
               <span>Indonesian</span>
             </span>
-            {languageView === "id" && <Check className="size-3.5 text-white" />}
+            {languageView === "id" && (
+              <Check className="size-3.5 text-foreground" />
+            )}
           </button>
 
           <button
@@ -878,15 +878,17 @@ export function ReaderToolbar({
             }}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-[8px] text-xs font-sans transition-colors cursor-pointer ${
               languageView === "en"
-                ? "bg-white/15 text-white font-semibold"
-                : "text-white/80 hover:bg-white/10 hover:text-white"
+                ? "bg-muted text-foreground font-semibold"
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
             }`}
           >
             <span className="flex items-center gap-2.5">
               <FlagIcon lang="en" size="sm" />
               <span>English</span>
             </span>
-            {languageView === "en" && <Check className="size-3.5 text-white" />}
+            {languageView === "en" && (
+              <Check className="size-3.5 text-foreground" />
+            )}
           </button>
 
           <button
@@ -897,8 +899,8 @@ export function ReaderToolbar({
             }}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-[8px] text-xs font-sans transition-colors cursor-pointer ${
               languageView === "split"
-                ? "bg-white/15 text-white font-semibold"
-                : "text-white/80 hover:bg-white/10 hover:text-white"
+                ? "bg-muted text-foreground font-semibold"
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
             }`}
           >
             <span className="flex items-center gap-2.5">
@@ -906,7 +908,7 @@ export function ReaderToolbar({
               <span>Bilingual Mode</span>
             </span>
             {languageView === "split" && (
-              <Check className="size-3.5 text-white" />
+              <Check className="size-3.5 text-foreground" />
             )}
           </button>
         </div>
@@ -1225,7 +1227,7 @@ export function ReaderToolbar({
                         setMenu(null);
                         onSubmitDraft();
                       }}
-                      className={`min-h-11 px-3 text-xs font-semibold rounded-lg bg-[var(--color-accent)] text-white flex items-center justify-center gap-1.5 cursor-pointer ${
+                      className={`min-h-11 px-3 text-xs font-semibold rounded-lg bg-[var(--color-accent)] text-[var(--color-accent-ink)] flex items-center justify-center gap-1.5 cursor-pointer ${
                         editMode === "edit" && onSaveDraft ? "" : "col-span-2"
                       }`}
                     >

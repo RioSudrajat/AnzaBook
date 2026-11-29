@@ -10,9 +10,9 @@ test("larger type reflows the book and a corner drag turns the spread", async ({
   await signUp(page.request);
   await page.goto(`/read/${slug}?chapter=1`);
   await page.getByRole("button", { name: "Slide" }).click();
-  const counter = page.getByText(/^Page \d+ of \d+$/);
+  const counter = page.getByText(/^Hal\. \d+ dari \d+$/);
   await expect(counter).toBeVisible();
-  const before = Number((await counter.innerText()).split(" of ")[1]);
+  const before = Number((await counter.innerText()).split(" dari ")[1]);
   const leaves = page.locator(".reader-spread-paper .reader-leaf:visible");
   await expect(leaves).toHaveCount(2);
   const opening = leaves.first().locator("p").first();
@@ -27,7 +27,7 @@ test("larger type reflows the book and a corner drag turns the spread", async ({
   for (let i = 0; i < 8; i++)
     await page.getByRole("button", { name: "A+", exact: true }).click();
   await expect
-    .poll(async () => Number((await counter.innerText()).split(" of ")[1]))
+    .poll(async () => Number((await counter.innerText()).split(" dari ")[1]))
     .toBeGreaterThan(before);
   await expect(opening).toContainText("Selama berabad-abad");
   expect(
@@ -51,7 +51,7 @@ test("larger type reflows the book and a corner drag turns the spread", async ({
   );
   await page.mouse.up();
   await expect(page.locator("[data-reader-fold]")).toHaveCount(0);
-  await expect(counter).toHaveText(/^Page 1 of \d+$/);
+  await expect(counter).toHaveText(/^Hal\. 1 dari \d+$/);
 
   await page.mouse.move(x, y);
   await page.mouse.down();
@@ -73,19 +73,19 @@ test("larger type reflows the book and a corner drag turns the spread", async ({
     )
     .not.toBe(heldTransform);
   await page.mouse.up();
-  await expect(counter).toHaveText(/^Page 2 of \d+$/);
+  await expect(counter).toHaveText(/^Hal\. 2 dari \d+$/);
   await expect(leaves.first()).toHaveText(arriving, { useInnerText: true });
   await expect(leaves.first()).toHaveCSS(
     "background-color",
     "rgb(250, 246, 238)",
   );
-  const desktopTotal = Number((await counter.innerText()).split(" of ")[1]);
+  const desktopTotal = Number((await counter.innerText()).split(" dari ")[1]);
 
   await page.setViewportSize({ width: 390, height: 780 });
   await expect.poll(() => fitsWidth(page)).toBe(true);
   await expect(leaves).toHaveCount(1);
   await expect
-    .poll(async () => Number((await counter.innerText()).split(" of ")[1]))
+    .poll(async () => Number((await counter.innerText()).split(" dari ")[1]))
     .toBeGreaterThan(desktopTotal);
   const next = page.getByRole("button", { name: "Halaman selanjutnya" });
   await expect(next).toBeEnabled();

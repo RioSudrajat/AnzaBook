@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   BookOpen,
@@ -41,6 +41,17 @@ export function CompletedBookDialog({
 
   const sessions = useBookSessions(book?.id ?? "");
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !book) return null;
 
   async function handleRestartReading() {
@@ -66,6 +77,11 @@ export function CompletedBookDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="completed-dialog-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150 text-foreground overflow-y-auto"
     >
       <div className="max-w-lg w-full bg-card border border-border rounded-xl shadow-2xl p-5 sm:p-6 relative my-8 max-h-[90vh] flex flex-col">
@@ -117,7 +133,7 @@ export function CompletedBookDialog({
                 type="button"
                 onClick={handleRestartReading}
                 disabled={isRestarting}
-                className="w-full min-h-11 justify-center gap-2 bg-[var(--color-accent)] text-white hover:brightness-105 font-mono text-xs"
+                className="w-full min-h-11 justify-center gap-2 bg-[var(--color-accent)] text-[var(--color-accent-ink)] font-semibold hover:brightness-105 font-mono text-xs"
               >
                 {isRestarting ? (
                   <>

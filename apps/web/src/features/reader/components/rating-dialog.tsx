@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { CheckCircle2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,6 +27,17 @@ export function RatingDialog({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const createReviewMutation = useCreateBookReview(bookSlug);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !createReviewMutation.isPending) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose, createReviewMutation.isPending]);
 
   if (!isOpen) return null;
 
@@ -72,6 +83,14 @@ export function RatingDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="rating-dialog-title"
+      onClick={(event) => {
+        if (
+          event.target === event.currentTarget &&
+          !createReviewMutation.isPending
+        ) {
+          onClose();
+        }
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-200 text-foreground"
     >
       <div className="max-w-md w-full bg-card border border-border rounded-[12px] p-6 shadow-2xl relative">
@@ -79,7 +98,7 @@ export function RatingDialog({
           type="button"
           onClick={onClose}
           disabled={createReviewMutation.isPending}
-          className="absolute right-4 top-4 p-1.5 text-muted-foreground hover:text-foreground rounded-full hover:bg-muted transition-colors"
+          className="absolute right-3 top-3 min-h-11 min-w-11 inline-flex items-center justify-center text-muted-foreground hover:text-foreground rounded-full hover:bg-muted transition-colors cursor-pointer"
           aria-label="Tutup dialog rating"
         >
           <X className="size-4" />
@@ -191,7 +210,7 @@ export function RatingDialog({
                 type="submit"
                 size="sm"
                 disabled={createReviewMutation.isPending}
-                className="text-xs font-mono bg-[var(--color-accent)] text-white hover:brightness-110"
+                className="min-h-10 text-xs font-mono font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-110"
               >
                 {createReviewMutation.isPending
                   ? "Mengirim..."

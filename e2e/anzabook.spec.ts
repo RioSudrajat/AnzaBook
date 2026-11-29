@@ -121,7 +121,7 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await expect(
       page.getByRole("heading", { name: chapter.title, exact: true, level: 1 }),
     ).toBeVisible();
-    await expect(page.getByText(/Page \d+ of \d+/i)).toBeVisible();
+    await expect(page.getByText(/Hal\. \d+ dari \d+/i)).toBeVisible();
 
     await page.setViewportSize({ width: 1700, height: 1050 });
     await page.goto(`/read/${slug}?chapter=1`);

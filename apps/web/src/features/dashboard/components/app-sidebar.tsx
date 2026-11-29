@@ -16,7 +16,7 @@ export type AppTab =
   "home" | "explore" | "events" | "library" | "profile" | "settings";
 
 type AppSidebarProps = {
-  activeTab: AppTab;
+  activeTab: AppTab | null;
   onTabChange: (tab: AppTab) => void;
   user: {
     name: string;
@@ -189,7 +189,7 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("home")}
-              className={`flex items-center gap-3.5 rounded-xl transition-all cursor-pointer ${
+              className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
                   : "px-3.5 py-2.5 text-sm w-full text-left"
@@ -220,7 +220,7 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("explore")}
-              className={`flex items-center gap-3.5 rounded-xl transition-all cursor-pointer ${
+              className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
                   : "px-3.5 py-2.5 text-sm w-full text-left"
@@ -251,7 +251,7 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("events")}
-              className={`flex items-center gap-3.5 rounded-xl transition-all cursor-pointer ${
+              className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
                   : "px-3.5 py-2.5 text-sm w-full text-left"
@@ -282,7 +282,7 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("library")}
-              className={`flex items-center gap-3.5 rounded-xl transition-all cursor-pointer ${
+              className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
                   : "px-3.5 py-2.5 text-sm w-full text-left"
@@ -313,7 +313,7 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("profile")}
-              className={`flex items-center gap-3.5 rounded-xl transition-all cursor-pointer ${
+              className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
                   : "px-3.5 py-2.5 text-sm w-full text-left"
@@ -349,7 +349,7 @@ export function AppSidebar({
         <Link
           to="/membership"
           search={{}}
-          className={`flex items-center gap-3 rounded-xl border border-border/70 dark:border-zinc-800/80 bg-muted/30 hover:bg-muted/70 text-foreground transition-all cursor-pointer ${
+          className={`flex items-center gap-3 rounded-xl border border-border/70 dark:border-zinc-800/80 bg-muted/30 hover:bg-muted/70 text-foreground transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
             isCollapsed
               ? "size-11 justify-center mx-auto p-0"
               : "px-3.5 py-2.5 text-xs font-medium w-full text-left"
@@ -376,7 +376,7 @@ export function AppSidebar({
         <button
           type="button"
           onClick={onOpenVoucher}
-          className={`flex items-center gap-3 rounded-xl border border-border/70 dark:border-zinc-800/80 bg-muted/30 hover:bg-muted/70 text-foreground transition-all cursor-pointer ${
+          className={`flex items-center gap-3 rounded-xl border border-border/70 dark:border-zinc-800/80 bg-muted/30 hover:bg-muted/70 text-foreground transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
             isCollapsed
               ? "size-11 justify-center mx-auto p-0"
               : "px-3.5 py-2.5 text-xs font-medium w-full text-left"
@@ -480,7 +480,7 @@ export function AppSidebar({
         {user.role === "admin" && (
           <Link
             to="/admin"
-            className={`flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 transition-all cursor-pointer ${
+            className={`flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
               isCollapsed
                 ? "size-11 justify-center mx-auto p-0"
                 : "px-3.5 py-2 text-xs font-semibold w-full text-left font-mono"
@@ -511,12 +511,12 @@ export function AppSidebar({
         <button
           type="button"
           onClick={onOpenProfile}
-          className={`flex items-center gap-3 rounded-xl transition-all cursor-pointer hover:bg-muted/70 text-left ${
+          className={`flex items-center gap-3 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer hover:bg-muted/70 text-left ${
             isCollapsed ? "size-11 justify-center mx-auto p-0" : "p-2 w-full"
           }`}
           title={`Profil ${user.name}`}
         >
-          <div className="size-9 rounded-full bg-zinc-700/60 border border-border/80 flex items-center justify-center font-bold text-xs text-foreground shrink-0 overflow-hidden ring-1 ring-border/40">
+          <div className="size-9 rounded-full bg-muted border border-border/80 flex items-center justify-center font-bold text-xs text-foreground shrink-0 overflow-hidden ring-1 ring-border/40">
             {isUsableAssetUrl(user.image) ? (
               <img
                 src={user.image}

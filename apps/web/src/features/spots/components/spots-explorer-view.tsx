@@ -180,7 +180,13 @@ export function SpotsExplorerView({
     ],
   );
 
-  const { data: spotsResponse, isLoading, isFetching } = useSpots(queryParams);
+  const {
+    data: spotsResponse,
+    isLoading,
+    isFetching,
+    isError: isSpotsError,
+    refetch: refetchSpots,
+  } = useSpots(queryParams);
   const { data: citiesData } = useSpotCities();
   const { data: detailSpot, isLoading: isDetailLoading } = useSpotDetail(
     search.spot ?? "",
@@ -697,6 +703,8 @@ export function SpotsExplorerView({
               <SpotListBody
                 spots={spots}
                 isLoading={isLoading}
+                isError={isSpotsError}
+                onRetry={() => void refetchSpots()}
                 selectedSlug={selectedSlug}
                 hasActiveFilters={hasActiveFilters}
                 activeCity={search.city}
@@ -1156,6 +1164,8 @@ export function SpotsExplorerView({
                 <SpotListBody
                   spots={spots}
                   isLoading={isLoading}
+                  isError={isSpotsError}
+                  onRetry={() => void refetchSpots()}
                   selectedSlug={selectedSlug}
                   hasActiveFilters={hasActiveFilters}
                   activeCity={search.city}
@@ -1210,6 +1220,8 @@ export function SpotsExplorerView({
 type SpotListBodyProps = {
   spots: ReadingSpotSummaryDto[];
   isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
   selectedSlug: string;
   hasActiveFilters: boolean;
   activeCity?: string;
@@ -1221,6 +1233,8 @@ type SpotListBodyProps = {
 function SpotListBody({
   spots,
   isLoading,
+  isError,
+  onRetry,
   selectedSlug,
   hasActiveFilters,
   activeCity,
@@ -1238,6 +1252,35 @@ function SpotListBody({
             <div className="h-3 w-1/2 rounded bg-muted animate-pulse" />
           </div>
         ))}
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="px-5 py-4">
+        <div className="rounded-xl border border-destructive/30 bg-card p-5 text-center space-y-3">
+          <MapPin
+            className="size-6 text-destructive mx-auto"
+            aria-hidden="true"
+          />
+          <div className="space-y-1">
+            <p className="font-serif text-base font-bold text-foreground">
+              Gagal memuat data sudut baca
+            </p>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Terjadi kendala saat mengambil daftar lokasi dari server. Periksa
+              koneksi lalu coba muat ulang.
+            </p>
+          </div>
+          <Button
+            type="button"
+            onClick={onRetry}
+            className="min-h-11 bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 font-semibold text-xs"
+          >
+            Coba Lagi
+          </Button>
+        </div>
       </div>
     );
   }
