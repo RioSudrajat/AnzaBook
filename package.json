@@ -28,6 +28,7 @@
     "db:status": "node scripts/database.mjs status",
     "db:logs": "node scripts/database.mjs logs",
     "role:set": "pnpm --filter @starter/api run role:set",
+    "password:reset": "pnpm --filter @starter/api run password:reset",
     "publisher:assign-owner": "pnpm --filter @starter/api run publisher:assign-owner",
     "doctor": "node scripts/doctor.mjs",
     "test": "node scripts/test.mjs unit",

@@ -89,6 +89,8 @@ const schema = z
     GMAIL_CLIENT_SECRET: z.string().min(1).optional(),
     GMAIL_REFRESH_TOKEN: z.string().min(1).optional(),
     GMAIL_FROM: z.email().optional(),
+    RESEND_API_KEY: z.string().trim().min(1).optional(),
+    EMAIL_FROM: z.string().trim().min(1).optional(),
     STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
     STORAGE_LOCAL_DIR: z.string().trim().optional(),
     R2_ACCOUNT_ID: z.string().trim().min(1).optional(),
@@ -125,6 +127,13 @@ const schema = z
           values.GOOGLE_CLIENT_ID ? "GOOGLE_CLIENT_SECRET" : "GOOGLE_CLIENT_ID",
         ],
         message: "Set both Google OAuth credentials to enable Google sign-in.",
+      });
+    }
+    if (values.RESEND_API_KEY && !values.EMAIL_FROM && !values.GMAIL_FROM) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["EMAIL_FROM"],
+        message: "EMAIL_FROM is required when RESEND_API_KEY is set.",
       });
     }
     if (

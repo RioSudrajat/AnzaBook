@@ -12,10 +12,12 @@ export function AuthForm({
   mode,
   redirectTo,
   socialError,
+  resetSuccess,
 }: {
   mode: "sign-in" | "sign-up";
   redirectTo?: string;
   socialError?: boolean;
+  resetSuccess?: boolean;
 }) {
   const signingUp = mode === "sign-up";
   const router = useRouter();
@@ -107,6 +109,14 @@ export function AuthForm({
           ? "One small step. Then make this app your own."
           : "Sign in to pick up where you left off."}
       </p>
+      {!signingUp && resetSuccess && (
+        <p
+          role="status"
+          className="mt-5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm leading-6 text-emerald-700 dark:text-emerald-300"
+        >
+          Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda.
+        </p>
+      )}
       <form
         onSubmit={onSubmit}
         className="mt-8 space-y-5"
@@ -150,7 +160,18 @@ export function AuthForm({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="password">Password</Label>
+              {!signingUp && (
+                <Link
+                  to="/forgot-password"
+                  search={{ redirect: redirectTo }}
+                  className="rounded-sm py-1 text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  Lupa kata sandi?
+                </Link>
+              )}
+            </div>
             <div className="relative flex items-center">
               <Input
                 id="password"
