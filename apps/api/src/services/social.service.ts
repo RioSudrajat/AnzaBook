@@ -1595,45 +1595,41 @@ export async function unifiedExplore(
   const pubIds = pubRows.map((p) => p.id);
 
   // Batch all aggregate counts and viewer follow checks in a single parallel wave.
-  const [
-    userStats,
-    commFollowerCounts,
-    pubFollowerCounts,
-    viewerPubFollows,
-  ] = await Promise.all([
-    loadUserDirectoryStats(userIds, currentUserId),
-    commIds.length > 0
-      ? db
-          .select({
-            calendarId: communityCalendarFollowers.calendarId,
-            count: sql<number>`count(*)`,
-          })
-          .from(communityCalendarFollowers)
-          .where(inArray(communityCalendarFollowers.calendarId, commIds))
-          .groupBy(communityCalendarFollowers.calendarId)
-      : Promise.resolve([]),
-    pubIds.length > 0
-      ? db
-          .select({
-            publisherId: publisherFollowers.publisherId,
-            count: sql<number>`count(*)`,
-          })
-          .from(publisherFollowers)
-          .where(inArray(publisherFollowers.publisherId, pubIds))
-          .groupBy(publisherFollowers.publisherId)
-      : Promise.resolve([]),
-    currentUserId && pubIds.length > 0
-      ? db
-          .select({ publisherId: publisherFollowers.publisherId })
-          .from(publisherFollowers)
-          .where(
-            and(
-              eq(publisherFollowers.userId, currentUserId),
-              inArray(publisherFollowers.publisherId, pubIds),
-            ),
-          )
-      : Promise.resolve([]),
-  ]);
+  const [userStats, commFollowerCounts, pubFollowerCounts, viewerPubFollows] =
+    await Promise.all([
+      loadUserDirectoryStats(userIds, currentUserId),
+      commIds.length > 0
+        ? db
+            .select({
+              calendarId: communityCalendarFollowers.calendarId,
+              count: sql<number>`count(*)`,
+            })
+            .from(communityCalendarFollowers)
+            .where(inArray(communityCalendarFollowers.calendarId, commIds))
+            .groupBy(communityCalendarFollowers.calendarId)
+        : Promise.resolve([]),
+      pubIds.length > 0
+        ? db
+            .select({
+              publisherId: publisherFollowers.publisherId,
+              count: sql<number>`count(*)`,
+            })
+            .from(publisherFollowers)
+            .where(inArray(publisherFollowers.publisherId, pubIds))
+            .groupBy(publisherFollowers.publisherId)
+        : Promise.resolve([]),
+      currentUserId && pubIds.length > 0
+        ? db
+            .select({ publisherId: publisherFollowers.publisherId })
+            .from(publisherFollowers)
+            .where(
+              and(
+                eq(publisherFollowers.userId, currentUserId),
+                inArray(publisherFollowers.publisherId, pubIds),
+              ),
+            )
+        : Promise.resolve([]),
+    ]);
 
   const users: ExploreUserItemDto[] = userRows.map((u) => ({
     id: u.id,

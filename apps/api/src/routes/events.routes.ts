@@ -67,10 +67,15 @@ const eventsPublicCache = publicEdgeCache({
 // ==========================================
 
 // List public calendars
-eventsRouter.get("/calendars", eventsPublicCache, optionalAuth, async (req, res) => {
-  const calendars = await listCalendars(req.auth?.user.id);
-  res.json({ data: calendars });
-});
+eventsRouter.get(
+  "/calendars",
+  eventsPublicCache,
+  optionalAuth,
+  async (req, res) => {
+    const calendars = await listCalendars(req.auth?.user.id);
+    res.json({ data: calendars });
+  },
+);
 
 // Calendar detail by slug
 eventsRouter.get("/calendars/:slug", optionalAuth, async (req, res) => {

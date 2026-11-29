@@ -69,7 +69,9 @@ export async function prefetchAppTab(
     case "community":
       await Promise.allSettled([
         queryClient.prefetchQuery(calendarsQuery()),
-        queryClient.prefetchQuery(eventsQuery({ filter: "upcoming", limit: 8 })),
+        queryClient.prefetchQuery(
+          eventsQuery({ filter: "upcoming", limit: 8 }),
+        ),
       ]);
       return;
     case "library":

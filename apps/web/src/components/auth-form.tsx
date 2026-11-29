@@ -114,7 +114,8 @@ export function AuthForm({
           role="status"
           className="mt-5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm leading-6 text-emerald-700 dark:text-emerald-300"
         >
-          Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda.
+          Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru
+          Anda.
         </p>
       )}
       <form

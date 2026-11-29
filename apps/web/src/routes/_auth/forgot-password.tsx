@@ -1,6 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  LoaderCircle,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -89,9 +94,10 @@ function ForgotPasswordPage() {
                 Permintaan pemulihan dikirim
               </p>
               <p className="text-muted-foreground">
-                Jika <span className="font-medium text-foreground">{email}</span>{" "}
-                terdaftar di AnzaBook, tautan untuk membuat kata sandi baru telah
-                dikirim ke email tersebut (berlaku 1 jam).
+                Jika{" "}
+                <span className="font-medium text-foreground">{email}</span>{" "}
+                terdaftar di AnzaBook, tautan untuk membuat kata sandi baru
+                telah dikirim ke email tersebut (berlaku 1 jam).
               </p>
             </div>
           </div>
@@ -139,7 +145,12 @@ function ForgotPasswordPage() {
               </p>
             )}
 
-            <Button className="w-full" type="submit" size="lg" disabled={pending}>
+            <Button
+              className="w-full"
+              type="submit"
+              size="lg"
+              disabled={pending}
+            >
               {pending && (
                 <LoaderCircle
                   className="animate-spin motion-reduce:animate-none"

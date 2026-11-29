@@ -938,13 +938,13 @@ export async function listBooks(query: ListBooksQuery) {
 
   const hasFilters = Boolean(
     query.search ||
-      query.category ||
-      query.language ||
-      (query.accessTier && query.accessTier !== "all") ||
-      (query.digitalPolicy && query.digitalPolicy !== "all") ||
-      query.collection ||
-      query.publisher ||
-      query.offset > 0,
+    query.category ||
+    query.language ||
+    (query.accessTier && query.accessTier !== "all") ||
+    (query.digitalPolicy && query.digitalPolicy !== "all") ||
+    query.collection ||
+    query.publisher ||
+    query.offset > 0,
   );
 
   const [rows, bulletinQueryRow] = await Promise.all([
@@ -996,7 +996,7 @@ export async function listBooks(query: ListBooksQuery) {
     );
 
   const bulletinFromData = !hasFilters
-    ? data.find((b) => b.isWeeklyBulletin) ?? null
+    ? (data.find((b) => b.isWeeklyBulletin) ?? null)
     : null;
 
   return {
@@ -1090,7 +1090,10 @@ export async function getBookBySlug(
           lastStockCheck: storeInventories.lastSyncedAt,
         })
         .from(storeInventories)
-        .innerJoin(storeBranches, eq(storeInventories.branchId, storeBranches.id))
+        .innerJoin(
+          storeBranches,
+          eq(storeInventories.branchId, storeBranches.id),
+        )
         .where(eq(storeInventories.bookId, book.id)),
       listBookChapters(book.id),
       db
@@ -1493,11 +1496,21 @@ export async function listCollections() {
       coverUrl: sql<string | null>`min(${books.coverUrl})`,
     })
     .from(books)
-    .where(and(eq(books.isArchived, false), sql`${books.collectionName} is not null`))
+    .where(
+      and(
+        eq(books.isArchived, false),
+        sql`${books.collectionName} is not null`,
+      ),
+    )
     .groupBy(books.collectionName);
 
   return rows
-    .filter((row): row is { name: string; bookCount: number; coverUrl: string | null } => Boolean(row.name))
+    .filter(
+      (
+        row,
+      ): row is { name: string; bookCount: number; coverUrl: string | null } =>
+        Boolean(row.name),
+    )
     .map((row) => ({
       name: row.name,
       slug: row.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
@@ -1507,7 +1520,10 @@ export async function listCollections() {
 }
 
 export async function listCategories() {
-  const result = await db.execute<{ name: string; book_count: string | number }>(
+  const result = await db.execute<{
+    name: string;
+    book_count: string | number;
+  }>(
     sql`select cat as name, count(*) as book_count from ${books}, jsonb_array_elements_text(${books.categories}) as cat where ${books.isArchived} = false group by cat`,
   );
   return result.rows.map((row) => ({

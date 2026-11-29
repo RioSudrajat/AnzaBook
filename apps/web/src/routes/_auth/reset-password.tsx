@@ -181,7 +181,12 @@ function ResetPasswordPage() {
               </p>
             )}
 
-            <Button className="w-full" type="submit" size="lg" disabled={pending}>
+            <Button
+              className="w-full"
+              type="submit"
+              size="lg"
+              disabled={pending}
+            >
               {pending && (
                 <LoaderCircle
                   className="animate-spin motion-reduce:animate-none"

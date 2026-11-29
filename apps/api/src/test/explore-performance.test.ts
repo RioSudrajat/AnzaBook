@@ -12,7 +12,12 @@ import {
   userFollows,
   userShelves,
 } from "../db/schema";
-import { getBookBySlug, listAuthors, listCategories, listCollections } from "../services/books.service";
+import {
+  getBookBySlug,
+  listAuthors,
+  listCategories,
+  listCollections,
+} from "../services/books.service";
 import { listCalendars } from "../services/events.service";
 import {
   exploreAuthors,
@@ -25,14 +30,15 @@ async function countPoolQueries<T>(fn: () => Promise<T>): Promise<{
   queryCount: number;
 }> {
   let queryCount = 0;
-  const spy = vi.spyOn(pool, "query").mockImplementation((...args: unknown[]) => {
-    queryCount += 1;
-    // Call original Pool.prototype.query bound to pool
-    return (Object.getPrototypeOf(pool).query as (...a: unknown[]) => unknown).apply(
-      pool,
-      args,
-    ) as ReturnType<typeof pool.query>;
-  });
+  const spy = vi
+    .spyOn(pool, "query")
+    .mockImplementation((...args: unknown[]) => {
+      queryCount += 1;
+      // Call original Pool.prototype.query bound to pool
+      return (
+        Object.getPrototypeOf(pool).query as (...a: unknown[]) => unknown
+      ).apply(pool, args) as ReturnType<typeof pool.query>;
+    });
 
   try {
     const result = await fn();
@@ -142,7 +148,9 @@ describe("Explore, directory & catalog query efficiency", () => {
     const exploreRun = await countPoolQueries(() =>
       unifiedExplore(viewerId, { q: prefix, sort: "top" }),
     );
-    const matchedAuthor = exploreRun.result.users.find((u) => u.id === userIds[0]);
+    const matchedAuthor = exploreRun.result.users.find(
+      (u) => u.id === userIds[0],
+    );
     expect(matchedAuthor).toBeDefined();
     expect(matchedAuthor?.followerCount).toBe(2);
     expect(matchedAuthor?.bookCount).toBe(1);
@@ -180,7 +188,9 @@ describe("Explore, directory & catalog query efficiency", () => {
       listCategories(),
     ]);
     expect(authorsMeta.some((a) => a.name === `Author ${prefix} 0`)).toBe(true);
-    expect(collectionsMeta.some((c) => c.name === `Koleksi ${prefix}`)).toBe(true);
+    expect(collectionsMeta.some((c) => c.name === `Koleksi ${prefix}`)).toBe(
+      true,
+    );
     expect(categoriesMeta.some((c) => c.name === "Filsafat")).toBe(true);
   });
 });

@@ -9,9 +9,7 @@ test.describe("Latency & Skeleton Loading System", () => {
     await page.goto("/sign-up");
     await page.getByLabel("Nama", { exact: true }).fill("Uji Skeleton");
     await page.getByLabel("Email", { exact: true }).fill(email);
-    await page
-      .getByLabel("Kata sandi", { exact: true })
-      .fill("SandiKuat123!");
+    await page.getByLabel("Kata sandi", { exact: true }).fill("SandiKuat123!");
     await page.getByRole("button", { name: "Buat akun" }).click();
 
     await expect(page).toHaveURL(/\/app/);
@@ -37,9 +35,7 @@ test.describe("Latency & Skeleton Loading System", () => {
 
     releaseExplore();
 
-    await expect(
-      page.getByRole("tab", { name: "Buku" }),
-    ).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Buku" })).toBeVisible();
 
     // Throttle books catalog endpoint when switching to "Buku" sub-tab
     let releaseCatalog!: () => void;

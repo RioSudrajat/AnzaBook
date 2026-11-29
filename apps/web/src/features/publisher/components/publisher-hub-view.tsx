@@ -1,10 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import {
-  ArrowRight,
-  BookOpenCheck,
-  Building2,
-  Plus,
-} from "lucide-react";
+import { ArrowRight, BookOpenCheck, Building2, Plus } from "lucide-react";
 import { EntityDirectoryCard } from "@/components/profile/entity-directory-card";
 import { StudioSkeleton } from "@/components/ui/page-skeletons";
 import { useMyManagedPublishers } from "@/features/social/hooks";

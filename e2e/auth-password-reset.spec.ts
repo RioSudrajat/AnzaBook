@@ -23,9 +23,7 @@ test.describe("Forgot & Reset Password Flow", () => {
       .fill(`reset-${crypto.randomUUID()}@example.test`);
     await page.getByRole("button", { name: "Kirim tautan reset" }).click();
 
-    await expect(
-      page.getByText("Permintaan pemulihan dikirim"),
-    ).toBeVisible();
+    await expect(page.getByText("Permintaan pemulihan dikirim")).toBeVisible();
 
     await page.goto("/reset-password?error=INVALID_TOKEN");
     await expect(
@@ -36,13 +34,13 @@ test.describe("Forgot & Reset Password Flow", () => {
     ).toBeVisible();
 
     await page.goto("/reset-password?token=dummy-token-value");
-    await page.getByLabel("Kata sandi baru", { exact: true }).fill("SandiBaru123!");
+    await page
+      .getByLabel("Kata sandi baru", { exact: true })
+      .fill("SandiBaru123!");
     await page
       .getByLabel("Konfirmasi kata sandi", { exact: true })
       .fill("BedaSandi123!");
-    await page
-      .getByRole("button", { name: "Simpan kata sandi baru" })
-      .click();
+    await page.getByRole("button", { name: "Simpan kata sandi baru" }).click();
     await expect(
       page.getByText("Konfirmasi kata sandi tidak cocok."),
     ).toBeVisible();

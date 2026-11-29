@@ -61,11 +61,16 @@ const booksPublicCache = publicEdgeCache({
 });
 
 // Public: List books & catalog
-booksRouter.get("/", booksPublicCache, publicCatalogRateLimit, async (req, res) => {
-  const query = listBooksQuerySchema.parse(req.query);
-  const result = await listBooks(query);
-  res.json(result);
-});
+booksRouter.get(
+  "/",
+  booksPublicCache,
+  publicCatalogRateLimit,
+  async (req, res) => {
+    const query = listBooksQuerySchema.parse(req.query);
+    const result = await listBooks(query);
+    res.json(result);
+  },
+);
 
 // Public: Authors list
 booksRouter.get("/meta/authors", booksPublicCache, async (_req, res) => {

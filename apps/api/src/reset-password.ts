@@ -101,7 +101,9 @@ async function runCli(): Promise<void> {
     .slice(2)
     .filter((arg) => arg !== "--");
   if (!identifier || !newPassword || extra.length > 0) {
-    console.error("Usage: pnpm password:reset <email-or-username> <new-password>");
+    console.error(
+      "Usage: pnpm password:reset <email-or-username> <new-password>",
+    );
     process.exitCode = 1;
     return;
   }
