@@ -147,13 +147,14 @@ function AppPage() {
     flexStoryState.isOpen ||
     Boolean(quoteStoryState.highlight);
 
-  const { data: booksData } = useCatalogBooks(
+  const { data: booksData, isPending: isBooksPending } = useCatalogBooks(
     {},
     needsCatalogForStories,
   );
   const { data: authors = [] } = useAuthors(needsHomeData);
   const { data: collections = [] } = useCollections(needsHomeData);
-  const { data: shelves = [] } = useUserShelves(needsShelvesData);
+  const { data: shelves = [], isPending: isShelvesPending } =
+    useUserShelves(needsShelvesData);
   const { data: sessionsData } = useReadingSessions(
     undefined,
     needsSessionsData,
@@ -240,6 +241,7 @@ function AppPage() {
           bulletinBook={bulletinBook}
           collections={collections}
           currentlyReading={currentlyReading}
+          isLoading={isBooksPending || isShelvesPending}
         />
       )}
 
@@ -276,6 +278,7 @@ function AppPage() {
       {activeTab === "library" && (
         <DashboardLibrary
           shelves={shelves}
+          isLoading={isShelvesPending}
           onOpenAllHighlights={() => setIsAllHighlightsOpen(true)}
           onOpenFlexStory={(session, bookTitle) => {
             setFlexStoryState({ isOpen: true, session, bookTitle });

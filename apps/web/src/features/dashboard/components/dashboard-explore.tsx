@@ -20,6 +20,10 @@ import { EntityDirectoryCard } from "@/components/profile/entity-directory-card"
 import { VerifiedBadge } from "@/components/profile/verified-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  BookGridSkeleton,
+  ExploreSkeleton,
+} from "@/components/ui/page-skeletons";
 import { isUsableAssetUrl } from "@/lib/media-url";
 import { BookCatalogCard } from "@/features/books/components/book-catalog-card";
 import { useCatalogBooks, useCategories } from "@/features/books/hooks";
@@ -298,9 +302,7 @@ export function DashboardExplore({ category, collection }: ExploreFilters) {
 
       {/* 4. Tab Content Rendering */}
       {exploreQuery.isPending && !result ? (
-        <div className="py-16 text-center text-sm text-muted-foreground">
-          Mencari di seluruh ekosistem AnzaBook…
-        </div>
+        <ExploreSkeleton />
       ) : exploreQuery.isError ? (
         <div className="py-12 text-center space-y-3">
           <p className="text-sm text-muted-foreground">
@@ -571,9 +573,7 @@ export function DashboardExplore({ category, collection }: ExploreFilters) {
 
               {/* Books Grid */}
               {catalog.isPending ? (
-                <p className="text-sm text-muted-foreground py-8 text-center">
-                  Memuat katalog buku…
-                </p>
+                <BookGridSkeleton count={8} />
               ) : catalog.isError ? (
                 <div className="space-y-2 py-6 text-center">
                   <p className="text-sm text-muted-foreground">

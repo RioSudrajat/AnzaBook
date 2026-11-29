@@ -9,7 +9,6 @@ import {
   FileEdit,
   Globe,
   Inbox,
-  LoaderCircle,
   PenTool,
   Search,
   Send,
@@ -22,6 +21,7 @@ import { ProfileTabs } from "@/components/profile/profile-tabs";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
 import { ItemActionDrawer } from "@/components/ui/item-action-drawer";
+import { StudioSkeleton } from "@/components/ui/page-skeletons";
 import type {
   ManuscriptSubmissionDto,
   PublisherCatalogBookDto,
@@ -561,12 +561,7 @@ export function PublisherStudioView({
             </search>
 
             {isInboxLoading ? (
-              <div className="flex min-h-48 items-center justify-center rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]">
-                <LoaderCircle
-                  className="size-6 animate-spin text-[var(--color-muted)]"
-                  aria-hidden="true"
-                />
-              </div>
+              <StudioSkeleton label="Memuat inbox naskah…" rows={3} />
             ) : filteredManuscripts.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-10 text-center space-y-2">
                 <Inbox
@@ -902,12 +897,7 @@ export function PublisherStudioView({
             )}
 
             {isCatalogLoading ? (
-              <div className="flex min-h-48 items-center justify-center rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]">
-                <LoaderCircle
-                  className="size-6 animate-spin text-[var(--color-muted)]"
-                  aria-hidden="true"
-                />
-              </div>
+              <StudioSkeleton label="Memuat katalog penerbit…" rows={3} />
             ) : catalogView === "publish" ? (
               publishedBooks.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-10 text-center space-y-2">
@@ -1508,12 +1498,7 @@ export function PublisherStudioView({
             )}
 
             {isTeamLoading ? (
-              <div className="flex min-h-40 items-center justify-center rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]">
-                <LoaderCircle
-                  className="size-6 animate-spin text-[var(--color-muted)]"
-                  aria-hidden="true"
-                />
-              </div>
+              <StudioSkeleton label="Memuat tim redaksi…" rows={3} />
             ) : members.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-8 text-center text-xs text-[var(--color-muted)]">
                 Belum ada data anggota redaksi yang ditampilkan.
@@ -1710,12 +1695,7 @@ export function PublisherStudioView({
                 </form>
 
                 {isWritersLoading ? (
-                  <div className="flex min-h-32 items-center justify-center rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]">
-                    <LoaderCircle
-                      className="size-5 animate-spin text-[var(--color-muted)]"
-                      aria-hidden="true"
-                    />
-                  </div>
+                  <StudioSkeleton label="Memuat penulis rekanan…" rows={2} />
                 ) : approvedWriters.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-8 text-center text-xs text-[var(--color-muted)]">
                     Belum ada penulis rekanan terdaftar.

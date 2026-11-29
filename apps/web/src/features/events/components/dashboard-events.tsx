@@ -27,6 +27,7 @@ import {
   parseEventThemeSpec,
 } from "@starter/shared/validators/community";
 import { Button } from "@/components/ui/button";
+import { EventsGridSkeleton } from "@/components/ui/page-skeletons";
 import { authClient } from "@/lib/auth-client";
 import { isUsableAssetUrl } from "@/lib/media-url";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
@@ -776,17 +777,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
       )}
 
       {isLoading ? (
-        <div
-          className="grid grid-cols-1 md:grid-cols-2 gap-5 py-4"
-          aria-label="Memuat agenda komunitas"
-        >
-          {[0, 1, 2, 3].map((item) => (
-            <div
-              key={item}
-              className="h-72 rounded-2xl border border-border bg-card animate-pulse"
-            />
-          ))}
-        </div>
+        <EventsGridSkeleton count={4} />
       ) : events.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border bg-[var(--color-paper-2)] p-10 text-center space-y-3">
           {filterTab === "hosting" && !session?.user ? (

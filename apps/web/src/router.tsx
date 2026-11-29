@@ -4,15 +4,10 @@ import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query
 import { ApiError } from "@/lib/api/client";
 import { routeTree } from "./routeTree.gen";
 
+import { AppShellSkeleton } from "./components/ui/page-skeletons";
+
 function Pending() {
-  return (
-    <div
-      role="status"
-      className="mx-auto max-w-6xl px-6 py-16 text-sm text-muted-foreground"
-    >
-      Loading your app…
-    </div>
-  );
+  return <AppShellSkeleton />;
 }
 
 export function getRouter() {

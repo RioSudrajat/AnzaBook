@@ -31,6 +31,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  EventsGridSkeleton,
+  ProfileSkeleton,
+} from "@/components/ui/page-skeletons";
+import {
   useAddCalendarMember,
   useCalendar,
   useCalendarMembers,
@@ -175,12 +179,7 @@ export function CommunityHubView({
   };
 
   if (isCalendarLoading) {
-    return (
-      <div className="py-24 text-center text-[var(--color-muted)] text-xs space-y-2">
-        <div className="size-6 animate-spin rounded-full border-2 border-[var(--color-accent)] border-t-transparent mx-auto" />
-        <p>Memuat profil komunitas...</p>
-      </div>
-    );
+    return <ProfileSkeleton />;
   }
 
   if (isCalendarError) {
@@ -495,10 +494,7 @@ export function CommunityHubView({
             className="space-y-4"
           >
             {isEventsLoading ? (
-              <div className="py-12 text-center text-xs text-[var(--color-muted)] space-y-2">
-                <div className="size-5 animate-spin rounded-full border-2 border-[var(--color-accent)] border-t-transparent mx-auto" />
-                <p>Memuat agenda acara...</p>
-              </div>
+              <EventsGridSkeleton count={4} label="Memuat agenda acara…" />
             ) : events.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--color-rule)] p-10 text-center space-y-2.5">
                 <CalendarIcon

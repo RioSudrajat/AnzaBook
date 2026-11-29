@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ProfileSkeleton } from "@/components/ui/page-skeletons";
 import { Textarea } from "@/components/ui/textarea";
 import {
   useMySocialProfile,
@@ -64,11 +65,7 @@ export function EditProfileView({ onBack }: EditProfileViewProps) {
   const { data: profile, isLoading } = useMySocialProfile();
 
   if (isLoading) {
-    return (
-      <div className="py-24 text-center text-xs font-mono text-muted-foreground animate-pulse">
-        Memuat formulir profil...
-      </div>
-    );
+    return <ProfileSkeleton />;
   }
 
   return (

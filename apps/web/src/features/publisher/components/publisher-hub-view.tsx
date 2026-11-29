@@ -3,10 +3,10 @@ import {
   ArrowRight,
   BookOpenCheck,
   Building2,
-  LoaderCircle,
   Plus,
 } from "lucide-react";
 import { EntityDirectoryCard } from "@/components/profile/entity-directory-card";
+import { StudioSkeleton } from "@/components/ui/page-skeletons";
 import { useMyManagedPublishers } from "@/features/social/hooks";
 import { formatRoleName } from "@/lib/formatters";
 import { canAccessPublisherStudio } from "../publisher-helpers";
@@ -41,12 +41,7 @@ export function PublisherHubView() {
       </div>
 
       {isLoading ? (
-        <div className="flex min-h-48 items-center justify-center rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]">
-          <LoaderCircle
-            className="size-6 animate-spin text-[var(--color-muted)]"
-            aria-hidden="true"
-          />
-        </div>
+        <StudioSkeleton label="Memuat daftar penerbit Anda…" rows={3} />
       ) : publishers.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-10 text-center space-y-4">
           <BookOpenCheck
