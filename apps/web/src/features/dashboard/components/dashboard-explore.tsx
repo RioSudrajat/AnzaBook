@@ -1,4 +1,4 @@
-import { useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -44,7 +44,6 @@ const selectClassName =
 
 export function DashboardExplore({ category, collection }: ExploreFilters) {
   const navigate = useNavigate();
-  const [, startTransition] = useTransition();
 
   // Search Engine input state
   const [searchInput, setSearchInput] = useState("");
@@ -63,30 +62,46 @@ export function DashboardExplore({ category, collection }: ExploreFilters) {
   const [selectedPublisher, setSelectedPublisher] = useState("");
   const [bookPageOffset, setBookPageOffset] = useState(0);
 
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    const delayMs = trimmed ? 250 : 0;
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(trimmed);
+      setBookPageOffset(0);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
   const categories = useCategories();
-  const publishers = useVerifiedPublishers();
+  const publishers = useVerifiedPublishers(activeTab === "buku");
   const { data: myProfile } = useMySocialProfile();
   const currentUserId = myProfile?.id;
 
-  // Unified Explore Hook
-  const exploreQuery = useUnifiedExplore({
-    q: debouncedQuery.trim() || undefined,
-    category: selectedCategory,
-    sort: activeTab === "terbaru" ? "latest" : "top",
-  });
+  // Unified Explore Hook (paused on dedicated "buku" catalog tab to avoid duplicate work)
+  const exploreQuery = useUnifiedExplore(
+    {
+      q: debouncedQuery.trim() || undefined,
+      category: selectedCategory,
+      sort: activeTab === "terbaru" ? "latest" : "top",
+    },
+    activeTab !== "buku",
+  );
 
   // Dedicated catalog query for full catalog browsing under "buku" tab
-  const catalog = useCatalogBooks({
-    category: selectedCategory,
-    collection,
-    search: debouncedQuery.trim() || undefined,
-    language: language || undefined,
-    accessTier,
-    digitalPolicy: digitalPolicy === "all" ? undefined : digitalPolicy,
-    publisher: selectedPublisher || undefined,
-    limit: pageSize,
-    offset: bookPageOffset,
-  });
+  const catalog = useCatalogBooks(
+    {
+      category: selectedCategory,
+      collection,
+      search: debouncedQuery.trim() || undefined,
+      language: language || undefined,
+      accessTier,
+      digitalPolicy: digitalPolicy === "all" ? undefined : digitalPolicy,
+      publisher: selectedPublisher || undefined,
+      limit: pageSize,
+      offset: bookPageOffset,
+    },
+    activeTab === "buku",
+  );
 
   // Mutations
   const followUserMutation = useFollowUser();
@@ -94,10 +109,10 @@ export function DashboardExplore({ category, collection }: ExploreFilters) {
 
   function handleSearchChange(value: string) {
     setSearchInput(value);
-    startTransition(() => {
-      setDebouncedQuery(value);
+    if (!value.trim()) {
+      setDebouncedQuery("");
       setBookPageOffset(0);
-    });
+    }
   }
 
   function handleClearSearch() {

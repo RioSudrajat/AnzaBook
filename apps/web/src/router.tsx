@@ -21,7 +21,9 @@ export function getRouter() {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 30_000,
+        staleTime: 60_000,
+        gcTime: 10 * 60_000,
+        refetchOnWindowFocus: false,
         // Client errors (401/403/404/422) will not fix themselves on retry.
         retry: (failureCount, error) =>
           !(

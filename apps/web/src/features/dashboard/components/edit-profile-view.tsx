@@ -1,4 +1,5 @@
 import { useState, useRef, type FormEvent, type ChangeEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Camera,
@@ -85,6 +86,7 @@ function EditProfileForm({
 }: EditProfileViewProps & {
   profile: ReturnType<typeof useMySocialProfile>["data"];
 }) {
+  const queryClient = useQueryClient();
   const updateProfileMutation = useUpdateSocialProfile();
 
   // Profile Form States
@@ -265,6 +267,7 @@ function EditProfileForm({
         name: trimmedName,
         image: trimmedImage ? trimmedImage : null,
       });
+      await queryClient.invalidateQueries({ queryKey: ["auth", "session"] });
 
       setSuccessMsg("Profil berhasil diperbarui!");
       setTimeout(() => {

@@ -120,12 +120,18 @@ export function useExploreReaders(query?: string) {
   return useQuery(exploreReadersQuery(query));
 }
 
-export function useUnifiedExplore(params?: {
-  q?: string;
-  category?: string;
-  sort?: "top" | "latest";
-}) {
-  return useQuery(unifiedExploreQuery(params));
+export function useUnifiedExplore(
+  params?: {
+    q?: string;
+    category?: string;
+    sort?: "top" | "latest";
+  },
+  enabled = true,
+) {
+  return useQuery({
+    ...unifiedExploreQuery(params),
+    enabled,
+  });
 }
 
 export function useUpdateSocialProfile() {
@@ -188,8 +194,11 @@ export function useApplyPublisher() {
   });
 }
 
-export function useVerifiedPublishers() {
-  return useQuery(verifiedPublishersQuery());
+export function useVerifiedPublishers(enabled = true) {
+  return useQuery({
+    ...verifiedPublishersQuery(),
+    enabled,
+  });
 }
 
 export function useSubmissionTargets(

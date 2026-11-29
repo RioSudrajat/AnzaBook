@@ -18,6 +18,7 @@ export type AppTab =
 type AppSidebarProps = {
   activeTab: AppTab | null;
   onTabChange: (tab: AppTab) => void;
+  onTabPrefetch?: (tab: AppTab) => void;
   user: {
     name: string;
     email: string;
@@ -73,6 +74,7 @@ function GiftBoxIcon({ className = "size-4" }: { className?: string }) {
 export function AppSidebar({
   activeTab,
   onTabChange,
+  onTabPrefetch,
   user,
   membershipTier = "Free User",
   isCollapsed,
@@ -189,6 +191,8 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("home")}
+              onMouseEnter={() => onTabPrefetch?.("home")}
+              onFocus={() => onTabPrefetch?.("home")}
               className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
@@ -220,6 +224,8 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("explore")}
+              onMouseEnter={() => onTabPrefetch?.("explore")}
+              onFocus={() => onTabPrefetch?.("explore")}
               className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
@@ -251,6 +257,8 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("events")}
+              onMouseEnter={() => onTabPrefetch?.("events")}
+              onFocus={() => onTabPrefetch?.("events")}
               className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
@@ -282,6 +290,8 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("library")}
+              onMouseEnter={() => onTabPrefetch?.("library")}
+              onFocus={() => onTabPrefetch?.("library")}
               className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
@@ -313,6 +323,8 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("profile")}
+              onMouseEnter={() => onTabPrefetch?.("profile")}
+              onFocus={() => onTabPrefetch?.("profile")}
               className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"

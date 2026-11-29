@@ -1,8 +1,8 @@
 import type { ShelfItemDto } from "@starter/shared/types";
 import {
   useMutation,
+  useQuery,
   useQueryClient,
-  useSuspenseQuery,
 } from "@tanstack/react-query";
 import type { UpsertShelfInput } from "@starter/shared/validators/community";
 import type { SimulatePrintSchemaInput } from "@starter/shared/validators/publisher";
@@ -22,12 +22,21 @@ import {
   userShelvesQuery,
 } from "./queries";
 
-export function useUserShelves() {
-  return useSuspenseQuery(userShelvesQuery());
+export function useUserShelves(enabled = true) {
+  return useQuery({
+    ...userShelvesQuery(),
+    enabled,
+  });
 }
 
-export function useReadingSessions(params?: ListReadingSessionsQuery) {
-  return useSuspenseQuery(readingSessionsQuery(params));
+export function useReadingSessions(
+  params?: ListReadingSessionsQuery,
+  enabled = true,
+) {
+  return useQuery({
+    ...readingSessionsQuery(params),
+    enabled,
+  });
 }
 
 export function useUpsertShelf() {
