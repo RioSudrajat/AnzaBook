@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type { ReadingProgressScope } from "@starter/shared/types";
 import type {
   ListBooksInput,
@@ -58,6 +58,8 @@ export function booksListQuery(params?: ListBooksInput) {
   return queryOptions({
     queryKey: booksKeys.list(params),
     queryFn: ({ signal }) => listBooks(params, signal),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -65,6 +67,8 @@ export function authorsQuery() {
   return queryOptions({
     queryKey: booksKeys.authors(),
     queryFn: ({ signal }) => listAuthors(signal),
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
   });
 }
 
@@ -72,6 +76,8 @@ export function collectionsQuery() {
   return queryOptions({
     queryKey: booksKeys.collections(),
     queryFn: ({ signal }) => listCollections(signal),
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
   });
 }
 
@@ -79,6 +85,8 @@ export function categoriesQuery() {
   return queryOptions({
     queryKey: booksKeys.categories(),
     queryFn: ({ signal }) => listCategories(signal),
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
   });
 }
 

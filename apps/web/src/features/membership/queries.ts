@@ -17,7 +17,8 @@ export function membershipPlansQuery() {
   return queryOptions({
     queryKey: membershipKeys.plans,
     queryFn: ({ signal }) => listMembershipPlans(signal),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
   });
 }
 
@@ -25,6 +26,7 @@ export function membershipSummaryQuery() {
   return queryOptions({
     queryKey: membershipKeys.summary,
     queryFn: ({ signal }) => getMembershipSummary(signal),
+    staleTime: 60_000,
   });
 }
 

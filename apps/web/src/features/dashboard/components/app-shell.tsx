@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Bell,
@@ -24,6 +25,7 @@ import { CartDialog } from "@/features/dashboard/components/cart-dialog";
 import { GiftVoucherDialog } from "@/features/dashboard/components/gift-voucher-dialog";
 import { NotificationsDialog } from "@/features/dashboard/components/notifications-dialog";
 import { useMembershipSummary } from "@/features/membership/hooks";
+import { prefetchAppTab } from "@/features/dashboard/prefetch";
 
 type ShellUser = {
   name: string;
@@ -60,6 +62,7 @@ export function AppShell({
   fullBleed = false,
 }: AppShellProps) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { data: membership } = useMembershipSummary();
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useLocalStorageFlag(
@@ -93,6 +96,10 @@ export function AppShell({
     void navigate({ to: "/app", search: { tab } });
   };
 
+  const handleTabPrefetch = (tab: SidebarTab) => {
+    void prefetchAppTab(queryClient, tab);
+  };
+
   const membershipTier =
     membership?.status === "active" ? "Nakama Member" : "Free User";
 
@@ -110,6 +117,7 @@ export function AppShell({
       <AppSidebar
         activeTab={activeTab}
         onTabChange={handleTabChange}
+        onTabPrefetch={handleTabPrefetch}
         user={user}
         membershipTier={membershipTier}
         isCollapsed={isSidebarCollapsed}
@@ -216,6 +224,8 @@ export function AppShell({
             key={tab}
             type="button"
             onClick={() => handleTabChange(tab)}
+            onMouseEnter={() => handleTabPrefetch(tab)}
+            onFocus={() => handleTabPrefetch(tab)}
             aria-current={activeTab === tab ? "page" : undefined}
             className={`flex flex-col items-center justify-center min-h-[48px] min-w-[56px] px-2 py-1 text-[11px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
               activeTab === tab

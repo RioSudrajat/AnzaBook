@@ -238,6 +238,7 @@ export function DashboardSettings({
             ? "Foto profil berhasil diperbarui."
             : "Foto profil berhasil dihapus.",
         );
+        await queryClient.invalidateQueries({ queryKey: ["auth", "session"] });
         await router.invalidate();
       }
     } catch (err) {

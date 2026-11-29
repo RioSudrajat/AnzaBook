@@ -29,7 +29,6 @@ export async function fetchSession(): Promise<Session | null> {
   if (!headers.cookie) return null;
   try {
     const { data, error } = await serverAuthClient.getSession({
-      query: { disableCookieCache: true },
       fetchOptions: {
         headers,
         // Better Auth may refresh the session cookie on read. Relay it to the

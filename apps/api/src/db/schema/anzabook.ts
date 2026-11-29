@@ -84,6 +84,11 @@ export const books = pgTable(
   },
   (table) => [
     index("books_bulletin_idx").on(table.isWeeklyBulletin),
+    index("books_archived_bulletin_created_idx").on(
+      table.isArchived,
+      table.isWeeklyBulletin,
+      table.createdAt.desc(),
+    ),
     index("books_publisher_idx").on(table.publisherId),
     index("books_author_user_idx").on(table.authorUserId),
   ],
@@ -275,6 +280,10 @@ export const readingSessions = pgTable(
       table.userId,
       table.createdAt.desc(),
     ),
+    index("reading_sessions_posted_created_idx").on(
+      table.isPosted,
+      table.createdAt.desc(),
+    ),
     index("reading_sessions_book_idx").on(table.bookId),
   ],
 );
@@ -331,6 +340,7 @@ export const bookReviews = pgTable(
       table.bookId,
       table.createdAt.desc(),
     ),
+    index("book_reviews_created_idx").on(table.createdAt.desc()),
     index("book_reviews_user_idx").on(table.userId),
   ],
 );
@@ -391,6 +401,10 @@ export const bookHighlights = pgTable(
   },
   (table) => [
     index("book_highlights_user_book_idx").on(table.userId, table.bookId),
+    index("book_highlights_posted_created_idx").on(
+      table.isPosted,
+      table.createdAt.desc(),
+    ),
     index("book_highlights_chapter_idx").on(table.chapterId),
   ],
 );

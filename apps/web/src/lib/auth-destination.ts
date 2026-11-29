@@ -23,4 +23,5 @@ export function authDestination(value: unknown): string | undefined {
 export const authSearchSchema = z.object({
   redirect: z.string().optional().catch(undefined).transform(authDestination),
   error: z.string().optional().catch(undefined),
+  reset: z.enum(["success"]).optional().catch(undefined),
 });

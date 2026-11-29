@@ -14,6 +14,7 @@ export function userShelvesQuery() {
   return queryOptions({
     queryKey: communityKeys.shelves(),
     queryFn: ({ signal }) => getUserShelves(signal),
+    staleTime: 60_000,
   });
 }
 
@@ -21,5 +22,6 @@ export function readingSessionsQuery(params?: ListReadingSessionsQuery) {
   return queryOptions({
     queryKey: communityKeys.sessionList(params),
     queryFn: ({ signal }) => listReadingSessions(params, signal),
+    staleTime: 60_000,
   });
 }

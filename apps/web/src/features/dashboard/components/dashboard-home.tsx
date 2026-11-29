@@ -14,6 +14,7 @@ import type {
   ShelfItemDto,
 } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
+import { DashboardHomeSkeleton } from "@/components/ui/page-skeletons";
 import { isUsableAssetUrl } from "@/lib/media-url";
 import { BookAccessBadge } from "@/features/books/components/book-access-badge";
 import { BookCard } from "@/features/books/components/book-card";
@@ -28,6 +29,7 @@ type DashboardHomeProps = {
   collections: CollectionSummaryDto[];
   currentlyReading?: ShelfItemDto | ShelfItemDto[];
   currentlyReadingList?: ShelfItemDto[];
+  isLoading?: boolean;
 };
 
 export function DashboardHome({
@@ -37,6 +39,7 @@ export function DashboardHome({
   collections,
   currentlyReading,
   currentlyReadingList,
+  isLoading = false,
 }: DashboardHomeProps) {
   const { data: eventsData } = useEvents({ limit: 4 });
   const upcomingEvents = eventsData?.data || [];
@@ -46,6 +49,15 @@ export function DashboardHome({
     : currentlyReading
       ? [currentlyReading]
       : currentlyReadingList || [];
+
+  if (
+    isLoading &&
+    books.length === 0 &&
+    !bulletinBook &&
+    readingList.length === 0
+  ) {
+    return <DashboardHomeSkeleton />;
+  }
 
   const popularBooks = books
     .filter((book) => book.ratingCount > 0)

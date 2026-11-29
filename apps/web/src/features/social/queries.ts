@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type { ListSubmissionTargetsInput } from "@starter/shared/validators/publisher";
 import type { PublicSocialPostType } from "@starter/shared/validators/social";
 import {
@@ -127,6 +127,8 @@ export function unifiedExploreQuery(params?: {
   return queryOptions({
     queryKey: socialKeys.explore(params),
     queryFn: ({ signal }) => fetchUnifiedExplore(params, signal),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -142,6 +144,8 @@ export function verifiedPublishersQuery() {
   return queryOptions({
     queryKey: publisherKeys.verified(),
     queryFn: ({ signal }) => listVerifiedPublishers(signal),
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
   });
 }
 

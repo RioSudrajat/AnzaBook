@@ -21,6 +21,7 @@ import {
   requirePermission,
 } from "../middleware/auth";
 import { jsonBody } from "../middleware/body";
+import { publicEdgeCache } from "../middleware/no-store";
 import { requireTrustedOrigin } from "../middleware/origin";
 import { createUserWindowLimiter } from "../middleware/user-rate-limit";
 import {
@@ -55,15 +56,26 @@ import {
 
 export const eventsRouter = Router();
 
+const eventsPublicCache = publicEdgeCache({
+  maxAgeSeconds: 15,
+  sMaxAgeSeconds: 60,
+  swrSeconds: 300,
+});
+
 // ==========================================
 // 1. Calendar Hub Endpoints
 // ==========================================
 
 // List public calendars
-eventsRouter.get("/calendars", optionalAuth, async (req, res) => {
-  const calendars = await listCalendars(req.auth?.user.id);
-  res.json({ data: calendars });
-});
+eventsRouter.get(
+  "/calendars",
+  eventsPublicCache,
+  optionalAuth,
+  async (req, res) => {
+    const calendars = await listCalendars(req.auth?.user.id);
+    res.json({ data: calendars });
+  },
+);
 
 // Calendar detail by slug
 eventsRouter.get("/calendars/:slug", optionalAuth, async (req, res) => {
@@ -270,7 +282,7 @@ eventsRouter.get("/collaborators/search", requireAuth, async (req, res) => {
 // ==========================================
 
 // List events with filters & pagination
-eventsRouter.get("/", optionalAuth, async (req, res) => {
+eventsRouter.get("/", eventsPublicCache, optionalAuth, async (req, res) => {
   const query = listEventsQuerySchema.parse(req.query);
   const result = await listEvents(
     query,

@@ -66,8 +66,11 @@ export function useBooks(params?: ListBooksInput) {
   return useSuspenseQuery(booksListQuery(params));
 }
 
-export function useCatalogBooks(params: ListBooksInput) {
-  return useQuery(booksListQuery(params));
+export function useCatalogBooks(params: ListBooksInput, enabled = true) {
+  return useQuery({
+    ...booksListQuery(params),
+    enabled,
+  });
 }
 
 export function useBookDetail(slug: string) {
@@ -137,16 +140,25 @@ export function useCreateComment(slug: string) {
   });
 }
 
-export function useAuthors() {
-  return useQuery(authorsQuery());
+export function useAuthors(enabled = true) {
+  return useQuery({
+    ...authorsQuery(),
+    enabled,
+  });
 }
 
-export function useCollections() {
-  return useQuery(collectionsQuery());
+export function useCollections(enabled = true) {
+  return useQuery({
+    ...collectionsQuery(),
+    enabled,
+  });
 }
 
-export function useCategories() {
-  return useQuery(categoriesQuery());
+export function useCategories(enabled = true) {
+  return useQuery({
+    ...categoriesQuery(),
+    enabled,
+  });
 }
 
 export function useReadingProgress(

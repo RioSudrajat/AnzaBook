@@ -22,6 +22,7 @@ import {
   requireAuth,
 } from "../middleware/auth";
 import { jsonBody } from "../middleware/body";
+import { publicEdgeCache } from "../middleware/no-store";
 import { requireTrustedOrigin } from "../middleware/origin";
 import {
   postClaimCodeRateLimit,
@@ -53,27 +54,38 @@ import {
 
 export const booksRouter = Router();
 
-// Public: List books & catalog
-booksRouter.get("/", publicCatalogRateLimit, async (req, res) => {
-  const query = listBooksQuerySchema.parse(req.query);
-  const result = await listBooks(query);
-  res.json(result);
+const booksPublicCache = publicEdgeCache({
+  maxAgeSeconds: 15,
+  sMaxAgeSeconds: 60,
+  swrSeconds: 300,
 });
 
+// Public: List books & catalog
+booksRouter.get(
+  "/",
+  booksPublicCache,
+  publicCatalogRateLimit,
+  async (req, res) => {
+    const query = listBooksQuerySchema.parse(req.query);
+    const result = await listBooks(query);
+    res.json(result);
+  },
+);
+
 // Public: Authors list
-booksRouter.get("/meta/authors", async (_req, res) => {
+booksRouter.get("/meta/authors", booksPublicCache, async (_req, res) => {
   const authors = await listAuthors();
   res.json({ data: authors });
 });
 
 // Public: Collections list
-booksRouter.get("/meta/collections", async (_req, res) => {
+booksRouter.get("/meta/collections", booksPublicCache, async (_req, res) => {
   const collections = await listCollections();
   res.json({ data: collections });
 });
 
 // Public: Categories list
-booksRouter.get("/meta/categories", async (_req, res) => {
+booksRouter.get("/meta/categories", booksPublicCache, async (_req, res) => {
   const categories = await listCategories();
   res.json({ data: categories });
 });
@@ -116,6 +128,7 @@ booksRouter.post(
 // Public with optional auth: Book details
 booksRouter.get(
   "/:slug",
+  booksPublicCache,
   publicCatalogRateLimit,
   optionalAuth,
   async (req, res) => {

@@ -50,7 +50,7 @@ import { SinglePurchaseCard } from "@/features/books/components/single-purchase-
 import {
   useBookDetail,
   useBookReviews,
-  useBooks,
+  useCatalogBooks,
   useCreateReview,
 } from "@/features/books/hooks";
 import { bookDetailQuery } from "@/features/books/queries";
@@ -231,7 +231,10 @@ function BookDetailPage() {
   const { data: book } = useBookDetail(slug);
   const { data: reviews = [] } = useBookReviews(slug);
   const primaryCategory = book.categories?.[0] || book.genres?.[0];
-  const { data: relatedBooksData } = useBooks({ category: primaryCategory });
+  const { data: relatedBooksData } = useCatalogBooks(
+    { category: primaryCategory },
+    Boolean(primaryCategory),
+  );
   const relatedBooks = (relatedBooksData?.data || []).filter(
     (b: { slug: string }) => b.slug !== book.slug,
   );

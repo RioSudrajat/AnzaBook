@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { LoaderCircle, ShieldAlert } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
 import { z } from "zod";
+import { StudioSkeleton } from "@/components/ui/page-skeletons";
 import { siteConfig } from "@/config/site";
 import { AppShell } from "@/features/dashboard/components/app-shell";
 import {
@@ -86,12 +87,7 @@ function PublisherStudioPage() {
   return (
     <AppShell user={user} activeTab="profile" title={title} wide>
       {isLoading ? (
-        <div className="flex min-h-64 items-center justify-center">
-          <LoaderCircle
-            className="size-7 animate-spin text-[var(--color-muted)]"
-            aria-hidden="true"
-          />
-        </div>
+        <StudioSkeleton label="Memuat studio penerbit…" rows={4} />
       ) : isError || !publisher ? (
         <div className="mx-auto max-w-lg rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-8 text-center space-y-4">
           <h1 className="font-serif text-xl font-bold text-[var(--color-ink)]">

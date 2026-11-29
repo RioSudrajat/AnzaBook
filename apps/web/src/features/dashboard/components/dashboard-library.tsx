@@ -15,6 +15,10 @@ import type {
   ShelfItemDto,
 } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
+import {
+  LibrarySkeleton,
+  ListRowsSkeleton,
+} from "@/components/ui/page-skeletons";
 import { BookAccessBadge } from "@/features/books/components/book-access-badge";
 import { BookCard } from "@/features/books/components/book-card";
 import { BookCover } from "@/features/books/components/book-cover";
@@ -23,18 +27,24 @@ import { CompletedBookDialog } from "./completed-book-dialog";
 
 type DashboardLibraryProps = {
   shelves: ShelfItemDto[];
+  isLoading?: boolean;
   onOpenAllHighlights: () => void;
   onOpenFlexStory: (session: ReadingSessionDto, bookTitle: string) => void;
 };
 
 export function DashboardLibrary({
   shelves,
+  isLoading = false,
   onOpenAllHighlights,
   onOpenFlexStory,
 }: DashboardLibraryProps) {
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
   const [completedBookModal, setCompletedBookModal] =
     useState<BookSummaryDto | null>(null);
+
+  if (isLoading && shelves.length === 0) {
+    return <LibrarySkeleton />;
+  }
   const currentlyReading = shelves.filter(
     (item) => item.shelfStatus === "reading",
   );
@@ -291,9 +301,9 @@ function BookSessionHistory({
     <div className="mt-3 border-t border-border pt-3 pl-3 sm:pl-7">
       <h3 className="text-sm font-semibold">Riwayat sesi</h3>
       {sessions.isPending ? (
-        <p role="status" className="mt-2 text-sm text-muted-foreground">
-          Memuat riwayat baca…
-        </p>
+        <div className="mt-2">
+          <ListRowsSkeleton rows={2} label="Memuat riwayat baca…" />
+        </div>
       ) : sessions.isError ? (
         <div className="mt-2 space-y-2">
           <p role="alert" className="text-sm text-muted-foreground">

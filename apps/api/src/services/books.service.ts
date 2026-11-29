@@ -5,6 +5,7 @@ import {
   gt,
   gte,
   ilike,
+  inArray,
   isNull,
   lte,
   or,
@@ -935,24 +936,58 @@ export async function listBooks(query: ListBooksQuery) {
     }
   }
 
-  const rows = await db
-    .select({
-      book: books,
-      publisher: {
-        name: publishers.name,
-        slug: publishers.slug,
-        logoUrl: publishers.logoUrl,
-      },
-      authorUserImage: user.image,
-      authorUsername: user.username,
-    })
-    .from(books)
-    .leftJoin(publishers, eq(books.publisherId, publishers.id))
-    .leftJoin(user, eq(books.authorUserId, user.id))
-    .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(books.isWeeklyBulletin), desc(books.createdAt), books.id)
-    .limit(query.limit + 1)
-    .offset(query.offset);
+  const hasFilters = Boolean(
+    query.search ||
+    query.category ||
+    query.language ||
+    (query.accessTier && query.accessTier !== "all") ||
+    (query.digitalPolicy && query.digitalPolicy !== "all") ||
+    query.collection ||
+    query.publisher ||
+    query.offset > 0,
+  );
+
+  const [rows, bulletinQueryRow] = await Promise.all([
+    db
+      .select({
+        book: books,
+        publisher: {
+          name: publishers.name,
+          slug: publishers.slug,
+          logoUrl: publishers.logoUrl,
+        },
+        authorUserImage: user.image,
+        authorUsername: user.username,
+      })
+      .from(books)
+      .leftJoin(publishers, eq(books.publisherId, publishers.id))
+      .leftJoin(user, eq(books.authorUserId, user.id))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(books.isWeeklyBulletin), desc(books.createdAt), books.id)
+      .limit(query.limit + 1)
+      .offset(query.offset),
+    hasFilters
+      ? db
+          .select({
+            book: books,
+            publisher: {
+              name: publishers.name,
+              slug: publishers.slug,
+              logoUrl: publishers.logoUrl,
+            },
+            authorUserImage: user.image,
+            authorUsername: user.username,
+          })
+          .from(books)
+          .leftJoin(publishers, eq(books.publisherId, publishers.id))
+          .leftJoin(user, eq(books.authorUserId, user.id))
+          .where(
+            and(eq(books.isWeeklyBulletin, true), eq(books.isArchived, false)),
+          )
+          .limit(1)
+          .then((r) => r[0] ?? null)
+      : Promise.resolve(null),
+  ]);
 
   const data = rows
     .slice(0, query.limit)
@@ -960,33 +995,22 @@ export async function listBooks(query: ListBooksQuery) {
       toBookSummary(book, publisher, authorUserImage, authorUsername),
     );
 
-  const [bulletinRow] = await db
-    .select({
-      book: books,
-      publisher: {
-        name: publishers.name,
-        slug: publishers.slug,
-        logoUrl: publishers.logoUrl,
-      },
-      authorUserImage: user.image,
-      authorUsername: user.username,
-    })
-    .from(books)
-    .leftJoin(publishers, eq(books.publisherId, publishers.id))
-    .leftJoin(user, eq(books.authorUserId, user.id))
-    .where(and(eq(books.isWeeklyBulletin, true), eq(books.isArchived, false)))
-    .limit(1);
+  const bulletinFromData = !hasFilters
+    ? (data.find((b) => b.isWeeklyBulletin) ?? null)
+    : null;
 
   return {
     data,
-    bulletin: bulletinRow
-      ? toBookSummary(
-          bulletinRow.book,
-          bulletinRow.publisher,
-          bulletinRow.authorUserImage,
-          bulletinRow.authorUsername,
-        )
-      : null,
+    bulletin:
+      bulletinFromData ??
+      (bulletinQueryRow
+        ? toBookSummary(
+            bulletinQueryRow.book,
+            bulletinQueryRow.publisher,
+            bulletinQueryRow.authorUserImage,
+            bulletinQueryRow.authorUsername,
+          )
+        : null),
     meta: {
       limit: query.limit,
       offset: query.offset,
@@ -1019,12 +1043,12 @@ export async function getBookBySlug(
   if (!bookRow) return null;
   const { book, publisher, authorUserImage, authorUsername } = bookRow;
 
-  const hasClaimedDigital = userId
-    ? await hasClaimedBook(book.id, userId)
-    : false;
-  const hasPurchasedDigital = userId
-    ? await hasPurchasedBook(book.id, userId)
-    : false;
+  const [hasClaimedDigital, hasPurchasedDigital] = userId
+    ? await Promise.all([
+        hasClaimedBook(book.id, userId),
+        hasPurchasedBook(book.id, userId),
+      ])
+    : [false, false];
 
   if (book.isArchived) {
     let isTeam = Boolean(userId && book.authorUserId === userId);
@@ -1046,104 +1070,115 @@ export async function getBookBySlug(
     }
   }
 
-  const editions = await db
-    .select()
-    .from(bookPrintEditions)
-    .where(eq(bookPrintEditions.bookId, book.id));
-
-  const stocks = await db
-    .select({
-      id: storeInventories.id,
-      branchName: storeBranches.branchName,
-      partnerType: storeBranches.chainName,
-      city: storeBranches.city,
-      address: storeBranches.address,
-      latitude: storeBranches.latitude,
-      longitude: storeBranches.longitude,
-      rakyatStock: storeInventories.rakyatStock,
-      standardStock: storeInventories.standardStock,
-      lastStockCheck: storeInventories.lastSyncedAt,
-    })
-    .from(storeInventories)
-    .innerJoin(storeBranches, eq(storeInventories.branchId, storeBranches.id))
-    .where(eq(storeInventories.bookId, book.id));
-
-  const chapters = await listBookChapters(book.id);
-
-  const shelves = await db
-    .select({ id: userShelves.id })
-    .from(userShelves)
-    .where(eq(userShelves.bookId, book.id));
-
-  const eventRows = await db
-    .select({
-      event: communityEvents,
-      calendar: communityCalendars,
-    })
-    .from(communityEvents)
-    .innerJoin(
-      communityCalendars,
-      eq(communityEvents.calendarId, communityCalendars.id),
-    )
-    .where(
-      and(
-        eq(communityEvents.bookId, book.id),
-        eq(communityEvents.status, "published"),
-      ),
-    )
-    .orderBy(communityEvents.startsAt)
-    .limit(5);
-
-  const upcomingEvents = await Promise.all(
-    eventRows.map(async ({ event: ev, calendar: cal }) => {
-      const [goingRes] = await db
+  const [editions, stocks, chapters, [shelfCountRow], eventRows] =
+    await Promise.all([
+      db
+        .select()
+        .from(bookPrintEditions)
+        .where(eq(bookPrintEditions.bookId, book.id)),
+      db
+        .select({
+          id: storeInventories.id,
+          branchName: storeBranches.branchName,
+          partnerType: storeBranches.chainName,
+          city: storeBranches.city,
+          address: storeBranches.address,
+          latitude: storeBranches.latitude,
+          longitude: storeBranches.longitude,
+          rakyatStock: storeInventories.rakyatStock,
+          standardStock: storeInventories.standardStock,
+          lastStockCheck: storeInventories.lastSyncedAt,
+        })
+        .from(storeInventories)
+        .innerJoin(
+          storeBranches,
+          eq(storeInventories.branchId, storeBranches.id),
+        )
+        .where(eq(storeInventories.bookId, book.id)),
+      listBookChapters(book.id),
+      db
         .select({ count: sql<number>`count(*)` })
-        .from(eventRsvps)
+        .from(userShelves)
+        .where(eq(userShelves.bookId, book.id)),
+      db
+        .select({
+          event: communityEvents,
+          calendar: communityCalendars,
+        })
+        .from(communityEvents)
+        .innerJoin(
+          communityCalendars,
+          eq(communityEvents.calendarId, communityCalendars.id),
+        )
         .where(
-          and(eq(eventRsvps.eventId, ev.id), eq(eventRsvps.status, "going")),
-        );
-      const goingCount = Number(goingRes?.count || 0);
+          and(
+            eq(communityEvents.bookId, book.id),
+            eq(communityEvents.status, "published"),
+          ),
+        )
+        .orderBy(communityEvents.startsAt)
+        .limit(5),
+    ]);
 
-      return {
-        id: ev.id,
-        slug: ev.slug,
-        calendarId: ev.calendarId,
-        calendarName: cal.name,
-        calendarSlug: cal.slug,
-        calendarAvatarUrl: cal.avatarUrl,
-        bookId: ev.bookId,
-        bookSummary: null,
-        featuredWork: ev.featuredWork,
-        title: ev.title,
-        description: ev.description,
-        coverUrl: ev.coverUrl,
-        themePreset: ev.themePreset as CommunityEventSummaryDto["themePreset"],
-        visibility: ev.visibility as CommunityEventSummaryDto["visibility"],
-        eventType: ev.eventType as CommunityEventSummaryDto["eventType"],
-        categoryTag: ev.categoryTag,
-        coHosts: ev.coHosts,
-        format: ev.format as CommunityEventSummaryDto["format"],
-        district: ev.district,
-        city: ev.city,
-        venueName: ev.hideAddressUntilApproved ? null : ev.venueName,
-        venueAddress: ev.hideAddressUntilApproved ? null : ev.venueAddress,
-        hideAddressUntilApproved: ev.hideAddressUntilApproved,
-        isAddressHidden: ev.hideAddressUntilApproved,
-        latitude: ev.hideAddressUntilApproved ? null : ev.latitude,
-        longitude: ev.hideAddressUntilApproved ? null : ev.longitude,
-        startsAt: ev.startsAt.toISOString(),
-        endsAt: ev.endsAt.toISOString(),
-        timezone: ev.timezone,
-        capacity: ev.capacity,
-        requiresApproval: ev.requiresApproval,
-        allowWaitlist: ev.allowWaitlist,
-        status: ev.status as CommunityEventSummaryDto["status"],
-        attendeeCount: goingCount,
-        attendeesPreview: [],
-        userRsvpStatus: null,
-      };
-    }),
-  );
+  const eventIds = eventRows.map((row) => row.event.id);
+  const goingCountMap = new Map<string, number>();
+  if (eventIds.length > 0) {
+    const goingCounts = await db
+      .select({
+        eventId: eventRsvps.eventId,
+        count: sql<number>`count(*)`,
+      })
+      .from(eventRsvps)
+      .where(
+        and(
+          inArray(eventRsvps.eventId, eventIds),
+          eq(eventRsvps.status, "going"),
+        ),
+      )
+      .groupBy(eventRsvps.eventId);
+    for (const row of goingCounts) {
+      goingCountMap.set(row.eventId, Number(row.count || 0));
+    }
+  }
+
+  const upcomingEvents = eventRows.map(({ event: ev, calendar: cal }) => ({
+    id: ev.id,
+    slug: ev.slug,
+    calendarId: ev.calendarId,
+    calendarName: cal.name,
+    calendarSlug: cal.slug,
+    calendarAvatarUrl: cal.avatarUrl,
+    bookId: ev.bookId,
+    bookSummary: null,
+    featuredWork: ev.featuredWork,
+    title: ev.title,
+    description: ev.description,
+    coverUrl: ev.coverUrl,
+    themePreset: ev.themePreset as CommunityEventSummaryDto["themePreset"],
+    visibility: ev.visibility as CommunityEventSummaryDto["visibility"],
+    eventType: ev.eventType as CommunityEventSummaryDto["eventType"],
+    categoryTag: ev.categoryTag,
+    coHosts: ev.coHosts,
+    format: ev.format as CommunityEventSummaryDto["format"],
+    district: ev.district,
+    city: ev.city,
+    venueName: ev.hideAddressUntilApproved ? null : ev.venueName,
+    venueAddress: ev.hideAddressUntilApproved ? null : ev.venueAddress,
+    hideAddressUntilApproved: ev.hideAddressUntilApproved,
+    isAddressHidden: ev.hideAddressUntilApproved,
+    latitude: ev.hideAddressUntilApproved ? null : ev.latitude,
+    longitude: ev.hideAddressUntilApproved ? null : ev.longitude,
+    startsAt: ev.startsAt.toISOString(),
+    endsAt: ev.endsAt.toISOString(),
+    timezone: ev.timezone,
+    capacity: ev.capacity,
+    requiresApproval: ev.requiresApproval,
+    allowWaitlist: ev.allowWaitlist,
+    status: ev.status as CommunityEventSummaryDto["status"],
+    attendeeCount: goingCountMap.get(ev.id) ?? 0,
+    attendeesPreview: [],
+    userRsvpStatus: null,
+  }));
 
   return {
     ...toBookSummary(book, publisher, authorUserImage, authorUsername),
@@ -1178,7 +1213,7 @@ export async function getBookBySlug(
     hasPurchasedDigital,
     checkoutAvailable: Boolean(env.MIDTRANS_SERVER_KEY),
     isArchived: book.isArchived,
-    totalShelved: shelves.length,
+    totalShelved: Number(shelfCountRow?.count || 0),
     upcomingEvents,
   };
 }
@@ -1436,76 +1471,63 @@ export async function getBookReaderPayload(
 }
 
 export async function listAuthors() {
-  const allBooks = await db
+  const rows = await db
     .select({
-      author: books.author,
-      authorAvatar: books.authorAvatar,
+      name: books.author,
+      avatarUrl: sql<string | null>`max(${books.authorAvatar})`,
+      bookCount: sql<number>`count(*)`,
     })
     .from(books)
-    .where(eq(books.isArchived, false));
+    .where(eq(books.isArchived, false))
+    .groupBy(books.author);
 
-  const countMap = new Map<
-    string,
-    { avatarUrl: string | null; count: number }
-  >();
-  for (const b of allBooks) {
-    const existing = countMap.get(b.author);
-    if (existing) {
-      existing.count += 1;
-    } else {
-      countMap.set(b.author, { avatarUrl: b.authorAvatar, count: 1 });
-    }
-  }
-
-  return Array.from(countMap.entries()).map(([name, val]) => ({
-    name,
-    avatarUrl: val.avatarUrl,
-    bookCount: val.count,
+  return rows.map((row) => ({
+    name: row.name,
+    avatarUrl: row.avatarUrl,
+    bookCount: Number(row.bookCount || 0),
   }));
 }
 
 export async function listCollections() {
-  const allBooks = await db
+  const rows = await db
     .select({
-      collectionName: books.collectionName,
-      coverUrl: books.coverUrl,
+      name: books.collectionName,
+      bookCount: sql<number>`count(*)`,
+      coverUrl: sql<string | null>`min(${books.coverUrl})`,
     })
     .from(books)
-    .where(eq(books.isArchived, false));
+    .where(
+      and(
+        eq(books.isArchived, false),
+        sql`${books.collectionName} is not null`,
+      ),
+    )
+    .groupBy(books.collectionName);
 
-  const colMap = new Map<string, { count: number; coverUrl?: string }>();
-  for (const b of allBooks) {
-    if (!b.collectionName) continue;
-    const existing = colMap.get(b.collectionName);
-    if (existing) {
-      existing.count += 1;
-    } else {
-      colMap.set(b.collectionName, { count: 1, coverUrl: b.coverUrl });
-    }
-  }
-
-  return Array.from(colMap.entries()).map(([name, val]) => ({
-    name,
-    slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-    bookCount: val.count,
-    coverUrl: val.coverUrl,
-  }));
+  return rows
+    .filter(
+      (
+        row,
+      ): row is { name: string; bookCount: number; coverUrl: string | null } =>
+        Boolean(row.name),
+    )
+    .map((row) => ({
+      name: row.name,
+      slug: row.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      bookCount: Number(row.bookCount || 0),
+      coverUrl: row.coverUrl ?? undefined,
+    }));
 }
 
 export async function listCategories() {
-  const allBooks = await db
-    .select({ categories: books.categories })
-    .from(books)
-    .where(eq(books.isArchived, false));
-  const catMap = new Map<string, number>();
-  for (const b of allBooks) {
-    const cats = (b.categories as string[]) || [];
-    for (const c of cats) {
-      catMap.set(c, (catMap.get(c) || 0) + 1);
-    }
-  }
-  return Array.from(catMap.entries()).map(([name, count]) => ({
-    name,
-    bookCount: count,
+  const result = await db.execute<{
+    name: string;
+    book_count: string | number;
+  }>(
+    sql`select cat as name, count(*) as book_count from ${books}, jsonb_array_elements_text(${books.categories}) as cat where ${books.isArchived} = false group by cat`,
+  );
+  return result.rows.map((row) => ({
+    name: row.name,
+    bookCount: Number(row.book_count || 0),
   }));
 }

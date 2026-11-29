@@ -16,6 +16,7 @@ import {
 } from "@tanstack/react-router";
 import { CheckCircle2, Lock, Star, Unlock } from "lucide-react";
 import { z } from "zod";
+import { ReaderSkeleton } from "@/components/ui/page-skeletons";
 import {
   encodeZeroWidthFingerprint,
   stripZeroWidthCharacters,
@@ -2352,16 +2353,7 @@ function ReaderBook() {
       (waitingForCheckpoint ||
         (!hasRestoredRef.current && checkpointTargetOutOfWindow)))
   ) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <div className="size-8 border-2 border-[var(--color-accent)] border-t-transparent rounded-full animate-spin" />
-          <p className="font-mono text-xs text-muted-foreground animate-pulse">
-            Memuat Naskah Buku...
-          </p>
-        </div>
-      </div>
-    );
+    return <ReaderSkeleton />;
   }
 
   if (isReaderSuspended) {

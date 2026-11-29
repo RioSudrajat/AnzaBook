@@ -242,43 +242,58 @@ export async function listCalendars(
     )
     .orderBy(desc(communityCalendars.createdAt));
 
-  const results: CommunityCalendarDto[] = [];
-  for (const cal of cals) {
-    const followers = await db
-      .select({ count: sql<number>`count(*)` })
+  if (cals.length === 0) return [];
+  const calIds = cals.map((c) => c.id);
+
+  const [followerCounts, viewerFollows, viewerManagers] = await Promise.all([
+    db
+      .select({
+        calendarId: communityCalendarFollowers.calendarId,
+        count: sql<number>`count(*)`,
+      })
       .from(communityCalendarFollowers)
-      .where(eq(communityCalendarFollowers.calendarId, cal.id));
+      .where(inArray(communityCalendarFollowers.calendarId, calIds))
+      .groupBy(communityCalendarFollowers.calendarId),
+    currentUserId
+      ? db
+          .select({ calendarId: communityCalendarFollowers.calendarId })
+          .from(communityCalendarFollowers)
+          .where(
+            and(
+              inArray(communityCalendarFollowers.calendarId, calIds),
+              eq(communityCalendarFollowers.userId, currentUserId),
+            ),
+          )
+      : Promise.resolve([]),
+    currentUserId
+      ? db
+          .select({ calendarId: communityCalendarMembers.calendarId })
+          .from(communityCalendarMembers)
+          .where(
+            and(
+              inArray(communityCalendarMembers.calendarId, calIds),
+              eq(communityCalendarMembers.userId, currentUserId),
+              inArray(communityCalendarMembers.role, ["owner", "admin"]),
+            ),
+          )
+      : Promise.resolve([]),
+  ]);
 
-    let isFollowing = false;
-    let isManager = false;
-
-    if (currentUserId) {
-      const [follow] = await db
-        .select({ id: communityCalendarFollowers.id })
-        .from(communityCalendarFollowers)
-        .where(
-          and(
-            eq(communityCalendarFollowers.calendarId, cal.id),
-            eq(communityCalendarFollowers.userId, currentUserId),
-          ),
-        )
-        .limit(1);
-      isFollowing = !!follow;
-
-      isManager = await isCalendarManager(cal.id, currentUserId);
-    }
-
-    results.push(
-      toCalendarDto(
-        cal,
-        Number(followers[0]?.count || 0),
-        isFollowing,
-        isManager,
-      ),
-    );
+  const followerMap = new Map<string, number>();
+  for (const row of followerCounts) {
+    followerMap.set(row.calendarId, Number(row.count || 0));
   }
+  const followingSet = new Set(viewerFollows.map((row) => row.calendarId));
+  const managerSet = new Set(viewerManagers.map((row) => row.calendarId));
 
-  return results;
+  return cals.map((cal) =>
+    toCalendarDto(
+      cal,
+      followerMap.get(cal.id) ?? 0,
+      followingSet.has(cal.id),
+      managerSet.has(cal.id),
+    ),
+  );
 }
 
 export async function getCalendarBySlug(

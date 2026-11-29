@@ -12,6 +12,7 @@ const emptySubscribe = () => () => {};
 
 function getPreloaderSnapshot() {
   if (typeof window === "undefined") return false;
+  if (window.location.pathname !== "/") return false;
   const hasSeen = sessionStorage.getItem("anzabook-preloader-v1");
   const prefersReducedMotion = window.matchMedia(
     "(prefers-reduced-motion: reduce)",

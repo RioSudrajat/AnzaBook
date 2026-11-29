@@ -6,8 +6,13 @@ import type {
   ReadingSessionDto,
 } from "@starter/shared/types";
 import { siteConfig } from "@/config/site";
-import { useAuthors, useBooks, useCollections } from "@/features/books/hooks";
+import {
+  useAuthors,
+  useCatalogBooks,
+  useCollections,
+} from "@/features/books/hooks";
 import { useReadingSessions, useUserShelves } from "@/features/community/hooks";
+import { prefetchAppTab } from "@/features/dashboard/prefetch";
 import { AllHighlightsDialog } from "@/features/dashboard/components/all-highlights-dialog";
 import { AppShell } from "@/features/dashboard/components/app-shell";
 import { DashboardEvents } from "@/features/events/components/dashboard-events";
@@ -76,6 +81,21 @@ const appSearchSchema = z.object({
 
 export const Route = createFileRoute("/_protected/app")({
   validateSearch: appSearchSchema,
+  loaderDeps: ({ search }) => ({
+    tab: search.tab ?? "home",
+    category: search.category,
+    collection: search.collection,
+  }),
+  loader: ({ context, deps }) => {
+    const work = prefetchAppTab(context.queryClient, deps.tab, {
+      category: deps.category,
+      collection: deps.collection,
+    });
+    if (typeof window === "undefined") {
+      return work;
+    }
+    void work;
+  },
   head: () => ({ meta: [{ title: `Pustaka & Studio | ${siteConfig.name}` }] }),
   component: AppPage,
 });
@@ -103,11 +123,46 @@ function AppPage() {
       ? "library"
       : (currentTabRaw as AppTab);
 
-  const { data: booksData } = useBooks();
-  const { data: authors = [] } = useAuthors();
-  const { data: collections = [] } = useCollections();
-  const { data: shelves = [] } = useUserShelves();
-  const { data: sessionsData } = useReadingSessions();
+  const [isAllHighlightsOpen, setIsAllHighlightsOpen] = useState(false);
+  const [flexStoryState, setFlexStoryState] = useState<{
+    isOpen: boolean;
+    session: ReadingSessionDto | null;
+    bookTitle: string;
+  }>({
+    isOpen: false,
+    session: null,
+    bookTitle: "",
+  });
+
+  const [quoteStoryState, setQuoteStoryState] = useState<{
+    isOpen: boolean;
+    highlight: BookHighlightDto | null;
+  }>({
+    isOpen: false,
+    highlight: null,
+  });
+
+  const needsHomeData = activeTab === "home";
+  const needsShelvesData =
+    activeTab === "home" || activeTab === "library" || activeTab === "profile";
+  const needsSessionsData = activeTab === "library" || activeTab === "profile";
+  const needsCatalogForStories =
+    needsHomeData ||
+    flexStoryState.isOpen ||
+    Boolean(quoteStoryState.highlight);
+
+  const { data: booksData, isPending: isBooksPending } = useCatalogBooks(
+    {},
+    needsCatalogForStories,
+  );
+  const { data: authors = [] } = useAuthors(needsHomeData);
+  const { data: collections = [] } = useCollections(needsHomeData);
+  const { data: shelves = [], isPending: isShelvesPending } =
+    useUserShelves(needsShelvesData);
+  const { data: sessionsData } = useReadingSessions(
+    undefined,
+    needsSessionsData,
+  );
   const { data: membership } = useMembershipSummary();
 
   const recentSessions = sessionsData?.data ?? [];
@@ -137,25 +192,6 @@ function AppPage() {
   const currentlyReading = shelves.filter(
     (item) => item.shelfStatus === "reading",
   );
-
-  const [isAllHighlightsOpen, setIsAllHighlightsOpen] = useState(false);
-  const [flexStoryState, setFlexStoryState] = useState<{
-    isOpen: boolean;
-    session: ReadingSessionDto | null;
-    bookTitle: string;
-  }>({
-    isOpen: false,
-    session: null,
-    bookTitle: "",
-  });
-
-  const [quoteStoryState, setQuoteStoryState] = useState<{
-    isOpen: boolean;
-    highlight: BookHighlightDto | null;
-  }>({
-    isOpen: false,
-    highlight: null,
-  });
 
   const handleTabChange = (tab: AppTab) => {
     navigate({
@@ -209,6 +245,7 @@ function AppPage() {
           bulletinBook={bulletinBook}
           collections={collections}
           currentlyReading={currentlyReading}
+          isLoading={isBooksPending || isShelvesPending}
         />
       )}
 
@@ -245,6 +282,7 @@ function AppPage() {
       {activeTab === "library" && (
         <DashboardLibrary
           shelves={shelves}
+          isLoading={isShelvesPending}
           onOpenAllHighlights={() => setIsAllHighlightsOpen(true)}
           onOpenFlexStory={(session, bookTitle) => {
             setFlexStoryState({ isOpen: true, session, bookTitle });

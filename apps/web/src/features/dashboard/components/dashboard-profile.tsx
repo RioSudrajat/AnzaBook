@@ -28,6 +28,7 @@ import type {
   SocialProfileDto,
 } from "@starter/shared/types";
 import { EntityDirectoryCard } from "@/components/profile/entity-directory-card";
+import { ProfileSkeleton } from "@/components/ui/page-skeletons";
 import { EntityProfileHeader } from "@/components/profile/entity-profile-header";
 import {
   ProfileActivityFeed,
@@ -247,11 +248,7 @@ function DashboardProfileContent({
   };
 
   if (!profile && isMyProfileLoading) {
-    return (
-      <div className="py-20 text-center text-muted-foreground animate-pulse text-xs font-mono">
-        Memuat data profil sosial AnzaBook...
-      </div>
-    );
+    return <ProfileSkeleton />;
   }
 
   const name = profile?.name || "Pembaca AnzaBook";

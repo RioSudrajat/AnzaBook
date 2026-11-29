@@ -148,6 +148,13 @@
       "when": 1795808201356,
       "tag": "0020_normal_mandarin",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795992103861,
+      "tag": "0021_spotty_scarecrow",
+      "breakpoints": true
     }
   ]
 }
