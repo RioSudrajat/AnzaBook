@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -120,12 +120,190 @@ export class LocalStorageProvider implements StorageProvider {
   }
 }
 
+function sha256Hex(data: Buffer | string): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+function hmacSha256(key: Buffer | string, data: string): Buffer {
+  return createHmac("sha256", key).update(data).digest();
+}
+
+function normalizeObjectKey(key: string): string {
+  const normalized = path.posix.normalize(key).replace(/^\/+/, "");
+  if (
+    !normalized ||
+    normalized === "." ||
+    normalized.startsWith("..") ||
+    normalized.includes("\0")
+  ) {
+    throw new HttpError(400, "INVALID_MEDIA_KEY", "Kunci media tidak valid.");
+  }
+  return normalized;
+}
+
+export class R2StorageProvider implements StorageProvider {
+  private readonly host: string;
+  private readonly bucket: string;
+  private readonly accessKeyId: string;
+  private readonly secretAccessKey: string;
+  private readonly publicDomain?: string;
+
+  constructor(options: {
+    accountId: string;
+    bucket: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+    publicDomain?: string;
+  }) {
+    this.host = `${options.accountId}.r2.cloudflarestorage.com`;
+    this.bucket = options.bucket;
+    this.accessKeyId = options.accessKeyId;
+    this.secretAccessKey = options.secretAccessKey;
+    this.publicDomain = options.publicDomain?.replace(/\/+$/, "");
+  }
+
+  private signAndFetch(
+    method: "GET" | "PUT" | "DELETE",
+    key: string,
+    body?: Buffer,
+    contentType?: string,
+  ): Promise<Response> {
+    const cleanKey = normalizeObjectKey(key);
+    const encodedPath = `/${encodeURIComponent(this.bucket)}/${cleanKey
+      .split("/")
+      .map((seg) => encodeURIComponent(seg))
+      .join("/")}`;
+    const payload = body ?? Buffer.alloc(0);
+    const payloadHash = sha256Hex(payload);
+    const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, "");
+    const dateStamp = amzDate.slice(0, 8);
+
+    const headersToSign: Record<string, string> = {
+      host: this.host,
+      "x-amz-content-sha256": payloadHash,
+      "x-amz-date": amzDate,
+    };
+    if (contentType) {
+      headersToSign["content-type"] = contentType;
+    }
+
+    const sortedKeys = Object.keys(headersToSign).sort();
+    const canonicalHeaders = sortedKeys
+      .map((k) => `${k}:${headersToSign[k].trim()}\n`)
+      .join("");
+    const signedHeaders = sortedKeys.join(";");
+    const canonicalRequest = [
+      method,
+      encodedPath,
+      "",
+      canonicalHeaders,
+      signedHeaders,
+      payloadHash,
+    ].join("\n");
+
+    const credentialScope = `${dateStamp}/auto/s3/aws4_request`;
+    const stringToSign = [
+      "AWS4-HMAC-SHA256",
+      amzDate,
+      credentialScope,
+      sha256Hex(canonicalRequest),
+    ].join("\n");
+
+    const kDate = hmacSha256(`AWS4${this.secretAccessKey}`, dateStamp);
+    const kRegion = hmacSha256(kDate, "auto");
+    const kService = hmacSha256(kRegion, "s3");
+    const kSigning = hmacSha256(kService, "aws4_request");
+    const signature = hmacSha256(kSigning, stringToSign).toString("hex");
+
+    const authHeader = `AWS4-HMAC-SHA256 Credential=${this.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+    return fetch(`https://${this.host}${encodedPath}`, {
+      method,
+      headers: {
+        ...headersToSign,
+        Authorization: authHeader,
+      },
+      body: method === "PUT" ? new Uint8Array(payload) : undefined,
+      signal: AbortSignal.timeout(15_000),
+    });
+  }
+
+  async putObject(
+    key: string,
+    buffer: Buffer,
+    contentType: string,
+  ): Promise<string> {
+    const cleanKey = normalizeObjectKey(key);
+    const res = await this.signAndFetch("PUT", cleanKey, buffer, contentType);
+    if (!res.ok) {
+      throw new HttpError(
+        502,
+        "STORAGE_UPLOAD_FAILED",
+        "Gagal menyimpan media ke penyimpanan objek.",
+      );
+    }
+    return cleanKey;
+  }
+
+  async readObject(key: string): Promise<Buffer | null> {
+    const cleanKey = normalizeObjectKey(key);
+    const res = await this.signAndFetch("GET", cleanKey);
+    if (res.status === 404) {
+      return null;
+    }
+    if (!res.ok) {
+      throw new HttpError(
+        502,
+        "STORAGE_READ_FAILED",
+        "Gagal membaca media dari penyimpanan objek.",
+      );
+    }
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    const cleanKey = normalizeObjectKey(key);
+    const res = await this.signAndFetch("DELETE", cleanKey);
+    if (res.status !== 404 && !res.ok) {
+      throw new HttpError(
+        502,
+        "STORAGE_DELETE_FAILED",
+        "Gagal menghapus media dari penyimpanan objek.",
+      );
+    }
+  }
+
+  getPublicUrl(key: string): string {
+    const cleanKey = normalizeObjectKey(key);
+    if (this.publicDomain) {
+      return `${this.publicDomain}/${cleanKey}`;
+    }
+    const base = env.BETTER_AUTH_URL.replace(/\/+$/, "");
+    return `${base}/api/media/${cleanKey}`;
+  }
+}
+
 let cachedStorage: StorageProvider | null = null;
 
 export function getStorageService(): StorageProvider {
   if (!cachedStorage) {
-    // Future `s3` driver plugs in here without changing route/service callers.
-    cachedStorage = new LocalStorageProvider();
+    if (
+      env.STORAGE_DRIVER === "s3" &&
+      env.R2_ACCOUNT_ID &&
+      env.R2_ACCESS_KEY_ID &&
+      env.R2_SECRET_ACCESS_KEY &&
+      env.R2_BUCKET_NAME
+    ) {
+      cachedStorage = new R2StorageProvider({
+        accountId: env.R2_ACCOUNT_ID,
+        bucket: env.R2_BUCKET_NAME,
+        accessKeyId: env.R2_ACCESS_KEY_ID,
+        secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+        publicDomain: env.R2_PUBLIC_DOMAIN,
+      });
+    } else {
+      cachedStorage = new LocalStorageProvider();
+    }
   }
   return cachedStorage;
 }

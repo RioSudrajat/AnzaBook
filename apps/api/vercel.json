@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "cd ../.. && pnpm --filter @starter/api run build && if [ \"$VERCEL_ENV\" = \"production\" ] && [ -n \"${MIGRATION_DATABASE_URL:-$DATABASE_URL}\" ]; then node apps/api/dist/migrate.js || node apps/api/dist/migrate.js; fi",
+  "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
+  "outputDirectory": "public",
+  "functions": {
+    "api/index.mjs": {
+      "includeFiles": "dist/**"
+    }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index.mjs" }]
+}
