@@ -675,7 +675,7 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
       ownerPage.getByText(/berhasil dipublish kembali/i),
     ).toBeVisible();
     await ownerPage
-      .getByRole("button", { name: new RegExp(`^Publish\\s+`, "i") })
+      .getByRole("button", { name: new RegExp(`^Publish\\s+\\d+`, "i") })
       .click();
 
     // Clicking published book card title navigates directly to Book Detail page

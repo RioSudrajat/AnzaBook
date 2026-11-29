@@ -1,17 +1,13 @@
 import { expect, test } from "@playwright/test";
+import { signUp } from "./helpers";
 
 test.describe("Latency & Skeleton Loading System", () => {
   test("preloader is skipped on /app and explore renders accessible skeletons while loading", async ({
     page,
   }) => {
-    const email = `skeleton-${crypto.randomUUID()}@example.test`;
+    await signUp(page.request, "Uji Skeleton");
 
-    await page.goto("/sign-up");
-    await page.getByLabel("Name", { exact: true }).fill("Uji Skeleton");
-    await page.getByLabel("Email", { exact: true }).fill(email);
-    await page.getByLabel("Password", { exact: true }).fill("SandiKuat123!");
-    await page.getByRole("button", { name: "Create account" }).click();
-
+    await page.goto("/app");
     await expect(page).toHaveURL(/\/app/);
 
     // Curtain preloader must not block non-landing routes

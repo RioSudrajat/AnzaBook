@@ -86,11 +86,15 @@ export const Route = createFileRoute("/_protected/app")({
     category: search.category,
     collection: search.collection,
   }),
-  loader: async ({ context, deps }) => {
-    await prefetchAppTab(context.queryClient, deps.tab, {
+  loader: ({ context, deps }) => {
+    const work = prefetchAppTab(context.queryClient, deps.tab, {
       category: deps.category,
       collection: deps.collection,
     });
+    if (typeof window === "undefined") {
+      return work;
+    }
+    void work;
   },
   head: () => ({ meta: [{ title: `Pustaka & Studio | ${siteConfig.name}` }] }),
   component: AppPage,
