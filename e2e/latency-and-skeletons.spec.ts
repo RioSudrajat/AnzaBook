@@ -31,7 +31,10 @@ test.describe("Latency & Skeleton Loading System", () => {
 
     releaseExplore();
 
-    await expect(page.getByRole("tab", { name: "Buku" })).toBeVisible();
+    const bukuButton = page
+      .getByRole("navigation", { name: "Filter Hasil Pencarian" })
+      .getByRole("button", { name: "Buku", exact: true });
+    await expect(bukuButton).toBeVisible();
 
     // Throttle books catalog endpoint when switching to "Buku" sub-tab
     let releaseCatalog!: () => void;
@@ -44,7 +47,7 @@ test.describe("Latency & Skeleton Loading System", () => {
       await route.continue();
     });
 
-    await page.getByRole("tab", { name: "Buku" }).click();
+    await bukuButton.click();
     await expect(
       page.getByRole("status").filter({ hasText: "Memuat katalog buku" }),
     ).toBeVisible();
