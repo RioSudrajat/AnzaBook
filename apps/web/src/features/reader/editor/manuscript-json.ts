@@ -310,10 +310,25 @@ export function buildUnifiedDocFromChapters(
       ...(chapTitle ? { content: [{ type: "text", text: chapTitle }] } : {}),
     });
 
-    // Check if blueprintContent is a Tiptap JSON
+    // Check canonical contentId JSON first so stale legacy blueprintContent never shadows saved edits
     let parsedDoc: JSONContent | null = null;
+    if (chap.contentId) {
+      const rawContent = chap.contentId.trim();
+      if (rawContent.startsWith("{") && rawContent.includes('"type"')) {
+        try {
+          const parsed = JSON.parse(rawContent);
+          if (parsed.type === "doc" && Array.isArray(parsed.content)) {
+            parsedDoc = parsed;
+          }
+        } catch {
+          // Fallback to blueprintContent / plain text parsing
+        }
+      }
+    }
+
     const rawBlueprint = chap.blueprintContent?.trim();
     if (
+      !parsedDoc &&
       rawBlueprint &&
       rawBlueprint.startsWith("{") &&
       rawBlueprint.includes('"type"')
@@ -324,22 +339,7 @@ export function buildUnifiedDocFromChapters(
           parsedDoc = parsed;
         }
       } catch {
-        // Fallback to contentId
-      }
-    }
-
-    // Check if contentId is a JSON string
-    if (!parsedDoc && chap.contentId) {
-      const rawContent = chap.contentId.trim();
-      if (rawContent.startsWith("{") && rawContent.includes('"type"')) {
-        try {
-          const parsed = JSON.parse(rawContent);
-          if (parsed.type === "doc" && Array.isArray(parsed.content)) {
-            parsedDoc = parsed;
-          }
-        } catch {
-          // Fallback to text parsing
-        }
+        // Fallback to plain text parsing
       }
     }
 

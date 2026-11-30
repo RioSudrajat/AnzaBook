@@ -86,6 +86,10 @@
   margin: 2.5rem 0;
 }
 
+.is-preview-reading-mode .tiptap-page-break [data-page-break-label="true"] {
+  display: none !important;
+}
+
 .is-preview-reading-mode .tiptap-page-break span {
   background: transparent;
   border: none;

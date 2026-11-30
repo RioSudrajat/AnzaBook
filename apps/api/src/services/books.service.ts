@@ -40,7 +40,12 @@ import {
 import { getActiveMembership, membershipGateway } from "./membership.service";
 import type { VerifiedPayment } from "./membership-payment";
 import { membershipTaxBreakdown, nextOrderStatus } from "./membership-policy";
-import { countContentWords } from "@starter/shared/reading-progress";
+import {
+  countContentWords,
+  extractPlainParagraphs,
+  extractTiptapParagraphs,
+  type TiptapTextNode,
+} from "@starter/shared/reading-progress";
 import type {
   BookCheckoutInput,
   ListBooksQuery,
@@ -771,21 +776,147 @@ function splitParagraphs(text: string): string[] {
     .filter(Boolean);
 }
 
+function parseTipTapDoc(
+  raw: string | null | undefined,
+): (TiptapTextNode & { content: TiptapTextNode[] }) | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{") || !trimmed.includes('"type"')) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as TiptapTextNode;
+    if (parsed && parsed.type === "doc" && Array.isArray(parsed.content)) {
+      return parsed as TiptapTextNode & { content: TiptapTextNode[] };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function truncateSingleParagraph(paragraph: string): string {
+  const cutoff = Math.min(750, Math.ceil(paragraph.length / 2));
+  const excerpt = paragraph.slice(0, cutoff);
+  const lastWordBreak = excerpt.lastIndexOf(" ");
+  return (lastWordBreak > 0 ? excerpt.slice(0, lastWordBreak) : excerpt) + "…";
+}
+
+function collectTipTapNodesUpToParagraphs(
+  nodes: readonly TiptapTextNode[],
+  limit: number,
+): TiptapTextNode[] {
+  const out: TiptapTextNode[] = [];
+  let collected = 0;
+
+  for (const node of nodes) {
+    if (!node || typeof node !== "object") continue;
+    if (node.type === "nakamaPaywall") continue;
+    const nodeParagraphs = extractTiptapParagraphs(node);
+    if (nodeParagraphs.length === 0) {
+      out.push(node);
+      continue;
+    }
+    if (collected >= limit) break;
+
+    if (collected + nodeParagraphs.length <= limit) {
+      out.push(node);
+      collected += nodeParagraphs.length;
+      continue;
+    }
+
+    if (Array.isArray(node.content)) {
+      const remaining = limit - collected;
+      const slicedChildren = collectTipTapNodesUpToParagraphs(
+        node.content,
+        remaining,
+      );
+      if (slicedChildren.length > 0) {
+        out.push({ ...node, content: slicedChildren });
+        collected += extractTiptapParagraphs({
+          ...node,
+          content: slicedChildren,
+        }).length;
+      }
+    }
+    break;
+  }
+
+  return out;
+}
+
 export function getPreviewParagraphCount(text: string): number {
-  return Math.min(3, Math.max(1, splitParagraphs(text).length - 1));
+  const parsedDoc = parseTipTapDoc(text);
+  if (parsedDoc) {
+    const paywallIdx = parsedDoc.content.findIndex(
+      (node) => node?.type === "nakamaPaywall",
+    );
+    if (paywallIdx !== -1) {
+      const beforeCount = extractTiptapParagraphs({
+        type: "doc",
+        content: parsedDoc.content.slice(0, paywallIdx),
+      }).length;
+      if (beforeCount > 0) return beforeCount;
+    }
+  }
+
+  const totalParagraphs = extractPlainParagraphs(text).length;
+  return Math.min(3, Math.max(1, totalParagraphs - 1));
 }
 
 export function previewText(text: string | null, count: number): string | null {
   if (text === null) return null;
+
+  const parsedDoc = parseTipTapDoc(text);
+  if (parsedDoc) {
+    const paywallIdx = parsedDoc.content.findIndex(
+      (node) => node?.type === "nakamaPaywall",
+    );
+    if (paywallIdx !== -1) {
+      const beforePaywall = parsedDoc.content.slice(0, paywallIdx);
+      const beforeParagraphs = extractTiptapParagraphs({
+        type: "doc",
+        content: beforePaywall,
+      });
+      if (beforeParagraphs.length > 0) {
+        const sliced = collectTipTapNodesUpToParagraphs(
+          beforePaywall,
+          Math.max(1, count),
+        );
+        return JSON.stringify({ type: "doc", content: sliced });
+      }
+    }
+
+    const allParagraphs = extractTiptapParagraphs(parsedDoc);
+    if (allParagraphs.length === 0) {
+      return JSON.stringify({ type: "doc", content: [] });
+    }
+    if (allParagraphs.length === 1) {
+      return JSON.stringify({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "text",
+                text: truncateSingleParagraph(allParagraphs[0]),
+              },
+            ],
+          },
+        ],
+      });
+    }
+
+    const limit = Math.max(
+      1,
+      Math.min(count, Math.max(1, allParagraphs.length - 1)),
+    );
+    const sliced = collectTipTapNodesUpToParagraphs(parsedDoc.content, limit);
+    return JSON.stringify({ type: "doc", content: sliced });
+  }
+
   const paragraphs = splitParagraphs(text);
   if (paragraphs.length === 1) {
-    const paragraph = paragraphs[0];
-    const cutoff = Math.min(750, Math.ceil(paragraph.length / 2));
-    const excerpt = paragraph.slice(0, cutoff);
-    const lastWordBreak = excerpt.lastIndexOf(" ");
-    return (
-      (lastWordBreak > 0 ? excerpt.slice(0, lastWordBreak) : excerpt) + "…"
-    );
+    return truncateSingleParagraph(paragraphs[0]);
   }
   return paragraphs
     .slice(0, Math.min(count, paragraphs.length - 1))
@@ -815,12 +946,12 @@ export async function getReadableParagraphCount(
     chapter,
     userId,
   );
-  if (hasFullAccess) return splitParagraphs(chapter.contentId).length;
+  if (hasFullAccess) return extractPlainParagraphs(chapter.contentId).length;
   if (
     hasEventSampleAccess &&
     (chapter.chapterNumber === 1 || chapter.chapterNumber === 2)
   ) {
-    return splitParagraphs(chapter.contentId).length;
+    return extractPlainParagraphs(chapter.contentId).length;
   }
   if (chapter.chapterNumber === 1)
     return getPreviewParagraphCount(chapter.contentId);

@@ -20,7 +20,7 @@ import {
 } from "@starter/shared/validators/publisher";
 import { HttpError } from "../lib/http-error";
 import { getAuth, optionalAuth, requireAuth } from "../middleware/auth";
-import { jsonBody } from "../middleware/body";
+import { jsonBody, manuscriptJsonBody } from "../middleware/body";
 import { requireTrustedOrigin } from "../middleware/origin";
 import { postMemberLookupRateLimit } from "../middleware/spot-rate-limit";
 import {
@@ -130,7 +130,7 @@ publisherRouter.post(
   "/manuscripts/drafts",
   requireAuth,
   requireTrustedOrigin,
-  jsonBody,
+  manuscriptJsonBody,
   async (req, res) => {
     const userId = getAuth(req).user.id;
     const input = createManuscriptDraftSchema.parse(req.body);
@@ -144,7 +144,7 @@ publisherRouter.post(
   "/manuscripts",
   requireAuth,
   requireTrustedOrigin,
-  jsonBody,
+  manuscriptJsonBody,
   async (req, res) => {
     const userId = getAuth(req).user.id;
     const input = submitManuscriptSchema.parse(req.body);
@@ -173,7 +173,7 @@ publisherRouter.patch(
   "/manuscripts/:idOrSlug",
   requireAuth,
   requireTrustedOrigin,
-  jsonBody,
+  manuscriptJsonBody,
   async (req, res) => {
     const userId = getAuth(req).user.id;
     const idOrSlug = String(req.params.idOrSlug);
@@ -246,7 +246,7 @@ publisherRouter.patch(
   "/:slug/manuscripts/:idOrSlug",
   requireAuth,
   requireTrustedOrigin,
-  jsonBody,
+  manuscriptJsonBody,
   async (req, res) => {
     const userId = getAuth(req).user.id;
     const slug = String(req.params.slug);

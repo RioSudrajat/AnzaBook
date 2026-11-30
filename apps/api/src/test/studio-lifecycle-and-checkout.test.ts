@@ -267,6 +267,35 @@ describe("Studio Lifecycle, Safe Deletion, Catalog Revision & Single Purchase Mi
     expect(republishRes.body.data.publishedBookId).toBe(book1Id);
     expect(republishRes.body.data.book.title).toBe("Buku Revisi Final");
 
+    // Republished catalog revision MUST stay out of Kotak Masuk Naskah and Author Studio
+    const inboxAfterRepublish = await owner.get(
+      `/api/publisher/${pubSlug}/manuscripts`,
+    );
+    expect(inboxAfterRepublish.status).toBe(200);
+    expect(
+      inboxAfterRepublish.body.data.some((m: { id: string }) => m.id === revId),
+    ).toBe(false);
+
+    const myManuscriptsAfterRepublish = await owner.get(
+      "/api/publisher/manuscripts/mine",
+    );
+    expect(myManuscriptsAfterRepublish.status).toBe(200);
+    expect(
+      myManuscriptsAfterRepublish.body.data.some(
+        (m: { id: string }) => m.id === revId,
+      ),
+    ).toBe(false);
+
+    const catalogAfterRepublish = await owner.get(
+      `/api/publisher/${pubSlug}/books`,
+    );
+    expect(catalogAfterRepublish.status).toBe(200);
+    const updatedCatalogBook = catalogAfterRepublish.body.data.find(
+      (b: { id: string }) => b.id === book1Id,
+    );
+    expect(updatedCatalogBook.activeRevisionManuscriptId).toBeNull();
+    expect(updatedCatalogBook.title).toBe("Buku Revisi Final");
+
     // 2. Delete book1 with 0 paid purchases -> hard delete
     const hardDelRes = await owner
       .delete(`/api/publisher/${pubSlug}/books/${book1Id}`)

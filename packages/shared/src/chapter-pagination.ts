@@ -1,3 +1,8 @@
+import {
+  extractTiptapParagraphs,
+  type TiptapTextNode,
+} from "./reading-progress";
+
 export type ChapterPage = {
   pageIndex: number;
   pageNumber: number;
@@ -5,11 +10,11 @@ export type ChapterPage = {
   text: string;
 };
 
-export function splitChapterIntoPages(
-  rawText?: string | null,
-  paragraphsPerPage = 5,
+function chunkParagraphsIntoPages(
+  paragraphs: string[],
+  paragraphsPerPage: number,
 ): ChapterPage[] {
-  if (!rawText || !rawText.trim()) {
+  if (paragraphs.length === 0) {
     return [
       {
         pageIndex: 0,
@@ -18,6 +23,73 @@ export function splitChapterIntoPages(
         text: "",
       },
     ];
+  }
+
+  const pageSize = Math.max(1, paragraphsPerPage);
+  const pages: ChapterPage[] = [];
+
+  for (let i = 0; i < paragraphs.length; i += pageSize) {
+    const chunk = paragraphs.slice(i, i + pageSize);
+    pages.push({
+      pageIndex: pages.length,
+      pageNumber: pages.length + 1,
+      paragraphs: chunk,
+      text: chunk.join("\n\n"),
+    });
+  }
+
+  return pages;
+}
+
+export function splitChapterIntoPages(
+  rawText?: string | null,
+  paragraphsPerPage = 5,
+): ChapterPage[] {
+  if (!rawText || !rawText.trim()) {
+    return chunkParagraphsIntoPages([], paragraphsPerPage);
+  }
+
+  const trimmed = rawText.trim();
+  if (trimmed.startsWith("{") && trimmed.includes('"type"')) {
+    try {
+      const parsed = JSON.parse(trimmed) as TiptapTextNode;
+      if (parsed && parsed.type === "doc" && Array.isArray(parsed.content)) {
+        const buckets: string[][] = [[]];
+        let sawExplicitPageBreak = false;
+
+        for (const node of parsed.content) {
+          if (!node || typeof node !== "object") continue;
+          if (node.type === "pageBreak") {
+            sawExplicitPageBreak = true;
+            if (buckets[buckets.length - 1].length > 0) {
+              buckets.push([]);
+            }
+            continue;
+          }
+          const extracted = extractTiptapParagraphs(node);
+          if (extracted.length > 0) {
+            buckets[buckets.length - 1].push(...extracted);
+          }
+        }
+
+        if (sawExplicitPageBreak) {
+          const nonEmptyBuckets = buckets.filter((b) => b.length > 0);
+          if (nonEmptyBuckets.length === 0) {
+            return chunkParagraphsIntoPages([], paragraphsPerPage);
+          }
+          return nonEmptyBuckets.map((paragraphs, idx) => ({
+            pageIndex: idx,
+            pageNumber: idx + 1,
+            paragraphs,
+            text: paragraphs.join("\n\n"),
+          }));
+        }
+
+        return chunkParagraphsIntoPages(buckets.flat(), paragraphsPerPage);
+      }
+    } catch {
+      // Fall through to pagebreak/plain-text splitting for non-JSON strings.
+    }
   }
 
   const explicitPagebreakPattern = /<!--\s*pagebreak\s*-->|---pagebreak---/i;
@@ -29,14 +101,7 @@ export function splitChapterIntoPages(
       .filter(Boolean);
 
     if (rawPages.length === 0) {
-      return [
-        {
-          pageIndex: 0,
-          pageNumber: 1,
-          paragraphs: [],
-          text: "",
-        },
-      ];
+      return chunkParagraphsIntoPages([], paragraphsPerPage);
     }
 
     return rawPages.map((pageText, idx) => {
@@ -60,31 +125,7 @@ export function splitChapterIntoPages(
     .map((p) => p.trim())
     .filter(Boolean);
 
-  if (allParagraphs.length === 0) {
-    return [
-      {
-        pageIndex: 0,
-        pageNumber: 1,
-        paragraphs: [],
-        text: "",
-      },
-    ];
-  }
-
-  const pageSize = Math.max(1, paragraphsPerPage);
-  const pages: ChapterPage[] = [];
-
-  for (let i = 0; i < allParagraphs.length; i += pageSize) {
-    const chunk = allParagraphs.slice(i, i + pageSize);
-    pages.push({
-      pageIndex: pages.length,
-      pageNumber: pages.length + 1,
-      paragraphs: chunk,
-      text: chunk.join("\n\n"),
-    });
-  }
-
-  return pages;
+  return chunkParagraphsIntoPages(allParagraphs, paragraphsPerPage);
 }
 
 export function getChapterPageInfo(

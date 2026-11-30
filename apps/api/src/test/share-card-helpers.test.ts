@@ -229,6 +229,43 @@ describe("Share Card Helpers (Issue #13)", () => {
 
     expect(extractSurroundingContext(null, "Minke")).toBeNull();
     expect(extractSurroundingContext("", "Minke")).toBeNull();
+
+    const tiptapChapter = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              marks: [{ type: "textStyle", attrs: { color: "#202124" } }],
+              text: "Hujan pelik enggan disudahi sejak sore di sisi timur Bandung.",
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "Di beranda itu Awan mencatat kegelisahan sepanjang malam.",
+            },
+          ],
+        },
+      ],
+    });
+    const jsonExcerpt = extractSurroundingContext(
+      tiptapChapter,
+      "Hujan pelik enggan",
+      140,
+    );
+    expect(jsonExcerpt).not.toBeNull();
+    expect(jsonExcerpt).toContain("Hujan pelik enggan");
+    expect(jsonExcerpt).toContain("Awan mencatat kegelisahan");
+    expect(jsonExcerpt).not.toContain('"type"');
+    expect(jsonExcerpt).not.toContain('"text"');
+    expect(jsonExcerpt).not.toContain("{");
+    expect(jsonExcerpt).not.toContain("#202124");
   });
 
   it("resolves QuoteCardViewModel with canonical templates, privacy-safe note, and location badge", () => {
