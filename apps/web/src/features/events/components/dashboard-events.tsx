@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Search,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Users,
@@ -476,9 +477,14 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
     return list;
   }, [canHostEvents, totalPendingApprovals]);
 
+  const [isMobileFiltersOpen, setIsMobileFiltersOpen] = React.useState(false);
+  const activeMobileFilterCount =
+    (selectedFormat !== "all" ? 1 : 0) +
+    (showCategoryChips && selectedEventType !== "all" ? 1 : 0);
+
   return (
-    <div className="relative flex flex-col space-y-6 pb-12">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-4">
+    <div className="relative flex flex-col space-y-5 sm:space-y-6 pb-12 overflow-x-clip">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-4">
         <div className="space-y-1">
           <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-foreground text-balance">
             Agenda Komunitas
@@ -506,12 +512,12 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
         </div>
       </div>
 
-      <div className="space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="space-y-2.5 sm:space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
           <div
             role="tablist"
             aria-label="Kategori daftar agenda"
-            className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-[var(--color-paper-2)] p-1 text-xs"
+            className="flex flex-nowrap overflow-x-auto scrollbar-none items-center gap-1 rounded-xl border border-border bg-[var(--color-paper-2)] p-1 text-xs"
           >
             {navTabs.map((tab) => {
               const active = filterTab === tab.id;
@@ -561,7 +567,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
             <div
               role="group"
               aria-label="Mode tampilan daftar agenda"
-              className="inline-flex shrink-0 self-start sm:self-auto items-center rounded-xl border border-border bg-[var(--color-paper-2)] p-1 text-xs"
+              className="hidden sm:inline-flex shrink-0 items-center rounded-xl border border-border bg-[var(--color-paper-2)] p-1 text-xs"
             >
               <button
                 type="button"
@@ -595,8 +601,11 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
           )}
         </div>
 
-        <search aria-label="Pencarian dan filter agenda" className="block">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+        <search
+          aria-label="Pencarian dan filter agenda"
+          className="block space-y-2.5"
+        >
+          <div className="flex items-center gap-2">
             <div className="relative min-w-0 flex-1">
               <label htmlFor="agenda-search-input" className="sr-only">
                 Cari judul acara, komunitas, topik, atau kota
@@ -628,10 +637,66 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
               )}
             </div>
 
+            <button
+              type="button"
+              onClick={() => setIsMobileFiltersOpen((prev) => !prev)}
+              aria-expanded={isMobileFiltersOpen}
+              aria-controls="agenda-mobile-filters"
+              aria-label="Buka filter format dan jenis acara"
+              className={`sm:hidden inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
+                isMobileFiltersOpen || activeMobileFilterCount > 0
+                  ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-foreground font-semibold"
+                  : "border-border bg-[var(--color-paper-2)] text-foreground"
+              }`}
+            >
+              <SlidersHorizontal className="size-4" aria-hidden="true" />
+              <span>Filter</span>
+              {activeMobileFilterCount > 0 && (
+                <span className="rounded-full bg-[var(--color-accent)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--color-accent-ink)] tabular-nums">
+                  {activeMobileFilterCount}
+                </span>
+              )}
+            </button>
+
+            {showViewToggle && (
+              <div
+                role="group"
+                aria-label="Mode tampilan daftar agenda"
+                className="inline-flex sm:hidden shrink-0 items-center rounded-xl border border-border bg-[var(--color-paper-2)] p-1"
+              >
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "grid"}
+                  aria-label="Tampilan kartu"
+                  onClick={() => setViewMode("grid")}
+                  className={`size-9 min-h-9 min-w-9 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    viewMode === "grid"
+                      ? "bg-background text-foreground shadow-xs border border-border"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <LayoutGrid className="size-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "timeline"}
+                  aria-label="Tampilan linimasa"
+                  onClick={() => setViewMode("timeline")}
+                  className={`size-9 min-h-9 min-w-9 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    viewMode === "timeline"
+                      ? "bg-background text-foreground shadow-xs border border-border"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <List className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
             <div
               role="group"
               aria-label="Filter format acara"
-              className="inline-flex shrink-0 items-center rounded-xl border border-border bg-[var(--color-paper-2)] p-1 text-xs overflow-x-auto"
+              className="hidden sm:inline-flex shrink-0 items-center rounded-xl border border-border bg-[var(--color-paper-2)] p-1 text-xs"
             >
               {(
                 [
@@ -660,6 +725,72 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
               })}
             </div>
           </div>
+
+          {isMobileFiltersOpen && (
+            <div
+              id="agenda-mobile-filters"
+              className="sm:hidden space-y-2.5 rounded-xl border border-border bg-[var(--color-paper-2)] p-3"
+            >
+              <div
+                role="group"
+                aria-label="Filter format acara"
+                className="flex flex-nowrap overflow-x-auto scrollbar-none items-center gap-1 rounded-lg border border-border bg-background/60 p-1 text-xs"
+              >
+                {(
+                  [
+                    { id: "all", label: "Semua" },
+                    { id: "offline", label: "Luring" },
+                    { id: "online", label: "Daring" },
+                    { id: "hybrid", label: "Hibrida" },
+                  ] as const
+                ).map((option) => {
+                  const active = selectedFormat === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setSelectedFormat(option.id)}
+                      className={`min-h-10 shrink-0 rounded-md px-3 font-medium transition-colors cursor-pointer ${
+                        active
+                          ? "bg-background text-foreground font-semibold shadow-xs border border-border"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {showCategoryChips && (
+                <div
+                  role="group"
+                  aria-label="Filter jenis acara"
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  {EVENT_TYPE_FILTERS.map((item) => {
+                    const active = selectedEventType === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSelectedEventType(item.id)}
+                        className={`min-h-10 shrink-0 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                          active
+                            ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-foreground font-semibold"
+                            : "border-border bg-card text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </search>
 
         {(filterTab === "hosting" || filterTab === "my_rsvps") && (
@@ -714,7 +845,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
         )}
 
         {showCategoryChips && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="hidden sm:flex flex-wrap items-center justify-between gap-2">
             <div
               role="group"
               aria-label="Filter jenis acara"

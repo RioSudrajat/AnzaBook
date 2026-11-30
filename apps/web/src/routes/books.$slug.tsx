@@ -31,6 +31,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { AppShell } from "@/features/dashboard/components/app-shell";
 import { Button } from "@/components/ui/button";
+import { BookDetailSkeleton } from "@/components/ui/page-skeletons";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api/client";
 import { isUsableAssetUrl } from "@/lib/media-url";
@@ -63,6 +64,8 @@ const bookDetailSearchSchema = z.object({
 
 export const Route = createFileRoute("/books/$slug")({
   validateSearch: bookDetailSearchSchema,
+  pendingMs: 0,
+  pendingComponent: BookDetailSkeleton,
   loader: async ({ context, params }) => {
     try {
       const { slug, title, author, synopsis } =
@@ -362,7 +365,8 @@ function BookDetailPage() {
       >
         <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-14 py-1.5 flex items-center justify-between gap-2">
           <SmartBackButton
-            fallbackTo={safeReturnTo ?? (sessionUser ? "/app" : "/")}
+            returnTo={safeReturnTo}
+            fallbackTo={sessionUser ? "/app" : "/"}
             label="Kembali"
             className="-ml-2 shrink-0"
           />

@@ -361,3 +361,39 @@ export function AppShellSkeleton() {
     </div>
   );
 }
+
+export function BookDetailSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="mx-auto max-w-6xl px-4 sm:px-6 py-6 space-y-8"
+    >
+      <span className="sr-only">Memuat detail buku…</span>
+      <div className="flex items-center justify-between border-b border-border pb-3">
+        <Skeleton className="h-10 w-24 rounded-md" />
+        <Skeleton className="h-10 w-32 rounded-md" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-[260px_1fr] gap-8">
+        <Skeleton className="aspect-[2/3] w-48 sm:w-60 mx-auto md:mx-0 rounded-xl" />
+        <div className="space-y-4">
+          <div className="flex gap-2">
+            <Skeleton className="h-6 w-20 rounded-full" />
+            <Skeleton className="h-6 w-24 rounded-full" />
+          </div>
+          <Skeleton className="h-9 w-4/5" />
+          <Skeleton className="h-5 w-44" />
+          <div className="flex gap-3 pt-2">
+            <Skeleton className="h-11 w-40 rounded-lg" />
+            <Skeleton className="h-11 w-32 rounded-lg" />
+          </div>
+          <div className="space-y-2.5 pt-4">
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-11/12" />
+            <Skeleton className="h-4 w-4/5" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

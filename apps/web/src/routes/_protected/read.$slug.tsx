@@ -2052,6 +2052,17 @@ function ReaderBook() {
         !safeReturn.startsWith("/sign-up") &&
         !safeReturn.startsWith("/read/");
       if (isValidBackTarget && typeof window !== "undefined") {
+        const tsrIndex = (
+          window.history.state as { __TSR_index?: number } | null
+        )?.__TSR_index;
+        if (
+          safeReturn.startsWith("/books/") &&
+          typeof tsrIndex === "number" &&
+          tsrIndex > 0
+        ) {
+          router.history.back();
+          return;
+        }
         const parsed = new URL(safeReturn, window.location.origin);
         const searchEntries = Object.fromEntries(parsed.searchParams.entries());
         await router.navigate({
@@ -2059,6 +2070,7 @@ function ReaderBook() {
           search: (Object.keys(searchEntries).length > 0
             ? searchEntries
             : undefined) as never,
+          replace: true,
         });
         return;
       }
@@ -2068,16 +2080,18 @@ function ReaderBook() {
           await navigate({
             to: "/p/$slug/studio",
             params: { slug: studioSlug },
+            replace: true,
           });
           return;
         }
         await navigate({
           to: "/app",
           search: { tab: "profile", subtab: "author_studio" },
+          replace: true,
         });
         return;
       }
-      await navigate({ to: "/app" });
+      await navigate({ to: "/app", replace: true });
     },
     [
       activePublisherSlug,
@@ -2125,8 +2139,6 @@ function ReaderBook() {
         ) {
           position.lastScrollPercent = 100;
         }
-        await saveProgressAsync(position);
-
         const sessionWordMap = buildBookWordMap(
           Array.from(chapterCacheRef.current.values()),
           languageView,
@@ -2189,20 +2201,23 @@ function ReaderBook() {
         let resolvedSessionId: string | null = null;
         if (shouldRecordSession) {
           sessionIdRef.current ??= crypto.randomUUID();
-          const persistedSession = await createSessionMutation.mutateAsync({
-            sessionId: sessionIdRef.current,
-            bookId,
-            wordsRead: metrics.wordsRead,
-            pagesRead: metrics.pagesRead,
-            durationSeconds: Math.max(1, metrics.activeSeconds),
-            avgWpm: metrics.apiAvgWpm,
-            startProgressPercent: resolvedStartProgress,
-            endProgressPercent: resolvedEndProgress,
-            startChapterNumber: metrics.startChapterNumber,
-            endChapterNumber: metrics.endChapterNumber,
-            highlightsCount: sessionHighlightsCountRef.current,
-            mode: isAudioPlaying ? "audio" : "full",
-          });
+          const [, persistedSession] = await Promise.all([
+            saveProgressAsync(position),
+            createSessionMutation.mutateAsync({
+              sessionId: sessionIdRef.current,
+              bookId,
+              wordsRead: metrics.wordsRead,
+              pagesRead: metrics.pagesRead,
+              durationSeconds: Math.max(1, metrics.activeSeconds),
+              avgWpm: metrics.apiAvgWpm,
+              startProgressPercent: resolvedStartProgress,
+              endProgressPercent: resolvedEndProgress,
+              startChapterNumber: metrics.startChapterNumber,
+              endChapterNumber: metrics.endChapterNumber,
+              highlightsCount: sessionHighlightsCountRef.current,
+              mode: isAudioPlaying ? "audio" : "full",
+            }),
+          ]);
 
           resolvedSessionId = persistedSession?.id ?? null;
           if (persistedSession?.id) {
@@ -2228,6 +2243,7 @@ function ReaderBook() {
           }
           sessionIdRef.current = null;
         } else {
+          await saveProgressAsync(position);
           setCreatedSession(null);
         }
 

@@ -1433,7 +1433,7 @@ export async function unifiedExplore(
       .from(user)
       .where(userCondition)
       .orderBy(desc(user.createdAt))
-      .limit(20),
+      .limit(12),
     db
       .select({
         book: books,
@@ -1451,7 +1451,7 @@ export async function unifiedExplore(
           ? desc(books.publishedYear)
           : desc(books.ratingAvg),
       )
-      .limit(20),
+      .limit(12),
     db
       .select({
         id: communityCalendars.id,
@@ -1465,7 +1465,7 @@ export async function unifiedExplore(
       })
       .from(communityCalendars)
       .where(and(...commConditions))
-      .limit(10),
+      .limit(8),
     db
       .select({
         id: publishers.id,
@@ -1480,7 +1480,7 @@ export async function unifiedExplore(
       })
       .from(publishers)
       .where(and(...pubConditions))
-      .limit(10),
+      .limit(8),
     db
       .select({
         id: bookReviews.id,
@@ -1510,7 +1510,7 @@ export async function unifiedExplore(
       .innerJoin(books, eq(bookReviews.bookId, books.id))
       .where(reviewConditions.length > 0 ? and(...reviewConditions) : undefined)
       .orderBy(desc(bookReviews.createdAt))
-      .limit(15),
+      .limit(12),
     db
       .select({
         id: bookHighlights.id,
@@ -1546,7 +1546,7 @@ export async function unifiedExplore(
       .innerJoin(books, eq(bookHighlights.bookId, books.id))
       .where(and(...quoteConditions))
       .orderBy(desc(bookHighlights.createdAt))
-      .limit(15),
+      .limit(12),
     db
       .select({
         id: readingSessions.id,
