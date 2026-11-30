@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -37,6 +38,7 @@ import {
   useUnifiedExplore,
   useVerifiedPublishers,
 } from "@/features/social/hooks";
+import { unifiedExploreQuery } from "@/features/social/queries";
 
 type ExploreFilters = Pick<ListBooksInput, "category" | "collection">;
 type UnifiedSubTab =
@@ -76,6 +78,7 @@ export function DashboardExplore({ category, collection }: ExploreFilters) {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  const queryClient = useQueryClient();
   const categories = useCategories();
   const publishers = useVerifiedPublishers(activeTab === "buku");
   const { data: myProfile } = useMySocialProfile();
@@ -90,6 +93,25 @@ export function DashboardExplore({ category, collection }: ExploreFilters) {
     },
     activeTab !== "buku",
   );
+
+  // Warm the opposite sort ("terbaru" <-> "teratas") in the background so switching tabs is instant.
+  useEffect(() => {
+    if (!exploreQuery.data || activeTab === "buku") return;
+    const oppositeSort = activeTab === "terbaru" ? "top" : "latest";
+    void queryClient.prefetchQuery(
+      unifiedExploreQuery({
+        q: debouncedQuery.trim() || undefined,
+        category: selectedCategory,
+        sort: oppositeSort,
+      }),
+    );
+  }, [
+    activeTab,
+    debouncedQuery,
+    exploreQuery.data,
+    queryClient,
+    selectedCategory,
+  ]);
 
   // Dedicated catalog query for full catalog browsing under "buku" tab
   const catalog = useCatalogBooks(
