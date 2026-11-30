@@ -1,4 +1,5 @@
-import { useState, useEffect, type ChangeEvent } from "react";
+import { useState, useEffect } from "react";
+import { useLocalStorageFlag } from "@/lib/use-local-storage-flag";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -14,14 +15,14 @@ import {
   FileText,
   Library,
   LoaderCircle,
+  MapPin,
   Moon,
-  Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Sun,
   Trash2,
-  Upload,
   UserCheck,
   Users,
   XCircle,
@@ -31,33 +32,32 @@ import type {
   AdminCalendarDto,
   AdminOverviewDto,
   BookClaimBatchDto,
-  ManuscriptSubmissionDto,
-  ManuscriptSubmissionStatus,
   PublisherDto,
 } from "@starter/shared/types";
 import { roleHasPermission } from "@starter/shared/permissions";
+import { formatDigitalPolicy } from "@/lib/formatters";
 import { ApiError } from "@/lib/api/client";
+import { safeExternalHref } from "@/lib/safe-url";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { AnzaLogoMark } from "@/components/brand";
 import { SiteFooter } from "@/components/site-footer";
 import { useCatalogBooks } from "@/features/books/hooks";
 import { AdminSidebar, type AdminTab } from "./admin-sidebar";
+import { AdminSpotsTab } from "./admin-spots-tab";
+import { DrmSecurityTab } from "./drm-security-tab";
 import {
   useAdminAuthorApplications,
   useAdminCalendars,
-  useAdminManuscriptDetail,
-  useAdminManuscripts,
   useAdminNotes,
   useAdminOverview,
   useAdminPublishers,
   useClaimBatchCodes,
   useCreateClaimBatch,
   useDeleteAnyNote,
-  usePublishAdminManuscript,
   useReviewAuthorApplication,
-  useUpdateAdminManuscript,
   useVerifyCalendar,
   useVerifyPublisher,
 } from "../hooks";
@@ -154,26 +154,16 @@ export function AdminCmsDashboard({
 
   const { data: overview } = useAdminOverview();
 
-  // Sidebar collapse state
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem("anzabook_sidebar_collapsed") === "true";
-  });
+  // Sidebar collapse & theme state
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useLocalStorageFlag(
+    "anzabook_sidebar_collapsed",
+    "true",
+  );
+  const [isDark, setIsDark] = useLocalStorageFlag("anzabook-theme", "dark");
 
   const handleToggleSidebar = () => {
-    setIsSidebarCollapsed((prev) => {
-      const next = !prev;
-      localStorage.setItem("anzabook_sidebar_collapsed", String(next));
-      return next;
-    });
+    setIsSidebarCollapsed((prev) => !prev);
   };
-
-  // Theme dark mode state: default is LIGHT!
-  const [isDark, setIsDark] = useState(() => {
-    if (typeof window === "undefined") return false;
-    const savedTheme = localStorage.getItem("anzabook-theme");
-    return savedTheme === "dark";
-  });
 
   useEffect(() => {
     if (isDark) {
@@ -184,26 +174,24 @@ export function AdminCmsDashboard({
   }, [isDark]);
 
   const handleToggleTheme = () => {
-    setIsDark((prev) => {
-      const next = !prev;
-      localStorage.setItem("anzabook-theme", next ? "dark" : "light");
-      return next;
-    });
+    setIsDark((prev) => !prev);
   };
 
   const pendingCalendars = overview?.pendingCalendarsCount ?? 0;
+  const pendingSpots =
+    (overview?.pendingSpotsCount ?? 0) + (overview?.openSpotReportsCount ?? 0);
   const pendingAuthors = overview?.pendingAuthorsCount ?? 0;
   const pendingPublishers = overview?.pendingPublishersCount ?? 0;
-  const pendingManuscripts = overview?.pendingManuscriptsCount ?? 0;
   const totalPending =
-    pendingCalendars + pendingAuthors + pendingPublishers + pendingManuscripts;
+    pendingCalendars + pendingSpots + pendingAuthors + pendingPublishers;
 
   const tabTitles: Record<TabId, string> = {
     calendars: "Komunitas & Acara",
+    spots: "Kurasi Sudut Baca",
     partners: "Penulis & Penerbit",
-    manuscripts: "Kurasi Naskah",
     "claim-batches": "Kode Klaim Phygital",
     financials: "Keuangan & Royalti",
+    "drm-security": "Monitor Keamanan DRM",
     notes: "Catatan Sistem",
   };
 
@@ -218,8 +206,9 @@ export function AdminCmsDashboard({
         onToggleCollapse={handleToggleSidebar}
         pendingCounts={{
           calendars: pendingCalendars,
+          spots: pendingSpots,
           partners: pendingAuthors + pendingPublishers,
-          manuscripts: pendingManuscripts,
+          drmHighRisk: overview?.highRiskDrmEvents24hCount ?? 0,
         }}
       />
 
@@ -228,11 +217,7 @@ export function AdminCmsDashboard({
         {/* Top Header Bar per App Layout */}
         <header className="sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md px-6 py-3.5 flex items-center justify-between select-none">
           <div className="flex items-center gap-3 min-w-0">
-            <img
-              src="/icon.svg"
-              alt="AnzaBook"
-              className="size-6 rounded-[5px] object-contain md:hidden border border-border/40 shadow-xs shrink-0"
-            />
+            <AnzaLogoMark className="size-6 text-foreground md:hidden shrink-0" />
             <div className="min-w-0">
               <h1 className="font-serif text-xl sm:text-2xl font-bold truncate">
                 {tabTitles[activeTab]}
@@ -297,10 +282,11 @@ export function AdminCmsDashboard({
           className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 pt-6 pb-24 md:pb-12"
         >
           {activeTab === "calendars" && <TabCalendars />}
+          {activeTab === "spots" && <AdminSpotsTab overview={overview} />}
           {activeTab === "partners" && <TabPartners />}
-          {activeTab === "manuscripts" && <TabManuscripts />}
           {activeTab === "claim-batches" && <TabClaimBatches />}
           {activeTab === "financials" && <TabFinancials overview={overview} />}
+          {activeTab === "drm-security" && <DrmSecurityTab />}
           {activeTab === "notes" && (
             <TabNotes userRole={currentUser.role ?? undefined} />
           )}
@@ -314,14 +300,14 @@ export function AdminCmsDashboard({
       {/* 3. Mobile Bottom Navigation Bar (WCAG AA 44px+ touch targets) */}
       <nav
         aria-label="Navigasi Admin Mobile"
-        className="md:hidden fixed bottom-0 inset-x-0 bg-background/95 backdrop-blur-md border-t border-border z-40 flex items-center justify-around py-1.5 px-1 shadow-lg"
+        className="md:hidden fixed bottom-0 inset-x-0 bg-background/95 backdrop-blur-md border-t border-border z-40 flex items-center justify-start sm:justify-between gap-1 overflow-x-auto py-1.5 px-2 shadow-lg [mask-image:linear-gradient(to_right,black_0,black_calc(100%-20px),transparent_100%)] sm:[mask-image:none]"
       >
         <button
           type="button"
           onClick={() => setActiveTab("calendars")}
-          className={`flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[54px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
             activeTab === "calendars"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -331,10 +317,26 @@ export function AdminCmsDashboard({
 
         <button
           type="button"
+          onClick={() => setActiveTab("spots")}
+          className={`relative shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[56px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+            activeTab === "spots"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <MapPin className="size-4" />
+          <span>Sudut Baca</span>
+          {pendingSpots > 0 && (
+            <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-[var(--color-accent)]" />
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab("partners")}
-          className={`flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
             activeTab === "partners"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -344,23 +346,10 @@ export function AdminCmsDashboard({
 
         <button
           type="button"
-          onClick={() => setActiveTab("manuscripts")}
-          className={`flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
-            activeTab === "manuscripts"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <BookOpen className="size-4" />
-          <span>Naskah</span>
-        </button>
-
-        <button
-          type="button"
           onClick={() => setActiveTab("claim-batches")}
-          className={`flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
             activeTab === "claim-batches"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -371,9 +360,9 @@ export function AdminCmsDashboard({
         <button
           type="button"
           onClick={() => setActiveTab("financials")}
-          className={`flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
             activeTab === "financials"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -383,10 +372,23 @@ export function AdminCmsDashboard({
 
         <button
           type="button"
+          onClick={() => setActiveTab("drm-security")}
+          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[48px] px-1.5 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+            activeTab === "drm-security"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <ShieldAlert className="size-4" />
+          <span>DRM</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab("notes")}
-          className={`flex flex-col items-center justify-center min-h-[48px] min-w-[50px] px-1 py-1 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-1.5 py-1 pr-3 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
             activeTab === "notes"
-              ? "text-[var(--color-accent)] font-bold bg-muted/40"
+              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -547,33 +549,42 @@ function AdminReviewDossierModal({
               {cal.verificationDocuments &&
               cal.verificationDocuments.length > 0 ? (
                 <div className="space-y-2">
-                  {cal.verificationDocuments.map((doc, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3 rounded-xl border border-border bg-card flex items-center justify-between text-xs"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <FileText className="size-4 text-[var(--color-accent)] shrink-0" />
-                        <div>
-                          <p className="font-semibold text-foreground">
-                            {doc.title}
-                          </p>
-                          <p className="text-[11px] font-mono text-muted-foreground">
-                            {doc.fileType || "Dokumen Pendukung"}
-                          </p>
-                        </div>
-                      </div>
-                      <a
-                        href={doc.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[var(--color-accent)] hover:underline font-semibold text-xs"
+                  {cal.verificationDocuments.map((doc, idx) => {
+                    const safeDocHref = safeExternalHref(doc.url);
+                    return (
+                      <div
+                        key={idx}
+                        className="p-3 rounded-xl border border-border bg-card flex items-center justify-between text-xs"
                       >
-                        <span>Lihat Dokumen</span>
-                        <ExternalLink className="size-3" />
-                      </a>
-                    </div>
-                  ))}
+                        <div className="flex items-center gap-2.5">
+                          <FileText className="size-4 text-[var(--color-accent)] shrink-0" />
+                          <div>
+                            <p className="font-semibold text-foreground">
+                              {doc.title}
+                            </p>
+                            <p className="text-[11px] font-mono text-muted-foreground">
+                              {doc.fileType || "Dokumen Pendukung"}
+                            </p>
+                          </div>
+                        </div>
+                        {safeDocHref ? (
+                          <a
+                            href={safeDocHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[var(--color-accent)] hover:underline font-semibold text-xs"
+                          >
+                            <span>Lihat Dokumen</span>
+                            <ExternalLink className="size-3" />
+                          </a>
+                        ) : (
+                          <span className="text-[11px] font-mono text-muted-foreground">
+                            Tautan tidak valid
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="p-4 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
@@ -668,33 +679,42 @@ function AdminReviewDossierModal({
               {pub.verificationDocuments &&
               pub.verificationDocuments.length > 0 ? (
                 <div className="space-y-2">
-                  {pub.verificationDocuments.map((doc, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3 rounded-xl border border-border bg-card flex items-center justify-between text-xs"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <FileText className="size-4 text-[var(--color-accent)] shrink-0" />
-                        <div>
-                          <p className="font-semibold text-foreground">
-                            {doc.title}
-                          </p>
-                          <p className="text-[11px] font-mono text-muted-foreground">
-                            {doc.fileType || "Dokumen Pendukung"}
-                          </p>
-                        </div>
-                      </div>
-                      <a
-                        href={doc.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[var(--color-accent)] hover:underline font-semibold text-xs"
+                  {pub.verificationDocuments.map((doc, idx) => {
+                    const safeDocHref = safeExternalHref(doc.url);
+                    return (
+                      <div
+                        key={idx}
+                        className="p-3 rounded-xl border border-border bg-card flex items-center justify-between text-xs"
                       >
-                        <span>Lihat Dokumen</span>
-                        <ExternalLink className="size-3" />
-                      </a>
-                    </div>
-                  ))}
+                        <div className="flex items-center gap-2.5">
+                          <FileText className="size-4 text-[var(--color-accent)] shrink-0" />
+                          <div>
+                            <p className="font-semibold text-foreground">
+                              {doc.title}
+                            </p>
+                            <p className="text-[11px] font-mono text-muted-foreground">
+                              {doc.fileType || "Dokumen Pendukung"}
+                            </p>
+                          </div>
+                        </div>
+                        {safeDocHref ? (
+                          <a
+                            href={safeDocHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[var(--color-accent)] hover:underline font-semibold text-xs"
+                          >
+                            <span>Lihat Dokumen</span>
+                            <ExternalLink className="size-3" />
+                          </a>
+                        ) : (
+                          <span className="text-[11px] font-mono text-muted-foreground">
+                            Tautan tidak valid
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="p-4 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
@@ -734,17 +754,20 @@ function AdminReviewDossierModal({
                   </p>
                 </div>
 
-                {auth.portfolioUrl && (
-                  <a
-                    href={auth.portfolioUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-semibold text-[var(--color-accent)] hover:underline"
-                  >
-                    <span>Portofolio / Karya</span>
-                    <ExternalLink className="size-3" />
-                  </a>
-                )}
+                {(() => {
+                  const portfolioHref = safeExternalHref(auth.portfolioUrl);
+                  return portfolioHref ? (
+                    <a
+                      href={portfolioHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-semibold text-[var(--color-accent)] hover:underline"
+                    >
+                      <span>Portofolio / Karya</span>
+                      <ExternalLink className="size-3" />
+                    </a>
+                  ) : null;
+                })()}
               </div>
 
               <div className="space-y-1.5 pt-2 border-t border-border/60 text-xs">
@@ -776,33 +799,42 @@ function AdminReviewDossierModal({
               {auth.verificationDocuments &&
               auth.verificationDocuments.length > 0 ? (
                 <div className="space-y-2">
-                  {auth.verificationDocuments.map((doc, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3 rounded-xl border border-border bg-card flex items-center justify-between text-xs"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <FileText className="size-4 text-[var(--color-accent)] shrink-0" />
-                        <div>
-                          <p className="font-semibold text-foreground">
-                            {doc.title}
-                          </p>
-                          <p className="text-[11px] font-mono text-muted-foreground">
-                            {doc.fileType || "Dokumen Pendukung"}
-                          </p>
-                        </div>
-                      </div>
-                      <a
-                        href={doc.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[var(--color-accent)] hover:underline font-semibold text-xs"
+                  {auth.verificationDocuments.map((doc, idx) => {
+                    const safeDocHref = safeExternalHref(doc.url);
+                    return (
+                      <div
+                        key={idx}
+                        className="p-3 rounded-xl border border-border bg-card flex items-center justify-between text-xs"
                       >
-                        <span>Lihat Dokumen</span>
-                        <ExternalLink className="size-3" />
-                      </a>
-                    </div>
-                  ))}
+                        <div className="flex items-center gap-2.5">
+                          <FileText className="size-4 text-[var(--color-accent)] shrink-0" />
+                          <div>
+                            <p className="font-semibold text-foreground">
+                              {doc.title}
+                            </p>
+                            <p className="text-[11px] font-mono text-muted-foreground">
+                              {doc.fileType || "Dokumen Pendukung"}
+                            </p>
+                          </div>
+                        </div>
+                        {safeDocHref ? (
+                          <a
+                            href={safeDocHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[var(--color-accent)] hover:underline font-semibold text-xs"
+                          >
+                            <span>Lihat Dokumen</span>
+                            <ExternalLink className="size-3" />
+                          </a>
+                        ) : (
+                          <span className="text-[11px] font-mono text-muted-foreground">
+                            Tautan tidak valid
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="p-4 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
@@ -1063,43 +1095,57 @@ function TabCalendars() {
                   <span>Dibuat: {formatDate(cal.createdAt)}</span>
                 </div>
 
-                {cal.socialLinks && Object.keys(cal.socialLinks).length > 0 && (
-                  <div className="flex flex-wrap gap-3 pt-1 text-xs">
-                    {cal.socialLinks.instagram && (
-                      <a
-                        href={cal.socialLinks.instagram}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-primary hover:underline"
-                      >
-                        <ExternalLink className="size-3" aria-hidden="true" />
-                        Instagram
-                      </a>
-                    )}
-                    {cal.socialLinks.twitter && (
-                      <a
-                        href={cal.socialLinks.twitter}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-primary hover:underline"
-                      >
-                        <ExternalLink className="size-3" aria-hidden="true" />X
-                        / Twitter
-                      </a>
-                    )}
-                    {cal.socialLinks.website && (
-                      <a
-                        href={cal.socialLinks.website}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-primary hover:underline"
-                      >
-                        <ExternalLink className="size-3" aria-hidden="true" />
-                        Website
-                      </a>
-                    )}
-                  </div>
-                )}
+                {(() => {
+                  const instagramHref = safeExternalHref(
+                    cal.socialLinks?.instagram,
+                  );
+                  const twitterHref = safeExternalHref(
+                    cal.socialLinks?.twitter,
+                  );
+                  const websiteHref = safeExternalHref(
+                    cal.socialLinks?.website,
+                  );
+                  if (!instagramHref && !twitterHref && !websiteHref) {
+                    return null;
+                  }
+                  return (
+                    <div className="flex flex-wrap gap-3 pt-1 text-xs">
+                      {instagramHref && (
+                        <a
+                          href={instagramHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-primary hover:underline"
+                        >
+                          <ExternalLink className="size-3" aria-hidden="true" />
+                          Instagram
+                        </a>
+                      )}
+                      {twitterHref && (
+                        <a
+                          href={twitterHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-primary hover:underline"
+                        >
+                          <ExternalLink className="size-3" aria-hidden="true" />
+                          X / Twitter
+                        </a>
+                      )}
+                      {websiteHref && (
+                        <a
+                          href={websiteHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-primary hover:underline"
+                        >
+                          <ExternalLink className="size-3" aria-hidden="true" />
+                          Website
+                        </a>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Actions */}
@@ -1363,17 +1409,20 @@ function AuthorsSection() {
                   </p>
                 </div>
 
-                {app.portfolioUrl && (
-                  <a
-                    href={app.portfolioUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
-                  >
-                    <ExternalLink className="size-3.5" aria-hidden="true" />
-                    Tautan Portofolio / Bukti Karya
-                  </a>
-                )}
+                {(() => {
+                  const portfolioHref = safeExternalHref(app.portfolioUrl);
+                  return portfolioHref ? (
+                    <a
+                      href={portfolioHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+                    >
+                      <ExternalLink className="size-3.5" aria-hidden="true" />
+                      Tautan Portofolio / Bukti Karya
+                    </a>
+                  ) : null;
+                })()}
               </div>
 
               {app.bio && (
@@ -1711,848 +1760,6 @@ function PublishersSection() {
 }
 
 // =========================================================================
-// TAB 3: Editor & Kurasi Naskah Masuk
-// =========================================================================
-
-function TabManuscripts() {
-  const [filter, setFilter] = useState<string>("all");
-  const [selectedManuscriptId, setSelectedManuscriptId] = useState<
-    string | null
-  >(null);
-
-  const {
-    data: manuscripts = [],
-    isLoading,
-    refetch,
-  } = useAdminManuscripts({
-    status: filter === "all" ? undefined : filter,
-  });
-
-  if (selectedManuscriptId) {
-    return (
-      <ManuscriptEditorWorkspace
-        manuscriptId={selectedManuscriptId}
-        onBack={() => {
-          setSelectedManuscriptId(null);
-          refetch();
-        }}
-      />
-    );
-  }
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-foreground">
-            Editor &amp; Kurasi Naskah Masuk
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Kelola naskah buku yang dikirimkan oleh penulis independen dan
-            penerbit mitra. Tinjau struktur bab dan terbitkan ke katalog resmi.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {["pending_review", "in_editing", "published", "rejected", "all"].map(
-            (statusKey) => (
-              <button
-                key={statusKey}
-                type="button"
-                onClick={() => setFilter(statusKey)}
-                className={`min-h-[44px] rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
-                  filter === statusKey
-                    ? "bg-primary text-primary-foreground"
-                    : "border border-border bg-card text-foreground hover:bg-muted"
-                }`}
-              >
-                {statusKey === "all"
-                  ? "Semua Status"
-                  : statusKey.replace("_", " ")}
-              </button>
-            ),
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => refetch()}
-            className="min-h-[44px]"
-          >
-            <RefreshCw className="size-4" aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
-
-      {isLoading ? (
-        <div className="flex min-h-[200px] items-center justify-center">
-          <LoaderCircle
-            className="size-6 animate-spin text-muted-foreground"
-            aria-hidden="true"
-          />
-        </div>
-      ) : manuscripts.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-card p-12 text-center text-muted-foreground">
-          <BookOpen
-            className="mx-auto size-8 text-muted-foreground/60"
-            aria-hidden="true"
-          />
-          <p className="mt-3 text-base font-medium">
-            Tidak ada naskah pada status ini.
-          </p>
-        </div>
-      ) : (
-        <div className="grid gap-4">
-          {manuscripts.map((m: ManuscriptSubmissionDto) => (
-            <div
-              key={m.id}
-              className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5 sm:flex-row sm:items-start sm:justify-between"
-            >
-              <div className="space-y-2 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-lg font-bold text-foreground break-words">
-                    {m.title}
-                  </h3>
-                  <span
-                    className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${
-                      m.status === "published"
-                        ? "border-border bg-foreground text-background"
-                        : m.status === "in_editing"
-                          ? "border-border/80 bg-muted text-foreground"
-                          : m.status === "rejected"
-                            ? "border-destructive/30 bg-destructive/10 text-destructive"
-                            : "border-[var(--color-accent)]/30 bg-[var(--color-accent)]/10 text-foreground"
-                    }`}
-                  >
-                    {m.status.replace("_", " ")}
-                  </span>
-                  <span className="rounded bg-muted px-2 py-0.5 text-xs font-medium text-foreground">
-                    Skema: {m.proposedDigitalPolicy}
-                  </span>
-                </div>
-
-                <p className="text-sm text-foreground/90 line-clamp-2 leading-relaxed">
-                  {m.synopsis}
-                </p>
-
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground pt-1">
-                  <span>
-                    Penulis:{" "}
-                    <strong className="text-foreground">
-                      {m.authorPenName || m.authorName || "Anonim"}
-                    </strong>
-                  </span>
-                  <span>
-                    Penerbit:{" "}
-                    <strong className="text-foreground">
-                      {m.publisherName || "Penulis Mandiri"}
-                    </strong>
-                  </span>
-                  {m.proposedAlacartePriceIdr ? (
-                    <span>
-                      Harga Satuan:{" "}
-                      <strong className="text-foreground">
-                        {formatIdr(m.proposedAlacartePriceIdr)}
-                      </strong>
-                    </span>
-                  ) : null}
-                  <span>Diajukan: {formatDate(m.createdAt)}</span>
-                </div>
-              </div>
-
-              <Button
-                onClick={() => setSelectedManuscriptId(m.id)}
-                className="min-h-[44px] shrink-0"
-              >
-                <BookOpen className="size-4" aria-hidden="true" />
-                Buka Workspace Editor &amp; Kurasi
-              </Button>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ManuscriptEditorWorkspace({
-  manuscriptId,
-  onBack,
-}: {
-  manuscriptId: string;
-  onBack: () => void;
-}) {
-  const {
-    data: manuscript,
-    isLoading,
-    refetch,
-  } = useAdminManuscriptDetail(manuscriptId);
-  const updateMutation = useUpdateAdminManuscript();
-  const publishMutation = usePublishAdminManuscript();
-
-  // Local form states
-  const [title, setTitle] = useState("");
-  const [synopsis, setSynopsis] = useState("");
-  const [digitalPolicy, setDigitalPolicy] = useState<
-    | "free_open"
-    | "sample_only"
-    | "alacarte_only"
-    | "print_claim_only"
-    | "hybrid_nakama_alacarte"
-  >("sample_only");
-  const [alacartePriceIdr, setAlacartePriceIdr] = useState<number>(0);
-  const [status, setStatus] =
-    useState<ManuscriptSubmissionStatus>("pending_review");
-  const [rejectionReason, setRejectionReason] = useState("");
-  const [chapters, setChapters] = useState<
-    Array<{
-      id?: string;
-      chapterNumber: number;
-      titleId: string;
-      contentId: string;
-      blueprintContent?: string | null;
-      estimatedMinutes: number;
-    }>
-  >([]);
-
-  // Publish Dialog / State
-  const [isPublishing, setIsPublishing] = useState(false);
-  const [coverUrl, setCoverUrl] = useState("/covers/default-book.jpg");
-  const [authorOverride, setAuthorOverride] = useState("");
-  const [publishResult, setPublishResult] = useState<{
-    publishedBookId: string;
-    claimBatchId?: string;
-  } | null>(null);
-
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [isInitialized, setIsInitialized] = useState(false);
-
-  // Sync state once data loads
-  if (manuscript && !isInitialized) {
-    setTitle(manuscript.title);
-    setSynopsis(manuscript.synopsis);
-    setDigitalPolicy(manuscript.proposedDigitalPolicy);
-    setAlacartePriceIdr(manuscript.proposedAlacartePriceIdr || 0);
-    setStatus(manuscript.status);
-    setRejectionReason(manuscript.rejectionReason || "");
-    setAuthorOverride(manuscript.authorPenName || manuscript.authorName || "");
-    if (manuscript.chapters) {
-      setChapters(
-        manuscript.chapters.map((c) => ({
-          id: c.id,
-          chapterNumber: c.chapterNumber,
-          titleId: c.titleId,
-          contentId: c.contentId,
-          blueprintContent: c.blueprintContent,
-          estimatedMinutes: c.estimatedMinutes || 5,
-        })),
-      );
-    }
-    setIsInitialized(true);
-  }
-
-  async function handleSaveDraft() {
-    try {
-      setFeedback(null);
-      await updateMutation.mutateAsync({
-        id: manuscriptId,
-        input: {
-          title,
-          synopsis,
-          proposedDigitalPolicy: digitalPolicy,
-          proposedAlacartePriceIdr:
-            alacartePriceIdr > 0 ? alacartePriceIdr : null,
-          status,
-          rejectionReason: status === "rejected" ? rejectionReason : null,
-          chapters: chapters.map((c, idx) => ({
-            id: c.id,
-            chapterNumber: idx + 1,
-            titleId: c.titleId,
-            contentId: c.contentId,
-            blueprintContent: c.blueprintContent || null,
-            estimatedMinutes: c.estimatedMinutes || 5,
-          })),
-        },
-      });
-      setFeedback("Perubahan naskah dan bab berhasil disimpan ke draf!");
-      refetch();
-    } catch (err) {
-      setFeedback(`Gagal menyimpan perubahan: ${getErrorMessage(err)}`);
-    }
-  }
-
-  async function handlePublishCatalog() {
-    try {
-      setFeedback(null);
-      const res = await publishMutation.mutateAsync({
-        id: manuscriptId,
-        overrides: {
-          coverUrl: coverUrl || "/covers/default-book.jpg",
-          author: authorOverride.trim() || undefined,
-          digitalPolicy,
-          alacartePriceIdr: alacartePriceIdr > 0 ? alacartePriceIdr : null,
-        },
-      });
-      setPublishResult({
-        publishedBookId: res.publishedBookId,
-        claimBatchId: res.claimBatch?.id,
-      });
-      setIsPublishing(false);
-      refetch();
-    } catch (err) {
-      setFeedback(`Gagal menerbitkan naskah: ${getErrorMessage(err)}`);
-    }
-  }
-
-  function handleAddChapter() {
-    const nextNumber = chapters.length + 1;
-    setChapters([
-      ...chapters,
-      {
-        chapterNumber: nextNumber,
-        titleId: `Bab ${nextNumber}`,
-        contentId: "",
-        blueprintContent: "",
-        estimatedMinutes: 5,
-      },
-    ]);
-  }
-
-  function handleRemoveChapter(index: number) {
-    const next = chapters.filter((_, i) => i !== index);
-    setChapters(next.map((c, i) => ({ ...c, chapterNumber: i + 1 })));
-  }
-
-  function handleChapterChange(
-    index: number,
-    field: string,
-    val: string | number,
-  ) {
-    setChapters((prev) =>
-      prev.map((c, i) => (i === index ? { ...c, [field]: val } : c)),
-    );
-  }
-
-  // Client-side docx / txt import helper
-  function handleImportDocument(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = event.target?.result as string;
-      if (!text) return;
-
-      // Simple heuristic chapter splitter
-      const rawChapters = text.split(
-        /\n(?=(?:Bab|BAB|Chapter|CHAPTER)\s+\d+)/i,
-      );
-      if (rawChapters.length > 1) {
-        const parsed = rawChapters.map((rawText, i) => {
-          const lines = rawText.trim().split("\n");
-          const firstLine = lines[0]?.trim() || `Bab ${i + 1}`;
-          const content = lines.slice(1).join("\n").trim();
-          return {
-            chapterNumber: i + 1,
-            titleId: firstLine.length > 80 ? firstLine.slice(0, 80) : firstLine,
-            contentId: content || rawText,
-            blueprintContent: "",
-            estimatedMinutes: Math.max(Math.round(rawText.length / 800), 2),
-          };
-        });
-        setChapters(parsed);
-        setFeedback(
-          `Berhasil mengimpor ${parsed.length} bab dari berkas "${file.name}"!`,
-        );
-      } else {
-        // Single chapter append
-        const nextNum = chapters.length + 1;
-        setChapters([
-          ...chapters,
-          {
-            chapterNumber: nextNum,
-            titleId: file.name.replace(/\.[^/.]+$/, ""),
-            contentId: text,
-            blueprintContent: "",
-            estimatedMinutes: Math.max(Math.round(text.length / 800), 3),
-          },
-        ]);
-        setFeedback(
-          `Teks dari berkas "${file.name}" berhasil ditambahkan sebagai Bab ${nextNum}!`,
-        );
-      }
-    };
-
-    reader.readAsText(file);
-    e.target.value = "";
-  }
-
-  if (isLoading) {
-    return (
-      <div className="flex min-h-[300px] items-center justify-center">
-        <LoaderCircle
-          className="size-6 animate-spin text-muted-foreground"
-          aria-hidden="true"
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-8">
-      {/* Workspace Header */}
-      <div className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onBack}
-            className="min-h-[44px] -ml-2 mb-2"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Kembali ke Daftar Naskah
-          </Button>
-          <h2 className="text-2xl font-bold tracking-tight text-foreground">
-            Workspace Redaksi: {manuscript?.title}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Penulis:{" "}
-            <strong className="text-foreground">
-              {manuscript?.authorPenName || manuscript?.authorName}
-            </strong>{" "}
-            · Penerbit:{" "}
-            <strong className="text-foreground">
-              {manuscript?.publisherName || "Mandiri"}
-            </strong>
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            onClick={handleSaveDraft}
-            disabled={updateMutation.isPending}
-            className="min-h-[44px]"
-          >
-            {updateMutation.isPending ? (
-              <LoaderCircle
-                className="size-4 animate-spin"
-                aria-hidden="true"
-              />
-            ) : (
-              <FileCheck className="size-4" aria-hidden="true" />
-            )}
-            Simpan Draf Perubahan
-          </Button>
-
-          <Button
-            onClick={() => setIsPublishing(true)}
-            disabled={
-              chapters.length === 0 || manuscript?.status === "published"
-            }
-            className="min-h-[44px] font-semibold"
-          >
-            Terbitkan ke Katalog AnzaBook
-          </Button>
-        </div>
-      </div>
-
-      {feedback && (
-        <div className="rounded-md border border-border bg-card p-4 text-sm text-foreground">
-          {feedback}
-        </div>
-      )}
-
-      {publishResult && (
-        <div className="rounded-xl border border-border/80 bg-muted/40 p-6 space-y-3">
-          <div className="flex items-center gap-2 text-foreground font-bold text-lg">
-            <CheckCircle2
-              className="size-5 text-foreground"
-              aria-hidden="true"
-            />
-            Naskah Berhasil Diterbitkan ke Katalog AnzaBook!
-          </div>
-          <p className="text-sm text-foreground/90">
-            Buku dan seluruh {chapters.length} bab kini aktif di katalog
-            pembaca.
-          </p>
-          <div className="text-xs font-mono bg-background p-3 rounded border border-border">
-            ID Buku Katalog: {publishResult.publishedBookId}
-            {publishResult.claimBatchId && (
-              <div>
-                ID Batch 500 Kode Perdana: {publishResult.claimBatchId} (Skema A
-                Phygital)
-              </div>
-            )}
-          </div>
-          <div className="pt-2 flex gap-3">
-            <Button asChild size="sm" className="min-h-[44px]">
-              <Link to="/app">Buka Katalog Buku</Link>
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Metadata Form */}
-      <section className="rounded-xl border border-border bg-card p-6 space-y-5">
-        <h3 className="text-base font-bold text-foreground">
-          Metadata &amp; Skema B2B2C Naskah
-        </h3>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="title" className="text-xs font-semibold">
-              Judul Buku
-            </Label>
-            <Input
-              id="title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="min-h-[44px]"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="author" className="text-xs font-semibold">
-              Nama Penulis (di Katalog)
-            </Label>
-            <Input
-              id="author"
-              value={authorOverride}
-              onChange={(e) => setAuthorOverride(e.target.value)}
-              className="min-h-[44px]"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="policy" className="text-xs font-semibold">
-              Kebijakan Akses &amp; Monetisasi (B2B2C)
-            </Label>
-            <select
-              id="policy"
-              value={digitalPolicy}
-              onChange={(e) =>
-                setDigitalPolicy(
-                  e.target.value as
-                    | "free_open"
-                    | "sample_only"
-                    | "alacarte_only"
-                    | "print_claim_only"
-                    | "hybrid_nakama_alacarte",
-                )
-              }
-              className="w-full min-h-[44px] rounded-md border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              <option value="print_claim_only">
-                print_claim_only (Skema A: Cetak Fisik + Kode Klaim Digital)
-              </option>
-              <option value="sample_only">
-                sample_only (Bab Contoh Terbuka + Beli Fisik)
-              </option>
-              <option value="alacarte_only">
-                alacarte_only (Jual Satuan Ala Carte Rp / Judul)
-              </option>
-              <option value="hybrid_nakama_alacarte">
-                hybrid_nakama_alacarte (Nakama Subscription + Ala Carte)
-              </option>
-              <option value="free_open">
-                free_open (Akses Terbuka Bebas / Domain Publik)
-              </option>
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="price" className="text-xs font-semibold">
-              Harga Satuan Ala Carte (IDR)
-            </Label>
-            <Input
-              id="price"
-              type="number"
-              min="0"
-              step="1000"
-              value={alacartePriceIdr}
-              onChange={(e) => setAlacartePriceIdr(Number(e.target.value))}
-              placeholder="Contoh: 45000"
-              className="min-h-[44px]"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="status" className="text-xs font-semibold">
-              Status Kurasi Editorial
-            </Label>
-            <select
-              id="status"
-              value={status}
-              onChange={(e) =>
-                setStatus(
-                  e.target.value as
-                    "pending_review" | "in_editing" | "published" | "rejected",
-                )
-              }
-              className="w-full min-h-[44px] rounded-md border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              <option value="pending_review">pending_review</option>
-              <option value="in_editing">in_editing</option>
-              <option value="published">published</option>
-              <option value="rejected">rejected</option>
-            </select>
-          </div>
-
-          {status === "rejected" && (
-            <div className="space-y-1.5 md:col-span-2">
-              <Label
-                htmlFor="rejection"
-                className="text-xs font-semibold text-destructive"
-              >
-                Alasan Penolakan Naskah (disampaikan ke penulis/penerbit)
-              </Label>
-              <Input
-                id="rejection"
-                value={rejectionReason}
-                onChange={(e) => setRejectionReason(e.target.value)}
-                placeholder="Contoh: Format naskah tidak lengkap, belum memenuhi standar hak cipta."
-                className="min-h-[44px]"
-              />
-            </div>
-          )}
-
-          <div className="space-y-1.5 md:col-span-2">
-            <Label htmlFor="synopsis" className="text-xs font-semibold">
-              Sinopsis Lengkap
-            </Label>
-            <Textarea
-              id="synopsis"
-              rows={4}
-              value={synopsis}
-              onChange={(e) => setSynopsis(e.target.value)}
-              className="text-sm leading-relaxed"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* Chapters Structured Editor */}
-      <section className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 className="text-lg font-bold text-foreground">
-              Daftar Struktur Bab Naskah ({chapters.length} Bab)
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Susun bab naskah, konten teks penuh, takeaway blueprint, dan
-              estimasi waktu baca pembaca.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {/* Impor berkas docx/txt */}
-            <label
-              htmlFor="import-doc"
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground transition hover:bg-muted focus-within:outline-2 focus-within:outline-primary"
-            >
-              <Upload className="size-4" aria-hidden="true" />
-              <span>Impor Berkas .docx/.txt</span>
-              <input
-                id="import-doc"
-                type="file"
-                accept=".txt,.md,.docx"
-                onChange={handleImportDocument}
-                className="sr-only"
-              />
-            </label>
-
-            <Button
-              size="sm"
-              onClick={handleAddChapter}
-              className="min-h-[44px]"
-            >
-              <Plus className="size-4" aria-hidden="true" />
-              Tambah Bab Baru
-            </Button>
-          </div>
-        </div>
-
-        {chapters.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center text-muted-foreground">
-            <p className="text-sm font-medium">
-              Naskah belum memiliki bab terstruktur.
-            </p>
-            <p className="text-xs mt-1">
-              Gunakan tombol "Tambah Bab Baru" atau impor dari berkas teks
-              naskah Anda.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {chapters.map((ch, idx) => (
-              <div
-                key={ch.id || `temp-${idx}`}
-                className="rounded-xl border border-border bg-card p-5 space-y-4"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <span className="flex size-7 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                      {idx + 1}
-                    </span>
-                    <Input
-                      placeholder="Judul Bab (contoh: Bab 1 - Awal Mula Perjalanan)"
-                      value={ch.titleId}
-                      onChange={(e) =>
-                        handleChapterChange(idx, "titleId", e.target.value)
-                      }
-                      className="min-h-[44px] font-semibold text-sm max-w-md"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <span>Estimasi:</span>
-                      <Input
-                        type="number"
-                        min="1"
-                        max="120"
-                        value={ch.estimatedMinutes}
-                        onChange={(e) =>
-                          handleChapterChange(
-                            idx,
-                            "estimatedMinutes",
-                            Number(e.target.value),
-                          )
-                        }
-                        className="w-16 min-h-[36px] text-xs text-center"
-                      />
-                      <span>menit</span>
-                    </div>
-
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => handleRemoveChapter(idx)}
-                      className="min-h-[44px] min-w-[44px] text-destructive hover:bg-destructive/10"
-                      title="Hapus bab"
-                    >
-                      <Trash2 className="size-4" aria-hidden="true" />
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground font-medium">
-                    Isi Konten Bab (Bahasa Indonesia)
-                  </Label>
-                  <Textarea
-                    rows={6}
-                    placeholder="Tuliskan isi bab buku di sini..."
-                    value={ch.contentId}
-                    onChange={(e) =>
-                      handleChapterChange(idx, "contentId", e.target.value)
-                    }
-                    className="text-sm font-sans leading-relaxed"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground font-medium">
-                    Ringkasan Inti Blueprint (Poin Penting untuk Mode Cepat /
-                    Takeaway)
-                  </Label>
-                  <Textarea
-                    rows={2}
-                    placeholder="Contoh: Bab ini membahas prinsip pertama kebiasaan atomik..."
-                    value={ch.blueprintContent || ""}
-                    onChange={(e) =>
-                      handleChapterChange(
-                        idx,
-                        "blueprintContent",
-                        e.target.value,
-                      )
-                    }
-                    className="text-xs"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Confirmation Modal to Publish */}
-      {isPublishing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-xl border border-border bg-card p-6 shadow-xl space-y-5">
-            <h3 className="text-lg font-bold text-foreground">
-              Konfirmasi Penerbitan ke Katalog AnzaBook
-            </h3>
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              Tindakan ini akan menyalin seluruh {chapters.length} bab secara
-              atomik ke tabel produksi buku.
-              {digitalPolicy === "print_claim_only" && (
-                <span className="block mt-2 font-semibold text-foreground">
-                  Skema A Phygital: Sistem akan otomatis meng-generate 500 kode
-                  klaim fisik perdana secara gratis.
-                </span>
-              )}
-            </p>
-
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <Label htmlFor="cover-url" className="text-xs font-semibold">
-                  URL Berkas Cover Buku
-                </Label>
-                <Input
-                  id="cover-url"
-                  value={coverUrl}
-                  onChange={(e) => setCoverUrl(e.target.value)}
-                  placeholder="/covers/buku-anda.jpg"
-                  className="min-h-[44px]"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="pub-author" className="text-xs font-semibold">
-                  Nama Penulis di Katalog
-                </Label>
-                <Input
-                  id="pub-author"
-                  value={authorOverride}
-                  onChange={(e) => setAuthorOverride(e.target.value)}
-                  className="min-h-[44px]"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-3 pt-2">
-              <Button
-                variant="outline"
-                onClick={() => setIsPublishing(false)}
-                className="min-h-[44px]"
-              >
-                Batal
-              </Button>
-              <Button
-                onClick={handlePublishCatalog}
-                disabled={publishMutation.isPending}
-                className="min-h-[44px] font-semibold"
-              >
-                {publishMutation.isPending ? (
-                  <LoaderCircle
-                    className="size-4 animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <CheckCircle2 className="size-4" aria-hidden="true" />
-                )}
-                Konfirmasi &amp; Terbitkan Sekarang
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// =========================================================================
 // TAB 4: Generator Batch Kode Klaim Fisik (Skema A)
 // =========================================================================
 
@@ -2646,7 +1853,7 @@ function TabClaimBatches() {
               <option value="">-- Pilih Judul Buku --</option>
               {booksList.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.title} ({b.digitalPolicy})
+                  {b.title} ({formatDigitalPolicy(b.digitalPolicy)})
                 </option>
               ))}
             </select>
@@ -2863,7 +2070,7 @@ function TabFinancials({
   overview: AdminOverviewDto | undefined;
 }) {
   const nakamaPool = overview?.estimatedNakamaRoyaltyPoolIdr ?? 0;
-  const alacarteSales = overview?.totalAlacarteSalesIdr ?? 0;
+  const singlePurchaseSales = overview?.totalSinglePurchaseSalesIdr ?? 0;
   const publisherShare = overview?.totalPublisherShareIdr ?? 0;
   const anzabookNet = overview?.totalNetAnzabookIdr ?? 0;
   const affiliateCommissions = overview?.totalAffiliateCommissionsIdr ?? 0;
@@ -2876,7 +2083,7 @@ function TabFinancials({
         </h2>
         <p className="text-sm text-muted-foreground">
           Transparansi pembagian pendapatan ekosistem AnzaBook: 55% Nakama Pool
-          untuk penulis/penerbit, 75% omzet buku satuan, dan 10% komisi kas
+          untuk penulis/penerbit, 75% omzet pembelian satuan, dan 10% komisi kas
           komunitas.
         </p>
       </div>
@@ -2899,14 +2106,14 @@ function TabFinancials({
           </p>
         </div>
 
-        {/* Card 2: Ala Carte Sales */}
+        {/* Card 2: Single Purchase Sales */}
         <div className="rounded-xl border border-border bg-card p-6 space-y-3 shadow-xs">
           <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             <span>Buku Satuan (75% : 25%)</span>
             <BookOpen className="size-4" aria-hidden="true" />
           </div>
           <div className="text-3xl font-extrabold text-foreground">
-            {formatIdr(alacarteSales)}
+            {formatIdr(singlePurchaseSales)}
           </div>
           <div className="space-y-1 text-xs text-muted-foreground">
             <div className="flex justify-between">

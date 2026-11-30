@@ -198,6 +198,11 @@ export const communityEvents = pgTable(
     index("community_events_book_idx").on(table.bookId),
     index("community_events_starts_idx").on(table.startsAt),
     index("community_events_status_idx").on(table.status),
+    index("community_events_status_vis_starts_idx").on(
+      table.status,
+      table.visibility,
+      table.startsAt,
+    ),
   ],
 );
 

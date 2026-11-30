@@ -1,5 +1,7 @@
 import { Router } from "express";
 import {
+  bookCheckoutSchema,
+  bookPurchaseOrderId,
   bookSlugSchema,
   claimPrintCodeSchema,
   listBooksQuerySchema,
@@ -11,7 +13,7 @@ import {
   createReviewSchema,
   listParagraphCommentsQuerySchema,
 } from "@starter/shared/validators/community";
-import { purchaseBookAlacarteSchema } from "@starter/shared/validators/publisher";
+import { purchaseBookSchema } from "@starter/shared/validators/publisher";
 import { HttpError } from "../lib/http-error";
 import {
   getAuth,
@@ -20,10 +22,17 @@ import {
   requireAuth,
 } from "../middleware/auth";
 import { jsonBody } from "../middleware/body";
+import { publicEdgeCache } from "../middleware/no-store";
 import { requireTrustedOrigin } from "../middleware/origin";
+import {
+  postClaimCodeRateLimit,
+  publicCatalogRateLimit,
+} from "../middleware/spot-rate-limit";
+import { createUserWindowLimiter } from "../middleware/user-rate-limit";
 import {
   claimPrintCode,
   getBookBySlug,
+  getBookPurchaseOrder,
   getBookReaderPayload,
   getReadableParagraphCount,
   getBookStock,
@@ -31,8 +40,11 @@ import {
   listCategories,
   listCollections,
   listBooks,
-  purchaseBookAlacarte,
+  purchaseDigitalBook,
+  reconcileBookPurchasePayment,
+  startBookCheckout,
 } from "../services/books.service";
+import { membershipGateway } from "../services/membership.service";
 import {
   createComment,
   createReview,
@@ -42,40 +54,92 @@ import {
 
 export const booksRouter = Router();
 
-// Public: List books & catalog
-booksRouter.get("/", async (req, res) => {
-  const query = listBooksQuerySchema.parse(req.query);
-  const result = await listBooks(query);
-  res.json(result);
+const booksPublicCache = publicEdgeCache({
+  maxAgeSeconds: 15,
+  sMaxAgeSeconds: 60,
+  swrSeconds: 300,
 });
 
+// Public: List books & catalog
+booksRouter.get(
+  "/",
+  booksPublicCache,
+  publicCatalogRateLimit,
+  async (req, res) => {
+    const query = listBooksQuerySchema.parse(req.query);
+    const result = await listBooks(query);
+    res.json(result);
+  },
+);
+
 // Public: Authors list
-booksRouter.get("/meta/authors", async (_req, res) => {
+booksRouter.get("/meta/authors", booksPublicCache, async (_req, res) => {
   const authors = await listAuthors();
   res.json({ data: authors });
 });
 
 // Public: Collections list
-booksRouter.get("/meta/collections", async (_req, res) => {
+booksRouter.get("/meta/collections", booksPublicCache, async (_req, res) => {
   const collections = await listCollections();
   res.json({ data: collections });
 });
 
 // Public: Categories list
-booksRouter.get("/meta/categories", async (_req, res) => {
+booksRouter.get("/meta/categories", booksPublicCache, async (_req, res) => {
   const categories = await listCategories();
   res.json({ data: categories });
 });
 
-// Public with optional auth: Book details
-booksRouter.get("/:slug", optionalAuth, async (req, res) => {
-  const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
-  const auth = getOptionalAuth(req);
-  const book = await getBookBySlug(slug, auth?.user?.id);
-  if (!book)
-    throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
-  res.json({ data: book });
+const limitBookPurchaseStatusRefresh = createUserWindowLimiter({
+  limit: 20,
+  code: "STATUS_RATE_LIMIT",
+  message: "Terlalu banyak pemeriksaan status pembelian. Coba lagi nanti.",
 });
+
+// Protected: Get single book Midtrans purchase order
+booksRouter.get("/purchases/:purchaseId", requireAuth, async (req, res) => {
+  const purchaseId = bookPurchaseOrderId.parse(req.params.purchaseId);
+  const order = await getBookPurchaseOrder(getAuth(req).user.id, purchaseId);
+  res.json({ data: order });
+});
+
+// Protected: Refresh single book Midtrans purchase order status
+booksRouter.post(
+  "/purchases/:purchaseId/refresh",
+  requireAuth,
+  requireTrustedOrigin,
+  async (req, res) => {
+    const buyerId = getAuth(req).user.id;
+    const purchaseId = bookPurchaseOrderId.parse(req.params.purchaseId);
+    const order = await getBookPurchaseOrder(buyerId, purchaseId);
+    if (
+      order.status === "pending" ||
+      order.status === "failed" ||
+      order.status === "expired"
+    ) {
+      limitBookPurchaseStatusRefresh(buyerId);
+      const payment = await membershipGateway().getPayment(purchaseId);
+      if (payment) await reconcileBookPurchasePayment(payment);
+    }
+    res.json({ data: await getBookPurchaseOrder(buyerId, purchaseId) });
+  },
+);
+
+// Public with optional auth: Book details
+booksRouter.get(
+  "/:slug",
+  booksPublicCache,
+  publicCatalogRateLimit,
+  optionalAuth,
+  async (req, res) => {
+    const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
+    const auth = getOptionalAuth(req);
+    const book = await getBookBySlug(slug, auth?.user?.id);
+    if (!book)
+      throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
+    res.json({ data: book });
+  },
+);
 
 // Public: Live store stock
 booksRouter.get("/:slug/stock", async (req, res) => {
@@ -93,8 +157,13 @@ booksRouter.get("/:slug/read", requireAuth, async (req, res) => {
   const payload = await getBookReaderPayload(
     slug,
     auth.user.id,
-    auth.user.email,
     query,
+    auth.session.id,
+    {
+      userRole: auth.user.role,
+      userAgent: req.get("user-agent") ?? null,
+      ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
+    },
   );
   res.json({ data: payload });
 });
@@ -104,6 +173,7 @@ booksRouter.post(
   "/:slug/claim-code",
   requireAuth,
   requireTrustedOrigin,
+  postClaimCodeRateLimit,
   jsonBody,
   async (req, res) => {
     const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
@@ -114,7 +184,25 @@ booksRouter.post(
   },
 );
 
-// Protected: Purchase book ala carte (75% publisher, 10% community affiliate, 15% AnzaBook)
+// Protected: Start Midtrans QRIS checkout for a single_purchase digital book
+booksRouter.post(
+  "/:slug/checkout",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
+    const auth = getAuth(req);
+    const input = bookCheckoutSchema.parse(req.body);
+    const order = await startBookCheckout(auth.user.id, slug, input);
+    res
+      .status(201)
+      .location(`/api/books/purchases/${order.id}`)
+      .json({ data: order });
+  },
+);
+
+// Protected: Purchase single book permanently (75% publisher, 10% community affiliate, 15% AnzaBook)
 booksRouter.post(
   "/:slug/purchase",
   requireAuth,
@@ -123,7 +211,7 @@ booksRouter.post(
   async (req, res) => {
     const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
     const auth = getAuth(req);
-    const input = purchaseBookAlacarteSchema.parse({
+    const input = purchaseBookSchema.parse({
       ...req.body,
       affiliateCalendarSlug:
         req.body?.affiliateCalendarSlug ??
@@ -136,7 +224,7 @@ booksRouter.post(
           ? req.query.affiliateCalendarId
           : undefined),
     });
-    const result = await purchaseBookAlacarte(auth.user.id, slug, input);
+    const result = await purchaseDigitalBook(auth.user.id, slug, input);
     res.status(201).json({ data: result });
   },
 );

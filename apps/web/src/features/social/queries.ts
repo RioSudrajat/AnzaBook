@@ -1,16 +1,26 @@
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import type { ListSubmissionTargetsInput } from "@starter/shared/validators/publisher";
+import type { PublicSocialPostType } from "@starter/shared/validators/social";
 import {
   exploreAuthors,
   exploreReaders,
   fetchUnifiedExplore,
   getManuscript,
+  getMyManagedPublishers,
   getMyManuscripts,
   getMySocialProfile,
+  getPublicSocialPost,
   getPublisherBySlug,
   getPublisherManuscripts,
   getUserFollowers,
   getUserFollowing,
   getUserProfile,
+  listPublisherApprovedWriters,
+  listPublisherBookInventory,
+  listPublisherBooks,
+  listPublisherMembers,
+  listStoreBranches,
+  listSubmissionTargets,
   listVerifiedPublishers,
 } from "./api";
 
@@ -34,12 +44,30 @@ export const socialKeys = {
       params?.category ?? "",
       params?.sort ?? "",
     ] as const,
+  post: (type: PublicSocialPostType, id: string) =>
+    [...socialKeys.all, "post", type, id] as const,
 };
 
 export const publisherKeys = {
   all: ["publisher"] as const,
   verified: () => [...publisherKeys.all, "verified"] as const,
+  submissionTargets: (params?: ListSubmissionTargetsInput) =>
+    [
+      ...publisherKeys.all,
+      "submission-targets",
+      params?.q?.trim() ?? "",
+      params?.topic?.trim() ?? "",
+      params?.limit ?? 50,
+    ] as const,
+  myManaged: () => [...publisherKeys.all, "mine"] as const,
   detail: (slug: string) => [...publisherKeys.all, "detail", slug] as const,
+  books: (slug: string) => [...publisherKeys.all, "books", slug] as const,
+  members: (slug: string) => [...publisherKeys.all, "members", slug] as const,
+  approvedWriters: (slug: string) =>
+    [...publisherKeys.all, "approved-writers", slug] as const,
+  storeBranches: () => [...publisherKeys.all, "store-branches"] as const,
+  bookInventory: (slug: string, bookId: string) =>
+    [...publisherKeys.all, "book-inventory", slug, bookId] as const,
   myManuscripts: () => [...publisherKeys.all, "manuscripts", "mine"] as const,
   manuscriptDetail: (idOrSlug: string) =>
     [...publisherKeys.all, "manuscript", idOrSlug] as const,
@@ -99,6 +127,16 @@ export function unifiedExploreQuery(params?: {
   return queryOptions({
     queryKey: socialKeys.explore(params),
     queryFn: ({ signal }) => fetchUnifiedExplore(params, signal),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function publicSocialPostQuery(type: PublicSocialPostType, id: string) {
+  return queryOptions({
+    queryKey: socialKeys.post(type, id),
+    queryFn: ({ signal }) => getPublicSocialPost(type, id, signal),
+    enabled: Boolean(id),
   });
 }
 
@@ -106,6 +144,22 @@ export function verifiedPublishersQuery() {
   return queryOptions({
     queryKey: publisherKeys.verified(),
     queryFn: ({ signal }) => listVerifiedPublishers(signal),
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
+  });
+}
+
+export function submissionTargetsQuery(params?: ListSubmissionTargetsInput) {
+  return queryOptions({
+    queryKey: publisherKeys.submissionTargets(params),
+    queryFn: ({ signal }) => listSubmissionTargets(params, signal),
+  });
+}
+
+export function myManagedPublishersQuery() {
+  return queryOptions({
+    queryKey: publisherKeys.myManaged(),
+    queryFn: ({ signal }) => getMyManagedPublishers(signal),
   });
 }
 
@@ -113,6 +167,26 @@ export function publisherDetailQuery(slug: string) {
   return queryOptions({
     queryKey: publisherKeys.detail(slug),
     queryFn: ({ signal }) => getPublisherBySlug(slug, signal),
+    enabled: Boolean(slug),
+  });
+}
+
+export function publisherBooksQuery(slug: string, includeArchived = false) {
+  return queryOptions({
+    queryKey: [
+      ...publisherKeys.books(slug),
+      includeArchived ? "includeArchived" : "active",
+    ] as const,
+    queryFn: ({ signal }) =>
+      listPublisherBooks(slug, { includeArchived, signal }),
+    enabled: Boolean(slug),
+  });
+}
+
+export function publisherMembersQuery(slug: string) {
+  return queryOptions({
+    queryKey: publisherKeys.members(slug),
+    queryFn: ({ signal }) => listPublisherMembers(slug, signal),
     enabled: Boolean(slug),
   });
 }
@@ -137,5 +211,28 @@ export function publisherManuscriptsQuery(slug: string) {
     queryKey: publisherKeys.publisherManuscripts(slug),
     queryFn: ({ signal }) => getPublisherManuscripts(slug, signal),
     enabled: Boolean(slug),
+  });
+}
+
+export function publisherApprovedWritersQuery(slug: string) {
+  return queryOptions({
+    queryKey: publisherKeys.approvedWriters(slug),
+    queryFn: ({ signal }) => listPublisherApprovedWriters(slug, signal),
+    enabled: Boolean(slug),
+  });
+}
+
+export function storeBranchesQuery() {
+  return queryOptions({
+    queryKey: publisherKeys.storeBranches(),
+    queryFn: ({ signal }) => listStoreBranches(signal),
+  });
+}
+
+export function publisherBookInventoryQuery(slug: string, bookId: string) {
+  return queryOptions({
+    queryKey: publisherKeys.bookInventory(slug, bookId),
+    queryFn: ({ signal }) => listPublisherBookInventory(slug, bookId, signal),
+    enabled: Boolean(slug && bookId),
   });
 }

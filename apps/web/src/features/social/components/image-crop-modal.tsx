@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Check, Move, RotateCcw, X, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { computeContainedCropDrawRect } from "@/features/social/crop-geometry";
 
 type ImageCropModalProps = {
   isOpen: boolean;
@@ -46,6 +47,17 @@ export function ImageCropModal({
       });
     }
   }, [isOpen, imageSrc]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onCancel]);
 
   const handleImageLoad = () => {
     if (imgRef.current) {
@@ -112,34 +124,34 @@ export function ImageCropModal({
     const targetWidth = isCircularMask ? 320 : 800;
     const targetHeight = Math.round(targetWidth / aspectRatio);
 
+    const drawRect = computeContainedCropDrawRect({
+      frameWidth: frameRect.width,
+      frameHeight: frameRect.height,
+      naturalWidth: imgNaturalSize.width || imgRef.current.naturalWidth,
+      naturalHeight: imgNaturalSize.height || imgRef.current.naturalHeight,
+      zoom,
+      offsetX: offset.x,
+      offsetY: offset.y,
+      targetWidth,
+      targetHeight,
+    });
+    if (!drawRect) return;
+
     const canvas = document.createElement("canvas");
     canvas.width = targetWidth;
     canvas.height = targetHeight;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Source image dimensions and render scale
-    const img = imgRef.current;
-    const imgDisplayWidth = frameRect.width * zoom;
-    const imgDisplayHeight =
-      (frameRect.width / (imgNaturalSize.width / imgNaturalSize.height)) * zoom;
-
-    // Scale ratio between canvas target and display frame
-    const scaleFactor = targetWidth / frameRect.width;
-
     ctx.fillStyle = "#18181b";
     ctx.fillRect(0, 0, targetWidth, targetHeight);
-
-    // Compute center alignment and pan offsets
-    const imgCenterX = frameRect.width / 2 + offset.x;
-    const imgCenterY = frameRect.height / 2 + offset.y;
-
-    const drawX = (imgCenterX - imgDisplayWidth / 2) * scaleFactor;
-    const drawY = (imgCenterY - imgDisplayHeight / 2) * scaleFactor;
-    const drawW = imgDisplayWidth * scaleFactor;
-    const drawH = imgDisplayHeight * scaleFactor;
-
-    ctx.drawImage(img, drawX, drawY, drawW, drawH);
+    ctx.drawImage(
+      imgRef.current,
+      drawRect.drawX,
+      drawRect.drawY,
+      drawRect.drawW,
+      drawRect.drawH,
+    );
 
     // Compress to JPEG with 0.80 quality (well under 50kB)
     const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.8);

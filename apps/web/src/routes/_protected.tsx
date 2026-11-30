@@ -35,10 +35,13 @@ function ProtectedLayout() {
   const location = useLocation();
   const isReader = location.pathname.startsWith("/read");
   const isApp =
-    location.pathname === "/app" || location.pathname.startsWith("/admin");
+    location.pathname === "/app" ||
+    location.pathname.startsWith("/admin") ||
+    location.pathname.startsWith("/spots");
   const isStandalone =
     isReader ||
     isApp ||
+    location.pathname.startsWith("/p/") ||
     location.pathname.startsWith("/publishers/new") ||
     location.pathname.startsWith("/authors/new") ||
     location.pathname.startsWith("/communities/new");

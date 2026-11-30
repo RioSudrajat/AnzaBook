@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type { ReadingProgressScope } from "@starter/shared/types";
 import type {
   ListBooksInput,
@@ -7,8 +7,10 @@ import type {
 } from "@starter/shared/validators/books";
 import {
   getBook,
+  getBookPurchaseOrder,
   getBookReader,
   getBookStock,
+  getReaderDrmStatus,
   getReadingProgress,
   listAllHighlights,
   listAuthors,
@@ -47,12 +49,17 @@ export const booksKeys = {
   progress: (bookId: string, scope: ReadingProgressScope) =>
     [...booksKeys.all, "progress", bookId, scope] as const,
   sessions: (bookId: string) => [...booksKeys.all, "sessions", bookId] as const,
+  drmStatus: () => [...booksKeys.all, "drm-status"] as const,
+  purchaseOrder: (purchaseId: string) =>
+    [...booksKeys.all, "purchase-order", purchaseId] as const,
 };
 
 export function booksListQuery(params?: ListBooksInput) {
   return queryOptions({
     queryKey: booksKeys.list(params),
     queryFn: ({ signal }) => listBooks(params, signal),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -60,6 +67,8 @@ export function authorsQuery() {
   return queryOptions({
     queryKey: booksKeys.authors(),
     queryFn: ({ signal }) => listAuthors(signal),
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
   });
 }
 
@@ -67,6 +76,8 @@ export function collectionsQuery() {
   return queryOptions({
     queryKey: booksKeys.collections(),
     queryFn: ({ signal }) => listCollections(signal),
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
   });
 }
 
@@ -74,6 +85,8 @@ export function categoriesQuery() {
   return queryOptions({
     queryKey: booksKeys.categories(),
     queryFn: ({ signal }) => listCategories(signal),
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
   });
 }
 
@@ -143,5 +156,21 @@ export function chapterCommentsQuery(slug: string, chapterId: string) {
   return queryOptions({
     queryKey: booksKeys.commentList(slug, chapterId),
     queryFn: ({ signal }) => listChapterComments(slug, chapterId, signal),
+  });
+}
+
+export function bookPurchaseOrderQuery(purchaseId: string) {
+  return queryOptions({
+    queryKey: booksKeys.purchaseOrder(purchaseId),
+    queryFn: ({ signal }) => getBookPurchaseOrder(purchaseId, signal),
+    enabled: Boolean(purchaseId),
+  });
+}
+
+export function readerDrmStatusQuery() {
+  return queryOptions({
+    queryKey: booksKeys.drmStatus(),
+    queryFn: ({ signal }) => getReaderDrmStatus(signal),
+    staleTime: 0,
   });
 }

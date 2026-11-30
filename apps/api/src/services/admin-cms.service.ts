@@ -1,47 +1,41 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import type {
   AdminOverviewDto,
+  AdminSpotModerationItemDto,
   BookClaimBatchDto,
-  DigitalPolicy,
-  ManuscriptSubmissionDto,
   PublisherDto,
+  ReadingSpotReportDto,
 } from "@starter/shared/types";
 import type {
-  AdminEditManuscriptInput,
   AdminListQueryInput,
-  AdminPublishManuscriptInput,
   AdminReviewAuthorApplicationInput,
   AdminVerifyCalendarInput,
   AdminVerifyPublisherInput,
 } from "@starter/shared/validators/admin";
 import type { CreateClaimBatchInput } from "@starter/shared/validators/publisher";
+import type {
+  ListAdminSpotsQuery,
+  ModerateSpotInput,
+} from "@starter/shared/validators/spots";
 import { db } from "../db";
 import {
   authorApplications,
-  bookChapters,
   bookClaimBatches,
   bookClaimCodes,
   bookPurchases,
   books,
   communityCalendars,
   communityWalletLedgers,
-  manuscriptChapters,
-  manuscriptSubmissions,
   membershipOrders,
   publishers,
+  readingSpotReports,
+  readingSpots,
   user,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
-
-function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, "")
-    .replace(/\s+/g, "-")
-    .replace(/--+/g, "-")
-    .trim();
-}
+import { countRecentHighRiskDrmEvents24h } from "./drm.service";
+import { toSpotSummary } from "./spots.service";
 
 function generateClaimCode(): string {
   return `ANZ-${randomBytes(6).toString("hex").toUpperCase()}`;
@@ -52,10 +46,12 @@ export async function getAdminOverview(): Promise<AdminOverviewDto> {
     [pendingCalRow],
     [pendingAuthorRow],
     [pendingPubRow],
-    [pendingManuRow],
+    [pendingSpotsRow],
+    [openSpotReportsRow],
     [membershipRevRow],
-    [alacarteRevRow],
+    [singlePurchaseRevRow],
     [affiliateRow],
+    highRiskDrmEvents24hCount,
   ] = await Promise.all([
     db
       .select({ count: sql<number>`count(*)` })
@@ -71,8 +67,12 @@ export async function getAdminOverview(): Promise<AdminOverviewDto> {
       .where(eq(publishers.verificationStatus, "pending")),
     db
       .select({ count: sql<number>`count(*)` })
-      .from(manuscriptSubmissions)
-      .where(eq(manuscriptSubmissions.status, "pending_review")),
+      .from(readingSpots)
+      .where(eq(readingSpots.status, "pending_review")),
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(readingSpotReports)
+      .where(eq(readingSpotReports.status, "open")),
     db
       .select({ total: sql<number>`COALESCE(SUM(price_idr), 0)` })
       .from(membershipOrders)
@@ -94,6 +94,7 @@ export async function getAdminOverview(): Promise<AdminOverviewDto> {
           "affiliate_book_purchase",
         ]),
       ),
+    countRecentHighRiskDrmEvents24h(),
   ]);
 
   const membershipTotal = Number(membershipRevRow?.total ?? 0);
@@ -103,12 +104,16 @@ export async function getAdminOverview(): Promise<AdminOverviewDto> {
     pendingCalendarsCount: Number(pendingCalRow?.count ?? 0),
     pendingAuthorsCount: Number(pendingAuthorRow?.count ?? 0),
     pendingPublishersCount: Number(pendingPubRow?.count ?? 0),
-    pendingManuscriptsCount: Number(pendingManuRow?.count ?? 0),
+    pendingSpotsCount: Number(pendingSpotsRow?.count ?? 0),
+    openSpotReportsCount: Number(openSpotReportsRow?.count ?? 0),
+    highRiskDrmEvents24hCount,
     estimatedNakamaRoyaltyPoolIdr,
-    totalAlacarteSalesIdr: Number(alacarteRevRow?.totalSales ?? 0),
-    totalPublisherShareIdr: Number(alacarteRevRow?.totalPublisherShare ?? 0),
+    totalSinglePurchaseSalesIdr: Number(singlePurchaseRevRow?.totalSales ?? 0),
+    totalPublisherShareIdr: Number(
+      singlePurchaseRevRow?.totalPublisherShare ?? 0,
+    ),
     totalAffiliateCommissionsIdr: Number(affiliateRow?.totalAffiliate ?? 0),
-    totalNetAnzabookIdr: Number(alacarteRevRow?.totalNetAnzabook ?? 0),
+    totalNetAnzabookIdr: Number(singlePurchaseRevRow?.totalNetAnzabook ?? 0),
   };
 }
 
@@ -352,338 +357,6 @@ export async function verifyAdminPublisher(
   };
 }
 
-export async function listAdminManuscripts(
-  query: AdminListQueryInput,
-): Promise<ManuscriptSubmissionDto[]> {
-  const whereClause = query.status
-    ? eq(
-        manuscriptSubmissions.status,
-        query.status as
-          "pending_review" | "in_editing" | "published" | "rejected",
-      )
-    : undefined;
-
-  const rows = await db
-    .select({
-      id: manuscriptSubmissions.id,
-      authorUserId: manuscriptSubmissions.authorUserId,
-      publisherId: manuscriptSubmissions.publisherId,
-      title: manuscriptSubmissions.title,
-      synopsis: manuscriptSubmissions.synopsis,
-      proposedDigitalPolicy: manuscriptSubmissions.proposedDigitalPolicy,
-      proposedAlacartePriceIdr: manuscriptSubmissions.proposedAlacartePriceIdr,
-      printSimJson: manuscriptSubmissions.printSimJson,
-      status: manuscriptSubmissions.status,
-      rejectionReason: manuscriptSubmissions.rejectionReason,
-      publishedBookId: manuscriptSubmissions.publishedBookId,
-      createdAt: manuscriptSubmissions.createdAt,
-      updatedAt: manuscriptSubmissions.updatedAt,
-      authorName: user.name,
-      authorPenName: user.authorPenName,
-      publisherName: publishers.name,
-    })
-    .from(manuscriptSubmissions)
-    .leftJoin(user, eq(manuscriptSubmissions.authorUserId, user.id))
-    .leftJoin(publishers, eq(manuscriptSubmissions.publisherId, publishers.id))
-    .where(whereClause)
-    .orderBy(desc(manuscriptSubmissions.createdAt))
-    .limit(query.limit ?? 50)
-    .offset(query.offset ?? 0);
-
-  return rows.map((r) => ({
-    ...r,
-    authorName: r.authorName ?? undefined,
-    authorPenName: r.authorPenName ?? undefined,
-    publisherName: r.publisherName ?? undefined,
-    createdAt: r.createdAt.toISOString(),
-    updatedAt: r.updatedAt.toISOString(),
-  }));
-}
-
-type DatabaseExecutor =
-  typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-export async function getAdminManuscriptById(
-  id: string,
-  d: DatabaseExecutor = db,
-): Promise<ManuscriptSubmissionDto> {
-  const [submission] = await d
-    .select({
-      id: manuscriptSubmissions.id,
-      authorUserId: manuscriptSubmissions.authorUserId,
-      publisherId: manuscriptSubmissions.publisherId,
-      title: manuscriptSubmissions.title,
-      synopsis: manuscriptSubmissions.synopsis,
-      proposedDigitalPolicy: manuscriptSubmissions.proposedDigitalPolicy,
-      proposedAlacartePriceIdr: manuscriptSubmissions.proposedAlacartePriceIdr,
-      printSimJson: manuscriptSubmissions.printSimJson,
-      status: manuscriptSubmissions.status,
-      rejectionReason: manuscriptSubmissions.rejectionReason,
-      publishedBookId: manuscriptSubmissions.publishedBookId,
-      createdAt: manuscriptSubmissions.createdAt,
-      updatedAt: manuscriptSubmissions.updatedAt,
-      authorName: user.name,
-      authorPenName: user.authorPenName,
-      publisherName: publishers.name,
-    })
-    .from(manuscriptSubmissions)
-    .leftJoin(user, eq(manuscriptSubmissions.authorUserId, user.id))
-    .leftJoin(publishers, eq(manuscriptSubmissions.publisherId, publishers.id))
-    .where(eq(manuscriptSubmissions.id, id));
-
-  if (!submission) {
-    throw new HttpError(404, "NOT_FOUND", "Naskah tidak ditemukan.");
-  }
-
-  const chapters = await d
-    .select()
-    .from(manuscriptChapters)
-    .where(eq(manuscriptChapters.manuscriptId, id))
-    .orderBy(manuscriptChapters.chapterNumber);
-
-  return {
-    ...submission,
-    authorName: submission.authorName ?? undefined,
-    authorPenName: submission.authorPenName ?? undefined,
-    publisherName: submission.publisherName ?? undefined,
-    totalChapters: chapters.length,
-    chapters: chapters.map((c) => ({
-      ...c,
-      createdAt: c.createdAt.toISOString(),
-      updatedAt: c.updatedAt.toISOString(),
-    })),
-    createdAt: submission.createdAt.toISOString(),
-    updatedAt: submission.updatedAt.toISOString(),
-  };
-}
-
-export async function updateAdminManuscript(
-  id: string,
-  input: AdminEditManuscriptInput,
-): Promise<ManuscriptSubmissionDto> {
-  return await db.transaction(async (tx) => {
-    const [existing] = await tx
-      .select()
-      .from(manuscriptSubmissions)
-      .where(eq(manuscriptSubmissions.id, id));
-
-    if (!existing) {
-      throw new HttpError(404, "NOT_FOUND", "Naskah tidak ditemukan.");
-    }
-
-    const updateData: Partial<typeof manuscriptSubmissions.$inferInsert> = {
-      updatedAt: new Date(),
-    };
-
-    if (input.title !== undefined) updateData.title = input.title;
-    if (input.synopsis !== undefined) updateData.synopsis = input.synopsis;
-    if (input.proposedDigitalPolicy !== undefined)
-      updateData.proposedDigitalPolicy = input.proposedDigitalPolicy;
-    if (input.proposedAlacartePriceIdr !== undefined)
-      updateData.proposedAlacartePriceIdr = input.proposedAlacartePriceIdr;
-    if (input.status !== undefined) updateData.status = input.status;
-    if (input.rejectionReason !== undefined)
-      updateData.rejectionReason = input.rejectionReason;
-
-    await tx
-      .update(manuscriptSubmissions)
-      .set(updateData)
-      .where(eq(manuscriptSubmissions.id, id));
-
-    if (input.chapters && input.chapters.length > 0) {
-      for (const ch of input.chapters) {
-        if (ch.id) {
-          await tx
-            .update(manuscriptChapters)
-            .set({
-              titleId: ch.titleId,
-              contentId: ch.contentId,
-              contentEn: ch.contentEn ?? null,
-              blueprintContent: ch.blueprintContent ?? null,
-              estimatedMinutes: ch.estimatedMinutes,
-              updatedAt: new Date(),
-            })
-            .where(
-              and(
-                eq(manuscriptChapters.id, ch.id),
-                eq(manuscriptChapters.manuscriptId, id),
-              ),
-            );
-        } else {
-          await tx.insert(manuscriptChapters).values({
-            manuscriptId: id,
-            chapterNumber: ch.chapterNumber,
-            titleId: ch.titleId,
-            contentId: ch.contentId,
-            contentEn: ch.contentEn ?? null,
-            blueprintContent: ch.blueprintContent ?? null,
-            estimatedMinutes: ch.estimatedMinutes,
-          });
-        }
-      }
-    }
-
-    return await getAdminManuscriptById(id, tx);
-  });
-}
-
-export async function publishAdminManuscript(
-  id: string,
-  overrides?: AdminPublishManuscriptInput,
-) {
-  return await db.transaction(async (tx) => {
-    const [manuscript] = await tx
-      .select()
-      .from(manuscriptSubmissions)
-      .where(eq(manuscriptSubmissions.id, id));
-
-    if (!manuscript) {
-      throw new HttpError(404, "NOT_FOUND", "Naskah tidak ditemukan.");
-    }
-
-    const chapters = await tx
-      .select()
-      .from(manuscriptChapters)
-      .where(eq(manuscriptChapters.manuscriptId, id))
-      .orderBy(manuscriptChapters.chapterNumber);
-
-    if (chapters.length === 0) {
-      throw new HttpError(
-        400,
-        "NO_CHAPTERS",
-        "Naskah belum memiliki bab untuk diterbitkan.",
-      );
-    }
-
-    const [authorUser] = await tx
-      .select()
-      .from(user)
-      .where(eq(user.id, manuscript.authorUserId));
-
-    const authorName =
-      overrides?.author ||
-      authorUser?.authorPenName ||
-      authorUser?.name ||
-      "Penulis AnzaBook";
-
-    const digitalPolicy: DigitalPolicy =
-      (overrides?.digitalPolicy as DigitalPolicy | undefined) ||
-      manuscript.proposedDigitalPolicy ||
-      "sample_only";
-
-    const alacartePriceIdr =
-      overrides?.alacartePriceIdr !== undefined
-        ? overrides.alacartePriceIdr
-        : (manuscript.proposedAlacartePriceIdr ??
-          (digitalPolicy === "alacarte_only" ? 45000 : null));
-
-    const coverUrl = overrides?.coverUrl || "/covers/default-book.jpg";
-
-    const slug = `${slugify(manuscript.title)}-${randomUUID().slice(0, 8)}`;
-    const readingMinutes = chapters.reduce(
-      (sum, c) => sum + (c.estimatedMinutes || 5),
-      0,
-    );
-    const pageCount = Math.max(chapters.length * 15, 20);
-
-    // Insert into books
-    const [book] = await tx
-      .insert(books)
-      .values({
-        slug,
-        title: manuscript.title,
-        author: authorName,
-        synopsis: manuscript.synopsis,
-        coverUrl,
-        digitalPolicy,
-        alacartePriceIdr,
-        publisherId: manuscript.publisherId,
-        authorUserId: manuscript.authorUserId,
-        totalChapters: chapters.length,
-        readingMinutes,
-        pageCount,
-        hasPhysical:
-          digitalPolicy === "print_claim_only" ||
-          digitalPolicy === "hybrid_nakama_alacarte",
-      })
-      .returning();
-
-    // Insert all chapters into bookChapters
-    for (const ch of chapters) {
-      await tx.insert(bookChapters).values({
-        bookId: book.id,
-        chapterNumber: ch.chapterNumber,
-        titleId: ch.titleId,
-        contentId: ch.contentId,
-        contentEn: ch.contentEn,
-        blueprintContent: ch.blueprintContent ?? "",
-      });
-    }
-
-    let initialBatch: typeof bookClaimBatches.$inferSelect | null = null;
-
-    // If print_claim_only and publisher is present, generate initial 500 free claim codes
-    if (digitalPolicy === "print_claim_only" && manuscript.publisherId) {
-      const [batch] = await tx
-        .insert(bookClaimBatches)
-        .values({
-          bookId: book.id,
-          publisherId: manuscript.publisherId,
-          batchName: `Batch Perdana (500 Eks) - ${manuscript.title.slice(0, 50)}`,
-          totalCodes: 500,
-          unitFeeIdr: 0,
-          billingStatus: "free_tier",
-        })
-        .returning();
-
-      initialBatch = batch;
-
-      const codeRecords: {
-        bookId: string;
-        batchId: string;
-        code: string;
-        isDemo: boolean;
-      }[] = [];
-
-      for (let i = 0; i < 500; i++) {
-        codeRecords.push({
-          bookId: book.id,
-          batchId: batch.id,
-          code: generateClaimCode(),
-          isDemo: false,
-        });
-      }
-
-      await tx.insert(bookClaimCodes).values(codeRecords);
-    }
-
-    // Update manuscript status
-    await tx
-      .update(manuscriptSubmissions)
-      .set({
-        status: "published",
-        publishedBookId: book.id,
-        updatedAt: new Date(),
-      })
-      .where(eq(manuscriptSubmissions.id, id));
-
-    return {
-      publishedBookId: book.id,
-      book: {
-        ...book,
-        createdAt: book.createdAt.toISOString(),
-        updatedAt: book.updatedAt.toISOString(),
-      },
-      claimBatch: initialBatch
-        ? {
-            ...initialBatch,
-            createdAt: initialBatch.createdAt.toISOString(),
-          }
-        : null,
-    };
-  });
-}
-
 export async function createAdminClaimBatch(
   input: CreateClaimBatchInput,
 ): Promise<{
@@ -824,4 +497,245 @@ export async function getAdminClaimBatchCodes(batchId: string) {
       createdAt: c.createdAt.toISOString(),
     })),
   };
+}
+
+const SPOT_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function escapeSpotLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+export async function listAdminSpots(
+  query: ListAdminSpotsQuery,
+): Promise<AdminSpotModerationItemDto[]> {
+  const conditions = [];
+
+  if (query.status) {
+    conditions.push(eq(readingSpots.status, query.status));
+  }
+
+  if (query.hasOpenReports === true) {
+    conditions.push(
+      sql`exists (
+        select 1 from ${readingSpotReports}
+        where ${readingSpotReports.spotId} = ${readingSpots.id}
+          and ${readingSpotReports.status} = 'open'
+      )`,
+    );
+  } else if (query.hasOpenReports === false) {
+    conditions.push(
+      sql`not exists (
+        select 1 from ${readingSpotReports}
+        where ${readingSpotReports.spotId} = ${readingSpots.id}
+          and ${readingSpotReports.status} = 'open'
+      )`,
+    );
+  }
+
+  if (query.q) {
+    const pattern = `%${escapeSpotLikePattern(query.q)}%`;
+    conditions.push(
+      or(
+        ilike(readingSpots.name, pattern),
+        ilike(readingSpots.city, pattern),
+        ilike(readingSpots.address, pattern),
+        ilike(readingSpots.district, pattern),
+      )!,
+    );
+  }
+
+  const rows = await db
+    .select({
+      spot: readingSpots,
+      submitterName: user.name,
+      submitterEmail: user.email,
+    })
+    .from(readingSpots)
+    .leftJoin(user, eq(readingSpots.submittedByUserId, user.id))
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .orderBy(desc(readingSpots.createdAt))
+    .limit(query.limit)
+    .offset(query.offset);
+
+  if (rows.length === 0) return [];
+
+  const spotIds = rows.map((r) => r.spot.id);
+  const reportRows = await db
+    .select({
+      report: readingSpotReports,
+      reporterName: user.name,
+    })
+    .from(readingSpotReports)
+    .leftJoin(user, eq(readingSpotReports.reporterUserId, user.id))
+    .where(inArray(readingSpotReports.spotId, spotIds))
+    .orderBy(desc(readingSpotReports.createdAt));
+
+  const openCountBySpot = new Map<string, number>();
+  const recentReportsBySpot = new Map<string, ReadingSpotReportDto[]>();
+
+  for (const row of reportRows) {
+    const sid = row.report.spotId;
+    if (row.report.status === "open") {
+      openCountBySpot.set(sid, (openCountBySpot.get(sid) ?? 0) + 1);
+    }
+    const list = recentReportsBySpot.get(sid) ?? [];
+    if (list.length < 10) {
+      list.push({
+        id: row.report.id,
+        spotId: row.report.spotId,
+        reviewId: row.report.reviewId,
+        reporterUserId: row.report.reporterUserId,
+        reporterName: row.reporterName ?? null,
+        reasonType: row.report.reasonType,
+        details: row.report.details,
+        status: row.report.status,
+        createdAt: row.report.createdAt.toISOString(),
+      });
+      recentReportsBySpot.set(sid, list);
+    }
+  }
+
+  return rows.map(({ spot, submitterName, submitterEmail }) => ({
+    ...toSpotSummary(spot),
+    status: spot.status,
+    source: spot.source,
+    rejectionReason: spot.rejectionReason,
+    submittedByUserId: spot.submittedByUserId,
+    submitterName: submitterName ?? null,
+    submitterEmail: submitterEmail ?? null,
+    openReportsCount: openCountBySpot.get(spot.id) ?? 0,
+    recentReports: recentReportsBySpot.get(spot.id) ?? [],
+    createdAt: spot.createdAt.toISOString(),
+    updatedAt: spot.updatedAt.toISOString(),
+  }));
+}
+
+export async function moderateAdminSpot(
+  id: string,
+  input: ModerateSpotInput,
+): Promise<AdminSpotModerationItemDto> {
+  if (!SPOT_UUID_REGEX.test(id)) {
+    throw new HttpError(404, "SPOT_NOT_FOUND", "Sudut baca tidak ditemukan.");
+  }
+
+  return await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(readingSpots)
+      .where(eq(readingSpots.id, id))
+      .for("update")
+      .limit(1);
+
+    if (!existing) {
+      throw new HttpError(404, "SPOT_NOT_FOUND", "Sudut baca tidak ditemukan.");
+    }
+
+    const patch: Partial<typeof readingSpots.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+
+    if (input.action === "approve" || input.action === "reopen") {
+      patch.status = "published";
+      patch.rejectionReason = null;
+    } else if (input.action === "reject") {
+      patch.status = "rejected";
+      patch.rejectionReason = input.rejectionReason?.trim() ?? null;
+    } else if (input.action === "mark_closed") {
+      patch.status = "closed";
+      if (input.rejectionReason !== undefined) {
+        patch.rejectionReason = input.rejectionReason.trim() || null;
+      }
+    }
+
+    if (input.verifiedBadge !== undefined)
+      patch.verifiedBadge = input.verifiedBadge;
+    if (input.name !== undefined) patch.name = input.name;
+    if (input.category !== undefined) patch.category = input.category;
+    if (input.description !== undefined) patch.description = input.description;
+    if (input.address !== undefined) patch.address = input.address;
+    if (input.district !== undefined) patch.district = input.district;
+    if (input.city !== undefined) patch.city = input.city;
+    if (input.province !== undefined) patch.province = input.province;
+    if (input.openingHoursText !== undefined)
+      patch.openingHoursText = input.openingHoursText;
+    if (input.priceRange !== undefined) patch.priceRange = input.priceRange;
+    if (input.noiseLevel !== undefined) patch.noiseLevel = input.noiseLevel;
+    if (input.facilities !== undefined) patch.facilities = input.facilities;
+    if (input.googleMapsUrl !== undefined) {
+      patch.googleMapsUrl =
+        input.googleMapsUrl && input.googleMapsUrl.trim() !== ""
+          ? input.googleMapsUrl.trim()
+          : null;
+    }
+    if (input.coverUrl !== undefined) {
+      patch.coverUrl =
+        input.coverUrl && input.coverUrl.trim() !== ""
+          ? input.coverUrl.trim()
+          : null;
+    }
+
+    const [updated] = await tx
+      .update(readingSpots)
+      .set(patch)
+      .where(eq(readingSpots.id, id))
+      .returning();
+
+    await tx
+      .update(readingSpotReports)
+      .set({ status: "resolved" })
+      .where(
+        and(
+          eq(readingSpotReports.spotId, id),
+          eq(readingSpotReports.status, "open"),
+        ),
+      );
+
+    let submitterName: string | null = null;
+    let submitterEmail: string | null = null;
+    if (updated.submittedByUserId) {
+      const [submitter] = await tx
+        .select({ name: user.name, email: user.email })
+        .from(user)
+        .where(eq(user.id, updated.submittedByUserId))
+        .limit(1);
+      submitterName = submitter?.name ?? null;
+      submitterEmail = submitter?.email ?? null;
+    }
+
+    const recentReportRows = await tx
+      .select({
+        report: readingSpotReports,
+        reporterName: user.name,
+      })
+      .from(readingSpotReports)
+      .leftJoin(user, eq(readingSpotReports.reporterUserId, user.id))
+      .where(eq(readingSpotReports.spotId, id))
+      .orderBy(desc(readingSpotReports.createdAt))
+      .limit(10);
+
+    return {
+      ...toSpotSummary(updated),
+      status: updated.status,
+      source: updated.source,
+      rejectionReason: updated.rejectionReason,
+      submittedByUserId: updated.submittedByUserId,
+      submitterName,
+      submitterEmail,
+      openReportsCount: 0,
+      recentReports: recentReportRows.map((r) => ({
+        id: r.report.id,
+        spotId: r.report.spotId,
+        reviewId: r.report.reviewId,
+        reporterUserId: r.report.reporterUserId,
+        reporterName: r.reporterName ?? null,
+        reasonType: r.report.reasonType,
+        details: r.report.details,
+        status: r.report.status,
+        createdAt: r.report.createdAt.toISOString(),
+      })),
+      createdAt: updated.createdAt.toISOString(),
+      updatedAt: updated.updatedAt.toISOString(),
+    };
+  });
 }

@@ -1,4 +1,5 @@
 import { useState, useRef, type FormEvent, type ChangeEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Camera,
@@ -12,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ProfileSkeleton } from "@/components/ui/page-skeletons";
 import { Textarea } from "@/components/ui/textarea";
 import {
   useMySocialProfile,
@@ -63,11 +65,7 @@ export function EditProfileView({ onBack }: EditProfileViewProps) {
   const { data: profile, isLoading } = useMySocialProfile();
 
   if (isLoading) {
-    return (
-      <div className="py-24 text-center text-xs font-mono text-muted-foreground animate-pulse">
-        Memuat formulir profil...
-      </div>
-    );
+    return <ProfileSkeleton />;
   }
 
   return (
@@ -85,6 +83,7 @@ function EditProfileForm({
 }: EditProfileViewProps & {
   profile: ReturnType<typeof useMySocialProfile>["data"];
 }) {
+  const queryClient = useQueryClient();
   const updateProfileMutation = useUpdateSocialProfile();
 
   // Profile Form States
@@ -240,27 +239,32 @@ function EditProfileForm({
     }
 
     try {
-      // 1. Update Social Profile via API
+      // 1. Update Social Profile via API (empty strings/null explicitly clear saved values)
+      const trimmedImage = image.trim();
+      const trimmedHeaderImage = headerImage.trim();
+      const trimmedCity = locationCity.trim();
       await updateProfileMutation.mutateAsync({
         name: trimmedName,
         username: username.trim() || undefined,
         bio: bio.trim(),
-        image: image || undefined,
-        locationCity: locationCity.trim() || undefined,
+        image: trimmedImage ? trimmedImage : null,
+        headerImage: trimmedHeaderImage ? trimmedHeaderImage : null,
+        locationCity: trimmedCity ? trimmedCity : null,
         socialLinks: {
-          instagram: instagram.trim() || undefined,
-          twitter: twitter.trim() || undefined,
-          linkedin: linkedin.trim() || undefined,
-          website: website.trim() || undefined,
-          headerImage: headerImage || undefined,
+          instagram: instagram.trim(),
+          twitter: twitter.trim(),
+          linkedin: linkedin.trim(),
+          website: website.trim(),
+          headerImage: trimmedHeaderImage,
         },
       });
 
-      // 2. Also sync auth user record if name or image changed
+      // 2. Also sync auth user record (Better Auth clears image when null is sent)
       await authClient.updateUser({
         name: trimmedName,
-        image: image || undefined,
+        image: trimmedImage ? trimmedImage : null,
       });
+      await queryClient.invalidateQueries({ queryKey: ["auth", "session"] });
 
       setSuccessMsg("Profil berhasil diperbarui!");
       setTimeout(() => {
@@ -280,7 +284,7 @@ function EditProfileForm({
   const avatarLetter = (name || profile?.name || "N").slice(0, 1).toUpperCase();
 
   return (
-    <div className="space-y-6 max-w-3xl pb-12">
+    <div className="mx-auto w-full max-w-3xl space-y-6 pb-12">
       {/* Top Breadcrumb & Action Header */}
       <div className="flex items-center justify-between gap-4 pb-4 border-b border-border">
         <button
@@ -305,9 +309,9 @@ function EditProfileForm({
             type="button"
             onClick={handleSubmit}
             disabled={updateProfileMutation.isPending}
-            className="bg-foreground text-background hover:opacity-90 text-xs font-semibold h-9 px-5 rounded-lg cursor-pointer"
+            className="bg-[var(--color-ink)] text-[var(--color-paper)] hover:opacity-90 text-xs font-semibold min-h-11 px-5 rounded-xl cursor-pointer"
           >
-            {updateProfileMutation.isPending ? "Menyimpan..." : "Done (Simpan)"}
+            {updateProfileMutation.isPending ? "Menyimpan..." : "Simpan Profil"}
           </Button>
         </div>
       </div>
@@ -378,12 +382,12 @@ function EditProfileForm({
             </div>
 
             {/* Profile Avatar Overlay Positioned over Banner */}
-            <div className="p-6 pt-0 relative flex flex-col sm:flex-row items-center sm:items-end justify-between gap-4 -mt-14 sm:-mt-16">
-              <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
+            <div className="px-6 pb-6 relative">
+              <div className="-mt-12 sm:-mt-14 mb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                 {/* Avatar Click to Upload */}
                 <div
                   onClick={() => avatarFileInputRef.current?.click()}
-                  className="size-24 sm:size-28 rounded-full bg-zinc-800 border-4 border-card flex items-center justify-center font-bold text-3xl text-foreground shrink-0 overflow-hidden shadow-lg cursor-pointer group relative ring-1 ring-border/80"
+                  className="size-24 sm:size-28 rounded-full bg-muted border-4 border-card flex items-center justify-center font-bold text-3xl text-foreground shrink-0 overflow-hidden shadow-lg cursor-pointer group relative z-10 ring-1 ring-border/80"
                   title="Klik untuk memilih foto profil dari perangkat"
                 >
                   {image ? (
@@ -403,49 +407,54 @@ function EditProfileForm({
                   </div>
                 </div>
 
-                <div className="space-y-1 pt-2 sm:pt-6">
-                  <h3 className="font-serif text-lg font-bold text-foreground">
-                    Foto &amp; Header Profil
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Klik pada foto profil atau banner di atas untuk mengunggah
-                    dari perangkat lokal.
-                  </p>
-                </div>
+                {/* Quick Actions for Images */}
+                {(image || headerImage) && (
+                  <div className="flex flex-wrap items-center gap-2 sm:pt-14">
+                    {image && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setImage("")}
+                        className="min-h-10 text-xs border-border/80 cursor-pointer"
+                      >
+                        <Trash2 className="size-3.5 mr-1 text-muted-foreground" />
+                        <span>Hapus Foto</span>
+                      </Button>
+                    )}
+                    {headerImage && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setHeaderImage("")}
+                        className="min-h-10 text-xs border-border/80 cursor-pointer"
+                      >
+                        <Trash2 className="size-3.5 mr-1 text-muted-foreground" />
+                        <span>Hapus Header</span>
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {/* Quick Actions for Images */}
-              <div className="flex items-center gap-2">
-                {image && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setImage("")}
-                    className="h-8 text-xs border-border/80 cursor-pointer"
-                  >
-                    <Trash2 className="size-3.5 mr-1 text-muted-foreground" />
-                    <span>Hapus Foto</span>
-                  </Button>
-                )}
-                {headerImage && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setHeaderImage("")}
-                    className="h-8 text-xs border-border/80 cursor-pointer"
-                  >
-                    <Trash2 className="size-3.5 mr-1 text-muted-foreground" />
-                    <span>Hapus Header</span>
-                  </Button>
-                )}
+              <div className="space-y-1">
+                <h3 className="font-serif text-lg font-bold text-foreground">
+                  Foto &amp; Header Profil
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Klik pada foto profil atau banner di atas untuk mengunggah
+                  dari perangkat lokal.
+                </p>
               </div>
             </div>
           </div>
 
           {/* Hidden File Inputs */}
           <input
+            id="edit-profile-avatar-upload"
+            name="profileAvatarFile"
+            aria-label="Unggah foto profil"
             ref={avatarFileInputRef}
             type="file"
             accept="image/jpeg,image/png,image/webp,image/gif"
@@ -453,6 +462,9 @@ function EditProfileForm({
             className="hidden"
           />
           <input
+            id="edit-profile-banner-upload"
+            name="profileBannerFile"
+            aria-label="Unggah banner profil"
             ref={bannerFileInputRef}
             type="file"
             accept="image/jpeg,image/png,image/webp,image/gif"

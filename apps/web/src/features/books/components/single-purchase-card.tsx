@@ -1,0 +1,401 @@
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import {
+  BookOpen,
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  ShoppingBag,
+} from "lucide-react";
+import type { BookDetailDto } from "@starter/shared/types";
+import { Button } from "@/components/ui/button";
+import { ApiError } from "@/lib/api/client";
+import { usePurchaseDigitalBook, useStartBookCheckout } from "../hooks";
+import { ClaimCodeDialog } from "./claim-code-dialog";
+
+const rupiahFormatter = new Intl.NumberFormat("id-ID");
+
+function formatRupiahPrice(value: number): string {
+  return `Rp${rupiahFormatter.format(value)}`;
+}
+
+const subscribeNoop = () => () => {};
+
+function getAffiliateSnapshot(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  const params = new URLSearchParams(window.location.search);
+  const raw =
+    params.get("ref") || sessionStorage.getItem("anzabook_affiliate_ref");
+  const normalized = raw?.trim().replace(/^cal_/, "");
+  return normalized || undefined;
+}
+
+type SinglePurchaseCardProps = {
+  book: BookDetailDto;
+  isLoggedIn: boolean;
+  onStartReading: () => void;
+  returnTo?: string | null;
+};
+
+export function SinglePurchaseCard({
+  book,
+  isLoggedIn,
+  onStartReading,
+  returnTo,
+}: SinglePurchaseCardProps) {
+  const navigate = useNavigate();
+  const startCheckout = useStartBookCheckout(book.slug);
+  const purchaseSandbox = usePurchaseDigitalBook(book.slug);
+  const requestIdRef = useRef<{ slug: string; id: string } | null>(null);
+  const sandboxDialogRef = useRef<HTMLDialogElement>(null);
+  const pressedOutsideSandboxRef = useRef(false);
+  const sandboxTitleId = useId();
+  const [isSandboxDialogOpen, setIsSandboxDialogOpen] = useState(false);
+  const [sandboxError, setSandboxError] = useState<string | null>(null);
+  const [sandboxUnlockedSlug, setSandboxUnlockedSlug] = useState<string | null>(
+    null,
+  );
+  const [checkoutErrorState, setCheckoutErrorState] = useState<{
+    slug: string;
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const dialog = sandboxDialogRef.current;
+    if (!dialog) return;
+    if (isSandboxDialogOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!isSandboxDialogOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [isSandboxDialogOpen]);
+
+  const affiliateCalendarSlug = useSyncExternalStore(
+    subscribeNoop,
+    getAffiliateSnapshot,
+    () => undefined,
+  );
+
+  const checkoutError =
+    checkoutErrorState?.slug === book.slug ? checkoutErrorState.message : null;
+
+  const hasFullAccess = Boolean(
+    book.hasPurchasedDigital ||
+    book.hasClaimedDigital ||
+    sandboxUnlockedSlug === book.slug,
+  );
+  const hasPrice =
+    typeof book.digitalPriceIdr === "number" && book.digitalPriceIdr > 0;
+  const formattedPrice = hasPrice
+    ? formatRupiahPrice(book.digitalPriceIdr!)
+    : null;
+  const hasAffiliateRef = Boolean(affiliateCalendarSlug);
+
+  const handleCheckout = async () => {
+    if (startCheckout.isPending) return;
+    setCheckoutErrorState(null);
+    if (!requestIdRef.current || requestIdRef.current.slug !== book.slug) {
+      requestIdRef.current = { slug: book.slug, id: crypto.randomUUID() };
+    }
+    try {
+      const order = await startCheckout.mutateAsync({
+        requestId: requestIdRef.current.id,
+        affiliateCalendarSlug,
+      });
+      requestIdRef.current = null;
+      await navigate({
+        to: "/books/$slug/checkout/$purchaseId",
+        params: { slug: book.slug, purchaseId: order.id },
+      });
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.status === 503 &&
+        error.code === "PAYMENT_UNAVAILABLE"
+      ) {
+        requestIdRef.current = null;
+        setSandboxError(null);
+        setIsSandboxDialogOpen(true);
+        return;
+      }
+      setCheckoutErrorState({
+        slug: book.slug,
+        message:
+          error instanceof ApiError
+            ? error.message
+            : "Pembayaran buku belum dapat dibuka. Silakan coba lagi.",
+      });
+    }
+  };
+
+  const handleConfirmSandboxPurchase = async () => {
+    if (purchaseSandbox.isPending) return;
+    setSandboxError(null);
+    try {
+      await purchaseSandbox.mutateAsync({
+        bookId: book.id,
+        affiliateCalendarSlug,
+      });
+      setSandboxUnlockedSlug(book.slug);
+      setIsSandboxDialogOpen(false);
+    } catch (error) {
+      setSandboxError(
+        error instanceof ApiError
+          ? error.message
+          : "Simulasi pembayaran gagal diproses. Silakan coba lagi.",
+      );
+    }
+  };
+
+  if (hasFullAccess) {
+    return (
+      <div className="w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-3.5 text-left">
+        <div className="flex items-start gap-2.5 text-xs font-sans text-[var(--color-green)]">
+          <CheckCircle2 className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="font-semibold leading-snug">
+            {sandboxUnlockedSlug === book.slug
+              ? "Simulasi Pembelian Berhasil — Akses Digital Penuh Aktif"
+              : "Akses Digital Penuh Aktif — Milik Anda Selamanya"}
+          </p>
+        </div>
+
+        <Button
+          type="button"
+          onClick={onStartReading}
+          size="lg"
+          className="w-full min-h-11 bg-[var(--color-accent)] hover:brightness-95 text-[var(--color-accent-ink)] font-semibold text-xs gap-2 cursor-pointer"
+        >
+          <BookOpen className="size-4" aria-hidden="true" />
+          <span>Mulai Membaca</span>
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-3.5 text-left">
+      <div className="space-y-1.5">
+        <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--color-muted)]">
+          Beli Satuan Digital
+        </p>
+        {formattedPrice && (
+          <p className="font-serif text-2xl font-bold text-[var(--color-ink)] tabular-nums">
+            {formattedPrice}
+          </p>
+        )}
+        <p className="font-sans text-xs leading-relaxed text-[var(--color-ink-2)]">
+          Akses penuh semua chapter selamanya + mendukung penulis &amp; penerbit
+          lokal 75%.
+        </p>
+        {hasAffiliateRef && (
+          <p className="font-mono text-[11px] text-[var(--color-green)]">
+            10% mendukung kas komunitas literasi
+          </p>
+        )}
+      </div>
+
+      <div className="space-y-2.5 pt-1">
+        {isLoggedIn ? (
+          <Button
+            type="button"
+            onClick={() => void handleCheckout()}
+            disabled={startCheckout.isPending}
+            size="lg"
+            className="w-full min-h-11 bg-[var(--color-accent)] hover:brightness-95 text-[var(--color-accent-ink)] font-semibold text-xs gap-2 cursor-pointer"
+          >
+            {startCheckout.isPending ? (
+              <>
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                <span>Menyiapkan Pembayaran...</span>
+              </>
+            ) : (
+              <>
+                <ShoppingBag className="size-4" aria-hidden="true" />
+                <span>
+                  {formattedPrice
+                    ? `Beli Buku Digital — ${formattedPrice}`
+                    : "Beli Buku Digital"}
+                </span>
+              </>
+            )}
+          </Button>
+        ) : (
+          <Button
+            asChild
+            size="lg"
+            className="w-full min-h-11 bg-[var(--color-accent)] hover:brightness-95 text-[var(--color-accent-ink)] font-semibold text-xs gap-2"
+          >
+            <Link to="/sign-in" search={{ redirect: `/books/${book.slug}` }}>
+              <ShoppingBag className="size-4" aria-hidden="true" />
+              <span>
+                {formattedPrice
+                  ? `Beli Buku Digital — ${formattedPrice}`
+                  : "Beli Buku Digital"}
+              </span>
+            </Link>
+          </Button>
+        )}
+
+        {checkoutError && (
+          <p
+            role="alert"
+            className="text-xs font-sans text-[var(--color-error)]"
+          >
+            {checkoutError}
+          </p>
+        )}
+
+        <Button
+          type="button"
+          onClick={onStartReading}
+          variant="outline"
+          size="lg"
+          className="w-full min-h-11 border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] font-medium text-xs gap-2 cursor-pointer"
+        >
+          <BookOpen className="size-4" aria-hidden="true" />
+          <span>Mulai Membaca</span>
+        </Button>
+      </div>
+
+      <div className="pt-3 border-t border-[var(--color-rule)]">
+        {isLoggedIn ? (
+          <ClaimCodeDialog
+            slug={book.slug}
+            bookTitle={book.title}
+            hasClaimedDigital={book.hasClaimedDigital}
+            returnTo={returnTo}
+            className="w-full"
+          />
+        ) : (
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="w-full min-h-11 font-mono text-xs gap-1.5 border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)]"
+          >
+            <Link to="/sign-in" search={{ redirect: `/books/${book.slug}` }}>
+              <KeyRound
+                className="size-3.5 text-[var(--color-accent)]"
+                aria-hidden="true"
+              />
+              <span>Klaim Akses Digital Buku Fisik</span>
+            </Link>
+          </Button>
+        )}
+      </div>
+
+      <dialog
+        ref={sandboxDialogRef}
+        aria-labelledby={sandboxTitleId}
+        {...({ closedby: "any" } as Record<string, string>)}
+        onClose={() => {
+          if (sandboxDialogRef.current)
+            sandboxDialogRef.current.returnValue = "";
+          if (isSandboxDialogOpen) setIsSandboxDialogOpen(false);
+        }}
+        onPointerDown={(e) => {
+          const dialog = sandboxDialogRef.current;
+          if (!dialog) return;
+          const r = dialog.getBoundingClientRect();
+          pressedOutsideSandboxRef.current =
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom;
+        }}
+        onPointerUp={(e) => {
+          const dialog = sandboxDialogRef.current;
+          if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+          const r = dialog.getBoundingClientRect();
+          const releasedOutside =
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom;
+          if (pressedOutsideSandboxRef.current && releasedOutside) {
+            setIsSandboxDialogOpen(false);
+          }
+          pressedOutsideSandboxRef.current = false;
+        }}
+        className="m-auto w-[min(92vw,28rem)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-6 text-[var(--color-ink)] shadow-2xl backdrop:bg-black/60"
+      >
+        {isSandboxDialogOpen && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--color-ink)]">
+                Simulasi Sandbox (Demo)
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              <h2
+                id={sandboxTitleId}
+                className="font-serif text-xl font-bold text-[var(--color-ink)]"
+              >
+                Simulasi Pembelian Buku Digital
+              </h2>
+              <p className="text-xs text-[var(--color-muted)]">
+                {book.title} · {book.author}
+              </p>
+            </div>
+
+            {formattedPrice && (
+              <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-4 flex items-center justify-between">
+                <span className="text-xs font-medium text-[var(--color-ink-2)]">
+                  Total Simulasi
+                </span>
+                <span className="font-mono text-lg font-bold text-[var(--color-ink)] tabular-nums">
+                  {formattedPrice}
+                </span>
+              </div>
+            )}
+
+            <p className="text-xs leading-relaxed text-[var(--color-muted)]">
+              Kunci Midtrans QRIS belum dikonfigurasi di server lokal ini, jadi
+              pembelian dapat disimulasikan langsung dalam mode sandbox untuk
+              membuka akses penuh semua chapter.
+            </p>
+
+            {sandboxError && (
+              <p
+                role="alert"
+                className="text-xs font-sans text-[var(--color-error)]"
+              >
+                {sandboxError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--color-rule)]">
+              <Button
+                type="button"
+                variant="outline"
+                autoFocus
+                disabled={purchaseSandbox.isPending}
+                onClick={() => setIsSandboxDialogOpen(false)}
+                className="min-h-11 px-4 text-xs border-[var(--color-rule)] cursor-pointer"
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                disabled={purchaseSandbox.isPending}
+                onClick={() => void handleConfirmSandboxPurchase()}
+                className="min-h-11 px-5 text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 cursor-pointer"
+              >
+                {purchaseSandbox.isPending
+                  ? "Memproses..."
+                  : "Konfirmasi Simulasi"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </dialog>
+    </div>
+  );
+}

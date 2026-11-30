@@ -37,6 +37,7 @@ import {
   Users,
   Utensils,
   Video,
+  X,
 } from "lucide-react";
 import {
   SubstackInsertDialog,
@@ -68,6 +69,7 @@ export function SubstackEditorToolbar({
   const [currentTextColor, setCurrentTextColor] = React.useState("#ef4444"); // Red underline by default like Substack
   const [currentHighlightColor, setCurrentHighlightColor] =
     React.useState("#fef08a"); // Yellow highlighter bar by default
+  const [mediaError, setMediaError] = React.useState<string | null>(null);
 
   // Hidden native file inputs for direct device selection (zero prompt / zero link typing)
   const imageInputRef = React.useRef<HTMLInputElement>(null);
@@ -137,29 +139,76 @@ export function SubstackEditorToolbar({
   // --- Direct Device File Upload Handlers (Zero Dialog, Native File Picker) ---
   const handleAddImage = () => {
     closeAllMenus();
+    setMediaError(null);
     imageInputRef.current?.click();
   };
 
   const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    setMediaError(null);
+
     const reader = new FileReader();
     reader.onload = () => {
-      const dataUrl = reader.result as string;
-      editor.chain().focus().setImage({ src: dataUrl, alt: file.name }).run();
+      const rawDataUrl = reader.result as string;
+      const img = new Image();
+      img.onload = () => {
+        const maxWidth = 960;
+        const scale =
+          img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
+        const targetWidth = Math.max(1, Math.round(img.naturalWidth * scale));
+        const targetHeight = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          setMediaError("Gagal memproses gambar di browser.");
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+        const compressedUrl = canvas.toDataURL("image/jpeg", 0.72);
+        // API JSON bodies are capped at 100 kB; keep inline images well below that ceiling.
+        if (compressedUrl.length > 60_000) {
+          setMediaError(
+            "Gambar terlalu besar untuk disimpan langsung di draf (maks ~60 KB setelah kompresi). Gunakan gambar lebih kecil atau sisipkan lewat menu Gambar > Tautan URL.",
+          );
+          return;
+        }
+        editor
+          .chain()
+          .focus()
+          .setImage({ src: compressedUrl, alt: file.name })
+          .run();
+      };
+      img.onerror = () => {
+        setMediaError(
+          "Berkas gambar tidak dapat dibaca. Gunakan format PNG/JPG atau tautan URL.",
+        );
+      };
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
-    e.target.value = "";
   };
 
   const handleAddAudio = () => {
     closeAllMenus();
+    setMediaError(null);
     audioInputRef.current?.click();
   };
 
   const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    setMediaError(null);
+    if (file.size > 45 * 1024) {
+      setMediaError(
+        "Audio lokal dibatasi maks 45 KB agar draf tetap bisa disimpan. Gunakan menu Lainnya > Embed Audio/Spotify/SoundCloud dengan tautan URL.",
+      );
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = reader.result as string;
@@ -173,17 +222,25 @@ export function SubstackEditorToolbar({
         .run();
     };
     reader.readAsDataURL(file);
-    e.target.value = "";
   };
 
   const handleAddVideo = () => {
     closeAllMenus();
+    setMediaError(null);
     videoInputRef.current?.click();
   };
 
   const handleVideoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    setMediaError(null);
+    if (file.size > 45 * 1024) {
+      setMediaError(
+        "Video lokal terlalu besar (maks 45 KB untuk draf inline). Sisipkan video melalui tautan YouTube atau Vimeo pada menu Embed.",
+      );
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = reader.result as string;
@@ -197,7 +254,6 @@ export function SubstackEditorToolbar({
         .run();
     };
     reader.readAsDataURL(file);
-    e.target.value = "";
   };
 
   const handleAddLink = () => {
@@ -301,37 +357,33 @@ export function SubstackEditorToolbar({
     editor.chain().focus().setPageBreak().run();
   };
 
-  // DIRECT INLINE CHAPTER INSERTION (Zero Modal Dialog - 1 Click!)
+  // DIRECT INLINE CHAPTER INSERTION (Zero Modal Dialog - live editable title right in canvas!)
   const handleInsertChapterBreak = (
     defaultNum?: number,
     defaultTitle?: string,
   ) => {
     closeAllMenus();
     const nextNum = defaultNum ?? getSuggestedNextChapter();
-    const title =
-      defaultTitle ??
-      (nextNum === 1
-        ? "Langkah Pertama di Bawah Naungan Selembar Awan"
-        : `Percakapan dengan Batu Karang di Pantai Sepi`);
-    // Append the new chapter at the end of the document to preserve preceding chapters
+    const insertAt = editor.state.doc.content.size;
+    const initialTitle = defaultTitle?.trim() ?? "";
+
     editor
       .chain()
-      .focus("end")
-      .insertContent([
+      .focus()
+      .insertContentAt(insertAt, [
         {
           type: "chapterBreak",
-          attrs: { chapterNumber: nextNum, title },
+          attrs: { chapterNumber: nextNum },
+          ...(initialTitle
+            ? { content: [{ type: "text", text: initialTitle }] }
+            : {}),
         },
         {
           type: "paragraph",
-          content: [
-            {
-              type: "text",
-              text: `Mulai menulis naskah Bab ${nextNum} di sini...`,
-            },
-          ],
         },
       ])
+      .setTextSelection(insertAt + 1 + initialTitle.length)
+      .scrollIntoView()
       .run();
   };
 
@@ -340,7 +392,7 @@ export function SubstackEditorToolbar({
     if (!activeInsertType) return;
     if (activeInsertType === "chapter") {
       const num = parseInt(val1, 10) || 1;
-      const title = val2 || `Bab ${num}`;
+      const title = val2 || `Chapter ${num}`;
       editor
         .chain()
         .focus()
@@ -465,17 +517,19 @@ export function SubstackEditorToolbar({
   ) => {
     closeAllMenus();
     if (type === "chapter1" || type === "opening") {
-      // Sesuai Screenshot 1: Chapter 1 dengan border garis tipis atas & bawah
       editor
         .chain()
         .focus()
         .insertContent([
           {
             type: "chapterBreak",
-            attrs: {
-              chapterNumber: 1,
-              title: "Langkah Pertama di Bawah Naungan Selembar Awan",
-            },
+            attrs: { chapterNumber: 1 },
+            content: [
+              {
+                type: "text",
+                text: "Langkah Pertama di Bawah Naungan Selembar Awan",
+              },
+            ],
           },
           {
             type: "paragraph",
@@ -498,17 +552,19 @@ export function SubstackEditorToolbar({
         ])
         .run();
     } else if (type === "chapter2") {
-      // Sesuai Screenshot 3: Chapter 2+ dengan 4 manik bulat diapit garis tipis
       editor
         .chain()
         .focus()
         .insertContent([
           {
             type: "chapterBreak",
-            attrs: {
-              chapterNumber: 2,
-              title: "Percakapan dengan Batu Karang di Pantai Sepi",
-            },
+            attrs: { chapterNumber: 2 },
+            content: [
+              {
+                type: "text",
+                text: "Percakapan dengan Batu Karang di Pantai Sepi",
+              },
+            ],
           },
           {
             type: "paragraph",
@@ -774,7 +830,7 @@ export function SubstackEditorToolbar({
                 }`}
               >
                 <Heading1 className="size-3.5" />
-                <span>Judul Bab (H1)</span>
+                <span>Judul Chapter (H1)</span>
               </button>
               <button
                 type="button"
@@ -1067,7 +1123,7 @@ export function SubstackEditorToolbar({
           onClick={handleAddLink}
           className={`size-8 rounded-lg flex items-center justify-center text-xs transition-colors cursor-pointer ${
             editor.isActive("link")
-              ? "bg-[var(--color-accent)] text-white shadow-2xs"
+              ? "bg-[var(--color-accent)] text-[var(--color-accent-ink)] shadow-2xs"
               : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
           }`}
           title="Sisipkan Tautan (Link)"
@@ -1220,17 +1276,17 @@ export function SubstackEditorToolbar({
         </div>
       </div>
 
-      {/* Right Dropdown Buttons Group (+ Bab Baru, Pemisah, Tombol, Templat, Lainnya) */}
+      {/* Right Dropdown Buttons Group (+ Chapter Baru, Pemisah, Tombol, Templat, Lainnya) */}
       <div className="flex items-center gap-1.5 shrink-0 pl-2">
-        {/* + Bab Baru (Direct Chapter Break CTA) */}
+        {/* + Chapter Baru (Direct Chapter Break CTA) */}
         <button
           type="button"
           onClick={() => handleInsertChapterBreak()}
           className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-foreground border border-primary/20 transition-all cursor-pointer shrink-0"
-          title="Tambah Bab Baru (Bab 1: Format SS 1 / Bab 2+: Format SS 3)"
+          title="Tambah Chapter Baru (Chapter 1: Format SS 1 / Chapter 2+: Format SS 3)"
         >
           <BookOpen className="size-3.5 text-[var(--color-accent)]" />
-          <span>+ Bab Baru</span>
+          <span>+ Chapter Baru</span>
         </button>
 
         {/* Pemisah ▼ (Dividers: Thin, Medium, Scene Break, Bab, Paywall) */}
@@ -1310,10 +1366,10 @@ export function SubstackEditorToolbar({
               <div className="h-px bg-border/60 my-1" />
 
               <div className="px-2 py-0.5 text-[10px] font-mono uppercase text-muted-foreground font-bold">
-                Pembatas Bab & Dinding
+                Pembatas Chapter &amp; Dinding
               </div>
 
-              {/* 4. Pembatas Bab Baru */}
+              {/* 4. Pembatas Chapter Baru */}
               <button
                 type="button"
                 onClick={() => handleInsertChapterBreak()}
@@ -1321,7 +1377,7 @@ export function SubstackEditorToolbar({
               >
                 <div className="flex items-center gap-2">
                   <BookOpen className="size-3.5 text-sky-500" />
-                  <span className="font-medium">Pembatas Bab Baru</span>
+                  <span className="font-medium">Pembatas Chapter Baru</span>
                 </div>
                 <span className="text-[10px] text-muted-foreground font-mono">
                   Chapter
@@ -1422,7 +1478,7 @@ export function SubstackEditorToolbar({
           {isTemplateMenuOpen && (
             <div className="absolute top-full right-0 mt-1 w-60 rounded-xl border border-border bg-popover p-1.5 shadow-xl z-50 text-xs animate-in fade-in zoom-in-95 duration-100 space-y-0.5">
               <div className="px-2 py-0.5 text-[10px] font-mono uppercase text-muted-foreground font-bold">
-                Format Bab Sesuai Standar
+                Format Chapter Sesuai Standar
               </div>
               <button
                 type="button"
@@ -1431,7 +1487,7 @@ export function SubstackEditorToolbar({
               >
                 <BookOpen className="size-3.5 text-[var(--color-accent)] shrink-0" />
                 <div>
-                  <div className="font-medium">Bab 1: Permulaan</div>
+                  <div className="font-medium">Chapter 1: Permulaan</div>
                   <div className="text-[10px] text-muted-foreground">
                     Header garis atas & bawah (SS 1)
                   </div>
@@ -1444,7 +1500,7 @@ export function SubstackEditorToolbar({
               >
                 <BookOpen className="size-3.5 text-sky-500 shrink-0" />
                 <div>
-                  <div className="font-medium">Bab 2+: Lanjutan</div>
+                  <div className="font-medium">Chapter 2+: Lanjutan</div>
                   <div className="text-[10px] text-muted-foreground">
                     Transisi 4 manik bulat (SS 3)
                   </div>
@@ -1510,7 +1566,7 @@ export function SubstackEditorToolbar({
             }}
             className={`h-8 px-2.5 rounded-lg flex items-center gap-1 text-xs font-semibold border transition-all cursor-pointer ${
               isMoreMenuOpen
-                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                ? "bg-[var(--color-accent)] text-[var(--color-accent-ink)] border-[var(--color-accent)]"
                 : "border-border/80 bg-muted/40 hover:bg-muted text-foreground"
             }`}
             title="Menu Tambahan Naskah"
@@ -1808,6 +1864,25 @@ export function SubstackEditorToolbar({
         initialValue1={insertInitial1}
         onConfirm={handleConfirmInsert}
       />
+
+      {mediaError && (
+        <div
+          role="alert"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,32rem)] rounded-xl border border-destructive/40 bg-card text-foreground px-4 py-3 text-xs shadow-xl flex items-start justify-between gap-3"
+        >
+          <p className="leading-relaxed text-destructive font-medium">
+            {mediaError}
+          </p>
+          <button
+            type="button"
+            onClick={() => setMediaError(null)}
+            aria-label="Tutup peringatan media"
+            className="min-h-8 min-w-8 shrink-0 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -3,19 +3,24 @@ import type {
   BookDetailDto,
   BookHighlightDto,
   BookPurchaseDto,
+  BookPurchaseOrderDto,
   BookReaderPayloadDto,
   BookReviewDto,
   BookSummaryDto,
   CollectionSummaryDto,
   DataResponse,
+  DrmReaderSuspensionDto,
   PageMeta,
   ParagraphCommentDto,
+  ReaderDrmStatusDto,
   ReadingProgressDto,
   ReadingProgressScope,
   ReadingSessionDto,
+  RecordDrmEventResultDto,
   StoreStockItemDto,
 } from "@starter/shared/types";
 import type {
+  BookCheckoutInput,
   ListBooksInput,
   ReadBookInput,
   StockInput,
@@ -28,7 +33,11 @@ import type {
   CreateHighlightInput,
   SaveReadingProgressInput,
 } from "@starter/shared/validators/reading";
-import type { PurchaseBookAlacarteInput } from "@starter/shared/validators/publisher";
+import type { PurchaseBookInput } from "@starter/shared/validators/publisher";
+import type {
+  RecordDrmEventInput,
+  SubmitDrmAppealInput,
+} from "@starter/shared/validators/drm";
 import { apiFetch } from "@/lib/api/client";
 
 export type BooksListResponse = {
@@ -233,15 +242,83 @@ export async function restartBookReading(bookId: string) {
   return data;
 }
 
-export async function purchaseBookAlacarte(
+export async function purchaseDigitalBook(
   slug: string,
-  input?: PurchaseBookAlacarteInput,
+  input?: PurchaseBookInput,
 ) {
   const { data } = await apiFetch<DataResponse<BookPurchaseDto>>(
     `/api/books/${encodeURIComponent(slug)}/purchase`,
     {
       method: "POST",
       body: input || {},
+    },
+  );
+  return data;
+}
+
+export async function startBookCheckout(
+  slug: string,
+  input: BookCheckoutInput,
+): Promise<BookPurchaseOrderDto> {
+  const { data } = await apiFetch<DataResponse<BookPurchaseOrderDto>>(
+    `/api/books/${encodeURIComponent(slug)}/checkout`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function getBookPurchaseOrder(
+  purchaseId: string,
+  signal?: AbortSignal,
+): Promise<BookPurchaseOrderDto> {
+  const { data } = await apiFetch<DataResponse<BookPurchaseOrderDto>>(
+    `/api/books/purchases/${encodeURIComponent(purchaseId)}`,
+    { signal },
+  );
+  return data;
+}
+
+export async function refreshBookPurchaseOrder(
+  purchaseId: string,
+): Promise<BookPurchaseOrderDto> {
+  const { data } = await apiFetch<DataResponse<BookPurchaseOrderDto>>(
+    `/api/books/purchases/${encodeURIComponent(purchaseId)}/refresh`,
+    {
+      method: "POST",
+    },
+  );
+  return data;
+}
+
+export async function getReaderDrmStatus(signal?: AbortSignal) {
+  const { data } = await apiFetch<DataResponse<ReaderDrmStatusDto>>(
+    "/api/reading/drm-status",
+    { signal },
+  );
+  return data;
+}
+
+export async function submitReaderDrmAppeal(input: SubmitDrmAppealInput) {
+  const { data } = await apiFetch<DataResponse<DrmReaderSuspensionDto>>(
+    "/api/reading/drm-appeal",
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function recordDrmEvent(input: RecordDrmEventInput) {
+  const { data } = await apiFetch<DataResponse<RecordDrmEventResultDto>>(
+    "/api/reading/drm-events",
+    {
+      method: "POST",
+      body: input,
+      keepalive: true,
     },
   );
   return data;

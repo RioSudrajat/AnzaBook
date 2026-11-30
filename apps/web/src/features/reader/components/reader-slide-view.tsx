@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type PointerEvent,
   type ReactNode,
+  type TouchEvent,
 } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,10 +16,12 @@ import {
   IosStar,
 } from "@/components/ui/ios-icons";
 import { pageFold } from "../page-fold";
-import type {
-  SlideFragment,
-  SlideLeaf,
-  SlideSpread,
+import {
+  computeSpreadLeafPageNumbers,
+  computeStableBookSlideMeta,
+  type SlideFragment,
+  type SlideLeaf,
+  type SlideSpread,
 } from "../slide-pagination";
 import "./reader-book.css";
 
@@ -44,6 +47,8 @@ type ReaderSlideViewProps = {
   fontSize: number;
   coverColor: string;
   isPremiumPreview: boolean;
+  allChapterNumbers?: readonly number[];
+  hasFullAccess?: boolean;
   renderFragment: (fragment: SlideFragment, chapterNumber: number) => ReactNode;
 };
 
@@ -54,6 +59,7 @@ function Leaf({
   renderFragment,
   side,
   turning,
+  pageNumber,
 }: {
   leaf?: SlideLeaf;
   spread: SlideSpread;
@@ -61,6 +67,7 @@ function Leaf({
   renderFragment: ReaderSlideViewProps["renderFragment"];
   side: "left" | "right";
   turning?: boolean;
+  pageNumber?: number;
 }) {
   return (
     <section
@@ -70,20 +77,29 @@ function Leaf({
     >
       {leaf?.heading && (
         <header className="reader-leaf-heading">
-          <span>BAB {spread.chapter.chapterNumber}</span>
+          <span>CHAPTER {spread.chapter.chapterNumber}</span>
           <h1>{spread.chapter.title}</h1>
         </header>
       )}
-      {leaf?.fragments.map((fragment, index) => (
+      {leaf?.fragments.map((fragment, idx) => (
         <p
-          key={fragment.paragraph}
+          key={`${fragment.paragraph}-${fragment.start}`}
+          data-opening={
+            leaf.heading && idx === 0 && fragment.start === 0
+              ? "true"
+              : undefined
+          }
+          data-continuation={fragment.start > 0 ? "true" : undefined}
           data-preview-fade={
-            (fade && index === leaf.fragments.length - 1) || undefined
+            (fade && idx === leaf.fragments.length - 1) || undefined
           }
         >
           {renderFragment(fragment, spread.chapter.chapterNumber)}
         </p>
       ))}
+      {pageNumber !== undefined && (
+        <span className="reader-leaf-number">{pageNumber}</span>
+      )}
     </section>
   );
 }
@@ -130,16 +146,38 @@ export function ReaderSlideView({
   fontSize,
   coverColor,
   isPremiumPreview,
+  allChapterNumbers,
+  hasFullAccess,
   renderFragment,
 }: ReaderSlideViewProps) {
   const book = useRef<HTMLDivElement>(null);
   const scene = useRef<HTMLDivElement>(null);
   const frame = useRef(0);
   const gesture = useRef<Gesture | null>(null);
+  const touchSwipe = useRef<{ x: number; y: number } | null>(null);
   const activeTurn = useRef<Turn | null>(null);
   const [turn, setTurn] = useState<Turn | null>(null);
   const spread = spreads[index];
   const visible = turn?.to ?? spread;
+  const visibleIndex = turn ? spreads.indexOf(turn.to) : index;
+  const pageMeta = computeStableBookSlideMeta({
+    spreads,
+    index,
+    allChapterNumbers,
+    hasFullAccess,
+  });
+  const currentLeafNumbers = computeSpreadLeafPageNumbers({
+    spreads,
+    spreadIndex: index,
+    allChapterNumbers,
+    hasFullAccess,
+  });
+  const visibleLeafNumbers = computeSpreadLeafPageNumbers({
+    spreads,
+    spreadIndex: visibleIndex,
+    allChapterNumbers,
+    hasFullAccess,
+  });
   const canPrev = index > 0;
   const canNext = index < spreads.length - 1;
   const previewFade = isPremiumPreview && visible === spreads.at(-1);
@@ -318,10 +356,41 @@ export function ReaderSlideView({
   const isSpread = turn && turn.bookWidth > turn.width + 1;
   const backSide = !isSpread || turn.step === 1 ? "left" : "right";
 
+  function handleTouchStart(event: TouchEvent<HTMLDivElement>) {
+    if (event.touches.length !== 1 || activeTurn.current) return;
+    if (
+      event.target instanceof HTMLElement &&
+      event.target.closest(".reader-corner, button, a")
+    ) {
+      return;
+    }
+    const touch = event.touches[0];
+    touchSwipe.current = { x: touch.clientX, y: touch.clientY };
+  }
+
+  function handleTouchEnd(event: TouchEvent<HTMLDivElement>) {
+    const startTouch = touchSwipe.current;
+    touchSwipe.current = null;
+    if (!startTouch || event.changedTouches.length !== 1) return;
+    const selectedText = window.getSelection()?.toString().trim();
+    if (selectedText) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - startTouch.x;
+    const dy = touch.clientY - startTouch.y;
+    if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (dx < 0 && canNext) {
+      turnPage(1);
+    } else if (dx > 0 && canPrev) {
+      turnPage(-1);
+    }
+  }
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="reader-slide-shell relative flex min-h-0 flex-1 flex-col">
       <div
         ref={book}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
         className={`reader-book ${fontClass}`}
         style={
           {
@@ -344,6 +413,7 @@ export function ReaderSlideView({
               side="left"
               leaf={visible.leaves[0]}
               spread={visible}
+              pageNumber={visibleLeafNumbers.left}
               fade={previewFade && visible.leaves.length === 1}
               renderFragment={renderFragment}
             />
@@ -352,6 +422,7 @@ export function ReaderSlideView({
                 side="right"
                 leaf={visible.leaves[1]}
                 spread={visible}
+                pageNumber={visibleLeafNumbers.right}
                 fade={previewFade}
                 renderFragment={renderFragment}
               />
@@ -370,6 +441,7 @@ export function ReaderSlideView({
                 side="left"
                 leaf={spread.leaves[0]}
                 spread={spread}
+                pageNumber={currentLeafNumbers.left}
                 turning={!isSpread || turn.step < 0}
                 fade={
                   isPremiumPreview && !canNext && spread.leaves.length === 1
@@ -382,6 +454,7 @@ export function ReaderSlideView({
                     side="right"
                     leaf={spread.leaves[1]}
                     spread={spread}
+                    pageNumber={currentLeafNumbers.right}
                     turning={turn.step > 0}
                     fade={isPremiumPreview && !canNext}
                     renderFragment={renderFragment}
@@ -398,6 +471,11 @@ export function ReaderSlideView({
                   side={backSide}
                   leaf={turn.to.leaves[backSide === "left" ? 0 : 1]}
                   spread={turn.to}
+                  pageNumber={
+                    backSide === "left"
+                      ? visibleLeafNumbers.left
+                      : visibleLeafNumbers.right
+                  }
                   fade={previewFade && turn.to.leaves.length === 1}
                   renderFragment={renderFragment}
                 />
@@ -462,32 +540,33 @@ export function ReaderSlideView({
         )}
       </div>
 
-      <footer className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-1 py-1 font-sans sm:px-4">
+      <footer className="pointer-events-none absolute inset-x-0 bottom-0 z-20 grid grid-cols-[1fr_auto_1fr] items-center gap-1 px-12 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] font-sans sm:px-16">
         <Button
           variant="ghost"
           onClick={onOpenRating}
           aria-label="Beri Rating"
-          className="min-h-11 min-w-11 justify-self-start px-2"
+          className="pointer-events-auto min-h-10 min-w-10 justify-self-start rounded-full px-2.5 text-foreground/80 hover:bg-muted/70 hover:text-foreground"
         >
           <IosStar filled className="size-4 text-primary" />
           <span className="hidden sm:inline">Beri Rating</span>
         </Button>
-        <div className="flex items-center">
+        <div className="pointer-events-auto flex items-center rounded-full bg-card/75 px-1 backdrop-blur-md border border-border/30 shadow-xs">
           <Button
             variant="ghost"
             size="icon"
             aria-label="Halaman sebelumnya"
             disabled={!canPrev}
             onClick={() => turnPage(-1)}
-            className="size-11"
+            className="size-10 rounded-full"
           >
             <IosChevronLeft className="size-4" />
           </Button>
           <span
             aria-live="polite"
-            className="whitespace-nowrap px-1 font-mono text-xs tabular-nums"
+            className="whitespace-nowrap px-1.5 font-mono text-xs tabular-nums text-foreground/85"
           >
-            {spread && `Page ${index + 1} of ${spreads.length}`}
+            {spread &&
+              `Hal. ${pageMeta.displayPage} dari ${pageMeta.displayTotal}`}
           </span>
           <Button
             variant="ghost"
@@ -495,7 +574,7 @@ export function ReaderSlideView({
             aria-label="Halaman selanjutnya"
             disabled={!canNext}
             onClick={() => turnPage(1)}
-            className="size-11"
+            className="size-10 rounded-full"
           >
             <IosChevronRight className="size-4" />
           </Button>
@@ -503,7 +582,7 @@ export function ReaderSlideView({
         <Button
           onClick={onFinishSession}
           aria-label="Selesai Baca"
-          className="min-h-11 min-w-11 justify-self-end px-2 sm:px-3"
+          className="pointer-events-auto min-h-10 min-w-10 justify-self-end rounded-full px-2.5 sm:px-3.5 shadow-xs"
         >
           <IosCheckmark className="size-4" />
           <span className="hidden sm:inline">Selesai Baca</span>

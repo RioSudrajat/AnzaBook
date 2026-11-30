@@ -1,22 +1,57 @@
-import * as React from "react";
-import { Check, Globe, Layers, Printer, Send, Sparkles, X } from "lucide-react";
-import type { DigitalPolicy } from "@starter/shared/types";
-import { calculatePrintEconomics } from "@starter/shared/print-economics";
+import {
+  useDeferredValue,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Globe,
+  Layers,
+  LoaderCircle,
+  MapPin,
+  PenTool,
+  Save,
+  Search,
+  Send,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import { StudioDrawer } from "@/components/profile/studio-drawer";
+import type {
+  BookDistributionModel,
+  ManuscriptSourceLanguage,
+  ManuscriptTargetAudience,
+} from "@starter/shared/types";
+import { DEFAULT_DIGITAL_BOOK_PRICE_IDR } from "@starter/shared/validators/publisher";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useVerifiedPublishers } from "@/features/social/hooks";
+import { BookCover } from "@/features/books/components/book-cover";
+import { ManuscriptCoverPlaceholder } from "@/features/books/components/manuscript-cover-placeholder";
+import { isOfficialAnzaBookPublisher } from "@/features/publisher/publisher-helpers";
+import { useSubmissionTargets } from "@/features/social/hooks";
+import { isUsableAssetUrl } from "@/lib/media-url";
 
 export interface ManuscriptConfigData {
   title: string;
   synopsis: string;
+  authorName?: string;
+  coverUrl?: string | null;
+  coverColor?: string | null;
+  chapterCount?: number;
+  hasBodyContent?: boolean;
   category: string;
+  sourceLanguage: ManuscriptSourceLanguage;
   availableLanguages: string[];
-  accessTier: "free" | "premium" | "premium_physical";
-  digitalPolicy: DigitalPolicy;
-  hasPhysicalPrint: boolean;
-  targetAudience: string;
+  accessTier: "free" | "premium";
+  digitalPolicy: BookDistributionModel;
+  proposedDigitalPriceIdr: number | null;
+  targetAudience: ManuscriptTargetAudience;
   estimatedPages: number;
   isbn?: string;
   publisherId: string;
@@ -27,412 +62,1016 @@ interface ManuscriptConfigDialogProps {
   isOpen: boolean;
   onClose: () => void;
   initialData?: Partial<ManuscriptConfigData>;
+  onSaveConfig?: (config: ManuscriptConfigData) => Promise<void>;
   onSubmit: (config: ManuscriptConfigData) => Promise<void>;
+  isSavingConfig?: boolean;
   isSubmitting?: boolean;
 }
 
-export function ManuscriptConfigDialog({
-  isOpen,
+const DISTRIBUTION_MODELS: ReadonlyArray<{
+  policy: BookDistributionModel;
+  title: string;
+  description: string;
+  accessTier: "free" | "premium";
+}> = [
+  {
+    policy: "nakama_subscription",
+    title: "Langganan Nakama",
+    description:
+      "Eksklusif bagi anggota Nakama dengan pembagian royalti berbasis baca.",
+    accessTier: "premium",
+  },
+  {
+    policy: "single_purchase",
+    title: "Beli Satuan Digital",
+    description:
+      "Pembaca membeli akses digital permanen dengan harga satuan (IDR).",
+    accessTier: "premium",
+  },
+  {
+    policy: "free_open",
+    title: "Gratis Terbuka",
+    description: "Gratis dan terbuka untuk seluruh pembaca AnzaBook.",
+    accessTier: "free",
+  },
+];
+
+function ManuscriptConfigFormContent({
   onClose,
   initialData,
+  onSaveConfig,
   onSubmit,
+  isSavingConfig = false,
   isSubmitting = false,
-}: ManuscriptConfigDialogProps) {
-  const { data: verifiedPublishers = [] } = useVerifiedPublishers();
+}: Omit<ManuscriptConfigDialogProps, "isOpen">) {
+  const title = initialData?.title || "";
+  const synopsis = initialData?.synopsis || "";
+  const authorName = initialData?.authorName || "Penulis AnzaBook";
+  const coverUrl = initialData?.coverUrl ?? null;
+  const coverColor = initialData?.coverColor || "#181614";
+  const chapterCount = initialData?.chapterCount ?? 1;
+  const hasBodyContent = Boolean(initialData?.hasBodyContent);
 
-  const [title, setTitle] = React.useState(initialData?.title || "");
-  const [synopsis, setSynopsis] = React.useState(initialData?.synopsis || "");
-  const [category, setCategory] = React.useState(
+  const [category, setCategory] = useState(
     initialData?.category || "Fiksi Sastra",
   );
-  const [hasEnglish, setHasEnglish] = React.useState(
-    initialData?.availableLanguages?.includes("en") || false,
+  const [sourceLanguage, setSourceLanguage] =
+    useState<ManuscriptSourceLanguage>(initialData?.sourceLanguage || "id");
+  const [hasCompanionEnglish, setHasCompanionEnglish] = useState(
+    Boolean(initialData?.availableLanguages?.includes("en")),
   );
-  const [accessTier, setAccessTier] = React.useState<
-    "free" | "premium" | "premium_physical"
-  >(initialData?.accessTier || "premium");
-  const [digitalPolicy, setDigitalPolicy] = React.useState<DigitalPolicy>(
-    initialData?.digitalPolicy || "hybrid_nakama_alacarte",
+  const [digitalPolicy, setDigitalPolicy] = useState<BookDistributionModel>(
+    initialData?.digitalPolicy || "nakama_subscription",
   );
-  const [hasPhysicalPrint, setHasPhysicalPrint] = React.useState(
-    initialData?.hasPhysicalPrint ?? true,
+  const [proposedDigitalPriceIdr, setProposedDigitalPriceIdr] =
+    useState<string>(
+      initialData?.proposedDigitalPriceIdr != null
+        ? String(initialData.proposedDigitalPriceIdr)
+        : String(DEFAULT_DIGITAL_BOOK_PRICE_IDR),
+    );
+  const [targetAudience, setTargetAudience] =
+    useState<ManuscriptTargetAudience>(
+      initialData?.targetAudience || "general",
+    );
+  const [estimatedPages, setEstimatedPages] = useState<number>(
+    initialData?.estimatedPages || 180,
   );
-  const [targetAudience, setTargetAudience] = React.useState(
-    initialData?.targetAudience || "Semua Umur (General)",
-  );
-  const estimatedPages = initialData?.estimatedPages || 180;
-  const isbn = initialData?.isbn || "";
-  const [publisherId, setPublisherId] = React.useState(
+  const [isbn, setIsbn] = useState(initialData?.isbn || "");
+  const [publisherId, setPublisherId] = useState(
     initialData?.publisherId || "",
   );
-  const [authorNotes, setAuthorNotes] = React.useState(
+  const [authorNotes, setAuthorNotes] = useState(
     initialData?.authorNotes || "",
   );
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [useTopicRanking, setUseTopicRanking] = useState(true);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(
+    null,
+  );
+  const [savedSnapshot, setSavedSnapshot] = useState(() => ({
+    category: initialData?.category || "Fiksi Sastra",
+    sourceLanguage: initialData?.sourceLanguage || "id",
+    digitalPolicy: initialData?.digitalPolicy || "nakama_subscription",
+    publisherId: initialData?.publisherId || "",
+    authorNotes: initialData?.authorNotes || "",
+    isbn: initialData?.isbn || "",
+    targetAudience: initialData?.targetAudience || "general",
+    estimatedPages: initialData?.estimatedPages || 180,
+    proposedDigitalPriceIdr:
+      initialData?.proposedDigitalPriceIdr != null
+        ? String(initialData.proposedDigitalPriceIdr)
+        : String(DEFAULT_DIGITAL_BOOK_PRICE_IDR),
+  }));
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [prevInitialData, setPrevInitialData] = React.useState(initialData);
-  if (initialData !== prevInitialData) {
-    setPrevInitialData(initialData);
-    if (initialData) {
-      if (initialData.title) setTitle(initialData.title);
-      if (initialData.synopsis) setSynopsis(initialData.synopsis);
-      if (initialData.category) setCategory(initialData.category);
-      if (initialData.publisherId) setPublisherId(initialData.publisherId);
-    }
-  }
+  const normalizedQuery = searchQuery.trim().replace(/^@+/, "");
+  const deferredSearch = useDeferredValue(normalizedQuery);
 
-  const effectivePublisherId = publisherId || verifiedPublishers[0]?.id || "";
-
-  if (!isOpen) {
-    return null;
-  }
-
-  const printCalc = calculatePrintEconomics({
-    pageCount: estimatedPages,
-    printRun: 1000,
-    authorRoyaltyPct: 12,
-  });
-  const standardTier = printCalc.tiers.find(
-    (t) => t.editionTier === "standard_trade",
+  const {
+    data: allSubmissionTargets = [],
+    isLoading: isTargetsLoading,
+    isError: isTargetsError,
+  } = useSubmissionTargets(
+    {
+      topic: useTopicRanking ? category : undefined,
+      limit: 100,
+    },
+    true,
   );
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const availableLanguages = ["id"];
-    if (hasEnglish) availableLanguages.push("en");
+  const { data: remoteSearchTargets = [] } = useSubmissionTargets(
+    {
+      q: deferredSearch || undefined,
+      topic: useTopicRanking ? category : undefined,
+      limit: 50,
+    },
+    Boolean(deferredSearch),
+  );
 
-    await onSubmit({
+  const mergedTargets = useMemo(() => {
+    const map = new Map<string, (typeof allSubmissionTargets)[number]>();
+    for (const item of allSubmissionTargets) map.set(item.id, item);
+    for (const item of remoteSearchTargets) map.set(item.id, item);
+    return Array.from(map.values());
+  }, [allSubmissionTargets, remoteSearchTargets]);
+
+  const displayedTargets = useMemo(() => {
+    const qLower = normalizedQuery.toLowerCase();
+    if (!qLower) {
+      // Show top 3 curated recommendations when search input is focused cleanly.
+      return allSubmissionTargets.slice(0, 3);
+    }
+
+    const filtered = mergedTargets.filter((pub) => {
+      const haystack = [
+        pub.name,
+        pub.slug,
+        `@${pub.slug}`,
+        pub.city ?? "",
+        pub.description ?? "",
+        ...(pub.topics ?? []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(qLower);
+    });
+
+    filtered.sort((a, b) => {
+      const aPrefix =
+        a.name.toLowerCase().startsWith(qLower) ||
+        a.slug.toLowerCase().startsWith(qLower)
+          ? 1
+          : 0;
+      const bPrefix =
+        b.name.toLowerCase().startsWith(qLower) ||
+        b.slug.toLowerCase().startsWith(qLower)
+          ? 1
+          : 0;
+      if (aPrefix !== bPrefix) return bPrefix - aPrefix;
+      return a.name.localeCompare(b.name, "id");
+    });
+
+    return filtered.slice(0, 10);
+  }, [allSubmissionTargets, mergedTargets, normalizedQuery]);
+
+  // Never auto-select any publisher (including AnzaBook) unless explicitly chosen or saved.
+  const selectedPublisherId = publisherId;
+
+  const readinessItems = [
+    {
+      label: "Judul naskah terisi (minimal 2 karakter)",
+      ready: title.trim().length >= 2,
+    },
+    {
+      label: "Sinopsis terisi (minimal 10 karakter)",
+      ready: synopsis.trim().length >= 10,
+    },
+    {
+      label: "Isi chapter naskah sudah ditulis",
+      ready: hasBodyContent,
+    },
+  ];
+  const isManuscriptReady = readinessItems.every((item) => item.ready);
+
+  const buildConfigPayload = (): ManuscriptConfigData | null => {
+    const availableLanguages =
+      sourceLanguage === "en"
+        ? ["en", "id"]
+        : hasCompanionEnglish
+          ? ["id", "en"]
+          : ["id"];
+
+    const requiresPrice = digitalPolicy === "single_purchase";
+    const parsedPrice = requiresPrice
+      ? Number.parseInt(proposedDigitalPriceIdr.trim(), 10)
+      : null;
+
+    if (
+      requiresPrice &&
+      (Number.isNaN(parsedPrice ?? Number.NaN) ||
+        (parsedPrice ?? 0) <= 0 ||
+        (parsedPrice ?? 0) > 10_000_000)
+    ) {
+      setValidationError(
+        "Usulan harga beli satuan harus antara Rp1 hingga Rp10.000.000.",
+      );
+      return null;
+    }
+
+    const activeModel =
+      DISTRIBUTION_MODELS.find((m) => m.policy === digitalPolicy) ??
+      DISTRIBUTION_MODELS[0];
+
+    return {
       title: title.trim(),
       synopsis: synopsis.trim(),
       category,
+      sourceLanguage,
       availableLanguages,
-      accessTier,
+      accessTier: activeModel.accessTier,
       digitalPolicy,
-      hasPhysicalPrint,
+      proposedDigitalPriceIdr: parsedPrice,
       targetAudience,
-      estimatedPages: Number(estimatedPages) || 180,
+      estimatedPages: Math.min(
+        3000,
+        Math.max(1, Number(estimatedPages) || 180),
+      ),
       isbn: isbn.trim() || undefined,
-      publisherId: effectivePublisherId,
+      publisherId: selectedPublisherId,
       authorNotes: authorNotes.trim() || undefined,
-    });
+    };
   };
 
+  const handleSaveOnly = async () => {
+    if (!onSaveConfig) return;
+    setValidationError(null);
+    setSaveSuccessMessage(null);
+    const payload = buildConfigPayload();
+    if (!payload) return;
+
+    try {
+      await onSaveConfig(payload);
+      setSavedSnapshot({
+        category,
+        sourceLanguage,
+        digitalPolicy,
+        publisherId: selectedPublisherId,
+        authorNotes,
+        isbn,
+        targetAudience,
+        estimatedPages,
+        proposedDigitalPriceIdr,
+      });
+      setSaveSuccessMessage("Konfigurasi naskah berhasil disimpan ke draf.");
+    } catch (error) {
+      setValidationError(
+        error instanceof Error
+          ? error.message
+          : "Gagal menyimpan konfigurasi naskah.",
+      );
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+    setSaveSuccessMessage(null);
+
+    if (!isManuscriptReady) {
+      setValidationError(
+        "Lengkapi judul, sinopsis, dan isi chapter di Editor sebelum mengajukan naskah.",
+      );
+      return;
+    }
+    if (!selectedPublisherId) {
+      setValidationError(
+        "Cari dan pilih mitra penerbit tujuan yang terverifikasi terlebih dahulu.",
+      );
+      setIsSearchOpen(true);
+      searchInputRef.current?.focus();
+      return;
+    }
+
+    const payload = buildConfigPayload();
+    if (!payload) return;
+
+    try {
+      await onSubmit(payload);
+    } catch (error) {
+      setValidationError(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengajukan naskah ke penerbit.",
+      );
+    }
+  };
+
+  const selectedTarget = useMemo(
+    () =>
+      mergedTargets.find((target) => target.id === selectedPublisherId) ?? null,
+    [mergedTargets, selectedPublisherId],
+  );
+
+  const selectedModel =
+    DISTRIBUTION_MODELS.find((m) => m.policy === digitalPolicy) ??
+    DISTRIBUTION_MODELS[0];
+
+  const hasCover = isUsableAssetUrl(coverUrl) || coverUrl === "template";
+  const isDirty =
+    category !== savedSnapshot.category ||
+    sourceLanguage !== savedSnapshot.sourceLanguage ||
+    digitalPolicy !== savedSnapshot.digitalPolicy ||
+    selectedPublisherId !== savedSnapshot.publisherId ||
+    authorNotes !== savedSnapshot.authorNotes ||
+    isbn !== savedSnapshot.isbn ||
+    targetAudience !== savedSnapshot.targetAudience ||
+    estimatedPages !== savedSnapshot.estimatedPages ||
+    proposedDigitalPriceIdr !== savedSnapshot.proposedDigitalPriceIdr;
+
+  const showSuggestions = isSearchOpen || normalizedQuery.length > 0;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-xs text-foreground overflow-y-auto">
-      <div className="max-w-2xl w-full rounded-2xl border border-border bg-card p-5 sm:p-7 shadow-2xl space-y-6 my-auto animate-in fade-in zoom-in-95 duration-150">
-        {/* Modal Header */}
-        <div className="flex items-start justify-between border-b border-border pb-4">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 text-foreground">
-              <Sparkles className="size-5 text-[var(--color-accent)]" />
-              <h3 className="font-serif text-lg sm:text-xl font-bold">
-                Konfigurasi Penerbitan Naskah
-              </h3>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Atur hak akses bahasa, lisensi distribusi, dan metadata naskah
-              sebelum diajukan ke mitra penerbit resmi.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-          >
-            <X className="size-5" />
-          </button>
-        </div>
-
-        {/* Modal Form */}
-        <form onSubmit={handleSubmit} className="space-y-5 text-xs">
-          {/* 1. Target Publisher Selection */}
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold flex items-center justify-between">
-              <span>Mitra Penerbit Tujuan</span>
-              <span className="text-[10px] font-mono text-muted-foreground">
-                IKAPI Terverifikasi
-              </span>
-            </Label>
-            <select
-              value={effectivePublisherId}
-              onChange={(e) => setPublisherId(e.target.value)}
-              required
-              className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs font-serif text-foreground outline-none focus:border-[var(--color-accent)]"
-            >
-              {verifiedPublishers.map((pub) => (
-                <option key={pub.id} value={pub.id}>
-                  {pub.name} — {pub.city || "Nasional"} (IKAPI:{" "}
-                  {pub.ikapiNumber || "Resmi"})
-                </option>
-              ))}
-              {verifiedPublishers.length === 0 && (
-                <option value="" disabled>
-                  Belum ada penerbit terverifikasi
-                </option>
+    <StudioDrawer
+      isOpen
+      onClose={onClose}
+      title="Konfigurasi & Pengajuan Naskah"
+      subtitle="Periksa pratinjau buku dari Editor, pilih penerbit tujuan, dan tentukan model distribusi digital."
+      titleId="ms-config-drawer-title"
+      widthClass="max-w-2xl"
+      isDirty={isDirty}
+    >
+      <div className="space-y-5 text-[var(--color-ink)]">
+        {/* Top Section: Read-Only Book Card Preview + Readiness Checklist */}
+        <section
+          aria-label="Pratinjau dan kesiapan naskah"
+          className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-4 space-y-4"
+        >
+          <div className="flex items-start gap-4">
+            <div className="w-20 shrink-0 aspect-[2/3]">
+              {hasCover ? (
+                <BookCover
+                  book={{
+                    title: title.trim() || "Naskah Tanpa Judul",
+                    author: authorName,
+                    coverUrl,
+                    coverColor,
+                    genres: [category],
+                    pageCount: estimatedPages,
+                  }}
+                  className="w-full h-full aspect-[2/3]"
+                  decorative
+                />
+              ) : (
+                <ManuscriptCoverPlaceholder
+                  title={title}
+                  compact
+                  className="size-full"
+                />
               )}
-            </select>
-          </div>
-
-          {/* 2. Metadata: Judul & Kategori */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Judul Naskah</Label>
-              <Input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Judul buku..."
-                required
-                className="h-10 text-xs font-serif"
-              />
             </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Kategori / Genre</Label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground outline-none"
-              >
-                <option value="Fiksi Sastra">Fiksi Sastra &amp; Roman</option>
-                <option value="Non-Fiksi Populer">
-                  Non-Fiksi &amp; Humaniora
-                </option>
-                <option value="Sejarah & Sosial">
-                  Sejarah &amp; Ilmu Sosial
-                </option>
-                <option value="Pengembangan Diri">
-                  Pengembangan Diri (Self-Help)
-                </option>
-                <option value="Sains Populer">Sains &amp; Filsafat</option>
-                <option value="Puisi & Antologi">Puisi &amp; Antologi</option>
-              </select>
-            </div>
-          </div>
-
-          {/* 3. Bahasa & Target Usia */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl border border-border/80 bg-muted/30">
-            {/* Bahasa */}
-            <div className="space-y-2">
-              <Label className="text-xs font-semibold flex items-center gap-1.5">
-                <Globe className="size-3.5 text-blue-500" />
-                <span>Ketersediaan Bahasa</span>
-              </Label>
-              <div className="space-y-1.5 text-[11px] font-sans">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked
-                    disabled
-                    className="rounded text-amber-600 size-3.5"
-                  />
-                  <span>Bahasa Indonesia (Utama / Wajib)</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={hasEnglish}
-                    onChange={(e) => setHasEnglish(e.target.checked)}
-                    className="rounded text-amber-600 size-3.5 cursor-pointer"
-                  />
-                  <span>
-                    Tersedia Terjemahan Bahasa Inggris (English Edition)
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--color-muted)]">
+                Pratinjau Kartu Buku (Dari Editor)
+              </p>
+              <h2 className="font-serif text-base font-bold text-[var(--color-ink)] break-words">
+                {title.trim() || (
+                  <span className="italic font-normal text-[var(--color-muted)]">
+                    Naskah Tanpa Judul
                   </span>
-                </label>
-              </div>
-            </div>
-
-            {/* Target Pembaca */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Target Pembaca</Label>
-              <select
-                value={targetAudience}
-                onChange={(e) => setTargetAudience(e.target.value)}
-                className="w-full h-9 px-2.5 rounded-lg border border-border bg-background text-xs text-foreground outline-none"
-              >
-                <option value="Semua Umur (General)">
-                  Semua Umur (General Audience)
-                </option>
-                <option value="Remaja 13+ (Young Adult)">
-                  Remaja 13+ (Young Adult)
-                </option>
-                <option value="Dewasa 18+ (Mature/Academic)">
-                  Dewasa 18+ (Mature/Akademik)
-                </option>
-              </select>
-              <p className="text-[10px] text-muted-foreground">
-                Membantu redaksi penerbit menentukan target segmen pasar
-                pembaca.
+                )}
+              </h2>
+              <p className="font-mono text-[11px] text-[var(--color-muted)]">
+                {authorName} &bull; {chapterCount} chapter &bull;{" "}
+                {selectedTarget ? selectedTarget.name : "Pilih penerbit"} —{" "}
+                {selectedModel.title}
+              </p>
+              <p className="text-xs leading-relaxed text-[var(--color-ink-2)] line-clamp-3">
+                {synopsis.trim() || (
+                  <span className="italic text-[var(--color-muted)]">
+                    Sinopsis belum diisi di Editor.
+                  </span>
+                )}
               </p>
             </div>
           </div>
 
-          {/* 4. Model Akses & Lisensi Distribusi */}
-          <div className="space-y-2">
-            <Label className="text-xs font-semibold flex items-center gap-1.5">
-              <Layers className="size-3.5 text-amber-500" />
-              <span>Model Akses &amp; Lisensi Digital</span>
+          {/* Checklist Kesiapan Naskah */}
+          <div className="border-t border-[var(--color-rule)] pt-3 space-y-2.5">
+            <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--color-muted)]">
+              Checklist Kesiapan Naskah
+            </p>
+            <ul className="space-y-1.5 text-xs">
+              {readinessItems.map((item) => (
+                <li key={item.label} className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex size-4 shrink-0 items-center justify-center rounded-full border ${
+                      item.ready
+                        ? "border-[var(--color-green)] bg-[var(--color-green-soft)] text-[var(--color-green)]"
+                        : "border-[var(--color-error)]/50 bg-[var(--color-error-soft)] text-[var(--color-error)]"
+                    }`}
+                  >
+                    {item.ready ? (
+                      <Check className="size-2.5" aria-hidden="true" />
+                    ) : (
+                      <AlertCircle className="size-2.5" aria-hidden="true" />
+                    )}
+                  </span>
+                  <span
+                    className={
+                      item.ready
+                        ? "text-[var(--color-ink)]"
+                        : "text-[var(--color-ink-2)] font-medium"
+                    }
+                  >
+                    {item.label}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            {!isManuscriptReady && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] px-3.5 py-2.5 text-xs">
+                <span className="text-[var(--color-ink)]">
+                  Judul, sinopsis, dan isi chapter hanya disunting di Editor.
+                </span>
+                <Button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-10 px-3.5 text-xs font-semibold bg-[var(--color-ink)] text-[var(--color-paper)] hover:opacity-90 cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <PenTool className="size-3.5" aria-hidden="true" />
+                  <span>Lengkapi di Editor</span>
+                </Button>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {validationError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3.5 text-xs text-[var(--color-ink)]"
+          >
+            {validationError}
+          </div>
+        )}
+
+        {saveSuccessMessage && (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-xl border border-[var(--color-green)]/40 bg-[var(--color-green-soft)] p-3.5 text-xs text-[var(--color-ink)]"
+          >
+            <CheckCircle2
+              className="size-4 shrink-0 text-[var(--color-green)]"
+              aria-hidden="true"
+            />
+            <span>{saveSuccessMessage}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-5 text-xs" noValidate>
+          {/* 1. Kategori */}
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="ms-config-category"
+              className="text-xs font-semibold"
+            >
+              Kategori / Genre Utama
             </Label>
+            <select
+              id="ms-config-category"
+              name="category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full h-11 px-3 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] text-xs text-[var(--color-ink)]"
+            >
+              <option value="Fiksi Sastra">Fiksi Sastra &amp; Roman</option>
+              <option value="Filsafat & Pemikiran">
+                Filsafat &amp; Pemikiran
+              </option>
+              <option value="Sejarah & Arsip">Sejarah &amp; Arsip</option>
+              <option value="Sosial Politik">Sosial Politik</option>
+              <option value="Sains Populer">Sains Populer</option>
+              <option value="Puisi & Prosa">Puisi &amp; Prosa</option>
+              <option value="Esai Kritis">Esai Kritis</option>
+            </select>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {/* Option: Free Open Access */}
-              <div
-                onClick={() => {
-                  setAccessTier("free");
-                  setDigitalPolicy("sample_only");
-                }}
-                className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                  accessTier === "free"
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent)]/10 font-medium"
-                    : "border-border hover:bg-muted/40"
-                }`}
-              >
-                <div className="font-bold text-xs flex items-center justify-between">
-                  <span>Akses Terbuka</span>
-                  {accessTier === "free" && (
-                    <Check className="size-3.5 text-[var(--color-accent)]" />
-                  )}
-                </div>
-                <p className="text-[10px] text-muted-foreground mt-1">
-                  Gratis untuk seluruh pembaca umum di AnzaBook.
-                </p>
+          {/* 2. Searchable Publisher Picker (Top 3 recommendations on focus + live search by name/@username) */}
+          <fieldset className="space-y-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-4">
+            <legend className="px-1 text-xs font-semibold text-[var(--color-ink)]">
+              Mitra Penerbit Tujuan (Terverifikasi IKAPI)
+            </legend>
+
+            <search className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <div className="relative flex-1">
+                <Label htmlFor="publisher-target-search" className="sr-only">
+                  Cari nama penerbit, username @slug, kota, atau topik kurasi
+                </Label>
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-[var(--color-muted)]"
+                  aria-hidden="true"
+                />
+                <Input
+                  ref={searchInputRef}
+                  id="publisher-target-search"
+                  type="search"
+                  value={searchQuery}
+                  onFocus={() => setIsSearchOpen(true)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setIsSearchOpen(true);
+                  }}
+                  placeholder="Klik untuk 3 rekomendasi atau ketik nama / @username penerbit..."
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className="min-h-11 pl-9 text-xs bg-[var(--color-paper-2)]"
+                />
               </div>
 
-              {/* Option: Nakama Member Subscription */}
-              <div
-                onClick={() => {
-                  setAccessTier("premium");
-                  setDigitalPolicy("hybrid_nakama_alacarte");
-                }}
-                className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                  accessTier === "premium"
-                    ? "border-amber-500 bg-amber-500/10 font-medium"
-                    : "border-border hover:bg-muted/40"
+              <button
+                type="button"
+                aria-pressed={useTopicRanking}
+                onClick={() => setUseTopicRanking((prev) => !prev)}
+                className={`min-h-11 shrink-0 rounded-lg border px-3 text-[11px] font-medium cursor-pointer transition-colors ${
+                  useTopicRanking
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-ink)] font-semibold"
+                    : "border-[var(--color-rule)] bg-[var(--color-paper-2)] text-[var(--color-muted)] hover:text-[var(--color-ink)]"
                 }`}
               >
-                <div className="font-bold text-xs flex items-center justify-between">
-                  <span>Premium Nakama</span>
-                  {accessTier === "premium" && (
-                    <Check className="size-3.5 text-amber-500" />
+                Cocokkan Topik: {category}
+              </button>
+            </search>
+
+            {selectedTarget && !showSuggestions && (
+              <div className="rounded-xl border border-[var(--color-accent)] bg-[var(--color-accent-soft)]/70 p-3.5 flex items-start justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-serif text-sm font-bold text-[var(--color-ink)]">
+                      {selectedTarget.name}
+                    </span>
+                    <span className="font-mono text-[11px] text-[var(--color-muted)]">
+                      @{selectedTarget.slug}
+                    </span>
+                    {isOfficialAnzaBookPublisher(selectedTarget) && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-ink)]">
+                        <ShieldCheck className="size-3" aria-hidden="true" />
+                        Penerbit Resmi AnzaBook
+                      </span>
+                    )}
+                  </div>
+                  {selectedTarget.city && (
+                    <p className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--color-muted)]">
+                      <MapPin className="size-3" aria-hidden="true" />
+                      {selectedTarget.city}
+                    </p>
                   )}
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-1">
-                  Hanya anggota Nakama Member + royalti membaca.
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsSearchOpen(true);
+                      searchInputRef.current?.focus();
+                    }}
+                    className="min-h-9 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 text-[11px] font-medium hover:bg-[var(--color-paper-3)] cursor-pointer"
+                  >
+                    Ganti
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Hapus pilihan penerbit"
+                    onClick={() => {
+                      setPublisherId("");
+                      setIsSearchOpen(true);
+                      searchInputRef.current?.focus();
+                    }}
+                    className="size-9 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] inline-flex items-center justify-center text-[var(--color-muted)] hover:text-[var(--color-ink)] cursor-pointer"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!selectedTarget && !showSuggestions && (
+              <p className="text-[11px] text-[var(--color-muted)] leading-relaxed">
+                Belum ada penerbit dipilih. Klik kolom pencarian di atas untuk
+                melihat <strong>3 rekomendasi penerbit</strong> atau ketik nama
+                / <span className="font-mono">@username</span> penerbit.
+              </p>
+            )}
+
+            {showSuggestions &&
+              (isTargetsLoading ? (
+                <div className="flex min-h-24 items-center justify-center">
+                  <LoaderCircle
+                    className="size-5 animate-spin text-[var(--color-muted)]"
+                    aria-hidden="true"
+                  />
+                </div>
+              ) : isTargetsError ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3 text-xs"
+                >
+                  Gagal memuat daftar mitra penerbit. Coba muat ulang dialog
+                  ini.
                 </p>
+              ) : displayedTargets.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[var(--color-rule)] p-5 text-center space-y-2 text-[var(--color-muted)]">
+                  <p>
+                    Tidak ada penerbit aktif yang cocok dengan pencarian ini.
+                  </p>
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery("");
+                        searchInputRef.current?.focus();
+                      }}
+                      className="min-h-9 px-3 rounded-lg border border-[var(--color-rule)] text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] cursor-pointer"
+                    >
+                      Reset Pencarian
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-mono text-[var(--color-muted)]">
+                    <span>
+                      {normalizedQuery
+                        ? `Hasil pencarian (${displayedTargets.length})`
+                        : `3 Rekomendasi Penerbit`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsSearchOpen(false)}
+                      className="hover:text-[var(--color-ink)] underline cursor-pointer"
+                    >
+                      Tutup daftar
+                    </button>
+                  </div>
+
+                  <div
+                    role="radiogroup"
+                    aria-label="Daftar pilihan mitra penerbit"
+                    className="max-h-60 overflow-y-auto space-y-2 pr-1"
+                  >
+                    {displayedTargets.map((pub) => {
+                      const isSelected = pub.id === selectedPublisherId;
+                      const isOfficial = isOfficialAnzaBookPublisher(pub);
+                      const matchedSet = new Set(
+                        (pub.matchedTopics ?? []).map((t) => t.toLowerCase()),
+                      );
+                      const allTopics = pub.topics ?? [];
+                      const visibleTopics = allTopics.slice(0, 3);
+                      const remainingTopicsCount = Math.max(
+                        0,
+                        allTopics.length - 3,
+                      );
+
+                      return (
+                        <button
+                          key={pub.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          onClick={() => {
+                            setPublisherId(pub.id);
+                            setSearchQuery("");
+                            setIsSearchOpen(false);
+                            if (validationError) setValidationError(null);
+                            if (saveSuccessMessage) setSaveSuccessMessage(null);
+                          }}
+                          className={`w-full min-h-11 text-left rounded-xl border p-3.5 transition-colors cursor-pointer flex items-start justify-between gap-3 ${
+                            isSelected
+                              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/70"
+                              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)]"
+                          }`}
+                        >
+                          <div className="space-y-1.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-serif text-sm font-bold text-[var(--color-ink)]">
+                                {pub.name}
+                              </span>
+                              <span className="font-mono text-[11px] text-[var(--color-muted)]">
+                                @{pub.slug}
+                              </span>
+                              {isOfficial && (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-ink)]">
+                                  <ShieldCheck
+                                    className="size-3"
+                                    aria-hidden="true"
+                                  />
+                                  Penerbit Resmi AnzaBook
+                                </span>
+                              )}
+                              {pub.city && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--color-muted)]">
+                                  <MapPin
+                                    className="size-3"
+                                    aria-hidden="true"
+                                  />
+                                  {pub.city}
+                                </span>
+                              )}
+                            </div>
+
+                            {visibleTopics.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {visibleTopics.map((topic) => {
+                                  const isMatched = matchedSet.has(
+                                    topic.toLowerCase(),
+                                  );
+                                  return (
+                                    <span
+                                      key={topic}
+                                      className={`rounded px-2 py-0.5 text-[10px] font-medium border ${
+                                        isMatched
+                                          ? "border-[var(--color-accent)] bg-[var(--color-paper-2)] font-semibold text-[var(--color-ink)]"
+                                          : "border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-muted)]"
+                                      }`}
+                                    >
+                                      {topic}
+                                    </span>
+                                  );
+                                })}
+                                {remainingTopicsCount > 0 && (
+                                  <span className="rounded px-2 py-0.5 text-[10px] font-mono border border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-muted)]">
+                                    +{remainingTopicsCount}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            {pub.submissionGuidelines && (
+                              <p className="text-[11px] text-[var(--color-muted)] line-clamp-1">
+                                {pub.submissionGuidelines}
+                              </p>
+                            )}
+                          </div>
+
+                          <span
+                            aria-hidden="true"
+                            className={`mt-1 flex size-5 shrink-0 items-center justify-center rounded-full border ${
+                              isSelected
+                                ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-accent-ink)]"
+                                : "border-[var(--color-rule)] bg-[var(--color-paper)]"
+                            }`}
+                          >
+                            {isSelected && <Check className="size-3" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+          </fieldset>
+
+          {/* 3. Model Distribusi & Harga (3 Digital Models) */}
+          <fieldset className="space-y-2.5">
+            <legend className="text-xs font-semibold flex items-center gap-1.5 pb-1">
+              <Layers
+                className="size-3.5 text-[var(--color-accent)]"
+                aria-hidden="true"
+              />
+              <span>Model Distribusi Digital</span>
+            </legend>
+
+            <div
+              role="radiogroup"
+              aria-label="Model distribusi buku"
+              className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+            >
+              {DISTRIBUTION_MODELS.map((model) => {
+                const isSelected = digitalPolicy === model.policy;
+                return (
+                  <button
+                    key={model.policy}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() => setDigitalPolicy(model.policy)}
+                    className={`min-h-11 text-left p-3 rounded-xl border transition-colors cursor-pointer ${
+                      isSelected
+                        ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+                        : "border-[var(--color-rule)] bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)]"
+                    }`}
+                  >
+                    <div className="font-bold text-xs flex items-center justify-between gap-2">
+                      <span>{model.title}</span>
+                      {isSelected && (
+                        <Check
+                          className="size-3.5 text-[var(--color-ink)] shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--color-muted)] mt-1 leading-relaxed">
+                      {model.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {digitalPolicy === "single_purchase" && (
+              <div className="pt-2 space-y-1.5">
+                <Label
+                  htmlFor="ms-config-price"
+                  className="text-xs font-semibold"
+                >
+                  Usulan Harga Beli Satuan Digital (IDR)
+                </Label>
+                <Input
+                  id="ms-config-price"
+                  name="proposedDigitalPriceIdr"
+                  type="text"
+                  inputMode="numeric"
+                  value={proposedDigitalPriceIdr}
+                  onChange={(e) =>
+                    setProposedDigitalPriceIdr(
+                      e.target.value.replace(/[^0-9]/g, ""),
+                    )
+                  }
+                  placeholder="45000"
+                  className="min-h-11 text-xs font-mono bg-[var(--color-paper)]"
+                />
+              </div>
+            )}
+          </fieldset>
+
+          {/* 4. Pengaturan Lanjutan */}
+          <details className="editorial-disclosure rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-3.5 text-xs">
+            <summary className="cursor-pointer font-semibold text-[var(--color-ink)] select-none py-1">
+              Pengaturan Lanjutan (Bahasa, Target Pembaca, Halaman, ISBN &amp;
+              Catatan)
+            </summary>
+            <div className="mt-3 space-y-4 border-t border-[var(--color-rule)] pt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="ms-config-language"
+                    className="text-xs font-semibold flex items-center gap-1.5"
+                  >
+                    <Globe
+                      className="size-3.5 text-[var(--color-ink-2)]"
+                      aria-hidden="true"
+                    />
+                    <span>Bahasa Utama Naskah</span>
+                  </Label>
+                  <select
+                    id="ms-config-language"
+                    name="sourceLanguage"
+                    value={sourceLanguage}
+                    onChange={(e) =>
+                      setSourceLanguage(
+                        e.target.value as ManuscriptSourceLanguage,
+                      )
+                    }
+                    className="w-full h-11 px-3 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper-2)] text-xs text-[var(--color-ink)]"
+                  >
+                    <option value="id">Bahasa Indonesia</option>
+                    <option value="en">Bahasa Inggris</option>
+                  </select>
+                  <label className="flex items-center gap-2 pt-1 text-[11px] text-[var(--color-ink-2)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasCompanionEnglish}
+                      onChange={(e) => setHasCompanionEnglish(e.target.checked)}
+                      className="size-4 accent-[var(--color-accent)]"
+                    />
+                    <span>Sertakan dukungan dwibahasa (ID &amp; EN)</span>
+                  </label>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="ms-config-audience"
+                    className="text-xs font-semibold"
+                  >
+                    Target Pembaca
+                  </Label>
+                  <select
+                    id="ms-config-audience"
+                    name="targetAudience"
+                    value={targetAudience}
+                    onChange={(e) =>
+                      setTargetAudience(
+                        e.target.value as ManuscriptTargetAudience,
+                      )
+                    }
+                    className="w-full h-11 px-3 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper-2)] text-xs text-[var(--color-ink)]"
+                  >
+                    <option value="general">Umum (Semua Kalangan)</option>
+                    <option value="young_adult">Remaja (13+)</option>
+                    <option value="mature_academic">
+                      Dewasa &amp; Akademik
+                    </option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="ms-config-pages"
+                    className="text-xs font-semibold"
+                  >
+                    Perkiraan Jumlah Halaman
+                  </Label>
+                  <Input
+                    id="ms-config-pages"
+                    name="estimatedPages"
+                    type="number"
+                    min={1}
+                    max={3000}
+                    value={estimatedPages}
+                    onChange={(e) =>
+                      setEstimatedPages(
+                        Number.parseInt(e.target.value || "180", 10),
+                      )
+                    }
+                    className="min-h-11 text-xs bg-[var(--color-paper-2)]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="ms-config-isbn"
+                    className="text-xs font-semibold"
+                  >
+                    ISBN (Opsional)
+                  </Label>
+                  <Input
+                    id="ms-config-isbn"
+                    name="isbn"
+                    value={isbn}
+                    onChange={(e) => setIsbn(e.target.value)}
+                    placeholder="Contoh: 978-602-..."
+                    className="min-h-11 text-xs font-mono bg-[var(--color-paper-2)]"
+                  />
+                </div>
               </div>
 
-              {/* Option: Premium + Buku Cetak Fisik */}
-              <div
-                onClick={() => {
-                  setAccessTier("premium_physical");
-                  setDigitalPolicy("hybrid_nakama_alacarte");
-                  setHasPhysicalPrint(true);
-                }}
-                className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                  accessTier === "premium_physical"
-                    ? "border-emerald-500 bg-emerald-500/10 font-medium"
-                    : "border-border hover:bg-muted/40"
-                }`}
-              >
-                <div className="font-bold text-xs flex items-center justify-between">
-                  <span>Digital + Cetak Fisik</span>
-                  {accessTier === "premium_physical" && (
-                    <Check className="size-3.5 text-emerald-500" />
-                  )}
-                </div>
-                <p className="text-[10px] text-muted-foreground mt-1">
-                  Didistribusikan digital dan dicetak fisik IKAPI.
-                </p>
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="ms-config-notes"
+                  className="text-xs font-semibold"
+                >
+                  Catatan Pengantar untuk Redaksi (Opsional)
+                </Label>
+                <Textarea
+                  id="ms-config-notes"
+                  name="authorNotes"
+                  value={authorNotes}
+                  onChange={(e) => setAuthorNotes(e.target.value)}
+                  placeholder="Pesan khusus untuk editor penerbit..."
+                  rows={2}
+                  className="text-xs bg-[var(--color-paper-2)]"
+                />
               </div>
             </div>
-          </div>
-
-          {/* 5. Cetak Fisik & Kalkulasi HPP (Jika dipilih) */}
-          {hasPhysicalPrint && (
-            <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-                  <Printer className="size-3.5" />
-                  <span>Simulasi Cetak Fisik (1.000 Eks)</span>
-                </span>
-                <span className="text-[10px] font-mono text-muted-foreground">
-                  HPP Book Paper 72gsm
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-2 text-[11px] font-mono text-foreground/90">
-                <div>
-                  <span className="text-muted-foreground block text-[10px]">
-                    Perkiraan Hal:
-                  </span>
-                  <strong>{estimatedPages} Halaman</strong>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[10px]">
-                    HPP Cetak/Eks:
-                  </span>
-                  <strong>
-                    Rp{" "}
-                    {standardTier?.hppPerUnitIdr.toLocaleString("id-ID") ||
-                      "18.500"}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[10px]">
-                    Royalti Penulis:
-                  </span>
-                  <strong className="text-emerald-600 dark:text-emerald-400">
-                    12% / Buku Terjual
-                  </strong>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* 6. Sinopsis & Catatan Redaksi */}
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold">Sinopsis Naskah</Label>
-            <Textarea
-              value={synopsis}
-              onChange={(e) => setSynopsis(e.target.value)}
-              placeholder="Tuliskan sinopsis singkat atau intisari naskah Anda..."
-              rows={3}
-              required
-              className="text-xs resize-none"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold">
-              Catatan Pengantar untuk Redaksi Penerbit (Opsional)
-            </Label>
-            <Textarea
-              value={authorNotes}
-              onChange={(e) => setAuthorNotes(e.target.value)}
-              placeholder="Pesan khusus untuk editor atau redaksi (misal: gaya penulisan, target pembaca khusus)..."
-              rows={2}
-              className="text-xs resize-none"
-            />
-          </div>
+          </details>
 
           {/* Action Buttons */}
-          <div className="pt-3 border-t border-border flex items-center justify-end gap-2.5">
+          <div className="pt-3 border-t border-[var(--color-rule)] flex flex-wrap items-center justify-end gap-2.5">
             <Button
               type="button"
               variant="outline"
               onClick={onClose}
-              disabled={isSubmitting}
-              className="h-10 px-4 text-xs font-medium cursor-pointer"
+              disabled={isSubmitting || isSavingConfig}
+              className="min-h-11 px-4 text-xs font-medium cursor-pointer"
             >
               Batal
             </Button>
 
+            {onSaveConfig && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void handleSaveOnly()}
+                disabled={isSubmitting || isSavingConfig}
+                className="min-h-11 px-4 text-xs font-semibold border-[var(--color-ink)]/30 bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)] text-[var(--color-ink)] cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Save className="size-3.5" aria-hidden="true" />
+                <span>
+                  {isSavingConfig ? "Menyimpan..." : "Simpan Konfigurasi"}
+                </span>
+              </Button>
+            )}
+
             <Button
               type="submit"
-              disabled={
-                isSubmitting || !title || !synopsis || !effectivePublisherId
-              }
-              className="h-10 px-6 text-xs font-bold bg-[var(--color-accent)] hover:opacity-90 text-white shadow-xs cursor-pointer inline-flex items-center gap-1.5"
+              disabled={!isManuscriptReady || isSubmitting || isSavingConfig}
+              className="min-h-11 px-6 text-xs font-semibold bg-[var(--color-accent)] hover:brightness-95 text-[var(--color-accent-ink)] cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
             >
-              <Send className="size-3.5" />
+              <Send className="size-3.5" aria-hidden="true" />
               <span>
                 {isSubmitting ? "Mengajukan..." : "Kirim Naskah ke Penerbit"}
               </span>
@@ -440,6 +1079,29 @@ export function ManuscriptConfigDialog({
           </div>
         </form>
       </div>
-    </div>
+    </StudioDrawer>
+  );
+}
+
+export function ManuscriptConfigDialog({
+  isOpen,
+  onClose,
+  initialData,
+  onSaveConfig,
+  onSubmit,
+  isSavingConfig = false,
+  isSubmitting = false,
+}: ManuscriptConfigDialogProps) {
+  if (!isOpen) return null;
+  return (
+    <ManuscriptConfigFormContent
+      key={`${initialData?.publisherId ?? ""}-${initialData?.title ?? ""}`}
+      onClose={onClose}
+      initialData={initialData}
+      onSaveConfig={onSaveConfig}
+      onSubmit={onSubmit}
+      isSavingConfig={isSavingConfig}
+      isSubmitting={isSubmitting}
+    />
   );
 }

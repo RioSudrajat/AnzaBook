@@ -1,0 +1,342 @@
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { env } from "../config/env";
+import { HttpError } from "./http-error";
+
+export type ValidatedImageType = {
+  mime: "image/jpeg" | "image/png" | "image/webp";
+  ext: "jpg" | "png" | "webp";
+};
+
+export interface StorageProvider {
+  putObject(key: string, buffer: Buffer, contentType: string): Promise<string>;
+  readObject(key: string): Promise<Buffer | null>;
+  deleteObject(key: string): Promise<void>;
+  getPublicUrl(key: string): string;
+}
+
+/**
+ * Validates real image binary magic bytes (JPEG, PNG, WebP) so spoofed MIME headers are rejected.
+ */
+export function detectValidatedImageType(
+  buffer: Buffer,
+): ValidatedImageType | null {
+  if (buffer.length < 12) return null;
+
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { mime: "image/jpeg", ext: "jpg" };
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return { mime: "image/png", ext: "png" };
+  }
+
+  // WebP: "RIFF" .... "WEBP"
+  if (
+    buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buffer.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return { mime: "image/webp", ext: "webp" };
+  }
+
+  return null;
+}
+
+function resolveSafeKeyPath(rootDir: string, key: string): string {
+  const normalized = path.posix.normalize(key).replace(/^\/+/, "");
+  if (!normalized || normalized.startsWith("..") || normalized.includes("\0")) {
+    throw new HttpError(400, "INVALID_MEDIA_KEY", "Kunci media tidak valid.");
+  }
+  const resolved = path.resolve(rootDir, normalized);
+  const rootResolved = path.resolve(rootDir);
+  if (
+    resolved !== rootResolved &&
+    !resolved.startsWith(`${rootResolved}${path.sep}`)
+  ) {
+    throw new HttpError(400, "INVALID_MEDIA_KEY", "Kunci media tidak valid.");
+  }
+  return resolved;
+}
+
+export class LocalStorageProvider implements StorageProvider {
+  private readonly rootDir: string;
+
+  constructor(rootDir?: string) {
+    this.rootDir =
+      rootDir ??
+      env.STORAGE_LOCAL_DIR ??
+      (env.isTest
+        ? path.join(os.tmpdir(), "anzabook-test-uploads")
+        : path.resolve(process.cwd(), ".data/uploads"));
+  }
+
+  async putObject(key: string, buffer: Buffer): Promise<string> {
+    const filePath = resolveSafeKeyPath(this.rootDir, key);
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.writeFile(filePath, buffer);
+    return key;
+  }
+
+  async readObject(key: string): Promise<Buffer | null> {
+    try {
+      const filePath = resolveSafeKeyPath(this.rootDir, key);
+      return await fs.readFile(filePath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    try {
+      const filePath = resolveSafeKeyPath(this.rootDir, key);
+      await fs.unlink(filePath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
+    }
+  }
+
+  getPublicUrl(key: string): string {
+    const base = env.BETTER_AUTH_URL.replace(/\/+$/, "");
+    const cleanKey = key.replace(/^\/+/, "");
+    return `${base}/api/media/${cleanKey}`;
+  }
+}
+
+function sha256Hex(data: Buffer | string): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+function hmacSha256(key: Buffer | string, data: string): Buffer {
+  return createHmac("sha256", key).update(data).digest();
+}
+
+function normalizeObjectKey(key: string): string {
+  const normalized = path.posix.normalize(key).replace(/^\/+/, "");
+  if (
+    !normalized ||
+    normalized === "." ||
+    normalized.startsWith("..") ||
+    normalized.includes("\0")
+  ) {
+    throw new HttpError(400, "INVALID_MEDIA_KEY", "Kunci media tidak valid.");
+  }
+  return normalized;
+}
+
+export class R2StorageProvider implements StorageProvider {
+  private readonly host: string;
+  private readonly bucket: string;
+  private readonly accessKeyId: string;
+  private readonly secretAccessKey: string;
+  private readonly publicDomain?: string;
+
+  constructor(options: {
+    accountId: string;
+    bucket: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+    publicDomain?: string;
+  }) {
+    this.host = `${options.accountId}.r2.cloudflarestorage.com`;
+    this.bucket = options.bucket;
+    this.accessKeyId = options.accessKeyId;
+    this.secretAccessKey = options.secretAccessKey;
+    this.publicDomain = options.publicDomain?.replace(/\/+$/, "");
+  }
+
+  private signAndFetch(
+    method: "GET" | "PUT" | "DELETE",
+    key: string,
+    body?: Buffer,
+    contentType?: string,
+  ): Promise<Response> {
+    const cleanKey = normalizeObjectKey(key);
+    const encodedPath = `/${encodeURIComponent(this.bucket)}/${cleanKey
+      .split("/")
+      .map((seg) => encodeURIComponent(seg))
+      .join("/")}`;
+    const payload = body ?? Buffer.alloc(0);
+    const payloadHash = sha256Hex(payload);
+    const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, "");
+    const dateStamp = amzDate.slice(0, 8);
+
+    const headersToSign: Record<string, string> = {
+      host: this.host,
+      "x-amz-content-sha256": payloadHash,
+      "x-amz-date": amzDate,
+    };
+    if (contentType) {
+      headersToSign["content-type"] = contentType;
+    }
+
+    const sortedKeys = Object.keys(headersToSign).sort();
+    const canonicalHeaders = sortedKeys
+      .map((k) => `${k}:${headersToSign[k].trim()}\n`)
+      .join("");
+    const signedHeaders = sortedKeys.join(";");
+    const canonicalRequest = [
+      method,
+      encodedPath,
+      "",
+      canonicalHeaders,
+      signedHeaders,
+      payloadHash,
+    ].join("\n");
+
+    const credentialScope = `${dateStamp}/auto/s3/aws4_request`;
+    const stringToSign = [
+      "AWS4-HMAC-SHA256",
+      amzDate,
+      credentialScope,
+      sha256Hex(canonicalRequest),
+    ].join("\n");
+
+    const kDate = hmacSha256(`AWS4${this.secretAccessKey}`, dateStamp);
+    const kRegion = hmacSha256(kDate, "auto");
+    const kService = hmacSha256(kRegion, "s3");
+    const kSigning = hmacSha256(kService, "aws4_request");
+    const signature = hmacSha256(kSigning, stringToSign).toString("hex");
+
+    const authHeader = `AWS4-HMAC-SHA256 Credential=${this.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+    return fetch(`https://${this.host}${encodedPath}`, {
+      method,
+      headers: {
+        ...headersToSign,
+        Authorization: authHeader,
+      },
+      body: method === "PUT" ? new Uint8Array(payload) : undefined,
+      signal: AbortSignal.timeout(15_000),
+    });
+  }
+
+  async putObject(
+    key: string,
+    buffer: Buffer,
+    contentType: string,
+  ): Promise<string> {
+    const cleanKey = normalizeObjectKey(key);
+    const res = await this.signAndFetch("PUT", cleanKey, buffer, contentType);
+    if (!res.ok) {
+      throw new HttpError(
+        502,
+        "STORAGE_UPLOAD_FAILED",
+        "Gagal menyimpan media ke penyimpanan objek.",
+      );
+    }
+    return cleanKey;
+  }
+
+  async readObject(key: string): Promise<Buffer | null> {
+    const cleanKey = normalizeObjectKey(key);
+    const res = await this.signAndFetch("GET", cleanKey);
+    if (res.status === 404) {
+      return null;
+    }
+    if (!res.ok) {
+      throw new HttpError(
+        502,
+        "STORAGE_READ_FAILED",
+        "Gagal membaca media dari penyimpanan objek.",
+      );
+    }
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    const cleanKey = normalizeObjectKey(key);
+    const res = await this.signAndFetch("DELETE", cleanKey);
+    if (res.status !== 404 && !res.ok) {
+      throw new HttpError(
+        502,
+        "STORAGE_DELETE_FAILED",
+        "Gagal menghapus media dari penyimpanan objek.",
+      );
+    }
+  }
+
+  getPublicUrl(key: string): string {
+    const cleanKey = normalizeObjectKey(key);
+    if (this.publicDomain) {
+      return `${this.publicDomain}/${cleanKey}`;
+    }
+    const base = env.BETTER_AUTH_URL.replace(/\/+$/, "");
+    return `${base}/api/media/${cleanKey}`;
+  }
+}
+
+let cachedStorage: StorageProvider | null = null;
+
+export function getStorageService(): StorageProvider {
+  if (!cachedStorage) {
+    if (
+      env.STORAGE_DRIVER === "s3" &&
+      env.R2_ACCOUNT_ID &&
+      env.R2_ACCESS_KEY_ID &&
+      env.R2_SECRET_ACCESS_KEY &&
+      env.R2_BUCKET_NAME
+    ) {
+      cachedStorage = new R2StorageProvider({
+        accountId: env.R2_ACCOUNT_ID,
+        bucket: env.R2_BUCKET_NAME,
+        accessKeyId: env.R2_ACCESS_KEY_ID,
+        secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+        publicDomain: env.R2_PUBLIC_DOMAIN,
+      });
+    } else {
+      cachedStorage = new LocalStorageProvider();
+    }
+  }
+  return cachedStorage;
+}
+
+export async function storeValidatedImage(buffer: Buffer): Promise<{
+  key: string;
+  url: string;
+  contentType: string;
+  bytes: number;
+}> {
+  if (buffer.length === 0) {
+    throw new HttpError(400, "EMPTY_FILE", "Berkas gambar tidak boleh kosong.");
+  }
+  if (buffer.length > 5 * 1024 * 1024) {
+    throw new HttpError(413, "FILE_TOO_LARGE", "Ukuran gambar maksimal 5 MB.");
+  }
+  const detected = detectValidatedImageType(buffer);
+  if (!detected) {
+    throw new HttpError(
+      415,
+      "UNSUPPORTED_MEDIA_TYPE",
+      "Format gambar harus JPG, PNG, atau WebP yang valid.",
+    );
+  }
+
+  const key = `images/${randomUUID()}.${detected.ext}`;
+  const storage = getStorageService();
+  await storage.putObject(key, buffer, detected.mime);
+
+  return {
+    key,
+    url: storage.getPublicUrl(key),
+    contentType: detected.mime,
+    bytes: buffer.length,
+  };
+}

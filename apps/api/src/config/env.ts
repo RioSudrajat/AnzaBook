@@ -78,6 +78,7 @@ const schema = z
       .optional()
       .transform((value) => value === "true" || value === "1"),
     MIDTRANS_SERVER_KEY: z.string().min(1).optional(),
+    MIDTRANS_CLIENT_KEY: z.string().min(1).optional(),
     MIDTRANS_ENV: z.enum(["sandbox", "production"]).default("sandbox"),
     MEMBERSHIP_TAX_RATE_BPS: z.preprocess(
       (value) =>
@@ -88,8 +89,35 @@ const schema = z
     GMAIL_CLIENT_SECRET: z.string().min(1).optional(),
     GMAIL_REFRESH_TOKEN: z.string().min(1).optional(),
     GMAIL_FROM: z.email().optional(),
+    RESEND_API_KEY: z.string().trim().min(1).optional(),
+    EMAIL_FROM: z.string().trim().min(1).optional(),
+    STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+    STORAGE_LOCAL_DIR: z.string().trim().optional(),
+    R2_ACCOUNT_ID: z.string().trim().min(1).optional(),
+    R2_ACCESS_KEY_ID: z.string().trim().min(1).optional(),
+    R2_SECRET_ACCESS_KEY: z.string().trim().min(1).optional(),
+    R2_BUCKET_NAME: z.string().trim().min(1).optional(),
+    R2_PUBLIC_DOMAIN: origin(
+      "R2_PUBLIC_DOMAIN must be an HTTP(S) origin.",
+    ).optional(),
   })
   .superRefine((values, ctx) => {
+    if (values.STORAGE_DRIVER === "s3") {
+      for (const key of [
+        "R2_ACCOUNT_ID",
+        "R2_ACCESS_KEY_ID",
+        "R2_SECRET_ACCESS_KEY",
+        "R2_BUCKET_NAME",
+      ] as const) {
+        if (!values[key]) {
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: `${key} is required when STORAGE_DRIVER=s3.`,
+          });
+        }
+      }
+    }
     if (
       Boolean(values.GOOGLE_CLIENT_ID) !== Boolean(values.GOOGLE_CLIENT_SECRET)
     ) {
@@ -99,6 +127,13 @@ const schema = z
           values.GOOGLE_CLIENT_ID ? "GOOGLE_CLIENT_SECRET" : "GOOGLE_CLIENT_ID",
         ],
         message: "Set both Google OAuth credentials to enable Google sign-in.",
+      });
+    }
+    if (values.RESEND_API_KEY && !values.EMAIL_FROM && !values.GMAIL_FROM) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["EMAIL_FROM"],
+        message: "EMAIL_FROM is required when RESEND_API_KEY is set.",
       });
     }
     if (

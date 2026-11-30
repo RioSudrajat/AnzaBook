@@ -14,6 +14,7 @@ function SignIn() {
       mode="sign-in"
       redirectTo={search.redirect}
       socialError={!!search.error}
+      resetSuccess={search.reset === "success"}
     />
   );
 }

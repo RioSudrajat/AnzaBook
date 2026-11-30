@@ -1,4 +1,5 @@
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -10,11 +11,13 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import type {
-  DigitalPolicy,
+  BookDistributionModel,
+  ManuscriptSubmissionStatus,
+  PublisherApprovedWriterStatus,
   PublisherMemberRole,
   PublisherVerificationStatus,
-  ManuscriptSubmissionStatus,
 } from "@starter/shared/types";
+import type { MembershipOrderStatus } from "@starter/shared/validators/membership";
 import { user } from "./user";
 import { books } from "./anzabook";
 import { communityCalendars } from "./events";
@@ -51,6 +54,11 @@ export const publishers = pgTable(
       .notNull()
       .default(500),
     claimCodeFeeIdr: integer("claim_code_fee_idr").notNull().default(2000),
+    topics: jsonb("topics").$type<string[]>().notNull().default([]),
+    isAcceptingSubmissions: boolean("is_accepting_submissions")
+      .notNull()
+      .default(true),
+    submissionGuidelines: text("submission_guidelines"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -91,6 +99,58 @@ export const publisherMembers = pgTable(
   ],
 );
 
+export const publisherFollowers = pgTable(
+  "publisher_followers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    publisherId: uuid("publisher_id")
+      .notNull()
+      .references(() => publishers.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("publisher_followers_pub_user_unique").on(
+      table.publisherId,
+      table.userId,
+    ),
+    index("publisher_followers_user_idx").on(table.userId),
+  ],
+);
+
+export const publisherApprovedWriters = pgTable(
+  "publisher_approved_writers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    publisherId: uuid("publisher_id")
+      .notNull()
+      .references(() => publishers.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+    invitedEmail: varchar("invited_email", { length: 255 }),
+    status: varchar("status", { length: 20 })
+      .$type<PublisherApprovedWriterStatus>()
+      .notNull()
+      .default("active"),
+    canFastTrack: boolean("can_fast_track").notNull().default(true),
+    invitedByUserId: text("invited_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("publisher_approved_writers_pub_idx").on(table.publisherId),
+    index("publisher_approved_writers_user_idx").on(table.userId),
+    index("publisher_approved_writers_email_idx").on(table.invitedEmail),
+  ],
+);
+
 export const manuscriptSubmissions = pgTable(
   "manuscript_submissions",
   {
@@ -104,13 +164,27 @@ export const manuscriptSubmissions = pgTable(
     slug: varchar("slug", { length: 255 }),
     title: varchar("title", { length: 255 }).notNull(),
     coverUrl: text("cover_url"),
+    coverColor: varchar("cover_color", { length: 32 })
+      .notNull()
+      .default("#13110F"),
     category: varchar("category", { length: 80 }),
     synopsis: text("synopsis").notNull(),
+    sourceLanguage: varchar("source_language", { length: 10 })
+      .$type<"id" | "en">()
+      .notNull()
+      .default("id"),
+    targetAudience: varchar("target_audience", { length: 40 })
+      .$type<"general" | "young_adult" | "mature_academic">()
+      .notNull()
+      .default("general"),
+    authorNotes: text("author_notes"),
+    isbn: varchar("isbn", { length: 32 }),
+    estimatedPages: integer("estimated_pages"),
     editorialNotes: text("editorial_notes"),
     proposedDigitalPolicy: varchar("proposed_digital_policy", { length: 32 })
-      .$type<DigitalPolicy>()
+      .$type<BookDistributionModel>()
       .notNull(),
-    proposedAlacartePriceIdr: integer("proposed_alacarte_price_idr"),
+    proposedDigitalPriceIdr: integer("proposed_digital_price_idr"),
     printSimJson: jsonb("print_sim_json").$type<Record<
       string,
       unknown
@@ -123,6 +197,7 @@ export const manuscriptSubmissions = pgTable(
     publishedBookId: uuid("published_book_id").references(() => books.id, {
       onDelete: "set null",
     }),
+    isCatalogRevision: boolean("is_catalog_revision").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -199,6 +274,7 @@ export const bookPurchases = pgTable(
   "book_purchases",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    requestId: uuid("request_id"),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -206,6 +282,10 @@ export const bookPurchases = pgTable(
       .notNull()
       .references(() => books.id, { onDelete: "cascade" }),
     priceIdr: integer("price_idr").notNull(),
+    subtotalIdr: integer("subtotal_idr"),
+    taxIdr: integer("tax_idr"),
+    taxRateBps: integer("tax_rate_bps"),
+    currency: text("currency").notNull().default("IDR"),
     publisherShareIdr: integer("publisher_share_idr").notNull(),
     affiliateCalendarId: uuid("affiliate_calendar_id").references(
       () => communityCalendars.id,
@@ -216,17 +296,25 @@ export const bookPurchases = pgTable(
       .default(0),
     anzabookNetIdr: integer("anzabook_net_idr").notNull(),
     status: varchar("status", { length: 20 })
-      .$type<"pending" | "paid" | "failed">()
+      .$type<MembershipOrderStatus>()
       .notNull()
-      .default("paid"),
+      .default("pending"),
     paymentMethod: varchar("payment_method", { length: 50 })
       .notNull()
       .default("manual_or_midtrans"),
+    checkoutUrl: text("checkout_url"),
+    checkoutCreatedAt: timestamp("checkout_created_at", { withTimezone: true }),
+    paidTransactionId: text("paid_transaction_id").unique(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
   (table) => [
+    uniqueIndex("book_purchases_user_request_unique").on(
+      table.userId,
+      table.requestId,
+    ),
     index("book_purchases_user_idx").on(table.userId),
     index("book_purchases_book_idx").on(table.bookId),
     index("book_purchases_affiliate_cal_idx").on(table.affiliateCalendarId),

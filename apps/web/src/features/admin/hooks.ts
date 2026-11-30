@@ -5,22 +5,31 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type {
-  AdminEditManuscriptInput,
   AdminListQueryInput,
-  AdminPublishManuscriptInput,
   AdminReviewAuthorApplicationInput,
   AdminVerifyCalendarInput,
   AdminVerifyPublisherInput,
 } from "@starter/shared/validators/admin";
+import type {
+  AdminDrmEventsQueryInput,
+  AdminDrmSuspensionsQueryInput,
+  AdminReviewDrmAppealInput,
+} from "@starter/shared/validators/drm";
 import type { ListNotesInput } from "@starter/shared/validators/notes";
 import type { CreateClaimBatchInput } from "@starter/shared/validators/publisher";
+import type {
+  ListAdminSpotsQueryInput,
+  ModerateSpotInput,
+} from "@starter/shared/validators/spots";
+import { booksKeys } from "@/features/books/queries";
 import { notesKeys } from "@/features/notes/queries";
+import { spotKeys } from "@/features/spots/queries";
 import {
   createClaimBatch,
   deleteAnyNote,
-  publishAdminManuscript,
+  moderateAdminSpot,
+  reviewAdminDrmSuspension,
   reviewAuthorApplication,
-  updateAdminManuscript,
   verifyCalendar,
   verifyPublisher,
 } from "./api";
@@ -28,12 +37,14 @@ import {
   adminAuthorApplicationsQuery,
   adminCalendarsQuery,
   adminClaimBatchCodesQuery,
+  adminDrmEventsQuery,
+  adminDrmSuspensionsQuery,
+  adminDrmTraceQuery,
   adminKeys,
-  adminManuscriptDetailQuery,
-  adminManuscriptsQuery,
   adminNotesQuery,
   adminOverviewQuery,
   adminPublishersQuery,
+  adminSpotsQuery,
 } from "./queries";
 
 // ---------------- Admin Overview ---------------- //
@@ -119,56 +130,6 @@ export function useVerifyPublisher() {
   });
 }
 
-// ---------------- Manuscripts & Curation Editor ---------------- //
-
-export function useAdminManuscripts(params?: AdminListQueryInput) {
-  return useQuery(adminManuscriptsQuery(params));
-}
-
-export function useAdminManuscriptDetail(id: string) {
-  return useQuery(adminManuscriptDetailQuery(id));
-}
-
-export function useUpdateAdminManuscript() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      id,
-      input,
-    }: {
-      id: string;
-      input: AdminEditManuscriptInput;
-    }) => updateAdminManuscript(id, input),
-    onSettled: (_data, _error, variables) => {
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: adminKeys.all }),
-        queryClient.invalidateQueries({
-          queryKey: adminKeys.manuscriptDetail(variables.id),
-        }),
-      ]);
-    },
-  });
-}
-
-export function usePublishAdminManuscript() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      id,
-      overrides,
-    }: {
-      id: string;
-      overrides?: AdminPublishManuscriptInput;
-    }) => publishAdminManuscript(id, overrides),
-    onSettled: () => {
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: adminKeys.all }),
-        queryClient.invalidateQueries({ queryKey: ["books"] }),
-      ]);
-    },
-  });
-}
-
 // ---------------- Claim Code Batches (Skema A Phygital) ---------------- //
 
 export function useCreateClaimBatch() {
@@ -182,7 +143,46 @@ export function useCreateClaimBatch() {
 }
 
 export function useClaimBatchCodes(batchId: string) {
-  return useQuery(adminClaimBatchCodesQuery(batchId));
+  return useQuery({
+    ...adminClaimBatchCodesQuery(batchId),
+    enabled: Boolean(batchId),
+  });
+}
+
+// ---------------- DRM Security Audit Monitoring ---------------- //
+
+export function useAdminDrmEvents(params?: AdminDrmEventsQueryInput) {
+  return useQuery(adminDrmEventsQuery(params));
+}
+
+export function useAdminDrmTrace(watermarkCode: string) {
+  return useQuery({
+    ...adminDrmTraceQuery(watermarkCode),
+    enabled: Boolean(watermarkCode),
+  });
+}
+
+export function useAdminDrmSuspensions(params?: AdminDrmSuspensionsQueryInput) {
+  return useQuery(adminDrmSuspensionsQuery(params));
+}
+
+export function useReviewAdminDrmSuspension() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      input,
+    }: {
+      id: string;
+      input: AdminReviewDrmAppealInput;
+    }) => reviewAdminDrmSuspension(id, input),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminKeys.all }),
+        queryClient.invalidateQueries({ queryKey: booksKeys.drmStatus() }),
+        queryClient.invalidateQueries({ queryKey: booksKeys.readers() }),
+      ]),
+  });
 }
 
 // ---------------- Notes Utility (starter base) ---------------- //
@@ -199,6 +199,25 @@ export function useDeleteAnyNote() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: adminKeys.all }),
         queryClient.invalidateQueries({ queryKey: notesKeys.all }),
+      ]),
+  });
+}
+
+// ---------------- Reading Spots Moderation ---------------- //
+
+export function useAdminSpots(params?: ListAdminSpotsQueryInput) {
+  return useQuery(adminSpotsQuery(params));
+}
+
+export function useModerateAdminSpot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: ModerateSpotInput }) =>
+      moderateAdminSpot(id, input),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminKeys.all }),
+        queryClient.invalidateQueries({ queryKey: spotKeys.all }),
       ]),
   });
 }

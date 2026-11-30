@@ -9,13 +9,16 @@ import {
   User,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { AnzaLogoMark } from "@/components/brand";
+import { isUsableAssetUrl } from "@/lib/media-url";
 
 export type AppTab =
   "home" | "explore" | "events" | "library" | "profile" | "settings";
 
 type AppSidebarProps = {
-  activeTab: AppTab;
+  activeTab: AppTab | null;
   onTabChange: (tab: AppTab) => void;
+  onTabPrefetch?: (tab: AppTab) => void;
   user: {
     name: string;
     email: string;
@@ -71,6 +74,7 @@ function GiftBoxIcon({ className = "size-4" }: { className?: string }) {
 export function AppSidebar({
   activeTab,
   onTabChange,
+  onTabPrefetch,
   user,
   membershipTier = "Free User",
   isCollapsed,
@@ -115,11 +119,7 @@ export function AppSidebar({
                   className="flex items-center gap-2.5 group cursor-pointer focus-visible:outline-2 focus-visible:outline-ring rounded-lg p-1 min-w-0"
                   title="AnzaBook"
                 >
-                  <img
-                    src="/icon.svg"
-                    alt="AnzaBook"
-                    className="size-8 rounded-[7px] object-contain shadow-xs border border-border/40 shrink-0 transition-transform group-hover:scale-105"
-                  />
+                  <AnzaLogoMark className="size-7 text-foreground shrink-0 transition-transform group-hover:scale-105" />
                   <div className="flex flex-col items-start leading-tight min-w-0">
                     <span className="font-serif font-bold tracking-tight text-base text-foreground truncate">
                       AnzaBook
@@ -159,11 +159,7 @@ export function AppSidebar({
                   aria-label="Buka Sidebar"
                 >
                   {/* Default State: AnzaBook Logo */}
-                  <img
-                    src="/icon.svg"
-                    alt="AnzaBook"
-                    className="size-7 rounded-[6px] object-contain shadow-xs transition-all duration-200 group-hover:opacity-0 group-hover:scale-75 group-focus-visible:opacity-0 group-focus-visible:scale-75 absolute pointer-events-none"
-                  />
+                  <AnzaLogoMark className="size-6 text-foreground transition-all duration-200 group-hover:opacity-0 group-hover:scale-75 group-focus-visible:opacity-0 group-focus-visible:scale-75 absolute pointer-events-none" />
                   {/* Hover State: Sidebar Toggle Icon */}
                   <div className="opacity-0 scale-75 group-hover:opacity-100 group-hover:scale-100 group-focus-visible:opacity-100 group-focus-visible:scale-100 transition-all duration-200 flex items-center justify-center text-foreground">
                     <SidebarToggleIcon className="size-5" />
@@ -195,7 +191,9 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("home")}
-              className={`flex items-center gap-3.5 rounded-xl transition-all cursor-pointer ${
+              onMouseEnter={() => onTabPrefetch?.("home")}
+              onFocus={() => onTabPrefetch?.("home")}
+              className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
                   : "px-3.5 py-2.5 text-sm w-full text-left"
@@ -226,7 +224,9 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("explore")}
-              className={`flex items-center gap-3.5 rounded-xl transition-all cursor-pointer ${
+              onMouseEnter={() => onTabPrefetch?.("explore")}
+              onFocus={() => onTabPrefetch?.("explore")}
+              className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
                   : "px-3.5 py-2.5 text-sm w-full text-left"
@@ -257,7 +257,9 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("events")}
-              className={`flex items-center gap-3.5 rounded-xl transition-all cursor-pointer ${
+              onMouseEnter={() => onTabPrefetch?.("events")}
+              onFocus={() => onTabPrefetch?.("events")}
+              className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
                   : "px-3.5 py-2.5 text-sm w-full text-left"
@@ -288,7 +290,9 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("library")}
-              className={`flex items-center gap-3.5 rounded-xl transition-all cursor-pointer ${
+              onMouseEnter={() => onTabPrefetch?.("library")}
+              onFocus={() => onTabPrefetch?.("library")}
+              className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
                   : "px-3.5 py-2.5 text-sm w-full text-left"
@@ -319,7 +323,9 @@ export function AppSidebar({
             <button
               type="button"
               onClick={() => onTabChange("profile")}
-              className={`flex items-center gap-3.5 rounded-xl transition-all cursor-pointer ${
+              onMouseEnter={() => onTabPrefetch?.("profile")}
+              onFocus={() => onTabPrefetch?.("profile")}
+              className={`flex items-center gap-3.5 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
                 isCollapsed
                   ? "size-11 justify-center mx-auto"
                   : "px-3.5 py-2.5 text-sm w-full text-left"
@@ -355,7 +361,7 @@ export function AppSidebar({
         <Link
           to="/membership"
           search={{}}
-          className={`flex items-center gap-3 rounded-xl border border-border/70 dark:border-zinc-800/80 bg-muted/30 hover:bg-muted/70 text-foreground transition-all cursor-pointer ${
+          className={`flex items-center gap-3 rounded-xl border border-border/70 dark:border-zinc-800/80 bg-muted/30 hover:bg-muted/70 text-foreground transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
             isCollapsed
               ? "size-11 justify-center mx-auto p-0"
               : "px-3.5 py-2.5 text-xs font-medium w-full text-left"
@@ -382,7 +388,7 @@ export function AppSidebar({
         <button
           type="button"
           onClick={onOpenVoucher}
-          className={`flex items-center gap-3 rounded-xl border border-border/70 dark:border-zinc-800/80 bg-muted/30 hover:bg-muted/70 text-foreground transition-all cursor-pointer ${
+          className={`flex items-center gap-3 rounded-xl border border-border/70 dark:border-zinc-800/80 bg-muted/30 hover:bg-muted/70 text-foreground transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
             isCollapsed
               ? "size-11 justify-center mx-auto p-0"
               : "px-3.5 py-2.5 text-xs font-medium w-full text-left"
@@ -486,7 +492,7 @@ export function AppSidebar({
         {user.role === "admin" && (
           <Link
             to="/admin"
-            className={`flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 transition-all cursor-pointer ${
+            className={`flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
               isCollapsed
                 ? "size-11 justify-center mx-auto p-0"
                 : "px-3.5 py-2 text-xs font-semibold w-full text-left font-mono"
@@ -517,13 +523,13 @@ export function AppSidebar({
         <button
           type="button"
           onClick={onOpenProfile}
-          className={`flex items-center gap-3 rounded-xl transition-all cursor-pointer hover:bg-muted/70 text-left ${
+          className={`flex items-center gap-3 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer hover:bg-muted/70 text-left ${
             isCollapsed ? "size-11 justify-center mx-auto p-0" : "p-2 w-full"
           }`}
           title={`Profil ${user.name}`}
         >
-          <div className="size-9 rounded-full bg-zinc-700/60 border border-border/80 flex items-center justify-center font-bold text-xs text-foreground shrink-0 overflow-hidden ring-1 ring-border/40">
-            {user.image ? (
+          <div className="size-9 rounded-full bg-muted border border-border/80 flex items-center justify-center font-bold text-xs text-foreground shrink-0 overflow-hidden ring-1 ring-border/40">
+            {isUsableAssetUrl(user.image) ? (
               <img
                 src={user.image}
                 alt={user.name}

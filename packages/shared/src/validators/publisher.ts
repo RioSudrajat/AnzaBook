@@ -1,4 +1,49 @@
 import { z } from "zod";
+import type { AccessTier, BookDistributionModel } from "../types/api";
+import {
+  isSafeSocialLinkValue,
+  safeVerificationDocumentsSchema,
+} from "./url-safety";
+
+const ROOT_RELATIVE_ASSET_PATH_REGEX = /^\/(?!\/)[^\s]*$/;
+const HTTP_URL_SCHEMA = z.string().url({ protocol: /^https?$/ });
+
+const publisherSocialHandleOrUrlSchema = z
+  .string()
+  .max(500, "Tautan media sosial terlalu panjang")
+  .refine((val) => isSafeSocialLinkValue(val, { allowHandle: true }), {
+    message: "Tautan atau handle media sosial tidak valid",
+  });
+
+const publisherWebsiteSchema = z
+  .string()
+  .max(500, "URL situs web terlalu panjang")
+  .refine((val) => isSafeSocialLinkValue(val, { allowBareDomain: true }), {
+    message: "URL situs web tidak valid",
+  });
+
+export const DEFAULT_DIGITAL_BOOK_PRICE_IDR = 45_000;
+
+export function deriveAccessTier(model: BookDistributionModel): AccessTier {
+  if (model === "free_open") return "free";
+  return "premium";
+}
+
+/**
+ * Validates an asset reference as an HTTP(S) URL, a root-relative path
+ * (rejecting protocol-relative `//` URLs), or an empty string.
+ */
+export function safeAssetUrlSchema(invalidMessage = "URL tidak valid") {
+  return z
+    .string()
+    .refine(
+      (value) =>
+        value === "" ||
+        ROOT_RELATIVE_ASSET_PATH_REGEX.test(value) ||
+        HTTP_URL_SCHEMA.safeParse(value).success,
+      { message: invalidMessage },
+    );
+}
 
 export const simulatePrintSchema = z
   .object({
@@ -44,16 +89,8 @@ export const applyPublisherSchema = z
       .max(2000, "Deskripsi maksimal 2000 karakter")
       .optional()
       .nullable(),
-    logoUrl: z
-      .string()
-      .url("URL logo tidak valid")
-      .or(z.literal(""))
-      .optional()
-      .nullable(),
-    headerImageUrl: z
-      .string()
-      .url("URL banner tidak valid")
-      .or(z.literal(""))
+    logoUrl: safeAssetUrlSchema("URL logo tidak valid").optional().nullable(),
+    headerImageUrl: safeAssetUrlSchema("URL banner tidak valid")
       .optional()
       .nullable(),
     city: z.string().max(80, "Kota maksimal 80 karakter").optional().nullable(),
@@ -70,33 +107,33 @@ export const applyPublisherSchema = z
       .nullable(),
     socialLinks: z
       .object({
-        instagram: z.string().optional(),
-        twitter: z.string().optional(),
-        website: z.string().optional(),
-        whatsapp: z.string().optional(),
+        instagram: publisherSocialHandleOrUrlSchema.optional(),
+        twitter: publisherSocialHandleOrUrlSchema.optional(),
+        website: publisherWebsiteSchema.optional(),
+        whatsapp: publisherSocialHandleOrUrlSchema.optional(),
       })
       .optional()
       .nullable(),
-    verificationDocuments: z
-      .array(
-        z.object({
-          title: z.string().min(1, "Judul berkas wajib diisi"),
-          url: z.string().min(1, "URL berkas wajib diisi"),
-          fileType: z.string().optional(),
-        }),
-      )
-      .optional(),
+    verificationDocuments: safeVerificationDocumentsSchema.optional(),
+    topics: z.array(z.string().trim().min(1).max(60)).max(15).optional(),
+    isAcceptingSubmissions: z.boolean().optional(),
+    submissionGuidelines: z.string().max(2000).optional().nullable(),
   })
   .strict();
 
 export const updatePublisherSchema = applyPublisherSchema.partial();
 
-export const digitalPolicyEnum = z.enum([
+export const bookDistributionModelEnum = z.enum([
   "free_open",
-  "print_claim_only",
-  "sample_only",
-  "alacarte_only",
-  "hybrid_nakama_alacarte",
+  "nakama_subscription",
+  "single_purchase",
+]);
+
+export const sourceLanguageEnum = z.enum(["id", "en"]);
+export const targetAudienceEnum = z.enum([
+  "general",
+  "young_adult",
+  "mature_academic",
 ]);
 
 export const manuscriptStatusEnum = z.enum([
@@ -112,8 +149,8 @@ export const submitManuscriptChapterSchema = z
   .object({
     id: z.string().uuid().optional(),
     chapterNumber: z.number().int().min(1, "Nomor bab minimal 1"),
-    titleId: z.string().min(1, "Judul bab wajib diisi").max(255),
-    contentId: z.string().min(1, "Konten bab wajib diisi"),
+    titleId: z.string().max(255),
+    contentId: z.string(),
     contentEn: z.string().optional().nullable(),
     blueprintContent: z.string().optional().nullable(),
     estimatedMinutes: z.number().int().min(1).default(5),
@@ -127,13 +164,25 @@ export const createManuscriptDraftSchema = z
       .uuid("ID penerbit tidak valid")
       .optional()
       .nullable(),
-    title: z.string().min(1, "Judul naskah wajib diisi").max(255),
+    title: z.string().max(255).default(""),
     slug: z.string().max(255).optional().nullable(),
     coverUrl: z.string().optional().nullable(),
+    coverColor: z
+      .string()
+      .regex(/^#[0-9a-f]{3,8}$/i, "Format warna hex tidak valid")
+      .optional()
+      .nullable(),
     category: z.string().max(80).optional().nullable(),
     synopsis: z.string().max(5000).default(""),
-    proposedDigitalPolicy: digitalPolicyEnum.default("hybrid_nakama_alacarte"),
-    proposedAlacartePriceIdr: z
+    sourceLanguage: sourceLanguageEnum.default("id").optional(),
+    targetAudience: targetAudienceEnum.default("general").optional(),
+    authorNotes: z.string().max(2000).optional().nullable(),
+    isbn: z.string().trim().max(32).optional().nullable(),
+    estimatedPages: z.number().int().min(1).max(3000).optional().nullable(),
+    proposedDigitalPolicy: bookDistributionModelEnum.default(
+      "nakama_subscription",
+    ),
+    proposedDigitalPriceIdr: z
       .number()
       .int()
       .min(0)
@@ -159,8 +208,8 @@ export const submitManuscriptSchema = z
       .string()
       .min(10, "Sinopsis naskah minimal 10 karakter")
       .max(5000, "Sinopsis naskah maksimal 5000 karakter"),
-    proposedDigitalPolicy: digitalPolicyEnum,
-    proposedAlacartePriceIdr: z
+    proposedDigitalPolicy: bookDistributionModelEnum,
+    proposedDigitalPriceIdr: z
       .number()
       .int("Harga harus berupa bilangan bulat")
       .min(0, "Harga minimal 0")
@@ -169,42 +218,208 @@ export const submitManuscriptSchema = z
       .nullable(),
     printSimJson: z.record(z.string(), z.unknown()).optional().nullable(),
     coverUrl: z.string().optional().nullable(),
+    coverColor: z
+      .string()
+      .regex(/^#[0-9a-f]{3,8}$/i, "Format warna hex tidak valid")
+      .optional()
+      .nullable(),
     category: z.string().max(80).optional().nullable(),
+    sourceLanguage: sourceLanguageEnum.optional(),
+    targetAudience: targetAudienceEnum.optional(),
+    authorNotes: z.string().max(2000).optional().nullable(),
+    isbn: z.string().trim().max(32).optional().nullable(),
+    estimatedPages: z.number().int().min(1).max(3000).optional().nullable(),
     chapters: z.array(submitManuscriptChapterSchema).optional(),
   })
   .strict();
 
-export const updateManuscriptSchema = z
+const manuscriptEditableFields = {
+  title: z.string().max(255).optional(),
+  slug: z.string().max(255).optional().nullable(),
+  coverUrl: z.string().optional().nullable(),
+  coverColor: z
+    .string()
+    .regex(/^#[0-9a-f]{3,8}$/i, "Format warna hex tidak valid")
+    .optional()
+    .nullable(),
+  category: z.string().max(80).optional().nullable(),
+  synopsis: z.string().max(5000).optional(),
+  sourceLanguage: sourceLanguageEnum.optional(),
+  targetAudience: targetAudienceEnum.optional(),
+  authorNotes: z.string().max(2000).optional().nullable(),
+  isbn: z.string().trim().max(32).optional().nullable(),
+  estimatedPages: z.number().int().min(1).max(3000).optional().nullable(),
+  proposedDigitalPolicy: bookDistributionModelEnum.optional(),
+  proposedDigitalPriceIdr: z
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000)
+    .optional()
+    .nullable(),
+  printSimJson: z.record(z.string(), z.unknown()).optional().nullable(),
+  chapters: z.array(submitManuscriptChapterSchema).optional(),
+};
+
+export const authorUpdateManuscriptSchema = z
   .object({
-    title: z.string().min(1).max(255).optional(),
-    synopsis: z.string().max(5000).optional(),
-    coverUrl: z.string().optional().nullable(),
-    category: z.string().max(80).optional().nullable(),
-    proposedDigitalPolicy: digitalPolicyEnum.optional(),
-    proposedAlacartePriceIdr: z
+    publisherId: z
+      .string()
+      .uuid("ID penerbit tidak valid")
+      .optional()
+      .nullable(),
+    ...manuscriptEditableFields,
+  })
+  .strict();
+
+export const publisherEditManuscriptSchema = z
+  .object({
+    ...manuscriptEditableFields,
+    editorialNotes: z.string().max(2000).optional().nullable(),
+  })
+  .strict();
+
+export const publisherReviewManuscriptSchema = z
+  .object({
+    action: z.enum(["start_editing", "request_revision", "reject"]),
+    notes: z.string().max(2000).optional().nullable(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (
+      (data.action === "request_revision" || data.action === "reject") &&
+      !data.notes?.trim()
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["notes"],
+        message: "Catatan revisi atau alasan penolakan wajib diisi",
+      });
+    }
+  });
+
+export const publishManuscriptSchema = z
+  .object({
+    title: z.string().trim().min(2).max(255).optional(),
+    synopsis: z.string().trim().min(10).max(5000).optional(),
+    coverUrl: safeAssetUrlSchema("URL cover tidak valid").optional().nullable(),
+    coverColor: z
+      .string()
+      .regex(/^#[0-9a-f]{3,8}$/i, "Format warna hex tidak valid")
+      .optional(),
+    author: z.string().trim().min(1).max(255).optional(),
+    digitalPolicy: bookDistributionModelEnum.optional(),
+    digitalPriceIdr: z
       .number()
       .int()
       .min(0)
       .max(10_000_000)
       .optional()
       .nullable(),
-    printSimJson: z.record(z.string(), z.unknown()).optional().nullable(),
-    status: manuscriptStatusEnum.optional(),
-    editorialNotes: z.string().max(2000).optional().nullable(),
-    rejectionReason: z.string().max(1000).optional().nullable(),
-    publishedBookId: z
-      .string()
-      .uuid("ID buku tidak valid")
-      .optional()
-      .nullable(),
-    chapters: z.array(submitManuscriptChapterSchema).optional(),
+    hasPhysical: z.boolean().optional(),
+    categories: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+    publishedYear: z.number().int().min(1900).max(2100).optional(),
+    collectionName: z.string().trim().max(120).optional().nullable(),
+    isbn: z.string().trim().max(32).optional().nullable(),
+    rakyatPriceIdr: z.number().int().min(5000).max(5_000_000).optional(),
+    standardPriceIdr: z.number().int().min(5000).max(5_000_000).optional(),
+  })
+  .strict()
+  .optional();
+
+export const listSubmissionTargetsQuerySchema = z
+  .object({
+    q: z.string().trim().max(120).optional(),
+    topic: z.string().trim().max(80).optional(),
+    limit: z.preprocess(
+      (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+      z.coerce.number().int().min(1).max(100).default(50),
+    ),
   })
   .strict();
 
-export const reviewManuscriptSchema = z
+export const publisherMemberRoleEnum = z.enum(["owner", "editor", "finance"]);
+
+export const addPublisherMemberSchema = z
   .object({
-    action: z.enum(["approve", "request_revision", "reject"]),
-    notes: z.string().max(2000).optional().nullable(),
+    email: z.string().trim().email("Email tidak valid").max(255),
+    role: publisherMemberRoleEnum.default("editor"),
+  })
+  .strict();
+
+export const updatePublisherMemberSchema = z
+  .object({
+    role: publisherMemberRoleEnum,
+  })
+  .strict();
+
+export const updatePublisherBookSchema = z
+  .object({
+    title: z.string().trim().min(2).max(255).optional(),
+    synopsis: z.string().trim().min(10).max(5000).optional(),
+    author: z.string().trim().min(1).max(255).optional(),
+    coverUrl: safeAssetUrlSchema("URL cover tidak valid").optional().nullable(),
+    coverColor: z
+      .string()
+      .regex(/^#[0-9a-f]{3,8}$/i, "Format warna hex tidak valid")
+      .optional(),
+    categories: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+    digitalPolicy: bookDistributionModelEnum.optional(),
+    digitalPriceIdr: z
+      .number()
+      .int()
+      .min(0)
+      .max(10_000_000)
+      .optional()
+      .nullable(),
+    isArchived: z.boolean().optional(),
+    hasPhysical: z.boolean().optional(),
+    publishedYear: z.number().int().min(1900).max(2100).optional(),
+    collectionName: z.string().trim().max(120).optional().nullable(),
+    rakyatPriceIdr: z.number().int().min(5000).max(5_000_000).optional(),
+    standardPriceIdr: z.number().int().min(5000).max(5_000_000).optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (
+      data.digitalPolicy === "single_purchase" &&
+      (data.digitalPriceIdr === 0 || data.digitalPriceIdr === null)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["digitalPriceIdr"],
+        message: "Harga beli satuan digital harus lebih dari Rp0",
+      });
+    }
+  });
+
+export const addApprovedWriterSchema = z
+  .object({
+    identifier: z
+      .string()
+      .trim()
+      .min(2, "Masukkan email atau username penulis")
+      .max(255),
+    canFastTrack: z.boolean().default(true),
+  })
+  .strict();
+
+export const updateBookInventorySchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            branchId: z.string().uuid("ID cabang toko tidak valid"),
+            rakyatStock: z.number().int().min(0).max(100_000),
+            standardStock: z.number().int().min(0).max(100_000),
+            stockStatus: z
+              .enum(["available", "low_stock", "out_of_stock"])
+              .optional(),
+          })
+          .strict(),
+      )
+      .max(100),
   })
   .strict();
 
@@ -224,7 +439,7 @@ export const createClaimBatchSchema = z
   })
   .strict();
 
-export const purchaseBookAlacarteSchema = z
+export const purchaseBookSchema = z
   .object({
     bookId: z.string().uuid("ID buku tidak valid").optional(),
     affiliateCalendarId: z
@@ -247,9 +462,38 @@ export type CreateManuscriptDraftInput = z.infer<
   typeof createManuscriptDraftSchema
 >;
 export type SubmitManuscriptInput = z.infer<typeof submitManuscriptSchema>;
-export type UpdateManuscriptInput = z.infer<typeof updateManuscriptSchema>;
-export type ReviewManuscriptInput = z.infer<typeof reviewManuscriptSchema>;
-export type CreateClaimBatchInput = z.infer<typeof createClaimBatchSchema>;
-export type PurchaseBookAlacarteInput = z.infer<
-  typeof purchaseBookAlacarteSchema
+export type AuthorUpdateManuscriptInput = z.infer<
+  typeof authorUpdateManuscriptSchema
 >;
+export type PublisherEditManuscriptInput = z.infer<
+  typeof publisherEditManuscriptSchema
+>;
+export type PublisherReviewManuscriptInput = z.infer<
+  typeof publisherReviewManuscriptSchema
+>;
+export type PublishManuscriptInput = z.infer<typeof publishManuscriptSchema>;
+export type ListSubmissionTargetsInput = {
+  q?: string;
+  topic?: string;
+  limit?: number;
+};
+export type ListSubmissionTargetsQuery = z.output<
+  typeof listSubmissionTargetsQuerySchema
+>;
+export type AddPublisherMemberInput = z.input<typeof addPublisherMemberSchema>;
+export type AddPublisherMemberOutput = z.output<
+  typeof addPublisherMemberSchema
+>;
+export type UpdatePublisherMemberInput = z.infer<
+  typeof updatePublisherMemberSchema
+>;
+export type UpdatePublisherBookInput = z.infer<
+  typeof updatePublisherBookSchema
+>;
+export type AddApprovedWriterInput = z.input<typeof addApprovedWriterSchema>;
+export type AddApprovedWriterOutput = z.output<typeof addApprovedWriterSchema>;
+export type UpdateBookInventoryInput = z.infer<
+  typeof updateBookInventorySchema
+>;
+export type CreateClaimBatchInput = z.infer<typeof createClaimBatchSchema>;
+export type PurchaseBookInput = z.infer<typeof purchaseBookSchema>;

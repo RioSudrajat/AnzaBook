@@ -13,21 +13,10 @@ import { env } from "../config/env";
 import { db } from "../db";
 import * as schema from "../db/schema";
 import { logger } from "./logger";
-import { createGmailSender } from "./gmail";
+import { createConfiguredEmailSender } from "./mailer";
 
 const authLog = logger.child({ module: "better-auth" });
-const sendVerification =
-  env.GMAIL_CLIENT_ID &&
-  env.GMAIL_CLIENT_SECRET &&
-  env.GMAIL_REFRESH_TOKEN &&
-  env.GMAIL_FROM
-    ? createGmailSender({
-        clientId: env.GMAIL_CLIENT_ID,
-        clientSecret: env.GMAIL_CLIENT_SECRET,
-        refreshToken: env.GMAIL_REFRESH_TOKEN,
-        from: env.GMAIL_FROM,
-      })
-    : null;
+const emailSender = createConfiguredEmailSender();
 
 // Set by app.ts from Express's req.ip on every request (see TRUST_PROXY).
 export const CLIENT_IP_HEADER = "x-starter-client-ip";
@@ -92,12 +81,46 @@ export const auth = betterAuth({
     minPasswordLength: 8,
     maxPasswordLength: 128,
     requireEmailVerification: false,
+    ...(emailSender || !env.isProduction
+      ? {
+          sendResetPassword: async ({ user: targetUser, url }) => {
+            if (!emailSender) {
+              if (!env.isTest) {
+                authLog.info(
+                  { userId: targetUser.id, url },
+                  "Tautan reset kata sandi (mode dev tanpa email provider)",
+                );
+              }
+              return;
+            }
+            // Await within createGmailSender/createResendSender's 5s timeout so
+            // serverless runtimes do not freeze before delivery finishes.
+            await emailSender({
+              to: targetUser.email,
+              subject: "Atur ulang kata sandi AnzaBook",
+              text: [
+                `Halo ${targetUser.name || "Pembaca"},`,
+                "",
+                "Kami menerima permintaan untuk mengatur ulang kata sandi akun AnzaBook Anda.",
+                `Buka tautan berikut untuk membuat kata sandi baru (berlaku 1 jam): ${url}`,
+                "",
+                "Jika Anda tidak merasa meminta perubahan ini, abaikan email ini.",
+              ].join("\n"),
+            }).catch((err) => {
+              authLog.warn(
+                { err, userId: targetUser.id },
+                "Gagal mengirim email reset kata sandi",
+              );
+            });
+          },
+        }
+      : {}),
   },
-  ...(sendVerification
+  ...(emailSender
     ? {
         emailVerification: {
           sendVerificationEmail: async ({ user, url }) => {
-            void sendVerification({
+            await emailSender({
               to: user.email,
               subject: "Verifikasi email AnzaBook",
               text: `Buka tautan ini untuk memverifikasi email AnzaBook: ${url}`,

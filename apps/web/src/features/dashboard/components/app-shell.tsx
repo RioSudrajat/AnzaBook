@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Bell,
@@ -12,7 +13,9 @@ import {
   Sun,
   User,
 } from "lucide-react";
+import { AnzaLogoMark } from "@/components/brand";
 import { SiteFooter } from "@/components/site-footer";
+import { useLocalStorageFlag } from "@/lib/use-local-storage-flag";
 import { AppDownloadDialog } from "@/features/dashboard/components/app-download-dialog";
 import {
   AppSidebar,
@@ -22,6 +25,7 @@ import { CartDialog } from "@/features/dashboard/components/cart-dialog";
 import { GiftVoucherDialog } from "@/features/dashboard/components/gift-voucher-dialog";
 import { NotificationsDialog } from "@/features/dashboard/components/notifications-dialog";
 import { useMembershipSummary } from "@/features/membership/hooks";
+import { prefetchAppTab } from "@/features/dashboard/prefetch";
 
 type ShellUser = {
   name: string;
@@ -32,11 +36,13 @@ type ShellUser = {
 
 type AppShellProps = {
   user: ShellUser;
-  activeTab: SidebarTab;
+  activeTab: SidebarTab | null;
   title: string;
   children: ReactNode;
   /** Page content width; detail pages read better a bit narrower. */
   wide?: boolean;
+  /** Disables container padding and footer for fullscreen workspace views like /spots. */
+  fullBleed?: boolean;
 };
 
 const MOBILE_TABS: { tab: SidebarTab; label: string; icon: typeof Home }[] = [
@@ -53,18 +59,18 @@ export function AppShell({
   title,
   children,
   wide = false,
+  fullBleed = false,
 }: AppShellProps) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { data: membership } = useMembershipSummary();
 
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem("anzabook_sidebar_collapsed") === "true";
-  });
-  const [isDark, setIsDark] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem("anzabook-theme") === "dark";
-  });
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useLocalStorageFlag(
+    "anzabook_sidebar_collapsed",
+    "true",
+  );
+  const [isDark, setIsDark] = useLocalStorageFlag("anzabook-theme", "dark");
+
   const [isVoucherOpen, setIsVoucherOpen] = useState(false);
   const [appDownloadPlatform, setAppDownloadPlatform] = useState<
     "android" | "ios" | null
@@ -79,23 +85,19 @@ export function AppShell({
   }, [isDark]);
 
   const handleToggleSidebar = () => {
-    setIsSidebarCollapsed((prev) => {
-      const next = !prev;
-      localStorage.setItem("anzabook_sidebar_collapsed", String(next));
-      return next;
-    });
+    setIsSidebarCollapsed((prev) => !prev);
   };
 
   const handleToggleTheme = () => {
-    setIsDark((prev) => {
-      const next = !prev;
-      localStorage.setItem("anzabook-theme", next ? "dark" : "light");
-      return next;
-    });
+    setIsDark((prev) => !prev);
   };
 
   const handleTabChange = (tab: SidebarTab) => {
     void navigate({ to: "/app", search: { tab } });
+  };
+
+  const handleTabPrefetch = (tab: SidebarTab) => {
+    void prefetchAppTab(queryClient, tab);
   };
 
   const membershipTier =
@@ -105,10 +107,17 @@ export function AppShell({
     "p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring";
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col md:flex-row">
+    <div
+      className={
+        fullBleed
+          ? "h-dvh overflow-hidden bg-background text-foreground flex flex-col md:flex-row"
+          : "min-h-screen bg-background text-foreground flex flex-col md:flex-row"
+      }
+    >
       <AppSidebar
         activeTab={activeTab}
         onTabChange={handleTabChange}
+        onTabPrefetch={handleTabPrefetch}
         user={user}
         membershipTier={membershipTier}
         isCollapsed={isSidebarCollapsed}
@@ -118,15 +127,13 @@ export function AppShell({
         onOpenProfile={() => handleTabChange("profile")}
       />
 
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md px-6 py-3.5 flex items-center justify-between select-none">
-          <div className="flex items-center gap-3">
-            <img
-              src="/icon.svg"
-              alt="AnzaBook"
-              className="size-6 rounded-[5px] object-contain md:hidden border border-border/40 shadow-xs"
-            />
-            <h1 className="font-serif text-xl sm:text-2xl font-bold">
+      <div
+        className={`flex-1 flex flex-col min-w-0 ${fullBleed ? "min-h-0" : ""}`}
+      >
+        <header className="sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md px-4 sm:px-6 py-3.5 flex items-center justify-between gap-2 select-none shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <AnzaLogoMark className="size-6 text-foreground md:hidden shrink-0" />
+            <h1 className="font-serif text-lg sm:text-2xl font-bold truncate">
               {title}
             </h1>
           </div>
@@ -190,16 +197,22 @@ export function AppShell({
 
         <main
           id="main-content"
-          className={`flex-1 w-full mx-auto px-4 sm:px-8 pt-6 pb-24 md:pb-8 ${
-            wide ? "max-w-6xl" : "max-w-5xl"
-          }`}
+          className={
+            fullBleed
+              ? "flex-1 min-h-0 w-full flex flex-col pb-[61px] md:pb-0"
+              : `flex-1 w-full mx-auto px-4 sm:px-8 pt-6 pb-24 md:pb-8 ${
+                  wide ? "max-w-6xl" : "max-w-5xl"
+                }`
+          }
         >
           {children}
         </main>
 
-        <div className="pb-20 md:pb-0">
-          <SiteFooter />
-        </div>
+        {!fullBleed && (
+          <div className="pb-20 md:pb-0">
+            <SiteFooter />
+          </div>
+        )}
       </div>
 
       <nav
@@ -211,6 +224,8 @@ export function AppShell({
             key={tab}
             type="button"
             onClick={() => handleTabChange(tab)}
+            onMouseEnter={() => handleTabPrefetch(tab)}
+            onFocus={() => handleTabPrefetch(tab)}
             aria-current={activeTab === tab ? "page" : undefined}
             className={`flex flex-col items-center justify-center min-h-[48px] min-w-[56px] px-2 py-1 text-[11px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
               activeTab === tab

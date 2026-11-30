@@ -12,6 +12,7 @@ export default defineConfig([
     "**/.nitro/**",
     "**/.tanstack/**",
     "**/.turbo/**",
+    "**/.vercel/**",
     "apps/web/src/routeTree.gen.ts",
     "playwright-report/**",
     "test-results/**",

@@ -4,6 +4,7 @@ import { Search, UserCheck, UserPlus, X } from "lucide-react";
 import type { SocialRelationItemDto } from "@starter/shared/types";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { ListRowsSkeleton } from "@/components/ui/page-skeletons";
 import {
   useFollowUser,
   useUnfollowUser,
@@ -129,8 +130,8 @@ export function SocialRelationsDialog({
         {/* List Content */}
         <div className="max-h-96 overflow-y-auto divide-y divide-border/50">
           {isLoading ? (
-            <div className="py-12 text-center text-xs text-muted-foreground font-mono animate-pulse">
-              Memuat relasi sosial...
+            <div className="p-3">
+              <ListRowsSkeleton rows={4} label="Memuat relasi sosial…" />
             </div>
           ) : filteredList.length === 0 ? (
             <div className="py-12 px-6 text-center text-xs text-muted-foreground">

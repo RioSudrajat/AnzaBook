@@ -1,3 +1,6 @@
+import type { BookDistributionModel } from "@starter/shared/types";
+import { getManuscriptStatusMeta } from "@/features/publisher/publisher-helpers";
+
 export function formatRoleName(role?: string | null): string {
   if (!role) return "Anggota";
   switch (role.toLowerCase()) {
@@ -19,41 +22,48 @@ export function formatRoleName(role?: string | null): string {
 }
 
 export function formatManuscriptStatus(status?: string | null): string {
-  if (!status) return "Draf";
-  switch (status.toLowerCase()) {
-    case "draft":
-      return "Draf";
-    case "submitted":
-      return "Diajukan";
-    case "under_review":
-      return "Sedang Ditinjau";
-    case "revision_requested":
-      return "Perlu Revisi";
-    case "accepted":
-      return "Disetujui";
-    case "published":
-      return "Diterbitkan";
-    case "rejected":
-      return "Ditolak";
+  return getManuscriptStatusMeta(status).label;
+}
+
+export function formatDigitalPolicy(
+  policy?: BookDistributionModel | string | null,
+): string {
+  if (!policy) return "Standar";
+  switch (policy) {
+    case "single_purchase":
+      return "Beli Satuan Digital";
+    case "nakama_subscription":
+      return "Langganan Nakama";
+    case "free_open":
+    case "free":
+      return "Gratis Terbuka";
     default:
-      return status.replace(/_/g, " ");
+      return policy.replace(/_/g, " ");
   }
 }
 
-export function formatDigitalPolicy(policy?: string | null): string {
-  if (!policy) return "Standar";
-  switch (policy) {
-    case "hybrid_nakama_alacarte":
-      return "Hibrida (Nakama & Pembelian)";
-    case "alacarte_only":
-      return "Pembelian Satuan";
-    case "sample_only":
-      return "Koleksi Nakama";
-    case "print_claim_only":
-      return "Klaim Cetak Fisik";
-    case "free":
-      return "Akses Terbuka";
+export const formatDistributionModel = formatDigitalPolicy;
+
+export function formatSourceLanguage(lang?: string | null): string {
+  switch (lang) {
+    case "id":
+      return "Bahasa Indonesia";
+    case "en":
+      return "Bahasa Inggris";
     default:
-      return policy.replace(/_/g, " ");
+      return lang || "Bahasa Indonesia";
+  }
+}
+
+export function formatTargetAudience(audience?: string | null): string {
+  switch (audience) {
+    case "general":
+      return "Umum";
+    case "young_adult":
+      return "Remaja (13+)";
+    case "mature_academic":
+      return "Dewasa & Akademik";
+    default:
+      return audience || "Umum";
   }
 }

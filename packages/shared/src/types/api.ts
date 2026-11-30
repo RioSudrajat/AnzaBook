@@ -1,5 +1,16 @@
 // The JSON contract between the API and the web app. Timestamps cross the wire
 // as ISO strings, so these are the shapes the browser actually receives.
+import type { EventTheme, MeetingPlatform } from "../validators/community";
+import type {
+  SpotCategory,
+  SpotNoiseLevel,
+  SpotPriceRange,
+  SpotReportReason,
+  SpotReviewTag,
+  SpotSource,
+  SpotStatus,
+  SpotVerifiedBadge,
+} from "../validators/spots";
 
 export type ApiErrorBody = {
   error: {
@@ -9,7 +20,12 @@ export type ApiErrorBody = {
   };
 };
 
-export type PageMeta = { limit: number; offset: number; hasMore: boolean };
+export type PageMeta = {
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+  total?: number;
+};
 
 export type Paginated<T> = { data: T[]; meta: PageMeta };
 
@@ -27,14 +43,13 @@ export type AdminNoteDto = NoteDto & { ownerName: string; ownerEmail: string };
 
 // ---------------- AnzaBook DTOs ---------------- //
 
-export type DigitalPolicy =
-  | "free_open"
-  | "print_claim_only"
-  | "sample_only"
-  | "alacarte_only"
-  | "hybrid_nakama_alacarte";
+export type BookDistributionModel =
+  "free_open" | "nakama_subscription" | "single_purchase";
+export type ManuscriptSourceLanguage = "id" | "en";
+export type ManuscriptTargetAudience =
+  "general" | "young_adult" | "mature_academic";
 export type AuthorStatus = "none" | "pending" | "verified" | "rejected";
-export type AccessTier = "free" | "premium" | "premium_physical";
+export type AccessTier = "free" | "premium";
 export type EditionTier =
   "rakyat_economy" | "standard_trade" | "kolektor_hardcover";
 export type PartnerType =
@@ -42,6 +57,30 @@ export type PartnerType =
 export type ShelfStatus = "want_to_read" | "reading" | "finished" | "abandoned";
 export type ReadingMode = "full" | "blueprint" | "audio";
 export type HighlightColor = "yellow" | "green" | "coral" | "blue";
+
+export type QuoteTemplate =
+  "book_cover" | "furrow_paper" | "night_stabilo" | "cover_tint";
+
+export type SessionTemplate =
+  "cover_trail" | "photo_overlay" | "transparent_sticker" | "literary_index";
+
+export type CardAspect = "square" | "story" | "4:3";
+
+export type QuotePostConfig = {
+  template: QuoteTemplate;
+  aspect: CardAspect;
+  alignment: "left" | "center";
+  includeNote: boolean;
+};
+
+export type SessionPostConfig = {
+  template: SessionTemplate;
+  aspect: CardAspect;
+  showWpm: boolean;
+  showDuration: boolean;
+  showPages: boolean;
+  stickerInk?: "light" | "dark";
+};
 
 export type BookPrintEditionDto = {
   id: string;
@@ -76,12 +115,10 @@ export type BookSummaryDto = {
   id: string;
   slug: string;
   title: string;
-  originalTitle: string | null;
   author: string;
   authorAvatar: string | null;
   editor: string | null;
   editorAvatar: string | null;
-  translator: string | null;
   coverUrl: string;
   coverColor: string;
   synopsis: string;
@@ -91,7 +128,7 @@ export type BookSummaryDto = {
   totalChapters: number;
   readingMinutes: number;
   audioDurationMinutes: number;
-  digitalPolicy: DigitalPolicy;
+  digitalPolicy: BookDistributionModel;
   accessTier: AccessTier;
   hasPhysical: boolean;
   isWeeklyBulletin: boolean;
@@ -105,8 +142,12 @@ export type BookSummaryDto = {
   genres: string[];
   publisherId?: string | null;
   publisherSlug?: string | null;
+  publisherName?: string | null;
+  publisherLogoUrl?: string | null;
   authorUserId?: string | null;
-  alacartePriceIdr?: number | null;
+  authorUsername?: string | null;
+  digitalPriceIdr?: number | null;
+  isArchived?: boolean;
 };
 
 export type BookDetailDto = BookSummaryDto & {
@@ -114,6 +155,8 @@ export type BookDetailDto = BookSummaryDto & {
   editions: BookPrintEditionDto[];
   storeStocks: StoreStockItemDto[];
   hasClaimedDigital: boolean;
+  hasPurchasedDigital?: boolean;
+  checkoutAvailable?: boolean;
   totalShelved: number;
   upcomingEvents?: CommunityEventSummaryDto[];
 };
@@ -123,6 +166,7 @@ export type BookChapterSummaryDto = {
   chapterNumber: number;
   title: string;
   isSample: boolean;
+  wordCount?: number;
 };
 
 export type BookReaderChapterDto = {
@@ -134,6 +178,8 @@ export type BookReaderChapterDto = {
   blueprintContent: string;
   audioUrl: string | null;
   audioDurationSeconds: number | null;
+  fullWordCount?: number;
+  isPreviewTruncated?: boolean;
 };
 
 export type BookReaderPayloadDto = {
@@ -151,13 +197,22 @@ export type ReadingSessionDto = {
   id: string;
   bookId: string;
   bookTitle: string;
+  bookCoverUrl?: string | null;
+  title?: string | null;
   pagesRead: number;
+  wordsRead?: number | null;
   durationSeconds: number;
   avgWpm: number;
   mode: ReadingMode;
+  startProgressPercent?: number | null;
+  endProgressPercent?: number | null;
+  startChapterNumber?: number | null;
+  endChapterNumber?: number | null;
+  highlightsCount?: number;
   isValidForRoyalty?: boolean;
   isPosted?: boolean;
   note?: string | null;
+  postConfig?: SessionPostConfig | null;
   postedAt?: string | null;
   createdAt: string;
 };
@@ -178,6 +233,7 @@ export type ShelfItemDto = {
   favorite: boolean;
   progressPercent: number;
   previewProgressPercent?: number | null;
+  previewBookPercent?: number | null;
   updatedAt: string;
 };
 
@@ -205,12 +261,22 @@ export type BookHighlightDto = {
   id: string;
   userId: string;
   bookId: string;
+  bookSlug?: string;
+  bookTitle?: string;
+  bookAuthor?: string;
+  bookCoverUrl?: string | null;
+  bookCoverColor?: string | null;
+  bookPublishedYear?: number | null;
+  bookGenres?: string[];
+  bookPageCount?: number | null;
   chapterId: string | null;
   chapterNumber: number;
   pageNumber: number;
   selectedText: string;
   color: HighlightColor;
   note: string | null;
+  postCaption?: string | null;
+  postConfig?: QuotePostConfig | null;
   isPosted?: boolean;
   postedAt?: string | null;
   createdAt: string;
@@ -268,6 +334,7 @@ export type CommunityCalendarMemberDto = {
   id: string;
   userId: string;
   name: string;
+  username?: string | null;
   image: string | null;
   role: "owner" | "admin" | "checkin_staff" | "member";
   createdAt: string;
@@ -310,9 +377,23 @@ export type FeaturedWorkDto = {
 };
 
 export type EventCoHostDto = {
+  userId?: string;
   name: string;
   avatarUrl?: string;
   roleLabel?: string;
+};
+
+export type CollaboratorEntityKind =
+  "user" | "author" | "community" | "publisher";
+
+export type EventCollaboratorSuggestionDto = {
+  key: string;
+  kind: CollaboratorEntityKind;
+  userId?: string;
+  name: string;
+  handle: string | null;
+  subtitle: string | null;
+  avatarUrl: string | null;
 };
 
 export type EventAttendeePreviewDto = {
@@ -334,15 +415,9 @@ export type CommunityEventSummaryDto = {
   title: string;
   description: string;
   coverUrl: string;
-  themePreset: "minimal" | "classic_paper" | "midnight_ink" | "terracotta";
+  themePreset: EventTheme;
   visibility: "public" | "private_link";
-  eventType:
-    | "book_club"
-    | "film_discussion"
-    | "silent_reading"
-    | "book_launch"
-    | "writing_session"
-    | "community_meetup";
+  eventType: string;
   categoryTag: string;
   coHosts: EventCoHostDto[];
   format: "offline" | "online" | "hybrid";
@@ -354,6 +429,7 @@ export type CommunityEventSummaryDto = {
   isAddressHidden: boolean;
   latitude: number | null;
   longitude: number | null;
+  meetingPlatform?: MeetingPlatform | null;
   startsAt: string;
   endsAt: string;
   timezone: string;
@@ -417,24 +493,30 @@ export type ManagedCommunitySummaryDto = {
   id: string;
   name: string;
   slug: string;
+  description?: string | null;
   avatarUrl: string | null;
   coverUrl: string | null;
   city: string | null;
   verificationStatus: "pending" | "verified" | "trusted" | "rejected";
   rejectionReason?: string | null;
   role: "owner" | "admin" | "checkin_staff" | "member";
+  followerCount?: number;
 };
 
 export type ManagedPublisherSummaryDto = {
   id: string;
   name: string;
   slug: string;
+  description?: string | null;
   logoUrl: string | null;
   headerImageUrl: string | null;
   city: string | null;
+  topics?: string[];
   verificationStatus: PublisherVerificationStatus;
   rejectionReason?: string | null;
-  role: PublisherMemberRole;
+  role?: PublisherMemberRole | null;
+  followerCount?: number;
+  isFollowing?: boolean;
 };
 
 export type PublicProfileReviewDto = {
@@ -460,6 +542,7 @@ export type SocialProfileDto = {
   followingCount: number;
   isFollowing?: boolean;
   isSubscribedUpdates?: boolean;
+  isApprovedWriter?: boolean;
   booksPublishedCount?: number;
   totalReadingMinutes?: number;
   isPublisher?: boolean;
@@ -552,11 +635,27 @@ export type ExplorePostItemDto = {
     title: string;
     author: string;
     coverColor?: string | null;
+    coverUrl?: string | null;
+    publishedYear?: number | null;
+    genres?: string[];
+    pageCount?: number | null;
   };
   rating?: number;
   color?: HighlightColor;
+  chapterNumber?: number | null;
+  pageNumber?: number | null;
   pagesRead?: number;
   durationSeconds?: number;
+  avgWpm?: number | null;
+  wordsRead?: number | null;
+  title?: string | null;
+  startProgressPercent?: number | null;
+  endProgressPercent?: number | null;
+  startChapterNumber?: number | null;
+  endChapterNumber?: number | null;
+  highlightsCount?: number;
+  postCaption?: string | null;
+  postConfig?: QuotePostConfig | SessionPostConfig | null;
 };
 
 export type UnifiedExploreResultDto = {
@@ -572,6 +671,57 @@ export type UnifiedExploreResultDto = {
 export type PublisherVerificationStatus = "pending" | "verified" | "rejected";
 export type PublisherMemberRole = "owner" | "editor" | "finance";
 
+export type PublisherApprovedWriterStatus = "invited" | "active" | "revoked";
+
+export type PublisherApprovedWriterSummaryDto = {
+  id: string;
+  userId: string | null;
+  name: string;
+  username: string | null;
+  image: string | null;
+};
+
+export type PublisherApprovedWriterDto = {
+  id: string;
+  publisherId: string;
+  userId: string | null;
+  invitedEmail: string | null;
+  status: PublisherApprovedWriterStatus;
+  canFastTrack: boolean;
+  name: string | null;
+  username: string | null;
+  image: string | null;
+  acceptedAt: string | null;
+  createdAt: string;
+};
+
+export type StoreBranchDto = {
+  id: string;
+  chainName: PartnerType;
+  branchName: string;
+  city: string;
+  address: string;
+};
+
+export type PublisherBookInventoryItemDto = {
+  branchId: string;
+  branchName: string;
+  chainName: PartnerType;
+  city: string;
+  address: string;
+  rakyatStock: number;
+  standardStock: number;
+  stockStatus: string;
+  lastSyncedAt: string;
+};
+
+export type UploadedMediaDto = {
+  key: string;
+  url: string;
+  contentType: string;
+  bytes: number;
+};
+
 export type PublisherDto = {
   id: string;
   slug: string;
@@ -583,6 +733,13 @@ export type PublisherDto = {
   city: string | null;
   address: string | null;
   contactEmail: string | null;
+  topics?: string[];
+  isAcceptingSubmissions?: boolean;
+  submissionGuidelines?: string | null;
+  topicMatchScore?: number;
+  matchedTopics?: string[];
+  approvedWriters?: PublisherApprovedWriterSummaryDto[];
+  isCurrentUserApprovedWriter?: boolean;
   verificationStatus: PublisherVerificationStatus;
   rejectionReason?: string | null;
   verificationDocuments?: VerificationDocumentDto[] | null;
@@ -596,9 +753,23 @@ export type PublisherDto = {
   freeClaimCodeQuotaPerBook: number;
   claimCodeFeeIdr: number;
   totalBooks?: number;
+  followerCount?: number;
+  isFollowing?: boolean;
   currentUserRole?: PublisherMemberRole | null;
   createdAt: string;
   updatedAt: string;
+};
+
+export type PublisherMemberDto = {
+  id: string;
+  publisherId: string;
+  userId: string;
+  role: PublisherMemberRole;
+  name: string;
+  username: string | null;
+  email?: string;
+  image: string | null;
+  createdAt: string;
 };
 
 export type ManuscriptSubmissionStatus =
@@ -632,19 +803,33 @@ export type ManuscriptSubmissionDto = {
   title: string;
   slug?: string | null;
   coverUrl?: string | null;
+  coverColor?: string | null;
   category?: string | null;
   synopsis: string;
+  sourceLanguage?: ManuscriptSourceLanguage;
+  targetAudience?: ManuscriptTargetAudience;
+  authorNotes?: string | null;
+  isbn?: string | null;
+  estimatedPages?: number | null;
   editorialNotes?: string | null;
-  proposedDigitalPolicy: DigitalPolicy;
-  proposedAlacartePriceIdr: number | null;
+  proposedDigitalPolicy: BookDistributionModel;
+  proposedDigitalPriceIdr: number | null;
   printSimJson: Record<string, unknown> | null;
   status: ManuscriptSubmissionStatus;
   rejectionReason: string | null;
   publishedBookId: string | null;
+  isCatalogRevision?: boolean;
+  isApprovedWriter?: boolean;
   chapters?: ManuscriptChapterDto[];
   totalChapters?: number;
   createdAt: string;
   updatedAt: string;
+};
+
+export type PublisherCatalogBookDto = BookSummaryDto & {
+  activeRevisionManuscriptId: string | null;
+  activeRevisionUpdatedAt: string | null;
+  paidPurchaseCount: number;
 };
 
 export type BookClaimBatchDto = {
@@ -660,20 +845,52 @@ export type BookClaimBatchDto = {
   createdAt: string;
 };
 
+export type PublishManuscriptResultDto = {
+  publishedBookId: string;
+  book: BookSummaryDto;
+  claimBatch: BookClaimBatchDto | null;
+};
+
 export type BookPurchaseDto = {
   id: string;
   userId: string;
   bookId: string;
+  bookSlug?: string;
   bookTitle?: string;
   bookCoverUrl?: string;
   priceIdr: number;
+  tax?: {
+    subtotalIdr: number;
+    taxIdr: number;
+    rateBps: number;
+  } | null;
   publisherShareIdr: number;
   affiliateCalendarId: string | null;
   affiliateCommissionIdr: number;
   anzabookNetIdr: number;
-  status: "pending" | "paid" | "failed";
+  status: "pending" | "paid" | "failed" | "canceled" | "expired" | "refunded";
   paymentMethod: string;
+  checkoutUrl?: string | null;
   createdAt: string;
+  paidAt?: string | null;
+};
+
+export type BookPurchaseOrderDto = {
+  id: string;
+  bookId: string;
+  bookSlug: string;
+  bookTitle: string;
+  bookCoverUrl: string;
+  priceIdr: number;
+  tax: {
+    subtotalIdr: number;
+    taxIdr: number;
+    rateBps: number;
+  } | null;
+  status: "pending" | "paid" | "failed" | "canceled" | "expired" | "refunded";
+  checkoutUrl: string | null;
+  createdAt: string;
+  paidAt: string | null;
 };
 
 export type CommunityWalletLedgerDto = {
@@ -707,13 +924,124 @@ export type AdminOverviewDto = {
   pendingCalendarsCount: number;
   pendingAuthorsCount: number;
   pendingPublishersCount: number;
-  pendingManuscriptsCount: number;
+  pendingSpotsCount?: number;
+  openSpotReportsCount?: number;
+  highRiskDrmEvents24hCount: number;
   estimatedNakamaRoyaltyPoolIdr: number;
-  totalAlacarteSalesIdr: number;
+  totalSinglePurchaseSalesIdr: number;
   totalPublisherShareIdr: number;
   totalAffiliateCommissionsIdr: number;
   totalNetAnzabookIdr: number;
 };
+
+export type DrmSecurityEventType =
+  | "screenshot_shortcut"
+  | "clipboard_copy"
+  | "devtools_attempt"
+  | "dom_tampering"
+  | "print_save_attempt"
+  | "api_scrape_anomaly"
+  | "context_menu"
+  | "drag_attempt"
+  | "window_blur"
+  | "visibility_hidden"
+  | "multi_touch";
+
+export type DrmSecurityRiskLevel = "high" | "medium" | "low";
+
+export type DrmSecurityEventDto = {
+  id: string;
+  userId: string;
+  userName: string;
+  username: string | null;
+  userEmail: string;
+  watermarkCode: string;
+  bookId: string | null;
+  bookSlug: string;
+  bookTitle: string | null;
+  chapterNumber: number | null;
+  eventType: DrmSecurityEventType;
+  riskLevel: DrmSecurityRiskLevel;
+  triggerDetail: string;
+  clientOs: string;
+  createdAt: string;
+};
+
+export type AdminDrmEventsSummaryDto = {
+  totalEvents: number;
+  highRiskCount: number;
+  mediumRiskCount: number;
+  lowRiskCount: number;
+  last24hHighRiskCount: number;
+  uniqueFlaggedUsersCount: number;
+};
+
+export type AdminDrmEventsListResponse = Paginated<DrmSecurityEventDto> & {
+  summary: AdminDrmEventsSummaryDto;
+};
+
+export type DrmWatermarkTraceDto = {
+  watermarkCode: string;
+  userId: string;
+  userName: string;
+  username: string | null;
+  userEmail: string;
+  bookId: string;
+  bookSlug: string;
+  bookTitle: string;
+  createdAt: string;
+  lastSeenAt: string;
+  recentEvents: DrmSecurityEventDto[];
+};
+
+export type DrmSuspensionStatus =
+  "suspended" | "appeal_pending" | "reinstated" | "rejected";
+
+export type DrmReaderSuspensionDto = {
+  id: string;
+  userId: string;
+  userName: string;
+  username: string | null;
+  userEmail: string;
+  status: DrmSuspensionStatus;
+  cycleNumber: number;
+  triggerCount: number;
+  lastEventType: DrmSecurityEventType;
+  lastBookSlug: string | null;
+  suspendedAt: string;
+  appealMessage: string | null;
+  appealedAt: string | null;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  reinstatedAt: string | null;
+};
+
+export type ReaderDrmStatusDto = {
+  status: "active" | DrmSuspensionStatus;
+  highRiskCount: number;
+  strikeLimit: number;
+  latestSuspension: DrmReaderSuspensionDto | null;
+};
+
+export type RecordDrmEventResultDto = {
+  id: string;
+  riskLevel: DrmSecurityRiskLevel;
+  createdAt: string;
+  highRiskCount: number;
+  strikeLimit: number;
+  suspensionTriggered: boolean;
+  readerStatus: "active" | DrmSuspensionStatus;
+};
+
+export type AdminDrmSuspensionsListResponse =
+  Paginated<DrmReaderSuspensionDto> & {
+    summary: {
+      activeSuspendedCount: number;
+      appealPendingCount: number;
+      reinstatedCount: number;
+      rejectedCount: number;
+    };
+  };
 
 export type AdminCalendarDto = {
   id: string;
@@ -777,6 +1105,156 @@ export type AdminClaimBatchCodesDto = {
     claimedAt: string | null;
     createdAt: string;
   }[];
+};
+
+// ---------------- Reading Spots DTOs ---------------- //
+
+export type {
+  SpotCategory,
+  SpotNoiseLevel,
+  SpotPriceRange,
+  SpotReportReason,
+  SpotReviewTag,
+  SpotSource,
+  SpotStatus,
+  SpotVerifiedBadge,
+} from "../validators/spots";
+
+export type SpotFacilitiesDto = {
+  wifi?: boolean;
+  powerOutlets?: boolean;
+  airConditioned?: boolean;
+  quietZone?: boolean;
+  hasBookCollection?: boolean;
+  outdoorSeating?: boolean;
+  prayerRoom?: boolean;
+  parking?: boolean;
+};
+
+export type ReadingSpotSummaryDto = {
+  id: string;
+  slug: string;
+  name: string;
+  category: SpotCategory;
+  description: string | null;
+  address: string;
+  district: string | null;
+  city: string;
+  province: string | null;
+  latitude: number;
+  longitude: number;
+  googleMapsUrl: string | null;
+  googlePlaceId: string | null;
+  instagramHandle: string | null;
+  websiteUrl: string | null;
+  openingHoursText: string | null;
+  priceRange: SpotPriceRange;
+  noiseLevel: SpotNoiseLevel;
+  facilities: SpotFacilitiesDto;
+  coverUrl: string | null;
+  verifiedBadge: SpotVerifiedBadge;
+  linkedBranchId: string | null;
+  linkedCalendarId: string | null;
+  ratingAvg: number;
+  ratingCount: number;
+  bookmarkCount: number;
+  distanceMeters?: number | null;
+  isBookmarked?: boolean;
+};
+
+export type ReadingSpotUpcomingEventDto = {
+  id: string;
+  slug: string;
+  title: string;
+  startAt: string;
+};
+
+export type ReadingSpotReviewDto = {
+  id: string;
+  spotId: string;
+  userId: string;
+  userName: string;
+  userUsername: string | null;
+  userImage: string | null;
+  rating: number;
+  content: string;
+  tags: SpotReviewTag[];
+  helpfulCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ReadingSpotDetailDto = ReadingSpotSummaryDto & {
+  linkedBranchName?: string | null;
+  linkedCalendarSlug?: string | null;
+  linkedCalendarName?: string | null;
+  upcomingEvents?: ReadingSpotUpcomingEventDto[];
+  myReview?: ReadingSpotReviewDto | null;
+  status?: SpotStatus;
+  source?: SpotSource;
+  rejectionReason?: string | null;
+};
+
+export type ListSpotsResponseDto = {
+  data: ReadingSpotSummaryDto[];
+  meta: {
+    total: number;
+    limit?: number;
+    offset?: number;
+  };
+};
+
+export type SpotCitySummaryDto = {
+  city: string;
+  province: string | null;
+  count: number;
+  latitude: number;
+  longitude: number;
+};
+
+export type SpotNearbyMatchDto = {
+  id: string;
+  slug: string;
+  name: string;
+  category: SpotCategory;
+  address: string;
+  city: string;
+  latitude: number;
+  longitude: number;
+  distanceMeters: number;
+  status: SpotStatus;
+};
+
+export type SpotGeocodeResultDto = {
+  displayName: string;
+  address: string;
+  district: string | null;
+  city: string;
+  province: string | null;
+  latitude: number;
+  longitude: number;
+};
+
+export type ReadingSpotReportDto = {
+  id: string;
+  spotId: string;
+  reviewId: string | null;
+  reporterUserId: string;
+  reporterName: string | null;
+  reasonType: SpotReportReason;
+  details: string;
+  status: "open" | "resolved" | "dismissed";
+  createdAt: string;
+};
+
+export type AdminSpotModerationItemDto = ReadingSpotDetailDto & {
+  submittedByUserId: string | null;
+  submitterName: string | null;
+  submitterEmail: string | null;
+  openReportsCount: number;
+  recentReports: ReadingSpotReportDto[];
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type {

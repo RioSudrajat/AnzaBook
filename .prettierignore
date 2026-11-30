@@ -4,6 +4,7 @@ dist
 .nitro
 .tanstack
 .turbo
+.vercel
 .data
 pnpm-lock.yaml
 apps/api/drizzle/meta

@@ -1,22 +1,25 @@
 import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
-  BookOpen,
   Calendar,
   Coins,
   FileCode,
   FileText,
+  MapPin,
+  ShieldAlert,
   UserCheck,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { AnzaLogoMark } from "@/components/brand";
 import { SidebarToggleIcon } from "@/features/dashboard/components/app-sidebar";
 
 export type AdminTab =
   | "calendars"
+  | "spots"
   | "partners"
-  | "manuscripts"
   | "claim-batches"
   | "financials"
+  | "drm-security"
   | "notes";
 
 type AdminSidebarProps = {
@@ -33,8 +36,9 @@ type AdminSidebarProps = {
   onToggleCollapse: () => void;
   pendingCounts?: {
     calendars: number;
+    spots?: number;
     partners: number;
-    manuscripts: number;
+    drmHighRisk?: number;
   };
 };
 
@@ -44,7 +48,7 @@ export function AdminSidebar({
   user,
   isCollapsed,
   onToggleCollapse,
-  pendingCounts = { calendars: 0, partners: 0, manuscripts: 0 },
+  pendingCounts = { calendars: 0, spots: 0, partners: 0 },
 }: AdminSidebarProps) {
   const navItems = [
     {
@@ -54,16 +58,16 @@ export function AdminSidebar({
       badge: pendingCounts.calendars,
     },
     {
+      id: "spots" as const,
+      label: "Sudut Baca",
+      icon: MapPin,
+      badge: pendingCounts.spots ?? 0,
+    },
+    {
       id: "partners" as const,
       label: "Penulis & Penerbit",
       icon: UserCheck,
       badge: pendingCounts.partners,
-    },
-    {
-      id: "manuscripts" as const,
-      label: "Kurasi Naskah",
-      icon: BookOpen,
-      badge: pendingCounts.manuscripts,
     },
     {
       id: "claim-batches" as const,
@@ -76,6 +80,12 @@ export function AdminSidebar({
       label: "Keuangan & Royalti",
       icon: Coins,
       badge: 0,
+    },
+    {
+      id: "drm-security" as const,
+      label: "Keamanan DRM",
+      icon: ShieldAlert,
+      badge: pendingCounts.drmHighRisk ?? 0,
     },
     {
       id: "notes" as const,
@@ -118,11 +128,7 @@ export function AdminSidebar({
                   className="flex items-center gap-2.5 group cursor-pointer focus-visible:outline-2 focus-visible:outline-ring rounded-lg p-1 min-w-0"
                   title="Studio Redaksi AnzaBook"
                 >
-                  <img
-                    src="/icon.svg"
-                    alt="AnzaBook"
-                    className="size-8 rounded-[7px] object-contain shadow-xs border border-border/40 shrink-0 transition-transform group-hover:scale-105"
-                  />
+                  <AnzaLogoMark className="size-7 text-foreground shrink-0 transition-transform group-hover:scale-105" />
                   <div className="flex flex-col items-start leading-tight min-w-0">
                     <span className="font-serif font-bold tracking-tight text-base text-foreground truncate">
                       AnzaBook
@@ -160,11 +166,7 @@ export function AdminSidebar({
                   title="Buka Sidebar"
                   aria-label="Buka Sidebar"
                 >
-                  <img
-                    src="/icon.svg"
-                    alt="AnzaBook"
-                    className="size-7 rounded-[6px] object-contain shadow-xs transition-all duration-200 group-hover:opacity-0 group-hover:scale-75 group-focus-visible:opacity-0 group-focus-visible:scale-75 absolute pointer-events-none"
-                  />
+                  <AnzaLogoMark className="size-6 text-foreground transition-all duration-200 group-hover:opacity-0 group-hover:scale-75 group-focus-visible:opacity-0 group-focus-visible:scale-75 absolute pointer-events-none" />
                   <div className="opacity-0 scale-75 group-hover:opacity-100 group-hover:scale-100 group-focus-visible:opacity-100 group-focus-visible:scale-100 transition-all duration-200 flex items-center justify-center text-foreground">
                     <SidebarToggleIcon className="size-5" />
                   </div>

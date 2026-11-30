@@ -4,12 +4,14 @@ import { adminRouter } from "./admin.routes";
 import { booksRouter } from "./books.routes";
 import { eventsRouter } from "./events.routes";
 import { healthRouter } from "./health.routes";
+import { mediaRouter } from "./media.routes";
 import { membershipRouter } from "./membership.routes";
 import { notesRouter } from "./notes.routes";
 import { publisherRouter } from "./publisher.routes";
 import { readingRouter } from "./reading.routes";
 import { shelvesRouter } from "./shelves.routes";
 import { socialRouter } from "./social.routes";
+import { spotsRouter } from "./spots.routes";
 
 // Mounted at /api. Add a router per resource and register it here.
 export const apiRouter = Router();
@@ -26,3 +28,5 @@ apiRouter.use("/reading-sessions", readingRouter);
 apiRouter.use("/shelves", shelvesRouter);
 apiRouter.use("/publisher", publisherRouter);
 apiRouter.use("/social", socialRouter);
+apiRouter.use("/spots", spotsRouter);
+apiRouter.use("/media", mediaRouter);

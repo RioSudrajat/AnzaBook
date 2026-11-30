@@ -1,17 +1,13 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
-  Book,
   BookMarked,
   BookOpen,
   CheckCircle2,
   ChevronDown,
   Compass,
-  Crown,
   Highlighter,
   Inbox,
-  RotateCcw,
-  Unlock,
 } from "lucide-react";
 import type {
   BookSummaryDto,
@@ -19,29 +15,41 @@ import type {
   ShelfItemDto,
 } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
+import {
+  LibrarySkeleton,
+  ListRowsSkeleton,
+} from "@/components/ui/page-skeletons";
+import { BookAccessBadge } from "@/features/books/components/book-access-badge";
+import { BookCard } from "@/features/books/components/book-card";
 import { BookCover } from "@/features/books/components/book-cover";
 import { useBookSessions } from "@/features/books/hooks";
 import { CompletedBookDialog } from "./completed-book-dialog";
 
 type DashboardLibraryProps = {
   shelves: ShelfItemDto[];
+  isLoading?: boolean;
   onOpenAllHighlights: () => void;
   onOpenFlexStory: (session: ReadingSessionDto, bookTitle: string) => void;
 };
 
 export function DashboardLibrary({
   shelves,
+  isLoading = false,
   onOpenAllHighlights,
   onOpenFlexStory,
 }: DashboardLibraryProps) {
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
   const [completedBookModal, setCompletedBookModal] =
     useState<BookSummaryDto | null>(null);
+
+  if (isLoading && shelves.length === 0) {
+    return <LibrarySkeleton />;
+  }
   const currentlyReading = shelves.filter(
     (item) => item.shelfStatus === "reading",
   );
   const wantToRead = shelves.filter(
-    (item) => item.shelfStatus === "want_to_read",
+    (item) => item.shelfStatus === "want_to_read" || Boolean(item.favorite),
   );
   const completed = shelves.filter((item) => item.shelfStatus === "finished");
 
@@ -80,7 +88,13 @@ export function DashboardLibrary({
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border">
             {currentlyReading.map(
-              ({ book, bookId, progressPercent, previewProgressPercent }) => {
+              ({
+                book,
+                bookId,
+                progressPercent,
+                previewProgressPercent,
+                previewBookPercent,
+              }) => {
                 const expanded = selectedBookId === bookId;
                 const historyId = `reading-history-${bookId}`;
                 return (
@@ -108,9 +122,12 @@ export function DashboardLibrary({
                           className="w-14 shrink-0"
                           decorative
                         />
-                        <span className="min-w-0">
-                          <span className="block font-serif font-semibold">
-                            {book.title}
+                        <span className="min-w-0 space-y-0.5">
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className="font-serif font-semibold">
+                              {book.title}
+                            </span>
+                            <BookAccessBadge book={book} />
                           </span>
                           <span
                             className="block text-sm text-muted-foreground"
@@ -124,7 +141,7 @@ export function DashboardLibrary({
                         <span className="text-sm tabular-nums text-muted-foreground">
                           {previewProgressPercent == null
                             ? `${progressPercent}%`
-                            : `Cuplikan ${previewProgressPercent}%`}
+                            : `Cuplikan ${previewBookPercent ?? previewProgressPercent}%`}
                         </span>
                         <Button asChild variant="outline" className="min-h-11">
                           <Link to="/read/$slug" params={{ slug: book.slug }}>
@@ -238,66 +255,15 @@ function CompletedShelfBooks({
   onSelectBook: (book: BookSummaryDto) => void;
 }) {
   return (
-    <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
+    <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5">
       {shelves.map(({ id, book }) => (
         <li key={id}>
-          <button
-            type="button"
+          <BookCard
+            book={book}
+            variant="shelf"
+            showCompletedBadge
             onClick={() => onSelectBook(book)}
-            className="w-full text-left h-full space-y-2 rounded-lg border bg-card p-3 transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring cursor-pointer group flex flex-col justify-between"
-          >
-            <div className="space-y-2 w-full">
-              <div className="relative">
-                <BookCover
-                  book={book}
-                  className="mx-auto w-full max-w-28 group-hover:brightness-105 transition-all shadow-sm"
-                  decorative
-                />
-                <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-xs text-[10px] font-mono text-emerald-400 font-bold border border-emerald-400/30">
-                  100%
-                </span>
-              </div>
-              <div className="flex items-center gap-1 flex-wrap pt-0.5">
-                {book.accessTier === "premium" ? (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-foreground border border-border/40">
-                    <Crown
-                      className="size-3 text-foreground/85"
-                      aria-hidden="true"
-                    />
-                    Premium
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-foreground border border-border/40">
-                    <Unlock
-                      className="size-3 text-foreground/85"
-                      aria-hidden="true"
-                    />
-                    Free
-                  </span>
-                )}
-                {book.hasPhysical && (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-foreground border border-border/40">
-                    <Book
-                      className="size-3 text-foreground/85"
-                      aria-hidden="true"
-                    />
-                    Fisik
-                  </span>
-                )}
-              </div>
-              <h3 className="font-serif text-sm font-bold line-clamp-2 group-hover:text-[var(--color-accent)] transition-colors">
-                {book.title}
-              </h3>
-              <p className="text-xs text-muted-foreground line-clamp-1">
-                {book.author}
-              </p>
-            </div>
-
-            <div className="pt-2 flex items-center justify-between text-[11px] font-mono text-muted-foreground border-t border-border/60 w-full mt-auto">
-              <span>Riwayat & Baca</span>
-              <RotateCcw className="size-3 text-muted-foreground group-hover:text-[var(--color-accent)] transition-colors" />
-            </div>
-          </button>
+          />
         </li>
       ))}
     </ul>
@@ -306,54 +272,10 @@ function CompletedShelfBooks({
 
 function ShelfBookLinks({ shelves }: { shelves: ShelfItemDto[] }) {
   return (
-    <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
+    <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5">
       {shelves.map(({ id, book }) => (
         <li key={id}>
-          <Link
-            to="/books/$slug"
-            params={{ slug: book.slug }}
-            className="block h-full space-y-2 rounded-lg border bg-card p-3 focus-visible:outline-2 focus-visible:outline-ring group hover:border-muted-foreground transition-all"
-          >
-            <BookCover
-              book={book}
-              className="mx-auto w-full max-w-28 group-hover:scale-[1.02] transition-transform"
-              decorative
-            />
-            <div className="flex items-center gap-1 flex-wrap pt-0.5">
-              {book.accessTier === "premium" ? (
-                <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-foreground border border-border/40">
-                  <Crown
-                    className="size-3 text-foreground/85"
-                    aria-hidden="true"
-                  />
-                  Premium
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-foreground border border-border/40">
-                  <Unlock
-                    className="size-3 text-foreground/85"
-                    aria-hidden="true"
-                  />
-                  Free
-                </span>
-              )}
-              {book.hasPhysical && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-foreground border border-border/40">
-                  <Book
-                    className="size-3 text-foreground/85"
-                    aria-hidden="true"
-                  />
-                  Fisik
-                </span>
-              )}
-            </div>
-            <h3 className="font-serif text-sm font-bold line-clamp-2">
-              {book.title}
-            </h3>
-            <p className="text-xs text-muted-foreground line-clamp-1">
-              {book.author}
-            </p>
-          </Link>
+          <BookCard book={book} variant="shelf" showPrice />
         </li>
       ))}
     </ul>
@@ -379,9 +301,9 @@ function BookSessionHistory({
     <div className="mt-3 border-t border-border pt-3 pl-3 sm:pl-7">
       <h3 className="text-sm font-semibold">Riwayat sesi</h3>
       {sessions.isPending ? (
-        <p role="status" className="mt-2 text-sm text-muted-foreground">
-          Memuat riwayat baca…
-        </p>
+        <div className="mt-2">
+          <ListRowsSkeleton rows={2} label="Memuat riwayat baca…" />
+        </div>
       ) : sessions.isError ? (
         <div className="mt-2 space-y-2">
           <p role="alert" className="text-sm text-muted-foreground">

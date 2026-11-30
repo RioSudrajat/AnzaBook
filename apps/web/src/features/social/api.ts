@@ -1,28 +1,53 @@
 import type {
   AuthorDirectoryItemDto,
+  BookSummaryDto,
   CommunityCalendarDto,
   DataResponse,
+  ExplorePostItemDto,
+  ManagedPublisherSummaryDto,
   ManuscriptSubmissionDto,
+  PublishManuscriptResultDto,
+  PublisherApprovedWriterDto,
+  PublisherBookInventoryItemDto,
+  PublisherCatalogBookDto,
   PublisherDto,
+  PublisherMemberDto,
+  QuotePostConfig,
   ReaderDirectoryItemDto,
+  SessionPostConfig,
   SocialProfileDto,
   SocialRelationItemDto,
+  StoreBranchDto,
   UnifiedExploreResultDto,
+  UploadedMediaDto,
 } from "@starter/shared/types";
 import type {
+  AddApprovedWriterInput,
+  AddPublisherMemberInput,
   ApplyPublisherInput,
+  AuthorUpdateManuscriptInput,
   CreateManuscriptDraftInput,
-  ReviewManuscriptInput,
+  ListSubmissionTargetsInput,
+  PublishManuscriptInput,
+  PublisherEditManuscriptInput,
+  PublisherReviewManuscriptInput,
   SubmitManuscriptInput,
-  UpdateManuscriptInput,
+  UpdateBookInventoryInput,
+  UpdatePublisherBookInput,
   UpdatePublisherInput,
+  UpdatePublisherMemberInput,
 } from "@starter/shared/validators/publisher";
 import type {
   ApplyAuthorInput,
+  PublicSocialPostType,
+  PublishHighlightPostInput,
+  PublishSessionPostInput,
   UpdateProfileBioInput,
 } from "@starter/shared/validators/social";
 import type { UpdateCalendarInput } from "@starter/shared/validators/community";
-import { apiFetch } from "@/lib/api/client";
+import { rankSubmissionTargets } from "@/features/publisher/publisher-helpers";
+import { ApiError, apiFetch } from "@/lib/api/client";
+import { API_URL } from "@/lib/env";
 
 export async function getMySocialProfile(
   signal?: AbortSignal,
@@ -181,6 +206,38 @@ export async function listVerifiedPublishers(
   return data;
 }
 
+export async function listSubmissionTargets(
+  params?: ListSubmissionTargetsInput,
+  signal?: AbortSignal,
+): Promise<PublisherDto[]> {
+  const queryObj: Record<string, string | number> = {};
+  if (params?.q?.trim()) queryObj.q = params.q.trim();
+  if (params?.topic?.trim()) queryObj.topic = params.topic.trim();
+  if (params?.limit) queryObj.limit = params.limit;
+
+  const { data } = await apiFetch<DataResponse<PublisherDto[]>>(
+    "/api/publisher/submission-targets",
+    {
+      query: Object.keys(queryObj).length > 0 ? queryObj : undefined,
+      signal,
+    },
+  );
+  return rankSubmissionTargets(data, {
+    q: params?.q,
+    topic: params?.topic,
+  });
+}
+
+export async function getMyManagedPublishers(
+  signal?: AbortSignal,
+): Promise<ManagedPublisherSummaryDto[]> {
+  const { data } = await apiFetch<DataResponse<ManagedPublisherSummaryDto[]>>(
+    "/api/publisher/mine",
+    { signal },
+  );
+  return data;
+}
+
 export async function getPublisherBySlug(
   slug: string,
   signal?: AbortSignal,
@@ -188,6 +245,272 @@ export async function getPublisherBySlug(
   const { data } = await apiFetch<DataResponse<PublisherDto>>(
     `/api/publisher/${encodeURIComponent(slug)}`,
     { signal },
+  );
+  return data;
+}
+
+export async function followPublisher(
+  slug: string,
+): Promise<{ isFollowing: boolean; followerCount: number }> {
+  const { data } = await apiFetch<
+    DataResponse<{ isFollowing: boolean; followerCount: number }>
+  >(`/api/publisher/${encodeURIComponent(slug)}/follow`, {
+    method: "POST",
+  });
+  return data;
+}
+
+export async function unfollowPublisher(
+  slug: string,
+): Promise<{ isFollowing: boolean; followerCount: number }> {
+  const { data } = await apiFetch<
+    DataResponse<{ isFollowing: boolean; followerCount: number }>
+  >(`/api/publisher/${encodeURIComponent(slug)}/follow`, {
+    method: "DELETE",
+  });
+  return data;
+}
+
+export async function listPublisherBooks(
+  slug: string,
+  options?: { includeArchived?: boolean; signal?: AbortSignal } | AbortSignal,
+): Promise<PublisherCatalogBookDto[]> {
+  const signal = options && "aborted" in options ? options : options?.signal;
+  const includeArchived =
+    options && !("aborted" in options)
+      ? Boolean(options.includeArchived)
+      : false;
+
+  const { data } = await apiFetch<DataResponse<PublisherCatalogBookDto[]>>(
+    `/api/publisher/${encodeURIComponent(slug)}/books`,
+    {
+      query: includeArchived ? { includeArchived: "true" } : undefined,
+      signal,
+    },
+  );
+  return data;
+}
+
+export async function createOrGetBookRevisionDraft(
+  slug: string,
+  bookId: string,
+): Promise<ManuscriptSubmissionDto> {
+  const { data } = await apiFetch<DataResponse<ManuscriptSubmissionDto>>(
+    `/api/publisher/${encodeURIComponent(slug)}/books/${encodeURIComponent(bookId)}/revision-draft`,
+    {
+      method: "POST",
+    },
+  );
+  return data;
+}
+
+export async function deletePublisherBook(
+  slug: string,
+  bookId: string,
+): Promise<{ deleted: boolean; archived: boolean; paidPurchaseCount: number }> {
+  const { data } = await apiFetch<
+    DataResponse<{
+      deleted: boolean;
+      archived: boolean;
+      paidPurchaseCount: number;
+    }>
+  >(
+    `/api/publisher/${encodeURIComponent(slug)}/books/${encodeURIComponent(bookId)}`,
+    {
+      method: "DELETE",
+    },
+  );
+  return data;
+}
+
+export async function updatePublisherBook(
+  slug: string,
+  bookId: string,
+  input: UpdatePublisherBookInput,
+): Promise<BookSummaryDto> {
+  const { data } = await apiFetch<DataResponse<BookSummaryDto>>(
+    `/api/publisher/${encodeURIComponent(slug)}/books/${encodeURIComponent(bookId)}`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function listPublisherMembers(
+  slug: string,
+  signal?: AbortSignal,
+): Promise<PublisherMemberDto[]> {
+  const { data } = await apiFetch<DataResponse<PublisherMemberDto[]>>(
+    `/api/publisher/${encodeURIComponent(slug)}/members`,
+    { signal },
+  );
+  return data;
+}
+
+export async function addPublisherMember(
+  slug: string,
+  input: AddPublisherMemberInput,
+): Promise<PublisherMemberDto> {
+  const { data } = await apiFetch<DataResponse<PublisherMemberDto>>(
+    `/api/publisher/${encodeURIComponent(slug)}/members`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function updatePublisherMember(
+  slug: string,
+  memberId: string,
+  input: UpdatePublisherMemberInput,
+): Promise<PublisherMemberDto> {
+  const { data } = await apiFetch<DataResponse<PublisherMemberDto>>(
+    `/api/publisher/${encodeURIComponent(slug)}/members/${encodeURIComponent(memberId)}`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function removePublisherMember(
+  slug: string,
+  memberId: string,
+): Promise<{ removed: boolean }> {
+  const { data } = await apiFetch<DataResponse<{ removed: boolean }>>(
+    `/api/publisher/${encodeURIComponent(slug)}/members/${encodeURIComponent(memberId)}`,
+    {
+      method: "DELETE",
+    },
+  );
+  return data;
+}
+
+export async function listPublisherApprovedWriters(
+  slug: string,
+  signal?: AbortSignal,
+): Promise<PublisherApprovedWriterDto[]> {
+  const { data } = await apiFetch<DataResponse<PublisherApprovedWriterDto[]>>(
+    `/api/publisher/${encodeURIComponent(slug)}/approved-writers`,
+    { signal },
+  );
+  return data;
+}
+
+export async function addPublisherApprovedWriter(
+  slug: string,
+  input: AddApprovedWriterInput,
+): Promise<PublisherApprovedWriterDto> {
+  const { data } = await apiFetch<DataResponse<PublisherApprovedWriterDto>>(
+    `/api/publisher/${encodeURIComponent(slug)}/approved-writers`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function removePublisherApprovedWriter(
+  slug: string,
+  writerId: string,
+): Promise<{ removed: boolean }> {
+  const { data } = await apiFetch<DataResponse<{ removed: boolean }>>(
+    `/api/publisher/${encodeURIComponent(slug)}/approved-writers/${encodeURIComponent(writerId)}`,
+    {
+      method: "DELETE",
+    },
+  );
+  return data;
+}
+
+export async function listStoreBranches(
+  signal?: AbortSignal,
+): Promise<StoreBranchDto[]> {
+  const { data } = await apiFetch<DataResponse<StoreBranchDto[]>>(
+    "/api/publisher/store-branches",
+    { signal },
+  );
+  return data;
+}
+
+export async function listPublisherBookInventory(
+  slug: string,
+  bookId: string,
+  signal?: AbortSignal,
+): Promise<PublisherBookInventoryItemDto[]> {
+  const { data } = await apiFetch<
+    DataResponse<PublisherBookInventoryItemDto[]>
+  >(
+    `/api/publisher/${encodeURIComponent(slug)}/books/${encodeURIComponent(bookId)}/inventory`,
+    { signal },
+  );
+  return data;
+}
+
+export async function updatePublisherBookInventory(
+  slug: string,
+  bookId: string,
+  input: UpdateBookInventoryInput,
+): Promise<PublisherBookInventoryItemDto[]> {
+  const { data } = await apiFetch<
+    DataResponse<PublisherBookInventoryItemDto[]>
+  >(
+    `/api/publisher/${encodeURIComponent(slug)}/books/${encodeURIComponent(bookId)}/inventory`,
+    {
+      method: "PUT",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function editPublisherManuscript(
+  slug: string,
+  idOrSlug: string,
+  input: PublisherEditManuscriptInput,
+): Promise<ManuscriptSubmissionDto> {
+  const { data } = await apiFetch<DataResponse<ManuscriptSubmissionDto>>(
+    `/api/publisher/${encodeURIComponent(slug)}/manuscripts/${encodeURIComponent(idOrSlug)}`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function reviewPublisherManuscript(
+  slug: string,
+  idOrSlug: string,
+  input: PublisherReviewManuscriptInput,
+): Promise<ManuscriptSubmissionDto> {
+  const { data } = await apiFetch<DataResponse<ManuscriptSubmissionDto>>(
+    `/api/publisher/${encodeURIComponent(slug)}/manuscripts/${encodeURIComponent(idOrSlug)}/review`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function publishPublisherManuscript(
+  slug: string,
+  idOrSlug: string,
+  input?: PublishManuscriptInput,
+): Promise<PublishManuscriptResultDto> {
+  const { data } = await apiFetch<DataResponse<PublishManuscriptResultDto>>(
+    `/api/publisher/${encodeURIComponent(slug)}/manuscripts/${encodeURIComponent(idOrSlug)}/publish`,
+    {
+      method: "POST",
+      body: input ?? {},
+    },
   );
   return data;
 }
@@ -254,7 +577,7 @@ export async function getManuscript(
 
 export async function updateManuscript(
   idOrSlug: string,
-  input: UpdateManuscriptInput,
+  input: AuthorUpdateManuscriptInput,
 ): Promise<ManuscriptSubmissionDto> {
   const { data } = await apiFetch<DataResponse<ManuscriptSubmissionDto>>(
     `/api/publisher/manuscripts/${encodeURIComponent(idOrSlug)}`,
@@ -280,6 +603,47 @@ export async function submitManuscriptDraft(
   return data;
 }
 
+export async function withdrawManuscript(
+  idOrSlug: string,
+): Promise<ManuscriptSubmissionDto> {
+  const { data } = await apiFetch<DataResponse<ManuscriptSubmissionDto>>(
+    `/api/publisher/manuscripts/${encodeURIComponent(idOrSlug)}/withdraw`,
+    {
+      method: "POST",
+    },
+  );
+  return data;
+}
+
+export async function deleteAuthorManuscript(
+  idOrSlug: string,
+  withdrawFirst = false,
+): Promise<{ deleted: boolean }> {
+  const { data } = await apiFetch<DataResponse<{ deleted: boolean }>>(
+    `/api/publisher/manuscripts/${encodeURIComponent(idOrSlug)}`,
+    {
+      method: "DELETE",
+      query: withdrawFirst ? { withdrawFirst: "true" } : undefined,
+    },
+  );
+  return data;
+}
+
+export async function deletePublisherManuscript(
+  slug: string,
+  idOrSlug: string,
+): Promise<{ deleted: boolean; detached?: boolean }> {
+  const { data } = await apiFetch<
+    DataResponse<{ deleted: boolean; detached?: boolean }>
+  >(
+    `/api/publisher/${encodeURIComponent(slug)}/manuscripts/${encodeURIComponent(idOrSlug)}`,
+    {
+      method: "DELETE",
+    },
+  );
+  return data;
+}
+
 export async function getPublisherManuscripts(
   slug: string,
   signal?: AbortSignal,
@@ -291,18 +655,42 @@ export async function getPublisherManuscripts(
   return data;
 }
 
-export async function reviewManuscript(
-  idOrSlug: string,
-  input: ReviewManuscriptInput,
-): Promise<ManuscriptSubmissionDto> {
-  const { data } = await apiFetch<DataResponse<ManuscriptSubmissionDto>>(
-    `/api/publisher/manuscripts/${encodeURIComponent(idOrSlug)}/review`,
-    {
-      method: "POST",
-      body: input,
+export async function uploadMediaImage(file: File): Promise<UploadedMediaDto> {
+  const allowedContentType =
+    file.type === "image/jpeg" ||
+    file.type === "image/png" ||
+    file.type === "image/webp"
+      ? file.type
+      : "application/octet-stream";
+
+  const url = new URL("/api/media/upload-image", API_URL);
+  const response = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      accept: "application/json",
+      "content-type": allowedContentType,
     },
-  );
-  return data;
+    body: file,
+  });
+
+  if (!response.ok) {
+    let message = "Gagal mengunggah gambar.";
+    let code = "UPLOAD_FAILED";
+    try {
+      const payload = (await response.json()) as {
+        error?: { code?: string; message?: string };
+      };
+      if (payload.error?.message) message = payload.error.message;
+      if (payload.error?.code) code = payload.error.code;
+    } catch {
+      // Fallback to default message when server does not return JSON.
+    }
+    throw new ApiError(response.status, code, message);
+  }
+
+  const payload = (await response.json()) as DataResponse<UploadedMediaDto>;
+  return payload.data;
 }
 
 export async function updatePublisherProfile(
@@ -333,38 +721,61 @@ export async function updateCalendarProfile(
   return data;
 }
 
+export type TogglePostHighlightResult = {
+  id: string;
+  isPosted: boolean;
+  postCaption: string | null;
+  postConfig: QuotePostConfig | null;
+  postedAt: string | null;
+};
+
 export async function togglePostHighlight(
   highlightId: string,
-  isPosted?: boolean,
-): Promise<{ id: string; isPosted: boolean; postedAt: string | null }> {
-  const { data } = await apiFetch<
-    DataResponse<{ id: string; isPosted: boolean; postedAt: string | null }>
-  >(`/api/social/highlights/${encodeURIComponent(highlightId)}/toggle-post`, {
-    method: "POST",
-    body: { isPosted },
-  });
+  input?: boolean | PublishHighlightPostInput,
+): Promise<TogglePostHighlightResult> {
+  const body: PublishHighlightPostInput =
+    typeof input === "boolean" ? { isPosted: input } : (input ?? {});
+  const { data } = await apiFetch<DataResponse<TogglePostHighlightResult>>(
+    `/api/social/highlights/${encodeURIComponent(highlightId)}/toggle-post`,
+    {
+      method: "POST",
+      body,
+    },
+  );
   return data;
 }
 
-export async function togglePostSession(
-  sessionId: string,
-  input: { note?: string; isPosted?: boolean },
-): Promise<{
+export type TogglePostSessionResult = {
   id: string;
   isPosted: boolean;
+  title: string | null;
   note: string | null;
+  postConfig: SessionPostConfig | null;
   postedAt: string | null;
-}> {
-  const { data } = await apiFetch<
-    DataResponse<{
-      id: string;
-      isPosted: boolean;
-      note: string | null;
-      postedAt: string | null;
-    }>
-  >(`/api/social/sessions/${encodeURIComponent(sessionId)}/toggle-post`, {
-    method: "POST",
-    body: input,
-  });
+};
+
+export async function togglePostSession(
+  sessionId: string,
+  input: PublishSessionPostInput,
+): Promise<TogglePostSessionResult> {
+  const { data } = await apiFetch<DataResponse<TogglePostSessionResult>>(
+    `/api/social/sessions/${encodeURIComponent(sessionId)}/toggle-post`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function getPublicSocialPost(
+  type: PublicSocialPostType,
+  id: string,
+  signal?: AbortSignal,
+): Promise<ExplorePostItemDto> {
+  const { data } = await apiFetch<DataResponse<ExplorePostItemDto>>(
+    `/api/social/posts/${encodeURIComponent(type)}/${encodeURIComponent(id)}`,
+    { signal },
+  );
   return data;
 }

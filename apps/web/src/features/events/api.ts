@@ -5,17 +5,20 @@ import type {
   CommunityEventSummaryDto,
   CommunityWalletDto,
   DataResponse,
+  EventCollaboratorSuggestionDto,
   EventRsvpDto,
   LocationSuggestionDto,
   PageMeta,
 } from "@starter/shared/types";
 import type {
+  AddCalendarMemberInput,
   CheckInRsvpInput,
   CreateCalendarInput,
   CreateEventInput,
   ListEventsInput,
   ReportEventInput,
   RsvpEventInput,
+  UpdateCalendarMemberInput,
   UpdateEventInput,
 } from "@starter/shared/validators/community";
 import { apiFetch } from "@/lib/api/client";
@@ -214,6 +217,45 @@ export async function getCalendarMembers(slug: string, signal?: AbortSignal) {
   return data;
 }
 
+export async function addCalendarMember(
+  slug: string,
+  input: AddCalendarMemberInput,
+) {
+  const { data } = await apiFetch<DataResponse<CommunityCalendarMemberDto>>(
+    `/api/events/calendars/${encodeURIComponent(slug)}/members`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function updateCalendarMemberRole(
+  slug: string,
+  memberId: string,
+  input: UpdateCalendarMemberInput,
+) {
+  const { data } = await apiFetch<DataResponse<CommunityCalendarMemberDto>>(
+    `/api/events/calendars/${encodeURIComponent(slug)}/members/${encodeURIComponent(memberId)}`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function removeCalendarMember(slug: string, memberId: string) {
+  const { data } = await apiFetch<DataResponse<{ removed: boolean }>>(
+    `/api/events/calendars/${encodeURIComponent(slug)}/members/${encodeURIComponent(memberId)}`,
+    {
+      method: "DELETE",
+    },
+  );
+  return data;
+}
+
 export async function getCommunityWallet(slug: string, signal?: AbortSignal) {
   const { data } = await apiFetch<DataResponse<CommunityWalletDto>>(
     `/api/events/calendars/${encodeURIComponent(slug)}/wallet`,
@@ -227,5 +269,18 @@ export async function getLocationSuggestions(signal?: AbortSignal) {
     "/api/events/locations/suggestions",
     { signal },
   );
+  return data;
+}
+
+export async function searchEventCollaborators(
+  q: string,
+  signal?: AbortSignal,
+) {
+  const { data } = await apiFetch<
+    DataResponse<EventCollaboratorSuggestionDto[]>
+  >("/api/events/collaborators/search", {
+    query: { q },
+    signal,
+  });
   return data;
 }

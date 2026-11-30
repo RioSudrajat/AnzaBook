@@ -11,7 +11,11 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
-import type { DigitalPolicy } from "@starter/shared/types";
+import type {
+  BookDistributionModel,
+  QuotePostConfig,
+  SessionPostConfig,
+} from "@starter/shared/types";
 import { user } from "./user";
 import { publishers, bookClaimBatches } from "./publishers";
 
@@ -21,12 +25,10 @@ export const books = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     slug: varchar("slug", { length: 120 }).notNull().unique(),
     title: varchar("title", { length: 255 }).notNull(),
-    originalTitle: varchar("original_title", { length: 255 }),
     author: varchar("author", { length: 255 }).notNull(),
     authorAvatar: text("author_avatar"),
     editor: varchar("editor", { length: 255 }),
     editorAvatar: text("editor_avatar"),
-    translator: varchar("translator", { length: 255 }),
     coverUrl: text("cover_url").notNull(),
     coverColor: varchar("cover_color", { length: 32 })
       .notNull()
@@ -41,21 +43,22 @@ export const books = pgTable(
       .notNull()
       .default(0),
     digitalPolicy: varchar("digital_policy", { length: 32 })
-      .$type<DigitalPolicy>()
+      .$type<BookDistributionModel>()
       .notNull()
-      .default("sample_only"),
+      .default("nakama_subscription"),
     publisherId: uuid("publisher_id").references(() => publishers.id, {
       onDelete: "set null",
     }),
     authorUserId: text("author_user_id").references(() => user.id, {
       onDelete: "set null",
     }),
-    alacartePriceIdr: integer("alacarte_price_idr"),
+    digitalPriceIdr: integer("digital_price_idr"),
     accessTier: varchar("access_tier", { length: 32 })
-      .$type<"free" | "premium" | "premium_physical">()
+      .$type<"free" | "premium">()
       .notNull()
       .default("free"),
-    hasPhysical: boolean("has_physical").notNull().default(true),
+    hasPhysical: boolean("has_physical").notNull().default(false),
+    isArchived: boolean("is_archived").notNull().default(false),
     securityLevel: varchar("security_level", { length: 32 })
       .notNull()
       .default("standard_blur"),
@@ -81,6 +84,11 @@ export const books = pgTable(
   },
   (table) => [
     index("books_bulletin_idx").on(table.isWeeklyBulletin),
+    index("books_archived_bulletin_created_idx").on(
+      table.isArchived,
+      table.isWeeklyBulletin,
+      table.createdAt.desc(),
+    ),
     index("books_publisher_idx").on(table.publisherId),
     index("books_author_user_idx").on(table.authorUserId),
   ],
@@ -247,13 +255,21 @@ export const readingSessions = pgTable(
     bookId: uuid("book_id")
       .notNull()
       .references(() => books.id, { onDelete: "cascade" }),
+    title: varchar("title", { length: 140 }),
     pagesRead: integer("pages_read").notNull(),
+    wordsRead: integer("words_read"),
     durationSeconds: integer("duration_seconds").notNull(),
     avgWpm: integer("avg_wpm").notNull(),
     mode: varchar("mode", { length: 32 }).notNull().default("full"),
+    startProgressPercent: integer("start_progress_percent"),
+    endProgressPercent: integer("end_progress_percent"),
+    startChapterNumber: integer("start_chapter_number"),
+    endChapterNumber: integer("end_chapter_number"),
+    highlightsCount: integer("highlights_count").notNull().default(0),
     isValidForRoyalty: boolean("is_valid_for_royalty").notNull().default(false),
     isPosted: boolean("is_posted").notNull().default(false),
     note: text("note"),
+    postConfig: jsonb("post_config").$type<SessionPostConfig>(),
     postedAt: timestamp("posted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -262,6 +278,10 @@ export const readingSessions = pgTable(
   (table) => [
     index("reading_sessions_user_created_idx").on(
       table.userId,
+      table.createdAt.desc(),
+    ),
+    index("reading_sessions_posted_created_idx").on(
+      table.isPosted,
       table.createdAt.desc(),
     ),
     index("reading_sessions_book_idx").on(table.bookId),
@@ -320,6 +340,7 @@ export const bookReviews = pgTable(
       table.bookId,
       table.createdAt.desc(),
     ),
+    index("book_reviews_created_idx").on(table.createdAt.desc()),
     index("book_reviews_user_idx").on(table.userId),
   ],
 );
@@ -370,6 +391,8 @@ export const bookHighlights = pgTable(
       .notNull()
       .default("yellow"),
     note: text("note"),
+    postCaption: text("post_caption"),
+    postConfig: jsonb("post_config").$type<QuotePostConfig>(),
     isPosted: boolean("is_posted").notNull().default(false),
     postedAt: timestamp("posted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -378,6 +401,10 @@ export const bookHighlights = pgTable(
   },
   (table) => [
     index("book_highlights_user_book_idx").on(table.userId, table.bookId),
+    index("book_highlights_posted_created_idx").on(
+      table.isPosted,
+      table.createdAt.desc(),
+    ),
     index("book_highlights_chapter_idx").on(table.chapterId),
   ],
 );

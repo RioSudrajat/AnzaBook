@@ -7,14 +7,7 @@ export const listBooksQuerySchema = z
     language: z.string().max(10).optional(),
     accessTier: z.enum(["all", "free", "premium"]).optional().default("all"),
     digitalPolicy: z
-      .enum([
-        "all",
-        "free_open",
-        "print_claim_only",
-        "sample_only",
-        "alacarte_only",
-        "hybrid_nakama_alacarte",
-      ])
+      .enum(["all", "free_open", "nakama_subscription", "single_purchase"])
       .optional()
       .default("all"),
     publisher: z.string().max(100).optional(),
@@ -46,6 +39,7 @@ export const readBookQuerySchema = z
     mode: z.enum(["full", "blueprint", "audio"]).default("full"),
     chapter: z.coerce.number().int().min(1).default(1),
     continuous: z.enum(["true", "false"]).optional(),
+    windowSize: z.coerce.number().int().min(1).max(2).optional().default(2),
   })
   .strict();
 
@@ -75,12 +69,7 @@ export type ListBooksInput = {
   language?: string;
   accessTier?: "all" | "free" | "premium";
   digitalPolicy?:
-    | "all"
-    | "free_open"
-    | "print_claim_only"
-    | "sample_only"
-    | "alacarte_only"
-    | "hybrid_nakama_alacarte";
+    "all" | "free_open" | "nakama_subscription" | "single_purchase";
   publisher?: string;
   collection?: string;
   paperTier?:
@@ -94,6 +83,7 @@ export type ReadBookInput = {
   mode?: "full" | "blueprint" | "audio";
   chapter?: number;
   continuous?: boolean;
+  windowSize?: number;
 };
 export type ReadBookQuery = z.infer<typeof readBookQuerySchema>;
 
@@ -103,5 +93,16 @@ export type StockInput = {
 };
 export type StockQuery = z.infer<typeof stockQuerySchema>;
 
+export const bookPurchaseOrderId = z.uuid();
+
+export const bookCheckoutSchema = z
+  .object({
+    requestId: z.uuid(),
+    affiliateCalendarId: z.string().uuid().optional().nullable(),
+    affiliateCalendarSlug: z.string().trim().max(120).optional().nullable(),
+  })
+  .strict();
+
 export type ClaimPrintCodeInput = z.input<typeof claimPrintCodeSchema>;
 export type ClaimPrintCodeOutput = z.infer<typeof claimPrintCodeSchema>;
+export type BookCheckoutInput = z.infer<typeof bookCheckoutSchema>;

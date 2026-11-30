@@ -1,51 +1,62 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type MouseEvent,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
-  CheckCircle2,
-  Flame,
-  Share2,
-  Sparkles,
-  Star,
-  Trophy,
-  X,
-} from "lucide-react";
+  createFileRoute,
+  Link,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
+import { CheckCircle2, Lock, Star, Unlock } from "lucide-react";
 import { z } from "zod";
+import { ReaderSkeleton } from "@/components/ui/page-skeletons";
+import {
+  encodeZeroWidthFingerprint,
+  stripZeroWidthCharacters,
+} from "@starter/shared/drm-steganography";
 import {
   splitChapterIntoPages,
   computeBookPagination,
   getChapterAndPageFromGlobal,
 } from "@starter/shared/chapter-pagination";
-import { bookProgressPercent } from "@starter/shared/reading-progress";
+import { resolveReaderDrmPolicy } from "@starter/shared/validators/drm";
 import type {
   BookChapterSummaryDto,
+  BookDistributionModel,
   BookHighlightDto,
   BookReaderChapterDto,
   BookReaderPayloadDto,
   BookSummaryDto,
-  DigitalPolicy,
   HighlightColor,
   ManuscriptChapterDto,
+  ReadingSessionDto,
 } from "@starter/shared/types";
 import type { SaveReadingProgressInput } from "@starter/shared/validators/reading";
+import type { PublishSessionPostInput } from "@starter/shared/validators/social";
 import { Button } from "@/components/ui/button";
+import { getBookReader } from "@/features/books/api";
 import {
   useBookHighlights,
   useBookReader,
   useCreateHighlight,
   useDeleteHighlight,
+  useReaderDrmStatus,
   useReadingProgress,
+  useRecordDrmEvent,
   useSaveReadingProgress,
+  useSubmitReaderDrmAppeal,
 } from "@/features/books/hooks";
+import { IS_DRM_TOGGLE_ENABLED } from "@/lib/env";
 import { booksKeys } from "@/features/books/queries";
 import { bookPagePath } from "@/features/books/book-share";
+import { Brand } from "@/components/brand";
 import { BookShareDialog } from "@/features/books/components/book-share-dialog";
 import {
   findSlide,
@@ -55,14 +66,26 @@ import {
   type SlideSpread,
 } from "@/features/reader/slide-pagination";
 import { ApiError } from "@/lib/api/client";
-import { useCreateReadingSession } from "@/features/community/hooks";
+import {
+  useCreateReadingSession,
+  useReadingSessions,
+} from "@/features/community/hooks";
 import { AudiobookBar } from "@/features/reader/components/audiobook-bar";
-import { DrmShield } from "@/features/reader/components/drm-shield";
+import {
+  DrmShield,
+  type DrmShieldTriggerEvent,
+} from "@/features/reader/components/drm-shield";
 import { GlossyProgressBar } from "@/features/reader/components/glossy-progress-bar";
 import { HighlightPopover } from "@/features/reader/components/highlight-popover";
 import { HighlightStoryDialog } from "@/features/reader/components/highlight-story-dialog";
 import { HighlightsSidebar } from "@/features/reader/components/highlights-sidebar";
+import { FlexReadingDialog } from "@/features/share/components/flex-reading-dialog";
+import { extractSurroundingContext } from "@/features/share/card-helpers";
 import { MarginaliaDrawer } from "@/features/reader/components/marginalia-drawer";
+import {
+  PostReadingExitSheet,
+  type PostReadingSessionSummary,
+} from "@/features/reader/components/post-reading-exit-sheet";
 import { ReaderSidebarToc } from "@/features/reader/components/reader-sidebar-toc";
 import { RatingDialog } from "@/features/reader/components/rating-dialog";
 import { ReaderSlideView } from "@/features/reader/components/reader-slide-view";
@@ -73,6 +96,20 @@ import {
   type ReadingLayout,
   ReaderToolbar,
 } from "@/features/reader/components/reader-toolbar";
+import { useActiveReadingTimer } from "@/features/reader/hooks/use-active-reading-timer";
+import {
+  extractParagraphsFromContent,
+  sanitizeReaderHtml,
+} from "@/features/reader/content-utils";
+import {
+  buildBookWordMap,
+  computeReaderProgressBarState,
+  computeSessionMetrics,
+  computeStandardPageForPosition,
+  shouldShowExitPrompt,
+  type ChapterTextSource,
+  type ReadingAnchor,
+} from "@/features/reader/session-metrics";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import ImageExtension from "@tiptap/extension-image";
@@ -104,19 +141,31 @@ import {
 import { SubstackEditorToolbar } from "@/features/reader/editor/components/substack-editor-toolbar";
 import { ReaderBookHeader } from "@/features/reader/components/reader-book-header";
 import { ManuscriptConfigDialog } from "@/features/reader/components/manuscript-config-dialog";
+import { PublishManuscriptDialog } from "@/features/publisher/components/publish-manuscript-dialog";
+import { canReviewManuscripts } from "@/features/publisher/publisher-helpers";
 import {
   buildUnifiedDocFromChapters,
   extractChaptersFromJson,
   type ExtractedChapter,
 } from "@/features/reader/editor/manuscript-json";
+import { computeProseMirrorPageContext } from "@/features/reader/editor/page-limit";
 import {
+  useEditPublisherManuscript,
   useManuscript,
-  useUpdateManuscript,
+  useMyManagedPublishers,
+  useMySocialProfile,
+  useReviewPublisherManuscript,
   useSubmitManuscriptDraft,
-  useReviewManuscript,
-  useTogglePostHighlight,
   useTogglePostSession,
+  useUpdateManuscript,
 } from "@/features/social/hooks";
+import {
+  hasManuscriptBodyContent,
+  sliceDocForLockedPreview,
+} from "@/features/reader/editor/manuscript-json";
+import { DEFAULT_DIGITAL_BOOK_PRICE_IDR } from "@starter/shared/validators/publisher";
+import { sanitizeReturnTo } from "@/lib/navigation-return";
+import type { JSONContent } from "@tiptap/core";
 import "@/features/reader/editor/components/editor-styles.css";
 
 const readSearchSchema = z.object({
@@ -125,7 +174,68 @@ const readSearchSchema = z.object({
   page: z.coerce.number().int().min(1).optional(),
   drm: z.coerce.boolean().optional(),
   editorial: z.enum(["preview", "edit"]).optional(),
+  publisherSlug: z.string().optional(),
+  targetPublisherId: z.string().optional(),
+  returnTo: z.string().optional().catch(undefined),
 });
+
+function createEditorialExtensions() {
+  return [
+    StarterKit.configure({
+      heading: {
+        levels: [1, 2, 3],
+      },
+    }),
+    ImageExtension.configure({
+      inline: false,
+      allowBase64: true,
+    }),
+    Placeholder.configure({
+      placeholder: "Mulai menulis isi chapter di sini...",
+    }),
+    TextStyle,
+    Color,
+    Highlight.configure({ multicolor: true }),
+    TextAlign.configure({
+      types: ["heading", "paragraph"],
+    }),
+    PageBreak,
+    ChapterBreak,
+    NakamaPaywall,
+    SubstackButton,
+    AudioEmbed,
+    VideoEmbed,
+    CalloutBox,
+    FinancialChart,
+    LatexBlock,
+    Collapsible,
+    PoetryBlock,
+    PollBlock,
+    PredictionMarket,
+    RecipeBlock,
+    AudienceGated,
+    FootnoteBlock,
+    ThinDivider,
+    MediumDivider,
+  ];
+}
+
+function LockedPreviewEditorContent({ doc }: { doc: JSONContent }) {
+  const previewEditor = useEditor({
+    extensions: createEditorialExtensions(),
+    content: doc,
+    editable: false,
+  });
+
+  useEffect(() => {
+    if (!previewEditor) return;
+    queueMicrotask(() => {
+      previewEditor.commands.setContent(doc);
+    });
+  }, [previewEditor, doc]);
+
+  return <EditorContent editor={previewEditor} />;
+}
 
 export const Route = createFileRoute("/_protected/read/$slug")({
   validateSearch: readSearchSchema,
@@ -133,46 +243,24 @@ export const Route = createFileRoute("/_protected/read/$slug")({
 });
 
 function splitParagraphs(text?: string | null): string[] {
-  if (!text) return [];
-  if (!text.includes("<")) {
-    return text
-      .split(/\n\n+/)
-      .map((p) => p.trim())
-      .filter(Boolean);
-  }
-  // Content is HTML from Tiptap or rich editor
-  if (typeof document !== "undefined") {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(text, "text/html");
-    doc
-      .querySelectorAll(
-        '[data-type="chapter-break"], [data-type="page-break"], .tiptap-chapter-break, .tiptap-page-break',
-      )
-      .forEach((el) => el.remove());
+  return extractParagraphsFromContent(text);
+}
 
-    const paras: string[] = [];
-    doc.body
-      .querySelectorAll("p, h1, h2, h3, h4, blockquote, li")
-      .forEach((el) => {
-        const t = el.textContent?.trim();
-        if (t) paras.push(t);
-      });
-    if (paras.length > 0) return paras;
-    const fallback = doc.body.textContent?.trim();
-    return fallback ? [fallback] : [];
-  }
-  return text
-    .replace(/<[^>]*>/g, "\n\n")
-    .split(/\n\n+/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+// Helper to embed an invisible zero-width forensic session fingerprint inside prose
+function DrmStegoFingerprint({ fingerprint }: { fingerprint: string }) {
+  if (!fingerprint) return null;
+  return (
+    <span aria-hidden="true" data-drm-fp="true" className="select-text">
+      {fingerprint}
+    </span>
+  );
 }
 
 // Helper to render text with interactive fluorescent stabilo marks
 function renderHighlightedText(
   text: string,
   highlights: BookHighlightDto[],
-  onFlexHighlight: (h: BookHighlightDto) => void,
+  onHighlightClick: (h: BookHighlightDto) => void,
   range?: { start: number; end: number },
 ) {
   const start = range?.start ?? 0;
@@ -257,11 +345,11 @@ function renderHighlightedText(
         id={`highlight-${h.id}`}
         onClick={(e) => {
           e.stopPropagation();
-          onFlexHighlight(h);
+          onHighlightClick(h);
         }}
         className={`rounded-xs cursor-pointer transition-all hover:brightness-105 active:scale-98 ${colorBg}`}
         style={range ? { paddingInline: 0, fontWeight: "inherit" } : undefined}
-        title="Stabilo AnzaBook: Klik untuk Flex kutipan ini ke Instagram Story atau WhatsApp"
+        title="Stabilo AnzaBook: Klik untuk membuka di sidebar Highlights"
       >
         {text.slice(matchStart, matchEnd)}
       </mark>,
@@ -284,6 +372,7 @@ function ReaderPage() {
 const paragraphsPerPage = 5;
 
 function chapterSection(chapterNumber: number) {
+  if (typeof document === "undefined") return null;
   return document.getElementById(`chapter-sec-${chapterNumber}`);
 }
 
@@ -292,8 +381,25 @@ function ReaderBook() {
   const { slug } = Route.useParams();
   const search = Route.useSearch();
   const navigate = useNavigate();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const requestedChapter = search.chapter ?? 1;
+  const [anchorChapter, setAnchorChapter] = useState(requestedChapter);
+  const [extraChapters, setExtraChapters] = useState<BookReaderChapterDto[]>(
+    [],
+  );
+  const stableBookPayloadRef = useRef<
+    (BookReaderPayloadDto & { watermark: string }) | null
+  >(null);
+  const prefetchingChaptersRef = useRef<Set<number>>(new Set());
+  const failedPrefetchChaptersRef = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    failedPrefetchChaptersRef.current.clear();
+  }, [slug]);
+  const pendingChapterNavRef = useRef<{
+    chapter: number;
+    layout: ReadingLayout;
+  } | null>(null);
 
   const isManuscript =
     slug.startsWith("manuscript-") || slug.startsWith("manu-");
@@ -308,8 +414,13 @@ function ReaderBook() {
   } = useManuscript(manuscriptId);
 
   const updateManuscriptMutation = useUpdateManuscript();
+  const editPublisherManuscriptMutation = useEditPublisherManuscript();
   const submitDraftMutation = useSubmitManuscriptDraft();
-  const reviewMutation = useReviewManuscript();
+  const reviewPublisherMutation = useReviewPublisherManuscript();
+  const { data: myManagedPublishers = [] } =
+    useMyManagedPublishers(isManuscript);
+  const { data: myProfile, isLoading: isMyProfileLoading } =
+    useMySocialProfile(isManuscript);
 
   const {
     data: bookPayload,
@@ -319,9 +430,14 @@ function ReaderBook() {
     refetch: refetchBook,
   } = useBookReader(isManuscript ? "" : slug, {
     mode: "full",
-    chapter: requestedChapter,
+    chapter: anchorChapter,
     continuous: true,
+    windowSize: 2,
   });
+  if (bookPayload) {
+    stableBookPayloadRef.current = bookPayload;
+  }
+  const resolvedBookPayload = bookPayload ?? stableBookPayloadRef.current;
 
   const manuscriptPayload:
     (BookReaderPayloadDto & { watermark: string }) | null = useMemo(() => {
@@ -334,8 +450,8 @@ function ReaderBook() {
               id: "ch-1",
               manuscriptId: manuscript.id,
               chapterNumber: 1,
-              titleId: "Bab 1: Permulaan",
-              contentId: "Tuliskan naskah Anda di sini...",
+              titleId: "",
+              contentId: "",
               contentEn: null,
               blueprintContent: "",
               estimatedMinutes: 5,
@@ -348,17 +464,19 @@ function ReaderBook() {
       book: {
         id: manuscript.id,
         slug: `manuscript-${manuscript.id}`,
-        title: manuscript.title || "Naskah Tanpa Judul",
+        title: manuscript.title || "",
         author: user.name || "Penulis",
-        coverUrl: manuscript.coverUrl || "template",
+        coverUrl: manuscript.coverUrl ?? null,
+        coverColor: manuscript.coverColor || "#181614",
         synopsis: manuscript.synopsis || "",
         readingMinutes: 15,
         pageCount: (manuscript as { pageCount?: number }).pageCount || 10,
         totalChapters: chaps.length,
         accessTier: "free" as const,
         digitalPolicy:
-          (manuscript.proposedDigitalPolicy as DigitalPolicy) ||
-          "hybrid_nakama_alacarte",
+          (manuscript.proposedDigitalPolicy as BookDistributionModel) ||
+          "nakama_subscription",
+        digitalPriceIdr: manuscript.proposedDigitalPriceIdr ?? null,
         authorUserId: manuscript.authorUserId,
         publisherId: manuscript.publisherId,
       } as unknown as BookSummaryDto,
@@ -366,7 +484,7 @@ function ReaderBook() {
       currentChapter: {
         id: chaps[0].id || "1",
         chapterNumber: chaps[0].chapterNumber || 1,
-        title: chaps[0].titleId || "Bab 1",
+        title: chaps[0].titleId || "",
         contentId: chaps[0].contentId || "",
         contentEn: chaps[0].contentEn || null,
         blueprintContent: chaps[0].blueprintContent || "",
@@ -395,56 +513,82 @@ function ReaderBook() {
     };
   }, [manuscript, user.name]);
 
-  const payload = isManuscript ? manuscriptPayload : bookPayload;
-  const isLoading = isManuscript ? isManuscriptLoading : isBookLoading;
+  const payload = isManuscript ? manuscriptPayload : resolvedBookPayload;
+  const isLoading = isManuscript
+    ? isManuscriptLoading
+    : isBookLoading && !resolvedBookPayload;
   const isError = isManuscript ? false : isBookError;
   const error = isManuscript ? null : bookError;
   const refetch = isManuscript ? refetchManuscript : refetchBook;
 
-  const bookAuthorUserId = (
-    payload?.book as { authorUserId?: string | null } | undefined
-  )?.authorUserId;
+  const isAuthorOwner = Boolean(
+    isManuscript && manuscript?.authorUserId === user.id,
+  );
+  const requestedPublisherSlug = search.publisherSlug?.trim() || "";
+  const isPublisherStudioContext = Boolean(
+    isManuscript && requestedPublisherSlug,
+  );
+  const managedTargetPublisher = isPublisherStudioContext
+    ? myManagedPublishers.find((pub) => pub.slug === requestedPublisherSlug)
+    : undefined;
+  const isPublisherCurator = Boolean(
+    isPublisherStudioContext &&
+    managedTargetPublisher &&
+    canReviewManuscripts(managedTargetPublisher.role) &&
+    (!manuscript?.publisherId ||
+      manuscript.publisherId === managedTargetPublisher.id),
+  );
+  const activePublisherSlug =
+    managedTargetPublisher?.slug || requestedPublisherSlug;
+  const canAuthorWriteManuscript = Boolean(
+    myProfile?.authorStatus === "verified" || myProfile?.isApprovedWriter,
+  );
+  const isAuthorEditorialMode = Boolean(
+    isManuscript &&
+    !isPublisherStudioContext &&
+    isAuthorOwner &&
+    canAuthorWriteManuscript,
+  );
   const isAuthorOrPublisher = Boolean(
-    isManuscript ||
-    (bookAuthorUserId && bookAuthorUserId === user.id) ||
-    user.role === "admin",
+    isManuscript && (isPublisherCurator || isAuthorEditorialMode),
   );
 
   const [editMode, setEditMode] = useState<"preview" | "edit">(
     search.editorial ??
       (isManuscript && manuscript?.status === "draft" ? "edit" : "preview"),
   );
+  const [previewLockState, setPreviewLockState] = useState<
+    "unlocked" | "locked"
+  >("unlocked");
   const [editorialTitle, setEditorialTitle] = useState("");
-  const [editorialCoverUrl, setEditorialCoverUrl] = useState<string | null>(
-    null,
-  );
+  const [editorialSynopsis, setEditorialSynopsis] = useState("");
+  const [editorialCoverUrl, setEditorialCoverUrl] = useState<
+    string | null | undefined
+  >(undefined);
   const [editorialCoverColor, setEditorialCoverColor] =
     useState<string>("#181614");
   const [isConfigDialogOpen, setIsConfigDialogOpen] = useState(false);
-  const [, setIsPublishDialogOpen] = useState(false);
+  const [isPublishDialogOpen, setIsPublishDialogOpen] = useState(false);
   const [editorialNotes, setEditorialNotes] = useState("");
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
 
-  const coverInitializedRef = useRef(false);
+  const initializedManuscriptIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!payload?.book) return;
-    const book = payload.book;
+    if (!isManuscript || !manuscript) return;
+    if (initializedManuscriptIdRef.current === manuscript.id) return;
+    initializedManuscriptIdRef.current = manuscript.id;
     queueMicrotask(() => {
-      if (book.title && !editorialTitle) {
-        setEditorialTitle(book.title);
-      }
-      if (!coverInitializedRef.current) {
-        if (book.coverUrl) {
-          setEditorialCoverUrl(book.coverUrl);
-        }
-        if (book.coverColor) {
-          setEditorialCoverColor(book.coverColor);
-        }
-        coverInitializedRef.current = true;
+      setEditorialTitle(manuscript.title ?? "");
+      setEditorialSynopsis(manuscript.synopsis ?? "");
+      setEditorialCoverUrl(manuscript.coverUrl ?? null);
+      setEditorialCoverColor(manuscript.coverColor || "#181614");
+      if (!search.editorial && manuscript.status === "draft") {
+        setEditMode("edit");
       }
     });
-  }, [payload?.book, editorialTitle]);
+  }, [isManuscript, manuscript, search.editorial]);
 
   const bookId = payload?.book?.id || "";
   const scope = payload?.hasFullAccess ? "full" : "preview";
@@ -459,10 +603,13 @@ function ReaderBook() {
   const { data: bookHighlights = [] } = useBookHighlights(bookId);
   const createHighlightMutation = useCreateHighlight(bookId);
   const deleteHighlightMutation = useDeleteHighlight(bookId);
-  const togglePostHighlightMutation = useTogglePostHighlight();
   const togglePostSessionMutation = useTogglePostSession();
+  const { data: sessionsData } = useReadingSessions();
 
-  const [createdSessionId, setCreatedSessionId] = useState<string | null>(null);
+  const [createdSession, setCreatedSession] =
+    useState<ReadingSessionDto | null>(null);
+  const createdSessionId = createdSession?.id ?? null;
+  const [isSessionComposerOpen, setIsSessionComposerOpen] = useState(false);
   const [isSessionPosted, setIsSessionPosted] = useState(false);
 
   // Local optimistic highlights to ensure immediate instant stabilo rendering
@@ -482,64 +629,29 @@ function ReaderBook() {
   ];
 
   const initialEditorContent = useMemo(() => {
-    return buildUnifiedDocFromChapters(
-      payload?.chapters || [],
-      editorialTitle || payload?.book?.title || "Bab 1: Permulaan",
-    );
-  }, [payload?.chapters, payload?.book?.title, editorialTitle]);
+    return buildUnifiedDocFromChapters(payload?.chapters || []);
+  }, [payload?.chapters]);
 
   // Live Chapter State derived from Tiptap JSON AST (Industry Standard)
   const [liveChapters, setLiveChapters] = useState<ExtractedChapter[]>(() => {
     return extractChaptersFromJson(initialEditorContent);
   });
+  const [currentEditorPage, setCurrentEditorPage] = useState(1);
 
   const syncLiveChaptersFromEditor = useCallback((ed: Editor | null) => {
     if (!ed) return;
     const json = ed.getJSON();
     const chaps = extractChaptersFromJson(json);
     setLiveChapters(chaps);
+    const pageCtx = computeProseMirrorPageContext(
+      ed.state.doc,
+      ed.state.selection.from,
+    );
+    setCurrentEditorPage(pageCtx.pageNumber);
   }, []);
 
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({
-        heading: {
-          levels: [1, 2, 3],
-        },
-      }),
-      ImageExtension.configure({
-        inline: false,
-        allowBase64: true,
-      }),
-      Placeholder.configure({
-        placeholder:
-          "Mulai menulis naskah Anda di sini (mendukung paragraf, heading, kutipan, pemisah)...",
-      }),
-      TextStyle,
-      Color,
-      Highlight.configure({ multicolor: true }),
-      TextAlign.configure({
-        types: ["heading", "paragraph"],
-      }),
-      PageBreak,
-      ChapterBreak,
-      NakamaPaywall,
-      SubstackButton,
-      AudioEmbed,
-      VideoEmbed,
-      CalloutBox,
-      FinancialChart,
-      LatexBlock,
-      Collapsible,
-      PoetryBlock,
-      PollBlock,
-      PredictionMarket,
-      RecipeBlock,
-      AudienceGated,
-      FootnoteBlock,
-      ThinDivider,
-      MediumDivider,
-    ],
+    extensions: createEditorialExtensions(),
     content: initialEditorContent,
     editable: editMode === "edit",
     onUpdate({ editor: currentEditor }) {
@@ -547,7 +659,36 @@ function ReaderBook() {
         syncLiveChaptersFromEditor(currentEditor);
       }
     },
+    onSelectionUpdate({ editor: currentEditor }) {
+      if (isAuthorOrPublisher) {
+        const pageCtx = computeProseMirrorPageContext(
+          currentEditor.state.doc,
+          currentEditor.state.selection.from,
+        );
+        setCurrentEditorPage(pageCtx.pageNumber);
+      }
+    },
   });
+
+  const manuscriptHydratedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!isManuscript || !manuscript || !editor || !isAuthorOrPublisher) return;
+    if (manuscriptHydratedRef.current === manuscript.id) return;
+    manuscriptHydratedRef.current = manuscript.id;
+    const doc = buildUnifiedDocFromChapters(manuscriptPayload?.chapters || []);
+    queueMicrotask(() => {
+      editor.commands.setContent(doc);
+      syncLiveChaptersFromEditor(editor);
+    });
+  }, [
+    editor,
+    isAuthorOrPublisher,
+    isManuscript,
+    manuscript,
+    manuscriptPayload?.chapters,
+    syncLiveChaptersFromEditor,
+  ]);
 
   useEffect(() => {
     if (editor && isAuthorOrPublisher) {
@@ -557,6 +698,36 @@ function ReaderBook() {
     }
   }, [editor, isAuthorOrPublisher, syncLiveChaptersFromEditor]);
 
+  const effectiveManuscriptPolicy = (manuscript?.proposedDigitalPolicy ||
+    payload?.book?.digitalPolicy ||
+    "nakama_subscription") as BookDistributionModel;
+  const showPreviewLockToggle = Boolean(
+    isAuthorOrPublisher &&
+    editMode === "preview" &&
+    (effectiveManuscriptPolicy === "nakama_subscription" ||
+      effectiveManuscriptPolicy === "single_purchase"),
+  );
+  const isLockedEditorialPreview = Boolean(
+    showPreviewLockToggle && previewLockState === "locked",
+  );
+  const previewLockNote =
+    isAuthorOrPublisher &&
+    editMode === "preview" &&
+    effectiveManuscriptPolicy === "free_open"
+      ? "Semua chapter terbuka — Model Gratis"
+      : null;
+
+  const liveDocForPreview = useMemo(() => {
+    if (editor) return editor.getJSON();
+    return initialEditorContent;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, initialEditorContent, liveChapters, previewLockState, editMode]);
+
+  const lockedPreviewSlice = useMemo(
+    () => sliceDocForLockedPreview(liveDocForPreview),
+    [liveDocForPreview],
+  );
+
   // Derived effective chapters: prioritizes live editor chapters for authors/publishers
   const displayChapters = useMemo(() => {
     if (isAuthorOrPublisher && liveChapters.length > 0) {
@@ -564,11 +735,19 @@ function ReaderBook() {
         id: `live-toc-${c.chapterNumber}`,
         chapterNumber: c.chapterNumber,
         title: c.title,
-        isSample: true,
+        isSample: isLockedEditorialPreview
+          ? lockedPreviewSlice.unlockedChapterNumbers.has(c.chapterNumber)
+          : true,
       }));
     }
     return payload?.allChapters || [];
-  }, [isAuthorOrPublisher, liveChapters, payload?.allChapters]);
+  }, [
+    isAuthorOrPublisher,
+    isLockedEditorialPreview,
+    liveChapters,
+    lockedPreviewSlice.unlockedChapterNumbers,
+    payload?.allChapters,
+  ]);
 
   useEffect(() => {
     if (editor) {
@@ -577,10 +756,27 @@ function ReaderBook() {
   }, [editor, editMode]);
 
   const isPublisherReview = Boolean(
+    isPublisherStudioContext &&
+    isPublisherCurator &&
     isManuscript &&
     manuscript &&
     (manuscript.status === "pending_review" ||
       manuscript.status === "in_editing" ||
+      manuscript.status === "revision_requested"),
+  );
+  const canPublishInStudio = Boolean(
+    isPublisherStudioContext &&
+    isPublisherCurator &&
+    isManuscript &&
+    manuscript &&
+    (manuscript.status === "pending_review" ||
+      manuscript.status === "in_editing"),
+  );
+  const canSubmitAsAuthor = Boolean(
+    isAuthorEditorialMode &&
+    isManuscript &&
+    manuscript &&
+    (manuscript.status === "draft" ||
       manuscript.status === "revision_requested"),
   );
 
@@ -590,51 +786,110 @@ function ReaderBook() {
     try {
       const fullDocJson = editor.getJSON();
       const extracted = extractChaptersFromJson(fullDocJson);
+      const chapterPayload = extracted.map((chap) => ({
+        chapterNumber: chap.chapterNumber,
+        titleId: chap.title,
+        contentId: JSON.stringify(chap.doc),
+        blueprintContent: JSON.stringify(chap.doc),
+        estimatedMinutes: Math.max(
+          1,
+          Math.ceil(
+            chap.plainTextParagraphs.join(" ").split(/\s+/).length / 200,
+          ),
+        ),
+      }));
+      const baseFields = {
+        title: editorialTitle.trim(),
+        synopsis: editorialSynopsis.trim(),
+        coverUrl:
+          editorialCoverUrl === undefined ? undefined : editorialCoverUrl,
+        coverColor: editorialCoverColor || undefined,
+        chapters: chapterPayload,
+      };
 
-      await updateManuscriptMutation.mutateAsync({
-        idOrSlug: manuscriptId,
-        input: {
-          title: editorialTitle.trim() || undefined,
-          coverUrl:
-            editorialCoverUrl === "template"
-              ? null
-              : editorialCoverUrl !== undefined
-                ? editorialCoverUrl
-                : undefined,
-          chapters: extracted.map((chap) => ({
-            chapterNumber: chap.chapterNumber,
-            titleId: chap.title,
-            contentId: JSON.stringify(chap.doc),
-            blueprintContent: JSON.stringify(chap.doc),
-            estimatedMinutes: Math.max(
-              1,
-              Math.ceil(
-                chap.plainTextParagraphs.join(" ").split(/\s+/).length / 200,
-              ),
-            ),
-          })),
-        },
-      });
+      if (isPublisherCurator && activePublisherSlug) {
+        await editPublisherManuscriptMutation.mutateAsync({
+          slug: activePublisherSlug,
+          idOrSlug: manuscriptId,
+          input: {
+            ...baseFields,
+            editorialNotes: editorialNotes.trim() || undefined,
+          },
+        });
+      } else {
+        await updateManuscriptMutation.mutateAsync({
+          idOrSlug: manuscriptId,
+          input: baseFields,
+        });
+      }
       await refetchManuscript();
     } catch (err) {
       console.error("Failed to save manuscript draft", err);
+      setSaveError(true);
     } finally {
       setIsSavingDraft(false);
     }
   };
 
-  // Reader Settings State
+  // Reader Settings State (falls back to saved device preferences from Pengaturan)
   const [theme, setTheme] = useState<ReaderTheme>("manila");
   const [fontFamily, setFontFamily] = useState<ReaderFont>("serif");
-  const [fontSize, setFontSize] = useState<number>(18);
+  const [fontSize, setFontSize] = useState<number>(16);
   // Default language: Bahasa Indonesia (not split)
   const [languageView, setLanguageView] = useState<LanguageView>("id");
   const [readingLayout, setReadingLayout] = useState<ReadingLayout>("scroll");
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const savedTheme = window.localStorage.getItem(
+          "anzabook_reader_default_theme",
+        );
+        if (
+          savedTheme === "manila" ||
+          savedTheme === "sepia" ||
+          savedTheme === "night"
+        ) {
+          setTheme(savedTheme);
+        }
+        const savedLayout = window.localStorage.getItem(
+          "anzabook_reader_default_layout",
+        );
+        if (savedLayout === "scroll" || savedLayout === "slide") {
+          setReadingLayout(savedLayout);
+        }
+      } catch {
+        // Ignore storage errors in restricted environments.
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [isAudioOpen, setIsAudioOpen] = useState(false);
-  const [isDrmEnabled, setIsDrmEnabled] = useState<boolean>(
-    search.drm ?? false,
+  const [drmToggleState, setDrmToggleState] = useState<boolean>(
+    IS_DRM_TOGGLE_ENABLED ? (search.drm ?? true) : true,
   );
+  const drmPolicy = resolveReaderDrmPolicy({
+    toggleAvailable: IS_DRM_TOGGLE_ENABLED,
+    requestedDrm: search.drm,
+    toggleState: drmToggleState,
+    isAuthorEditing: isAuthorOrPublisher && editMode === "edit",
+  });
+  const { mutate: recordDrmEvent } = useRecordDrmEvent();
+  const { data: readerDrmStatus, refetch: refetchDrmStatus } =
+    useReaderDrmStatus();
+  const submitAppealMutation = useSubmitReaderDrmAppeal();
+  const [appealMessageInput, setAppealMessageInput] = useState("");
+  const [appealFeedback, setAppealFeedback] = useState<string | null>(null);
+  const [suspendedNow, setSuspendedNow] = useState(false);
+  const lastDrmLogRef = useRef<Map<string, number>>(new Map());
   const [isHighlightsOpen, setIsHighlightsOpen] = useState(false);
+  const [focusedHighlightId, setFocusedHighlightId] = useState<string | null>(
+    null,
+  );
   const [isRatingOpen, setIsRatingOpen] = useState(false);
   const [share, setShare] = useState<{
     url: string;
@@ -654,33 +909,36 @@ function ReaderBook() {
   const [saveError, setSaveError] = useState(false);
   const [expiredAccess, setExpiredAccess] = useState<string | null>(null);
 
-  // Marginalia & Finish Modal State
+  // Marginalia & Exit Prompt State
   const [activeParagraphIndex, setActiveParagraphIndex] = useState<number>(0);
   const [marginaliaParagraph, setMarginaliaParagraph] = useState<number | null>(
     null,
   );
-  const [isFinishModalOpen, setIsFinishModalOpen] = useState<boolean>(false);
-  const [sessionSummary, setSessionSummary] = useState<{
-    durationMinutes: number;
-    pagesRead: number;
-    wpm: number;
-  } | null>(null);
+  const [isAudioPlaying, setIsAudioPlaying] = useState(false);
+  const [isExitPromptOpen, setIsExitPromptOpen] = useState<boolean>(false);
+  const [isToolbarMenuOpen, setIsToolbarMenuOpen] = useState(false);
+  const [isMobileChromeHidden, setIsMobileChromeHidden] = useState(false);
+  const lastChromeScrollYRef = useRef(0);
+  const [sessionSummary, setSessionSummary] =
+    useState<PostReadingSessionSummary | null>(null);
+  const [postSessionError, setPostSessionError] = useState<string | null>(null);
+  const [hasRestoredSessionAnchor, setHasRestoredSessionAnchor] =
+    useState(false);
 
-  // Highlight Story Dialog State
+  // Quote Composer Dialog State
   const [storyDialogData, setStoryDialogData] = useState<{
     isOpen: boolean;
-    text: string;
-    color: HighlightColor;
-    note?: string;
+    highlight: BookHighlightDto | null;
   }>({
     isOpen: false,
-    text: "",
-    color: "yellow",
+    highlight: null,
   });
 
   const readerCanvasRef = useRef<HTMLDivElement>(null);
   const paywallRef = useRef<HTMLElement>(null);
-  const startTimeRef = useRef<number>(0);
+  const chapterCacheRef = useRef<Map<number, ChapterTextSource>>(new Map());
+  const sessionStartAnchorRef = useRef<ReadingAnchor | null>(null);
+  const sessionHighlightsCountRef = useRef<number>(0);
   const sessionIdRef = useRef<string | null>(null);
   const savingRef = useRef(false);
   const pendingCheckpoint = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -688,17 +946,79 @@ function ReaderBook() {
   );
   const createSessionMutation = useCreateReadingSession();
   const hasRestoredRef = useRef(false);
+  const pendingLayoutRestoreRef = useRef<SaveReadingProgressInput | null>(null);
   const { mutate: saveProgress, mutateAsync: saveProgressAsync } =
     saveProgressMutation;
 
+  const isLocked =
+    error instanceof ApiError && error.code === "FORBIDDEN_DIGITAL_ACCESS";
+  const isDrmSuspendedError =
+    error instanceof ApiError && error.code === "READER_SUSPENDED";
+  const isReaderSuspended =
+    !isAuthorOrPublisher &&
+    !isManuscript &&
+    (suspendedNow ||
+      isDrmSuspendedError ||
+      (readerDrmStatus?.status !== undefined &&
+        readerDrmStatus.status !== "active"));
+  const isExpired =
+    expiredAccess !== null && expiredAccess === payload?.accessExpiresAt;
+  const isMissing = error instanceof ApiError && error.status === 404;
+
+  const isTimerPaused =
+    !hasRestoredSessionAnchor ||
+    isSaving ||
+    isExitPromptOpen ||
+    isSessionComposerOpen ||
+    isRatingOpen ||
+    Boolean(share) ||
+    storyDialogData.isOpen ||
+    isConfigDialogOpen ||
+    isPublishDialogOpen ||
+    isExpired ||
+    isLocked ||
+    isReaderSuspended;
+
+  const {
+    getActiveSeconds,
+    recordActivity: recordReadingActivity,
+    reset: resetActiveTimer,
+  } = useActiveReadingTimer({
+    isPaused: isTimerPaused,
+    isAudioPlaying,
+  });
+
   useEffect(() => {
-    startTimeRef.current = Date.now();
     return () => clearTimeout(pendingCheckpoint.current);
   }, []);
 
+  const loadedChapters = useMemo(() => {
+    const base = payload?.chapters?.length
+      ? payload.chapters
+      : payload?.currentChapter
+        ? [payload.currentChapter]
+        : [];
+    if (extraChapters.length === 0) return base;
+    const byChapter = new Map<number, BookReaderChapterDto>();
+    for (const item of base) {
+      byChapter.set(item.chapterNumber, item);
+    }
+    for (const item of extraChapters) {
+      if (!byChapter.has(item.chapterNumber)) {
+        byChapter.set(item.chapterNumber, item);
+      }
+    }
+    return Array.from(byChapter.values()).sort(
+      (a, b) => a.chapterNumber - b.chapterNumber,
+    );
+  }, [extraChapters, payload?.chapters, payload?.currentChapter]);
+
   const accessibleChapters = useMemo(() => {
     if (isAuthorOrPublisher && liveChapters.length > 0) {
-      return liveChapters.map((c) => ({
+      const sourceChapters = isLockedEditorialPreview
+        ? extractChaptersFromJson(lockedPreviewSlice.slicedDoc)
+        : liveChapters;
+      return sourceChapters.map((c) => ({
         id: `live-chap-${c.chapterNumber}`,
         chapterNumber: c.chapterNumber,
         title: c.title,
@@ -709,17 +1029,85 @@ function ReaderBook() {
         audioDurationSeconds: null,
       }));
     }
-    return payload?.chapters?.length
-      ? payload.chapters
-      : payload?.currentChapter
-        ? [payload.currentChapter]
-        : [];
+    return loadedChapters;
   }, [
     isAuthorOrPublisher,
+    isLockedEditorialPreview,
     liveChapters,
-    payload?.chapters,
-    payload?.currentChapter,
+    loadedChapters,
+    lockedPreviewSlice.slicedDoc,
   ]);
+
+  useEffect(() => {
+    for (const ch of accessibleChapters) {
+      chapterCacheRef.current.set(ch.chapterNumber, {
+        chapterNumber: ch.chapterNumber,
+        contentId: ch.contentId,
+        contentEn: ch.contentEn,
+      });
+    }
+  }, [accessibleChapters]);
+
+  const allChapterNumbers = useMemo(
+    () => displayChapters.map((c) => c.chapterNumber),
+    [displayChapters],
+  );
+
+  const prefetchChapter = useCallback(
+    async (targetChapter: number, forceRetry = false) => {
+      if (isManuscript || isAuthorOrPublisher || !payload?.hasFullAccess) {
+        return;
+      }
+      const existsInBook = payload.allChapters.some(
+        (c) => c.chapterNumber === targetChapter,
+      );
+      if (!existsInBook) return;
+      if (!forceRetry && failedPrefetchChaptersRef.current.has(targetChapter)) {
+        return;
+      }
+      if (
+        loadedChapters.some((c) => c.chapterNumber === targetChapter) ||
+        prefetchingChaptersRef.current.has(targetChapter)
+      ) {
+        return;
+      }
+
+      if (forceRetry) {
+        failedPrefetchChaptersRef.current.delete(targetChapter);
+      }
+      prefetchingChaptersRef.current.add(targetChapter);
+      try {
+        const nextPayload = await getBookReader(slug, {
+          mode: "full",
+          chapter: targetChapter,
+          continuous: false,
+        });
+        const nextChapterObj =
+          nextPayload.chapters?.find(
+            (c) => c.chapterNumber === targetChapter,
+          ) ??
+          (nextPayload.currentChapter?.chapterNumber === targetChapter
+            ? nextPayload.currentChapter
+            : null);
+        if (nextChapterObj) {
+          failedPrefetchChaptersRef.current.delete(targetChapter);
+          setExtraChapters((prev) =>
+            prev.some((c) => c.chapterNumber === nextChapterObj.chapterNumber)
+              ? prev
+              : [...prev, nextChapterObj],
+          );
+        } else {
+          failedPrefetchChaptersRef.current.add(targetChapter);
+        }
+      } catch {
+        // Latch failed chapter so scrolling never spams repeated GET /read requests until manual retry.
+        failedPrefetchChaptersRef.current.add(targetChapter);
+      } finally {
+        prefetchingChaptersRef.current.delete(targetChapter);
+      }
+    },
+    [isAuthorOrPublisher, isManuscript, loadedChapters, payload, slug],
+  );
 
   const selectedChapter =
     readingLayout === "scroll" ? scrollPosition.chapter : slidePosition.chapter;
@@ -730,6 +1118,49 @@ function ReaderBook() {
     accessibleChapters[0] ??
     payload?.currentChapter;
   const activeChapterNum = chapter?.chapterNumber ?? requestedChapter;
+
+  const handleDrmSecurityTrigger = useCallback(
+    (event: DrmShieldTriggerEvent) => {
+      if (!drmPolicy.isEnabled || !payload?.watermark) return;
+      const now = Date.now();
+      // Group PrintScreen keydown+keyup as one physical trigger while allowing distinct actions.
+      const dedupKey =
+        event.eventType === "screenshot_shortcut" &&
+        event.triggerDetail.startsWith("PrintScreen")
+          ? "screenshot_shortcut:PrintScreen"
+          : `${event.eventType}:${event.triggerDetail}`;
+      const last = lastDrmLogRef.current.get(dedupKey) ?? 0;
+      if (now - last < 1500) return;
+      lastDrmLogRef.current.set(dedupKey, now);
+
+      recordDrmEvent(
+        {
+          bookSlug: slug,
+          chapterNumber: activeChapterNum,
+          eventType: event.eventType,
+          triggerDetail: event.triggerDetail,
+          watermarkCode: payload.watermark,
+          clientOs: event.clientOs,
+        },
+        {
+          onSuccess: (result) => {
+            if (result.suspensionTriggered) {
+              setSuspendedNow(true);
+              void refetchDrmStatus();
+            }
+          },
+        },
+      );
+    },
+    [
+      activeChapterNum,
+      drmPolicy.isEnabled,
+      payload?.watermark,
+      recordDrmEvent,
+      refetchDrmStatus,
+      slug,
+    ],
+  );
   const fontClass =
     fontFamily === "serif"
       ? "font-serif"
@@ -755,17 +1186,56 @@ function ReaderBook() {
     search.chapter === undefined &&
     (progressPending ||
       (scope === "full" && !savedProgress && previewCheckpoint.isPending));
+  const checkpointTargetOutOfWindow =
+    search.chapter === undefined &&
+    !isAuthorOrPublisher &&
+    !isManuscript &&
+    !waitingForCheckpoint &&
+    Boolean(payload?.hasFullAccess) &&
+    Boolean(progress?.lastChapterNumber) &&
+    !loadedChapters.some(
+      (item: BookReaderChapterDto) =>
+        item.chapterNumber === progress?.lastChapterNumber,
+    ) &&
+    Boolean(
+      payload?.allChapters.some(
+        (item: BookChapterSummaryDto) =>
+          item.chapterNumber === progress?.lastChapterNumber,
+      ),
+    );
 
   useEffect(() => {
     if (!payload || hasRestoredRef.current) return;
     if (waitingForCheckpoint) return;
     const checkpoint = search.chapter === undefined ? progress : null;
-    const savedChapter = payload.chapters?.find(
+    if (checkpointTargetOutOfWindow && checkpoint?.lastChapterNumber) {
+      const targetChapter = checkpoint.lastChapterNumber;
+      if (targetChapter !== anchorChapter) {
+        const frame = requestAnimationFrame(() => {
+          setExtraChapters([]);
+          setAnchorChapter(targetChapter);
+        });
+        return () => cancelAnimationFrame(frame);
+      }
+      return;
+    }
+    const savedChapter = loadedChapters.find(
       (item: BookReaderChapterDto) =>
         item.chapterNumber === checkpoint?.lastChapterNumber,
     );
     const frame = requestAnimationFrame(() => {
       hasRestoredRef.current = true;
+      const finalizeSessionRestore = (anchor: ReadingAnchor) => {
+        sessionStartAnchorRef.current = anchor;
+        sessionHighlightsCountRef.current = 0;
+        setHasRestoredSessionAnchor(true);
+        requestAnimationFrame(() => resetActiveTimer());
+      };
+
+      if (savedChapter && checkpoint?.layout === "scroll") {
+        setReadingLayout("scroll");
+      }
+
       if (savedChapter && checkpoint?.layout === "slide") {
         setReadingLayout("slide");
         const legacyPage = getChapterAndPageFromGlobal(
@@ -793,72 +1263,154 @@ function ReaderBook() {
           checkpoint.lastParagraphIndex ??
           readableParagraphs[legacyTextIndex] ??
           -1;
+        const restoredParagraph =
+          readableParagraphs.find((index) => index >= savedIndex) ?? savedIndex;
         setSlidePosition({
           chapter: savedChapter.chapterNumber,
-          paragraph:
-            readableParagraphs.find((index) => index >= savedIndex) ??
-            savedIndex,
+          paragraph: restoredParagraph,
           offset: 0,
+        });
+        setScrollPosition({
+          chapter: savedChapter.chapterNumber,
+          percent: checkpoint?.lastScrollPercent ?? 0,
+        });
+        finalizeSessionRestore({
+          chapterNumber: savedChapter.chapterNumber,
+          paragraphIndex: Math.max(0, restoredParagraph),
+          scrollPercent: checkpoint?.lastScrollPercent ?? 0,
         });
         return;
       }
       if (
         !savedChapter &&
-        requestedChapter === payload.chapters?.[0]?.chapterNumber
-      )
+        requestedChapter === loadedChapters[0]?.chapterNumber
+      ) {
+        finalizeSessionRestore({
+          chapterNumber: requestedChapter,
+          paragraphIndex: 0,
+          scrollPercent: 0,
+        });
         return;
+      }
 
       const target = savedChapter?.chapterNumber ?? requestedChapter;
       const section = chapterSection(target);
-      if (!section) return;
-      setScrollPosition({
-        chapter: target,
-        percent: checkpoint?.lastScrollPercent ?? 0,
+      if (!section) {
+        finalizeSessionRestore({
+          chapterNumber: target,
+          paragraphIndex: checkpoint?.lastParagraphIndex ?? 0,
+          scrollPercent: checkpoint?.lastScrollPercent ?? 0,
+        });
+        return;
+      }
+      const userAlreadyScrolledPastStart =
+        target === loadedChapters[0]?.chapterNumber &&
+        (checkpoint?.lastScrollPercent ?? 0) === 0 &&
+        window.scrollY >= 80;
+      if (!userAlreadyScrolledPastStart) {
+        setScrollPosition({
+          chapter: target,
+          percent: checkpoint?.lastScrollPercent ?? 0,
+        });
+      }
+      finalizeSessionRestore({
+        chapterNumber: target,
+        paragraphIndex: checkpoint?.lastParagraphIndex ?? 0,
+        scrollPercent: checkpoint?.lastScrollPercent ?? 0,
       });
       if (
         payload.hasFullAccess &&
         checkpoint === savedProgress &&
         savedChapter &&
-        savedChapter.id === payload.chapters?.at(-1)?.id &&
+        savedChapter.chapterNumber ===
+          payload.allChapters.at(-1)?.chapterNumber &&
         checkpoint?.layout === "scroll" &&
         checkpoint.lastScrollPercent === 100
       ) {
         window.scrollTo({ top: document.documentElement.scrollHeight });
         return;
       }
-      const marker = section.querySelector(
-        `[data-reader-paragraph="${checkpoint?.lastParagraphIndex}"]`,
-      );
-      if (marker && (checkpoint?.lastScrollPercent ?? 0) > 0) {
-        marker.scrollIntoView({ block: "start" });
+      const savedPercent = checkpoint?.lastScrollPercent ?? 0;
+      const isFinalTarget =
+        !payload.hasFullAccess ||
+        target === payload.allChapters.at(-1)?.chapterNumber;
+
+      if (savedPercent > 0) {
+        const scrollRoot = document.scrollingElement;
+        const maxScroll = scrollRoot
+          ? Math.max(0, scrollRoot.scrollHeight - scrollRoot.clientHeight)
+          : 0;
+        const sectionDocTop =
+          section.getBoundingClientRect().top + window.scrollY;
+        const viewportMarker = window.innerHeight * 0.36;
+
+        let targetTop: number;
+        if (isFinalTarget) {
+          const scrollMargin =
+            parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
+          const chapterStart = Math.max(0, sectionDocTop - scrollMargin);
+          const range = Math.max(1, maxScroll - chapterStart);
+          targetTop =
+            savedPercent >= 100
+              ? maxScroll
+              : Math.min(
+                  maxScroll,
+                  chapterStart + (range * (savedPercent + 0.2)) / 100,
+                );
+        } else {
+          const range = Math.max(1, section.offsetHeight - viewportMarker);
+          targetTop = Math.min(
+            maxScroll,
+            sectionDocTop + (range * savedPercent) / 100,
+          );
+        }
+        window.scrollTo({ top: Math.max(0, targetTop) });
       } else if (
-        savedChapter &&
-        checkpoint?.layout === "scroll" &&
-        checkpoint.lastScrollPercent > 0
+        target !== loadedChapters[0]?.chapterNumber ||
+        window.scrollY < 80
       ) {
-        const top = section.getBoundingClientRect().top + window.scrollY;
-        const length = Math.max(
-          0,
-          section.clientHeight - window.innerHeight * 0.6,
-        );
-        window.scrollTo({
-          top: top + (length * checkpoint.lastScrollPercent) / 100,
-        });
-      } else {
         section.scrollIntoView({ block: "start" });
       }
     });
     return () => cancelAnimationFrame(frame);
   }, [
     accessibleChapters,
+    anchorChapter,
+    checkpointTargetOutOfWindow,
     languageView,
+    loadedChapters,
     payload,
     progress,
     requestedChapter,
+    resetActiveTimer,
     savedProgress,
     search.chapter,
     waitingForCheckpoint,
   ]);
+
+  useEffect(() => {
+    if (
+      readingLayout !== "slide" ||
+      !hasRestoredSessionAnchor ||
+      !activeSpread ||
+      !sessionStartAnchorRef.current ||
+      sessionStartAnchorRef.current.slideIndex !== undefined
+    ) {
+      return;
+    }
+    if (
+      activeSpread.chapter.chapterNumber ===
+      sessionStartAnchorRef.current.chapterNumber
+    ) {
+      sessionStartAnchorRef.current.slideIndex = slideIndex;
+      sessionStartAnchorRef.current.scrollPercent = Math.min(
+        99,
+        Math.round(
+          (activeSpread.chapterPage / activeSpread.chapterPages) * 100,
+        ),
+      );
+    }
+  }, [activeSpread, hasRestoredSessionAnchor, readingLayout, slideIndex]);
 
   useEffect(() => {
     const deadline = payload?.accessExpiresAt;
@@ -925,24 +1477,29 @@ function ReaderBook() {
     );
     if (!sections?.length) return null;
     const finalSection = sections[sections.length - 1];
+    const finalSectionChapterNum = Number(finalSection.dataset.chapterNumber);
+    const bookFinalChapterNum = payload?.allChapters.at(-1)?.chapterNumber;
+    const isRenderedFinalChapter =
+      bookFinalChapterNum !== undefined &&
+      finalSectionChapterNum === bookFinalChapterNum;
     const viewportMarker = window.innerHeight * 0.36;
     const scrollRoot = document.scrollingElement;
     const scrollTop = scrollRoot?.scrollTop ?? 0;
     const maxScroll = scrollRoot
       ? scrollRoot.scrollHeight - scrollRoot.clientHeight
       : 0;
-    const atBookEnd =
-      payload?.hasFullAccess &&
+    const atRenderedEnd =
+      (payload?.hasFullAccess ? isRenderedFinalChapter : true) &&
       maxScroll > 0 &&
       scrollTop > 0 &&
-      maxScroll - scrollTop <= 1;
+      maxScroll - scrollTop <= 2;
     let body = sections[0];
     for (const section of sections) {
       if (section.getBoundingClientRect().top > viewportMarker) break;
       body = section;
     }
-    if (atBookEnd) body = finalSection;
-    const visibleChapter = payload?.chapters?.find(
+    if (atRenderedEnd) body = finalSection;
+    const visibleChapter = loadedChapters.find(
       (item: BookReaderChapterDto) =>
         item.chapterNumber === Number(body.dataset.chapterNumber),
     );
@@ -952,10 +1509,13 @@ function ReaderBook() {
         paragraphCount = splitParagraphs(visibleChapter.contentId).length;
     }
     const rect = body.getBoundingClientRect();
-    if (atBookEnd) {
+    if (atRenderedEnd) {
       percent = 100;
-    } else if (payload?.hasFullAccess && body === finalSection) {
-      // A short final chapter may never reach the top before scrolling ends.
+    } else if (
+      body === finalSection &&
+      (isRenderedFinalChapter || !payload?.hasFullAccess)
+    ) {
+      // A short final chapter or truncated preview ends before reaching the top of viewport.
       const chapterStart = Math.max(
         0,
         scrollTop +
@@ -978,7 +1538,10 @@ function ReaderBook() {
     for (const marker of body.querySelectorAll<HTMLElement>(
       "[data-reader-paragraph]",
     )) {
-      if (atBookEnd || marker.getBoundingClientRect().top <= viewportMarker) {
+      if (
+        atRenderedEnd ||
+        marker.getBoundingClientRect().top <= viewportMarker
+      ) {
         paragraph = Number(marker.dataset.readerParagraph);
       }
     }
@@ -999,11 +1562,49 @@ function ReaderBook() {
     captureSlidePosition,
     chapter,
     chapterParagraphCount,
-    payload?.chapters,
+    loadedChapters,
+    payload?.allChapters,
     payload?.hasFullAccess,
     readingLayout,
     activeSpread,
   ]);
+
+  useLayoutEffect(() => {
+    const pending = pendingChapterNavRef.current;
+    if (!pending) return;
+    const isLoaded = loadedChapters.some(
+      (item: BookReaderChapterDto) => item.chapterNumber === pending.chapter,
+    );
+    if (!isLoaded) return;
+
+    const targetChapter = pending.chapter;
+    const targetLayout = pending.layout;
+    pendingChapterNavRef.current = null;
+    hasRestoredRef.current = true;
+
+    if (targetLayout === "slide") {
+      window.scrollTo({ top: 0 });
+    } else {
+      chapterSection(targetChapter)?.scrollIntoView({ block: "start" });
+    }
+
+    const frame = requestAnimationFrame(() => {
+      if (targetLayout === "slide") {
+        setSlidePosition({ chapter: targetChapter, paragraph: -1, offset: 0 });
+        return;
+      }
+      const position = capturePosition();
+      setScrollPosition(
+        position
+          ? {
+              chapter: position.lastChapterNumber,
+              percent: position.lastScrollPercent,
+            }
+          : { chapter: targetChapter, percent: 0 },
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [loadedChapters, capturePosition]);
 
   const queueCheckpoint = useCallback(
     (position: SaveReadingProgressInput) => {
@@ -1041,8 +1642,36 @@ function ReaderBook() {
       }
 
       const position = capturePosition();
+      const maxScroll = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight,
+      );
+      const clampedY = Math.max(0, Math.min(window.scrollY, maxScroll));
+      const lastY = lastChromeScrollYRef.current;
+      const shouldKeepChromeVisible =
+        isToolbarMenuOpen ||
+        isAudioOpen ||
+        isHighlightsOpen ||
+        isRatingOpen ||
+        Boolean(share) ||
+        (isAuthorOrPublisher && editMode === "edit") ||
+        clampedY <= 56 ||
+        maxScroll - clampedY <= 48;
+
+      if (shouldKeepChromeVisible) {
+        setIsMobileChromeHidden(false);
+        lastChromeScrollYRef.current = clampedY;
+      } else if (clampedY - lastY > 12) {
+        setIsMobileChromeHidden(true);
+        lastChromeScrollYRef.current = clampedY;
+      } else if (lastY - clampedY > 12) {
+        setIsMobileChromeHidden(false);
+        lastChromeScrollYRef.current = clampedY;
+      }
+
       if (
         !position ||
+        pendingLayoutRestoreRef.current ||
         savingRef.current ||
         (expiredAccess !== null && expiredAccess === payload?.accessExpiresAt)
       )
@@ -1057,6 +1686,25 @@ function ReaderBook() {
             },
       );
       queueCheckpoint(position);
+      if (
+        !isAuthorOrPublisher &&
+        !isManuscript &&
+        payload?.hasFullAccess &&
+        loadedChapters.length > 0
+      ) {
+        const lastLoaded =
+          loadedChapters[loadedChapters.length - 1].chapterNumber;
+        const bookLast =
+          payload.allChapters.at(-1)?.chapterNumber ?? lastLoaded;
+        if (
+          lastLoaded < bookLast &&
+          (position.lastChapterNumber >= lastLoaded ||
+            (position.lastChapterNumber >= lastLoaded - 1 &&
+              position.lastScrollPercent >= 65))
+        ) {
+          void prefetchChapter(lastLoaded + 1);
+        }
+      }
     };
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
@@ -1066,21 +1714,111 @@ function ReaderBook() {
     chapter,
     expiredAccess,
     isAuthorOrPublisher,
+    isManuscript,
+    loadedChapters,
+    editMode,
+    isAudioOpen,
+    isHighlightsOpen,
+    isRatingOpen,
+    isToolbarMenuOpen,
+    payload?.allChapters,
     payload?.accessExpiresAt,
+    payload?.hasFullAccess,
+    prefetchChapter,
     queueCheckpoint,
     readingLayout,
+    share,
   ]);
 
   function turnPage(target: SlideSpread) {
+    recordReadingActivity();
     setSlidePosition(target.position);
     const position = captureSlidePosition(target);
     if (position) queueCheckpoint(position);
+    if (
+      !isAuthorOrPublisher &&
+      !isManuscript &&
+      payload?.hasFullAccess &&
+      loadedChapters.length > 0 &&
+      spreads.length > 0
+    ) {
+      const targetIndex = spreads.findIndex(
+        (item) =>
+          item.position.chapter === target.position.chapter &&
+          item.position.paragraph === target.position.paragraph &&
+          item.position.offset === target.position.offset,
+      );
+      const lastLoaded =
+        loadedChapters[loadedChapters.length - 1].chapterNumber;
+      const bookLast = payload.allChapters.at(-1)?.chapterNumber ?? lastLoaded;
+      if (
+        lastLoaded < bookLast &&
+        targetIndex >= Math.max(0, spreads.length - 4)
+      ) {
+        void prefetchChapter(lastLoaded + 1);
+      }
+    }
   }
+
+  useEffect(() => {
+    if (readingLayout !== "scroll") return;
+    const pending = pendingLayoutRestoreRef.current;
+    if (!pending) return;
+
+    let cancelled = false;
+    let innerFrame = 0;
+    const outerFrame = requestAnimationFrame(() => {
+      if (cancelled) return;
+      const section = chapterSection(pending.lastChapterNumber);
+      if (!section) return;
+
+      const paraIdx = pending.lastParagraphIndex ?? -1;
+      const marker =
+        paraIdx > 0
+          ? section.querySelector(`[data-reader-paragraph="${paraIdx}"]`)
+          : null;
+
+      if (marker) {
+        marker.scrollIntoView({ block: "start" });
+      } else if (pending.lastScrollPercent > 0) {
+        const top = section.getBoundingClientRect().top + window.scrollY;
+        const length = Math.max(
+          0,
+          section.clientHeight - window.innerHeight * 0.6,
+        );
+        window.scrollTo({
+          top: top + (length * pending.lastScrollPercent) / 100,
+        });
+      } else {
+        section.scrollIntoView({ block: "start" });
+      }
+
+      innerFrame = requestAnimationFrame(() => {
+        if (cancelled) return;
+        pendingLayoutRestoreRef.current = null;
+        const synced = capturePosition();
+        if (synced) {
+          setScrollPosition({
+            chapter: synced.lastChapterNumber,
+            percent: synced.lastScrollPercent,
+          });
+        }
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(outerFrame);
+      cancelAnimationFrame(innerFrame);
+    };
+  }, [readingLayout, loadedChapters, capturePosition]);
 
   function changeReadingLayout(layout: ReadingLayout) {
     if (layout === readingLayout) return;
+    clearTimeout(pendingCheckpoint.current);
     const position = capturePosition();
     if (layout === "slide") {
+      pendingLayoutRestoreRef.current = null;
       setSlidePosition({
         chapter: position?.lastChapterNumber ?? activeChapterNum,
         paragraph: position?.lastParagraphIndex ?? -1,
@@ -1090,29 +1828,32 @@ function ReaderBook() {
       window.scrollTo({ top: 0 });
       return;
     }
-    setScrollPosition({ chapter: activeChapterNum, percent: 0 });
-    setReadingLayout(layout);
-    requestAnimationFrame(() => {
-      const section = chapterSection(activeChapterNum);
-      const marker = section?.querySelector(
-        `[data-reader-paragraph="${position?.lastParagraphIndex}"]`,
-      );
-      ((position?.lastParagraphIndex ?? 0) > 0
-        ? (marker ?? section)
-        : section
-      )?.scrollIntoView({
-        block: "start",
-      });
+    const targetChapter = position?.lastChapterNumber ?? activeChapterNum;
+    pendingLayoutRestoreRef.current = position;
+    setScrollPosition({
+      chapter: targetChapter,
+      percent: position?.lastScrollPercent ?? 0,
     });
+    setReadingLayout(layout);
   }
 
   async function handleSelectChapter(ch: number) {
-    if (readingLayout === "slide") {
-      setSlidePosition({ chapter: ch, paragraph: -1, offset: 0 });
-      return;
-    }
-
     if (isAuthorOrPublisher) {
+      if (
+        isLockedEditorialPreview &&
+        !lockedPreviewSlice.unlockedChapterNumbers.has(ch)
+      ) {
+        paywallRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+        paywallRef.current?.focus();
+        return;
+      }
+      if (readingLayout === "slide") {
+        setSlidePosition({ chapter: ch, paragraph: -1, offset: 0 });
+        return;
+      }
       setScrollPosition((prev) => ({ ...prev, chapter: ch }));
       if (ch === 1) {
         const chap1Break = document.querySelector(
@@ -1144,32 +1885,54 @@ function ReaderBook() {
       paywallRef.current?.focus();
       return;
     }
-    if (readingLayout === "scroll") {
+
+    const isAlreadyLoaded = loadedChapters.some(
+      (item: BookReaderChapterDto) => item.chapterNumber === ch,
+    );
+
+    if (readingLayout === "slide") {
+      const position = capturePosition();
+      clearTimeout(pendingCheckpoint.current);
+      if (position) {
+        try {
+          await saveProgressAsync(position);
+        } catch {
+          setSaveError(true);
+          return;
+        }
+      }
+      setSaveError(false);
+      if (isAlreadyLoaded) {
+        setSlidePosition({ chapter: ch, paragraph: -1, offset: 0 });
+        window.scrollTo({ top: 0 });
+        return;
+      }
+    } else if (isAlreadyLoaded) {
       chapterSection(ch)?.scrollIntoView({ block: "start" });
       return;
     }
-    const position = capturePosition();
-    clearTimeout(pendingCheckpoint.current);
-    if (position) {
-      try {
-        await saveProgressAsync(position);
-      } catch {
-        setSaveError(true);
-        return;
-      }
+
+    pendingChapterNavRef.current = { chapter: ch, layout: readingLayout };
+    const lastLoadedNum = loadedChapters.at(-1)?.chapterNumber ?? 0;
+    if (ch === lastLoadedNum + 1) {
+      void prefetchChapter(ch);
+    } else {
+      setExtraChapters([]);
+      setAnchorChapter(ch);
     }
-    setSaveError(false);
-    setSlidePosition({ chapter: ch, paragraph: -1, offset: 0 });
-    window.scrollTo({ top: 0 });
   }
 
-  // Handle Flexing a specific highlight
+  // Clicking highlighted text opens the Highlights sidebar focused on that quote.
+  const handleInspectHighlight = (h: BookHighlightDto) => {
+    setFocusedHighlightId(h.id);
+    setIsHighlightsOpen(true);
+  };
+
+  // Handle opening unified Quote Composer for a highlight
   const handleFlexHighlight = (h: BookHighlightDto) => {
     setStoryDialogData({
       isOpen: true,
-      text: h.selectedText,
-      color: h.color,
-      note: h.note || undefined,
+      highlight: h,
     });
   };
 
@@ -1193,8 +1956,28 @@ function ReaderBook() {
     color: HighlightColor;
     note?: string;
     chapterNumber?: number;
+    paragraphIndex?: number;
+    openComposer?: boolean;
   }) => {
+    const cleanSelectedText = stripZeroWidthCharacters(
+      data.selectedText,
+    ).trim();
+    if (!cleanSelectedText) return;
     const targetChapter = data.chapterNumber ?? activeChapterNum;
+    const targetParagraph = data.paragraphIndex ?? activeParagraphIndex;
+    const sessionWordMap = buildBookWordMap(
+      Array.from(chapterCacheRef.current.values()),
+      languageView,
+      allChapterNumbers,
+    );
+    const computedPageNumber =
+      readingLayout === "slide" && activeSpread
+        ? activeSpread.chapterPage
+        : computeStandardPageForPosition(
+            sessionWordMap,
+            targetChapter,
+            targetParagraph,
+          );
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const optHighlight: BookHighlightDto = {
       id: tempId,
@@ -1202,8 +1985,8 @@ function ReaderBook() {
       bookId,
       chapterId: null,
       chapterNumber: targetChapter,
-      pageNumber: activeSpread?.chapterPage ?? 1,
-      selectedText: data.selectedText.trim(),
+      pageNumber: computedPageNumber,
+      selectedText: cleanSelectedText,
       color: data.color,
       note: data.note || null,
       createdAt: new Date().toISOString(),
@@ -1211,7 +1994,9 @@ function ReaderBook() {
 
     // 1. Instantly show highlight in text and increment counter
     setOptimisticHighlights((prev) => [optHighlight, ...prev]);
-    setIsHighlightsOpen(true);
+    if (!data.openComposer) {
+      setIsHighlightsOpen(true);
+    }
     setMarginaliaParagraph(null);
 
     // 2. Persist to API
@@ -1219,16 +2004,30 @@ function ReaderBook() {
       const saved = await createHighlightMutation.mutateAsync({
         bookId,
         chapterNumber: targetChapter,
-        pageNumber: activeSpread?.chapterPage ?? 1,
-        selectedText: data.selectedText.trim(),
+        pageNumber: computedPageNumber,
+        selectedText: cleanSelectedText,
         color: data.color,
         note: data.note,
       });
 
+      sessionHighlightsCountRef.current += 1;
+
+      const hydratedHighlight: BookHighlightDto = {
+        ...saved,
+        bookTitle: saved.bookTitle ?? book.title,
+        bookCoverUrl: saved.bookCoverUrl ?? book.coverUrl,
+      };
       // Replace temp highlight with server result
       setOptimisticHighlights((prev) =>
-        prev.map((h) => (h.id === tempId ? saved : h)),
+        prev.map((h) => (h.id === tempId ? hydratedHighlight : h)),
       );
+
+      if (data.openComposer) {
+        setStoryDialogData({
+          isOpen: true,
+          highlight: hydratedHighlight,
+        });
+      }
     } catch (err) {
       console.error("Gagal menyimpan stabilo ke server:", err);
     }
@@ -1244,23 +2043,67 @@ function ReaderBook() {
     }
   };
 
-  // Handle toggling highlight public post status
-  const handleTogglePostHighlight = async (id: string, isPosted: boolean) => {
-    setOptimisticHighlights((prev) =>
-      prev.map((h) => (h.id === id ? { ...h, isPosted } : h)),
-    );
-    try {
-      await togglePostHighlightMutation.mutateAsync({
-        highlightId: id,
-        isPosted,
-      });
-    } catch (err) {
-      console.error("Gagal mengubah status publikasi stabilo:", err);
-    }
-  };
+  const navigateBackFromReader = useCallback(
+    async (targetKind: "manuscript" | "book") => {
+      const safeReturn = sanitizeReturnTo(search.returnTo);
+      const isValidBackTarget =
+        safeReturn &&
+        !safeReturn.startsWith("/sign-in") &&
+        !safeReturn.startsWith("/sign-up") &&
+        !safeReturn.startsWith("/read/");
+      if (isValidBackTarget && typeof window !== "undefined") {
+        const tsrIndex = (
+          window.history.state as { __TSR_index?: number } | null
+        )?.__TSR_index;
+        if (
+          safeReturn.startsWith("/books/") &&
+          typeof tsrIndex === "number" &&
+          tsrIndex > 0
+        ) {
+          router.history.back();
+          return;
+        }
+        const parsed = new URL(safeReturn, window.location.origin);
+        const searchEntries = Object.fromEntries(parsed.searchParams.entries());
+        await router.navigate({
+          to: parsed.pathname as never,
+          search: (Object.keys(searchEntries).length > 0
+            ? searchEntries
+            : undefined) as never,
+          replace: true,
+        });
+        return;
+      }
+      if (targetKind === "manuscript") {
+        const studioSlug = search.publisherSlug || activePublisherSlug;
+        if (studioSlug) {
+          await navigate({
+            to: "/p/$slug/studio",
+            params: { slug: studioSlug },
+            replace: true,
+          });
+          return;
+        }
+        await navigate({
+          to: "/app",
+          search: { tab: "profile", subtab: "author_studio" },
+          replace: true,
+        });
+        return;
+      }
+      await navigate({ to: "/app", replace: true });
+    },
+    [
+      activePublisherSlug,
+      navigate,
+      router,
+      search.publisherSlug,
+      search.returnTo,
+    ],
+  );
 
   async function saveSession(
-    destination: "home" | "membership" | "summary",
+    destination: "exit" | "home" | "membership" | "summary",
     finishedBook = false,
   ) {
     if (savingRef.current) return;
@@ -1270,7 +2113,18 @@ function ReaderBook() {
     clearTimeout(pendingCheckpoint.current);
 
     try {
+      if (isManuscript) {
+        if (isAuthorOrPublisher && editor) {
+          await handleSaveDraft();
+        }
+        await navigateBackFromReader("manuscript");
+        return;
+      }
+
       const position = capturePosition();
+      const activeSeconds = Math.min(28_800, getActiveSeconds());
+      let openExitSheet = destination === "summary";
+
       if (bookId && position) {
         const finalChapter =
           payload?.allChapters.at(-1)?.chapterNumber ===
@@ -1285,56 +2139,142 @@ function ReaderBook() {
         ) {
           position.lastScrollPercent = 100;
         }
-        await saveProgressAsync(position);
-        if (startTimeRef.current) {
-          const durationSeconds = Math.min(
-            28_800,
-            Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000)),
-          );
-          const positionChapter = payload?.chapters?.find(
-            (item: BookReaderChapterDto) =>
-              item.chapterNumber === position.lastChapterNumber,
-          );
-          const words = splitParagraphs(
-            positionChapter?.contentId ?? chapter?.contentId,
-          )
-            .slice(0, (position.lastParagraphIndex ?? 0) + 1)
-            .join(" ")
-            .split(/\s+/)
-            .filter(Boolean).length;
-          const pagesRead = Math.max(1, Math.ceil(words / 250));
-          const wpm = Math.max(
-            30,
-            Math.min(1200, Math.round((words * 60) / durationSeconds)),
-          );
+        const sessionWordMap = buildBookWordMap(
+          Array.from(chapterCacheRef.current.values()),
+          languageView,
+          allChapterNumbers,
+        );
+        const endAnchor: ReadingAnchor = {
+          chapterNumber: position.lastChapterNumber,
+          paragraphIndex: position.lastParagraphIndex ?? 0,
+          scrollPercent: position.lastScrollPercent,
+          slideIndex: readingLayout === "slide" ? slideIndex : undefined,
+        };
+        const startAnchor: ReadingAnchor = sessionStartAnchorRef.current ?? {
+          chapterNumber: progress?.lastChapterNumber ?? requestedChapter,
+          paragraphIndex: progress?.lastParagraphIndex ?? 0,
+          scrollPercent: progress?.lastScrollPercent ?? 0,
+        };
+        const metrics = computeSessionMetrics({
+          map: sessionWordMap,
+          start: startAnchor,
+          end: endAnchor,
+          activeSeconds,
+          hasFullAccess: Boolean(payload?.hasFullAccess),
+        });
+        const cachedChapterList = Array.from(chapterCacheRef.current.values());
+        const resolvedStartProgress = payload?.hasFullAccess
+          ? metrics.startProgressPercent
+          : Math.round(
+              computeReaderProgressBarState({
+                chapters: cachedChapterList,
+                languageView,
+                allChapters: displayChapters,
+                activeChapterNumber: startAnchor.chapterNumber,
+                chapterPercent: startAnchor.scrollPercent,
+              }).overallPercent,
+            );
+        const resolvedEndProgress = payload?.hasFullAccess
+          ? metrics.endProgressPercent
+          : Math.round(
+              computeReaderProgressBarState({
+                chapters: cachedChapterList,
+                languageView,
+                allChapters: displayChapters,
+                activeChapterNumber: endAnchor.chapterNumber,
+                chapterPercent: endAnchor.scrollPercent,
+              }).overallPercent,
+            );
+
+        const hasMeaningfulSession = shouldShowExitPrompt({
+          activeSeconds: metrics.activeSeconds,
+          hasForwardProgress: metrics.hasForwardProgress,
+        });
+
+        if (destination === "exit") {
+          openExitSheet = hasMeaningfulSession;
+        }
+
+        const shouldRecordSession =
+          destination === "summary" || hasMeaningfulSession;
+
+        let resolvedSessionId: string | null = null;
+        if (shouldRecordSession) {
           sessionIdRef.current ??= crypto.randomUUID();
-          const createdSession = await createSessionMutation.mutateAsync({
-            sessionId: sessionIdRef.current,
-            bookId,
-            pagesRead,
-            durationSeconds,
-            avgWpm: wpm,
-            mode: "full",
-          });
-          if (createdSession?.id) {
-            setCreatedSessionId(createdSession.id);
-            setIsSessionPosted(false);
+          const [, persistedSession] = await Promise.all([
+            saveProgressAsync(position),
+            createSessionMutation.mutateAsync({
+              sessionId: sessionIdRef.current,
+              bookId,
+              wordsRead: metrics.wordsRead,
+              pagesRead: metrics.pagesRead,
+              durationSeconds: Math.max(1, metrics.activeSeconds),
+              avgWpm: metrics.apiAvgWpm,
+              startProgressPercent: resolvedStartProgress,
+              endProgressPercent: resolvedEndProgress,
+              startChapterNumber: metrics.startChapterNumber,
+              endChapterNumber: metrics.endChapterNumber,
+              highlightsCount: sessionHighlightsCountRef.current,
+              mode: isAudioPlaying ? "audio" : "full",
+            }),
+          ]);
+
+          resolvedSessionId = persistedSession?.id ?? null;
+          if (persistedSession?.id) {
+            setCreatedSession({
+              ...persistedSession,
+              bookTitle:
+                persistedSession.bookTitle ||
+                editorialTitle ||
+                payload?.book?.title ||
+                book.title,
+              bookCoverUrl: persistedSession.bookCoverUrl ?? book.coverUrl,
+              startChapterNumber:
+                persistedSession.startChapterNumber ??
+                metrics.startChapterNumber,
+              endChapterNumber:
+                persistedSession.endChapterNumber ?? metrics.endChapterNumber,
+              startProgressPercent:
+                persistedSession.startProgressPercent ?? resolvedStartProgress,
+              endProgressPercent:
+                persistedSession.endProgressPercent ?? resolvedEndProgress,
+            });
+            setIsSessionPosted(Boolean(persistedSession.isPosted));
           }
           sessionIdRef.current = null;
-          startTimeRef.current = 0;
-          setSessionSummary({
-            durationMinutes: Math.max(1, Math.round(durationSeconds / 60)),
-            pagesRead,
-            wpm,
-          });
+        } else {
+          await saveProgressAsync(position);
+          setCreatedSession(null);
         }
+
+        setPostSessionError(null);
+        setSessionSummary({
+          sessionId: resolvedSessionId,
+          bookTitle: isManuscript
+            ? editorialTitle
+            : payload?.book?.title || "Buku",
+          bookAuthor: payload?.book?.author || user.name || "Penulis",
+          activeSeconds: metrics.activeSeconds,
+          wordsRead: metrics.wordsRead,
+          pagesRead: metrics.pagesRead,
+          rawWpm: metrics.rawWpm,
+          tempo: metrics.tempo,
+          startProgressPercent: resolvedStartProgress,
+          endProgressPercent: resolvedEndProgress,
+          startChapterNumber: metrics.startChapterNumber,
+          endChapterNumber: metrics.endChapterNumber,
+          highlightsCount: sessionHighlightsCountRef.current,
+        });
       }
-      if (destination === "home") {
-        await navigate({ to: "/app", search: { tab: "home" } });
-      } else if (destination === "membership") {
+
+      if (destination === "membership") {
         await navigate({ to: "/membership", search: { book: slug } });
+      } else if (destination === "home") {
+        await navigateBackFromReader("book");
+      } else if (openExitSheet) {
+        setIsExitPromptOpen(true);
       } else {
-        setIsFinishModalOpen(true);
+        await navigateBackFromReader("book");
       }
     } catch {
       setSaveError(true);
@@ -1357,30 +2297,252 @@ function ReaderBook() {
     void saveSession("membership");
   }
 
-  function closeSessionSummary() {
-    setIsFinishModalOpen(false);
-    startTimeRef.current = Date.now();
+  function handleResumeReading() {
+    setIsExitPromptOpen(false);
+    setPostSessionError(null);
+    const pos = capturePosition();
+    sessionStartAnchorRef.current = pos
+      ? {
+          chapterNumber: pos.lastChapterNumber,
+          paragraphIndex: pos.lastParagraphIndex ?? 0,
+          scrollPercent: pos.lastScrollPercent,
+          slideIndex: readingLayout === "slide" ? slideIndex : undefined,
+        }
+      : null;
+    sessionHighlightsCountRef.current = 0;
+    sessionIdRef.current = null;
+    resetActiveTimer();
   }
 
-  const isLocked =
-    error instanceof ApiError && error.code === "FORBIDDEN_DIGITAL_ACCESS";
-  const isExpired =
-    expiredAccess !== null && expiredAccess === payload?.accessExpiresAt;
-  const isMissing = error instanceof ApiError && error.status === 404;
+  async function handlePublishSession(input: PublishSessionPostInput) {
+    if (!createdSessionId) return;
+    setPostSessionError(null);
+    try {
+      const updated = await togglePostSessionMutation.mutateAsync({
+        sessionId: createdSessionId,
+        ...input,
+      });
+      setIsSessionPosted(updated.isPosted);
+      setCreatedSession((prev) =>
+        prev && prev.id === updated.id
+          ? {
+              ...prev,
+              isPosted: updated.isPosted,
+              title: updated.title,
+              note: updated.note,
+              postConfig: updated.postConfig,
+            }
+          : prev,
+      );
+    } catch (err) {
+      setPostSessionError(
+        err instanceof Error
+          ? err.message
+          : "Gagal membagikan sesi ke linimasa. Coba lagi.",
+      );
+    }
+  }
+
+  const hiddenFingerprint = useMemo(
+    () =>
+      drmPolicy.isEnabled && payload?.watermark
+        ? encodeZeroWidthFingerprint(payload.watermark)
+        : "",
+    [drmPolicy.isEnabled, payload?.watermark],
+  );
+
+  const lastLoadedChapterNum = loadedChapters.at(-1)?.chapterNumber ?? 0;
+  const bookLastChapterNum = payload?.allChapters.at(-1)?.chapterNumber;
+  const hasMoreChapters =
+    !isAuthorOrPublisher &&
+    !isManuscript &&
+    Boolean(payload?.hasFullAccess) &&
+    bookLastChapterNum !== undefined &&
+    lastLoadedChapterNum < bookLastChapterNum;
+  const hasReachedBookEnd = Boolean(payload?.hasFullAccess) && !hasMoreChapters;
 
   if (
     isLoading ||
-    (payload && !isError && !isExpired && waitingForCheckpoint)
+    (payload &&
+      !isError &&
+      !isExpired &&
+      (waitingForCheckpoint ||
+        (!hasRestoredRef.current && checkpointTargetOutOfWindow)))
   ) {
+    return <ReaderSkeleton />;
+  }
+
+  if (isReaderSuspended) {
+    const suspension = readerDrmStatus?.latestSuspension ?? null;
+    const status = readerDrmStatus?.status ?? "suspended";
+    const canAppeal = status === "suspended" || status === "rejected";
+    const statusText =
+      status === "appeal_pending"
+        ? "Peninjauan Diajukan"
+        : status === "rejected"
+          ? "Peninjauan Ditolak"
+          : "Pembekuan Aktif";
+
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <div className="size-8 border-2 border-[var(--color-accent)] border-t-transparent rounded-full animate-spin" />
-          <p className="font-mono text-xs text-muted-foreground animate-pulse">
-            Memuat Naskah Buku...
-          </p>
-        </div>
-      </div>
+      <main
+        id="main-content"
+        className="mx-auto flex min-h-svh max-w-lg flex-col items-center justify-center px-4 py-12"
+      >
+        <section
+          aria-labelledby="drm-suspended-title"
+          className="w-full rounded-[10px] border border-border bg-card overflow-hidden"
+        >
+          {/* Editorial Masthead Bar: Authentic AnzaBook Logo + Plain Monospace Status Indicator */}
+          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
+            <Brand asLink={false} size="sm" />
+            <span className="inline-flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-wider text-destructive tabular-nums">
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-destructive"
+                aria-hidden="true"
+              />
+              {statusText}
+            </span>
+          </header>
+
+          {/* Main Content Sheet */}
+          <div className="p-6 sm:p-7 space-y-6 text-left">
+            <div className="space-y-2.5 border-b border-border/70 pb-5 text-center">
+              <h1
+                id="drm-suspended-title"
+                className="font-serif text-2xl font-semibold tracking-tight text-foreground"
+              >
+                Akses E-Reader Dibekukan Sementara
+              </h1>
+              <p className="mx-auto max-w-md text-sm text-muted-foreground leading-relaxed">
+                Sistem keamanan DRM mendeteksi{" "}
+                <strong className="font-semibold text-foreground tabular-nums">
+                  {suspension?.triggerCount ?? 7} /{" "}
+                  {readerDrmStatus?.strikeLimit ?? 7} pelanggaran prioritas
+                  tinggi
+                </strong>{" "}
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                  (siklus ke-{suspension?.cycleNumber ?? 1})
+                </span>
+                . Akses baca ditahan sementara untuk melindungi hak cipta
+                penulis dan penerbit.
+              </p>
+            </div>
+
+            {suspension?.reviewNote && (
+              <div className="border-l-2 border-destructive pl-3.5 py-0.5 text-xs space-y-1">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground block">
+                  Catatan Admin
+                </span>
+                <p className="text-foreground leading-relaxed">
+                  {suspension.reviewNote}
+                </p>
+              </div>
+            )}
+
+            {status === "appeal_pending" ? (
+              <div className="rounded-lg border border-border/80 bg-muted/30 p-3 text-xs space-y-1.5">
+                <p className="font-semibold text-foreground">
+                  Permintaan Peninjauan Terkirim
+                </p>
+                <p className="text-muted-foreground leading-relaxed">
+                  Tim Admin AnzaBook sedang meninjau laporan Anda. Klik periksa
+                  status setelah Admin menyetujui pemulihan akses baca.
+                </p>
+                {suspension?.appealMessage && (
+                  <p className="pt-1 italic text-muted-foreground">
+                    &ldquo;{suspension.appealMessage}&rdquo;
+                  </p>
+                )}
+              </div>
+            ) : canAppeal ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setAppealFeedback(null);
+                  try {
+                    await submitAppealMutation.mutateAsync({
+                      appealMessage: appealMessageInput.trim(),
+                    });
+                    setAppealMessageInput("");
+                    setAppealFeedback(
+                      "Permintaan peninjauan berhasil dikirim ke Admin.",
+                    );
+                  } catch (err) {
+                    setAppealFeedback(
+                      err instanceof Error
+                        ? err.message
+                        : "Gagal mengirim permintaan peninjauan.",
+                    );
+                  }
+                }}
+                className="space-y-3"
+              >
+                <label
+                  htmlFor="drm-appeal-message"
+                  className="block font-mono text-[11px] uppercase tracking-wider text-muted-foreground"
+                >
+                  Ajukan Peninjauan Akses ke Admin
+                </label>
+                <textarea
+                  id="drm-appeal-message"
+                  aria-label="Alasan Peninjauan Akses"
+                  value={appealMessageInput}
+                  onChange={(e) => setAppealMessageInput(e.target.value)}
+                  minLength={10}
+                  maxLength={1000}
+                  required
+                  rows={3}
+                  placeholder="Jelaskan kronologi aktivitas Anda agar Admin dapat meninjau pemulihan akses E-Reader..."
+                  className="w-full resize-none rounded-[6px] border border-border bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                />
+                {appealFeedback && (
+                  <p className="text-xs text-muted-foreground">
+                    {appealFeedback}
+                  </p>
+                )}
+                <Button
+                  type="submit"
+                  disabled={
+                    submitAppealMutation.isPending ||
+                    appealMessageInput.trim().length < 10
+                  }
+                  className="w-full min-h-11 font-mono text-xs bg-[var(--color-accent)] text-[var(--color-accent-ink)] font-semibold hover:brightness-105 disabled:bg-[var(--color-accent)]/45 disabled:text-[var(--color-accent-ink)]/80 disabled:opacity-100"
+                >
+                  {submitAppealMutation.isPending
+                    ? "Mengirim..."
+                    : "Ajukan Peninjauan Akses"}
+                </Button>
+              </form>
+            ) : null}
+          </div>
+
+          {/* Ruled Footer Utility Actions */}
+          <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-6 py-3.5">
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 font-mono text-xs"
+              onClick={async () => {
+                lastDrmLogRef.current.clear();
+                setSuspendedNow(false);
+                await queryClient.invalidateQueries({
+                  queryKey: booksKeys.readers(),
+                });
+                await Promise.all([refetchDrmStatus(), refetchBook()]);
+              }}
+            >
+              Periksa Status Akses
+            </Button>
+            <Link
+              to="/books/$slug"
+              params={{ slug }}
+              className="inline-flex min-h-11 items-center rounded-sm px-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              Kembali ke Halaman Buku
+            </Link>
+          </footer>
+        </section>
+      </main>
     );
   }
 
@@ -1390,13 +2552,15 @@ function ReaderBook() {
         id="main-content"
         className="mx-auto flex min-h-svh max-w-xl flex-col items-center justify-center gap-4 px-6 text-center"
       >
-        <h1 className="font-serif text-3xl font-semibold">Bab ini terkunci</h1>
+        <h1 className="font-serif text-3xl font-semibold">
+          Chapter ini terkunci
+        </h1>
         <p className="text-muted-foreground">
           Buka cuplikan atau aktifkan akses untuk lanjut membaca naskah lengkap.
         </p>
         <Button asChild size="lg">
           <Link to="/read/$slug" params={{ slug }} search={{ chapter: 1 }}>
-            Baca cuplikan
+            Mulai Membaca
           </Link>
         </Button>
         <Button asChild size="lg" variant="outline">
@@ -1405,11 +2569,11 @@ function ReaderBook() {
           </Link>
         </Button>
         <Link
-          to="/app"
-          search={{ tab: "home" }}
+          to="/books/$slug"
+          params={{ slug }}
           className="rounded-sm px-3 py-3 text-sm underline focus-visible:outline-2 focus-visible:outline-ring"
         >
-          Keluar ke Home
+          Kembali ke Halaman Buku
         </Link>
       </main>
     );
@@ -1423,7 +2587,7 @@ function ReaderBook() {
         </h2>
         <p className="text-sm text-muted-foreground max-w-md mb-6">
           {isMissing
-            ? "Buka detail buku untuk melihat bab yang tersedia."
+            ? "Buka detail buku untuk melihat chapter yang tersedia."
             : "Periksa koneksi, lalu coba buka naskah lagi."}
         </p>
         {!isMissing && (
@@ -1441,8 +2605,49 @@ function ReaderBook() {
   }
 
   const { book, allChapters, watermark } = payload;
+
+  if (
+    isManuscript &&
+    isAuthorOwner &&
+    !isPublisherCurator &&
+    !isMyProfileLoading &&
+    !canAuthorWriteManuscript
+  ) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--color-paper)] px-6 py-12 text-[var(--color-ink)]">
+        <div className="max-w-md w-full rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-6 sm:p-8 text-center space-y-4">
+          <h1 className="font-serif text-xl font-bold">
+            Akses Studio Penulis Terbatas
+          </h1>
+          <p className="text-xs sm:text-sm text-[var(--color-ink-2)] leading-relaxed">
+            {myProfile?.authorStatus === "pending"
+              ? "Pengajuan Penulis Resmi Anda sedang ditinjau tim AnzaBook. Anda dapat menyunting dan mengajukan naskah setelah akun disetujui."
+              : "Anda perlu mendaftar dan terverifikasi sebagai Penulis Resmi AnzaBook atau penulis rekanan penerbit sebelum mengakses Studio Penulis."}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            {myProfile?.authorStatus !== "pending" && (
+              <Link
+                to="/authors/new"
+                className="inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-xs font-semibold text-[var(--color-accent-ink)] hover:brightness-95"
+              >
+                Daftar Penulis Resmi
+              </Link>
+            )}
+            <Link
+              to="/app"
+              search={{ tab: "profile" }}
+              className="inline-flex min-h-11 items-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-4 text-xs font-medium hover:bg-[var(--color-paper-3)]"
+            >
+              Kembali ke Profil
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
   const currentChapter = chapter ?? payload.currentChapter;
-  const chaptersList = payload.chapters ?? [currentChapter];
+  const chaptersList =
+    loadedChapters.length > 0 ? loadedChapters : [currentChapter];
   const isPremiumPreview =
     !payload.hasFullAccess && book.accessTier === "premium";
   const chapterIndex = allChapters.findIndex(
@@ -1451,28 +2656,49 @@ function ReaderBook() {
   const nextChapter = payload.hasFullAccess
     ? allChapters[chapterIndex + 1]?.chapterNumber
     : undefined;
-  const currentPercent = payload.hasFullAccess
-    ? bookProgressPercent(
-        chapterIndex,
-        allChapters.length,
-        scrollPosition.percent,
-      )
-    : scrollPosition.percent;
+  const progressBarState = computeReaderProgressBarState({
+    chapters: accessibleChapters,
+    languageView,
+    allChapters: displayChapters,
+    activeChapterNumber: activeChapterNum,
+    chapterPercent: scrollPosition.percent,
+  });
 
   return (
-    <DrmShield watermarkText={watermark} enabled={isDrmEnabled}>
+    <DrmShield
+      watermarkText={watermark}
+      enabled={drmPolicy.isEnabled}
+      theme={theme}
+      onSecurityTrigger={handleDrmSecurityTrigger}
+    >
       <div
         data-theme={theme}
         className={`${
           readingLayout === "slide"
-            ? "h-dvh min-h-[26rem] overflow-clip"
+            ? "relative h-dvh min-h-[26rem] overflow-clip"
             : "min-h-screen"
         } flex flex-col bg-background text-foreground transition-colors duration-300`}
       >
-        {/* Sticky Header: Reader Toolbar + Audio Player (stacked in single sticky container so they NEVER overlap) */}
-        <div className="sticky top-0 z-40 w-full bg-background/95 backdrop-blur-md border-b border-border/40 transition-colors">
+        {/* Top Controls: floating borderless overlay in Slide mode; sticky bar in Scroll mode */}
+        <div
+          className={
+            readingLayout === "slide"
+              ? "pointer-events-none absolute inset-x-0 top-0 z-40 w-full"
+              : `sticky top-0 z-40 w-full bg-background/95 backdrop-blur-md border-b border-border/40 transition-[transform,colors] duration-200 motion-reduce:transition-none ${
+                  isMobileChromeHidden &&
+                  !isToolbarMenuOpen &&
+                  !isAudioOpen &&
+                  !isHighlightsOpen &&
+                  !isRatingOpen &&
+                  !share &&
+                  !(isAuthorOrPublisher && editMode === "edit")
+                    ? "max-md:-translate-y-full max-md:focus-within:translate-y-0"
+                    : "max-md:translate-y-0"
+                }`
+          }
+        >
           <ReaderToolbar
-            bookTitle={editorialTitle || book.title}
+            bookTitle={isManuscript ? editorialTitle : book.title}
             readingLayout={readingLayout}
             onReadingLayoutChange={changeReadingLayout}
             languageView={languageView}
@@ -1484,19 +2710,31 @@ function ReaderBook() {
             fontSize={fontSize}
             onFontSizeChange={setFontSize}
             currentChapter={activeChapterNum}
+            currentPage={
+              isAuthorOrPublisher && editMode === "edit"
+                ? currentEditorPage
+                : undefined
+            }
             allChapters={displayChapters}
             onSelectChapter={handleSelectChapter}
             onFinishSession={() => void saveSession("summary")}
-            onExit={() => void saveSession("home")}
+            onExit={() => void saveSession("exit")}
             isSaving={isSaving}
             isAudioOpen={isAudioOpen}
             onToggleAudio={
               currentChapter.audioUrl
-                ? () => setIsAudioOpen(!isAudioOpen)
+                ? () => {
+                    if (isAudioOpen) setIsAudioPlaying(false);
+                    setIsAudioOpen(!isAudioOpen);
+                  }
                 : undefined
             }
-            isDrmEnabled={isDrmEnabled}
-            onToggleDrm={() => setIsDrmEnabled((prev) => !prev)}
+            isDrmEnabled={drmPolicy.isEnabled}
+            onToggleDrm={
+              drmPolicy.showToggle
+                ? () => setDrmToggleState((prev) => !prev)
+                : undefined
+            }
             isHighlightsOpen={isHighlightsOpen}
             onToggleHighlights={() => setIsHighlightsOpen(!isHighlightsOpen)}
             highlightCount={allHighlights.length}
@@ -1509,26 +2747,44 @@ function ReaderBook() {
             isAuthorOrPublisher={isAuthorOrPublisher}
             editMode={editMode}
             onEditModeChange={setEditMode}
+            showPreviewLockToggle={showPreviewLockToggle}
+            previewLockState={previewLockState}
+            onPreviewLockStateChange={setPreviewLockState}
+            previewLockNote={previewLockNote}
             onSaveDraft={handleSaveDraft}
             onSubmitDraft={
-              isPublisherReview
-                ? () => setIsPublishDialogOpen(true)
-                : () => setIsConfigDialogOpen(true)
+              canPublishInStudio
+                ? () => {
+                    void handleSaveDraft();
+                    setIsPublishDialogOpen(true);
+                  }
+                : canSubmitAsAuthor
+                  ? () => setIsConfigDialogOpen(true)
+                  : undefined
             }
             submitDraftLabel={
-              isPublisherReview ? "Review & Terbitkan" : "Ajukan Naskah"
+              isPublisherStudioContext ? "Konfig & Terbitkan" : "Ajukan Naskah"
             }
             isSavingDraft={isSavingDraft}
+            onMenuOpenChange={setIsToolbarMenuOpen}
           />
 
           {/* Substack-Style Rich Formatting Toolbar (Active when in Edit Mode) */}
           {isAuthorOrPublisher && editMode === "edit" && (
-            <SubstackEditorToolbar editor={editor} />
+            <div
+              className={readingLayout === "slide" ? "pointer-events-auto" : ""}
+            >
+              <SubstackEditorToolbar editor={editor} />
+            </div>
           )}
 
           {/* Floating Audio Player when Opened */}
           {isAudioOpen && currentChapter.audioUrl && (
-            <div className="border-t border-border/70 bg-card/60 backdrop-blur-md animate-in fade-in slide-in-from-top-1 duration-150">
+            <div
+              className={`border-t border-border/70 bg-card/85 backdrop-blur-md animate-in fade-in slide-in-from-top-1 duration-150 ${
+                readingLayout === "slide" ? "pointer-events-auto" : ""
+              }`}
+            >
               <AudiobookBar
                 key={currentChapter.id}
                 audioUrl={currentChapter.audioUrl}
@@ -1538,12 +2794,17 @@ function ReaderBook() {
                 activeParagraphIndex={activeParagraphIndex}
                 totalParagraphs={chapterParagraphCount}
                 onParagraphChange={(idx) => {
+                  recordReadingActivity();
                   setActiveParagraphIndex(idx);
                   chapterSection(currentChapter.chapterNumber)
                     ?.querySelector(`[data-reader-paragraph="${idx}"]`)
                     ?.scrollIntoView({ block: "center" });
                 }}
-                onClose={() => setIsAudioOpen(false)}
+                onPlaybackStateChange={setIsAudioPlaying}
+                onClose={() => {
+                  setIsAudioPlaying(false);
+                  setIsAudioOpen(false);
+                }}
               />
             </div>
           )}
@@ -1562,10 +2823,33 @@ function ReaderBook() {
         <main
           id="main-content"
           ref={readerCanvasRef}
-          className={`w-full mx-auto ${
+          onClick={(event) => {
+            if (
+              readingLayout !== "scroll" ||
+              typeof window === "undefined" ||
+              window.innerWidth >= 768 ||
+              isToolbarMenuOpen ||
+              (isAuthorOrPublisher && editMode === "edit")
+            ) {
+              return;
+            }
+            const target = event.target as HTMLElement | null;
+            if (
+              target?.closest(
+                "a, button, input, textarea, select, mark, [role='button'], summary, details",
+              )
+            ) {
+              return;
+            }
+            if (window.getSelection()?.toString().trim()) {
+              return;
+            }
+            setIsMobileChromeHidden((prev) => !prev);
+          }}
+          className={`w-full ${
             readingLayout === "slide"
-              ? "max-w-[1440px] px-4 sm:px-6 lg:px-8 py-1 sm:py-2 flex min-h-0 flex-1 flex-col"
-              : "max-w-2xl sm:max-w-[700px] px-4 sm:px-6 py-10 pb-40"
+              ? "px-0 py-0 flex min-h-0 flex-1 flex-col"
+              : "mx-auto max-w-2xl sm:max-w-[700px] px-4 sm:px-6 pt-4 pb-24 sm:py-10 sm:pb-40"
           }`}
         >
           {saveError && (
@@ -1578,38 +2862,123 @@ function ReaderBook() {
           )}
           {readingLayout === "scroll" ? (
             /* Continuous Scroll Mode Across All Accessible Chapters */
-            <div className="space-y-16">
+            <div className={isAuthorOrPublisher ? "space-y-6" : "space-y-16"}>
               {/* Header Buku (Author, Judul Besar Serif, Bab, Cover) - Sesuai SS 2 */}
               <ReaderBookHeader
                 authorOrPublisher={book.author || user.name || "Penulis"}
-                title={editorialTitle || book.title}
+                title={isManuscript ? editorialTitle : book.title}
+                synopsis={isManuscript ? editorialSynopsis : book.synopsis}
+                canEditSynopsis={isManuscript && isAuthorOrPublisher}
+                isDraftManuscript={isManuscript}
                 totalChapters={displayChapters.length}
                 coverUrl={
-                  editorialCoverUrl !== undefined
-                    ? editorialCoverUrl
+                  isManuscript
+                    ? editorialCoverUrl !== undefined
+                      ? editorialCoverUrl
+                      : (manuscript?.coverUrl ?? null)
                     : book.coverUrl
                 }
-                coverColor={editorialCoverColor || book.coverColor}
+                coverColor={
+                  isManuscript
+                    ? editorialCoverColor || manuscript?.coverColor || "#181614"
+                    : book.coverColor
+                }
                 publishedYear={book.publishedYear}
                 genres={book.genres}
                 pageCount={book.pageCount}
                 isEditMode={isAuthorOrPublisher && editMode === "edit"}
                 onTitleChange={setEditorialTitle}
+                onSynopsisChange={setEditorialSynopsis}
                 onCoverUrlChange={setEditorialCoverUrl}
                 onCoverColorChange={setEditorialCoverColor}
+                onCoverModalClose={() => {
+                  if (isAuthorOrPublisher && editMode === "edit") {
+                    void handleSaveDraft();
+                  }
+                }}
               />
 
               {/* JIKA AUTHOR / PUBLISHER: RENDER TIPTAP WYSIWYG KANVAS (EDIT ATAU PREVIEW) */}
               {isAuthorOrPublisher ? (
-                <div
-                  className={`tiptap-editorial-canvas relative font-serif text-[18px] leading-[1.85] text-justify min-h-[500px] ${
-                    editMode === "preview"
-                      ? "is-preview-reading-mode select-text"
-                      : ""
-                  }`}
-                >
-                  <EditorContent editor={editor} />
-                </div>
+                <>
+                  {previewLockNote && (
+                    <div
+                      role="status"
+                      className="flex items-center gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 py-2.5 text-xs font-mono text-[var(--color-muted)]"
+                    >
+                      <Unlock
+                        className="size-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>{previewLockNote}</span>
+                    </div>
+                  )}
+
+                  {isLockedEditorialPreview ? (
+                    <div className="space-y-8">
+                      <div
+                        data-preview-fade="true"
+                        className="tiptap-editorial-canvas is-preview-reading-mode relative font-serif text-[18px] leading-[1.85] text-justify select-text"
+                      >
+                        <LockedPreviewEditorContent
+                          doc={lockedPreviewSlice.slicedDoc}
+                        />
+                      </div>
+
+                      <section
+                        ref={paywallRef}
+                        tabIndex={-1}
+                        aria-labelledby="editorial-preview-paywall-title"
+                        className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-6 sm:p-8 text-center space-y-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--color-focus)]"
+                      >
+                        <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-[var(--color-muted)]">
+                          <Lock className="size-3" aria-hidden="true" />
+                          <span>Simulasi Pembaca Terkunci</span>
+                        </div>
+
+                        <h2
+                          id="editorial-preview-paywall-title"
+                          className="font-serif text-2xl sm:text-3xl font-bold text-[var(--color-ink)]"
+                        >
+                          Akhir Cuplikan Gratis
+                        </h2>
+
+                        <p className="mx-auto max-w-md text-sm leading-relaxed text-[var(--color-ink-2)]">
+                          {effectiveManuscriptPolicy === "single_purchase"
+                            ? "Chapter selanjutnya terkunci bagi pembaca yang belum membeli buku digital ini."
+                            : "Chapter selanjutnya terkunci. Pembaca perlu berlangganan Nakama untuk membaca seluruh isi buku."}
+                        </p>
+
+                        <div className="pt-1 flex flex-wrap items-center justify-center gap-2.5">
+                          {effectiveManuscriptPolicy === "single_purchase" ? (
+                            <span className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--color-accent)] px-6 text-xs font-semibold text-[var(--color-accent-ink)]">
+                              Beli Buku Digital — Rp
+                              {(
+                                manuscript?.proposedDigitalPriceIdr ??
+                                book.digitalPriceIdr ??
+                                DEFAULT_DIGITAL_BOOK_PRICE_IDR
+                              ).toLocaleString("id-ID")}
+                            </span>
+                          ) : (
+                            <span className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--color-accent)] px-6 text-xs font-semibold text-[var(--color-accent-ink)]">
+                              Langganan Nakama
+                            </span>
+                          )}
+                        </div>
+                      </section>
+                    </div>
+                  ) : (
+                    <div
+                      className={`tiptap-editorial-canvas relative font-serif text-[18px] leading-[1.85] text-justify min-h-[500px] ${
+                        editMode === "preview"
+                          ? "is-preview-reading-mode select-text"
+                          : ""
+                      }`}
+                    >
+                      <EditorContent editor={editor} />
+                    </div>
+                  )}
+                </>
               ) : (
                 chaptersList.map(
                   (chap: BookReaderChapterDto, chapIdx: number) => {
@@ -1703,8 +3072,11 @@ function ReaderBook() {
                                       {renderHighlightedText(
                                         idText,
                                         highlights,
-                                        handleFlexHighlight,
+                                        handleInspectHighlight,
                                       )}
+                                      <DrmStegoFingerprint
+                                        fingerprint={hiddenFingerprint}
+                                      />
                                     </p>
                                     <p
                                       className={`border-t md:border-t-0 md:border-l border-current/15 pt-2 md:pt-0 md:pl-6 opacity-75 italic leading-relaxed text-justify ${fontClass}`}
@@ -1766,7 +3138,7 @@ function ReaderBook() {
                                         <div
                                           className="leading-relaxed mb-6 select-text"
                                           dangerouslySetInnerHTML={{
-                                            __html: text,
+                                            __html: sanitizeReaderHtml(text),
                                           }}
                                         />
                                       ) : (
@@ -1779,8 +3151,11 @@ function ReaderBook() {
                                           {renderHighlightedText(
                                             text,
                                             highlights,
-                                            handleFlexHighlight,
+                                            handleInspectHighlight,
                                           )}
+                                          <DrmStegoFingerprint
+                                            fingerprint={hiddenFingerprint}
+                                          />
                                         </p>
                                       )}
                                     </div>
@@ -1796,8 +3171,28 @@ function ReaderBook() {
                 )
               )}
 
-              {/* End of Reading Completion Section */}
-              {payload.hasFullAccess && (
+              {/* End of Reading Completion Section / Seamless Chapter Prefetch Footer */}
+              {payload.hasFullAccess && hasMoreChapters && (
+                <div className="pt-12 border-t border-current/10 text-center space-y-3">
+                  <p className="text-xs font-mono text-muted-foreground">
+                    Menyiapkan Chapter {lastLoadedChapterNum + 1} agar baca
+                    tetap mengalir...
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      void prefetchChapter(lastLoadedChapterNum + 1, true)
+                    }
+                    className="font-mono text-xs"
+                  >
+                    Muat Chapter {lastLoadedChapterNum + 1}
+                  </Button>
+                </div>
+              )}
+
+              {hasReachedBookEnd && (
                 <div className="pt-16 border-t border-current/15 text-center space-y-4">
                   <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">
                     Akhir buku
@@ -1817,7 +3212,7 @@ function ReaderBook() {
                       onClick={() => void saveSession("summary", true)}
                       disabled={isSaving}
                       size="default"
-                      className="gap-2 font-mono text-xs bg-[var(--color-accent)] text-white hover:brightness-110 shadow-md"
+                      className="gap-2 font-mono text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-110 shadow-md"
                     >
                       <CheckCircle2 className="size-4" />
                       Simpan sesi baca
@@ -1839,16 +3234,21 @@ function ReaderBook() {
               fontSize={fontSize}
               coverColor={book.coverColor}
               isPremiumPreview={isPremiumPreview}
-              renderFragment={(fragment, chapterNumber) =>
-                renderHighlightedText(
-                  fragment.source,
-                  allHighlights.filter(
-                    (item) => item.chapterNumber === chapterNumber,
-                  ),
-                  handleFlexHighlight,
-                  fragment,
-                )
-              }
+              allChapterNumbers={allChapterNumbers}
+              hasFullAccess={Boolean(payload?.hasFullAccess)}
+              renderFragment={(fragment, chapterNumber) => (
+                <>
+                  {renderHighlightedText(
+                    fragment.source,
+                    allHighlights.filter(
+                      (item) => item.chapterNumber === chapterNumber,
+                    ),
+                    handleInspectHighlight,
+                    fragment,
+                  )}
+                  <DrmStegoFingerprint fingerprint={hiddenFingerprint} />
+                </>
+              )}
             />
           )}
           {!payload.hasFullAccess && readingLayout === "scroll" && (
@@ -1868,14 +3268,17 @@ function ReaderBook() {
                 Akhir cuplikan
               </h2>
               <p className="mx-auto max-w-sm text-base leading-relaxed">
-                {book.digitalPolicy === "print_claim_only"
-                  ? "Klaim kode dari buku cetak untuk membuka naskah lengkap."
+                {book.digitalPolicy === "single_purchase"
+                  ? "Beli buku digital ini untuk melanjutkan membaca seluruh chapter hingga tuntas."
                   : "Jadi Nakama untuk melanjutkan buku ini dan membuka koleksi Premium."}
               </p>
               <Button asChild size="lg" className="min-h-11">
-                {book.digitalPolicy === "print_claim_only" ? (
+                {book.digitalPolicy === "single_purchase" ? (
                   <Link to="/books/$slug" params={{ slug }}>
-                    Buka detail dan klaim kode
+                    Beli Buku Digital — Rp
+                    {(
+                      book.digitalPriceIdr ?? DEFAULT_DIGITAL_BOOK_PRICE_IDR
+                    ).toLocaleString("id-ID")}
                   </Link>
                 ) : (
                   <Link
@@ -1883,7 +3286,7 @@ function ReaderBook() {
                     search={{ book: slug }}
                     onClick={handleUpgrade}
                   >
-                    Jadi Nakama
+                    Langganan Nakama
                   </Link>
                 )}
               </Button>
@@ -1896,8 +3299,19 @@ function ReaderBook() {
           <GlossyProgressBar
             currentChapter={activeChapterNum}
             totalChapters={displayChapters.length}
-            currentPercent={currentPercent}
+            currentPercent={progressBarState.overallPercent}
+            formattedPercent={progressBarState.formattedPercent}
+            segments={progressBarState.segments}
             onOpenRating={() => setIsRatingOpen(true)}
+            hiddenOnMobile={
+              isMobileChromeHidden &&
+              !isToolbarMenuOpen &&
+              !isAudioOpen &&
+              !isHighlightsOpen &&
+              !isRatingOpen &&
+              !share &&
+              !(isAuthorOrPublisher && editMode === "edit")
+            }
           />
         )}
 
@@ -1919,13 +3333,16 @@ function ReaderBook() {
         {/* Highlights Notes Sidebar Drawer (Matches SS 5) */}
         <HighlightsSidebar
           isOpen={isHighlightsOpen}
-          onClose={() => setIsHighlightsOpen(false)}
+          onClose={() => {
+            setIsHighlightsOpen(false);
+            setFocusedHighlightId(null);
+          }}
           highlights={allHighlights}
           allChapters={allChapters}
           onSelectHighlight={handleSelectHighlight}
           onFlexHighlight={handleFlexHighlight}
           onDeleteHighlight={handleDeleteHighlight}
-          onTogglePostHighlight={handleTogglePostHighlight}
+          focusedHighlightId={focusedHighlightId}
         />
 
         {share && (
@@ -1938,19 +3355,107 @@ function ReaderBook() {
           />
         )}
 
-        {/* 9:16 Flex Your Reading Story Generator Dialog */}
-        <HighlightStoryDialog
-          isOpen={storyDialogData.isOpen}
-          onClose={() =>
-            setStoryDialogData((prev) => ({ ...prev, isOpen: false }))
-          }
+        {/* Unified Quote Post & Share Composer */}
+        {(() => {
+          const hl = storyDialogData.highlight;
+          const matchedChapter = hl
+            ? loadedChapters.find(
+                (item) => item.chapterNumber === hl.chapterNumber,
+              )
+            : null;
+          const surroundingContext = hl
+            ? extractSurroundingContext(
+                matchedChapter?.contentId ?? currentChapter.contentId,
+                hl.selectedText,
+              )
+            : null;
+
+          return (
+            <HighlightStoryDialog
+              isOpen={storyDialogData.isOpen && Boolean(hl)}
+              theme={theme}
+              onClose={() =>
+                setStoryDialogData((prev) => ({ ...prev, isOpen: false }))
+              }
+              highlightId={hl?.id}
+              bookTitle={hl?.bookTitle ?? book.title}
+              bookAuthor={book.author}
+              bookSlug={slug}
+              bookCoverUrl={hl?.bookCoverUrl ?? book.coverUrl}
+              bookCoverColor={book.coverColor}
+              chapterNumber={hl?.chapterNumber ?? activeChapterNum}
+              pageNumber={hl?.pageNumber ?? activeSpread?.chapterPage}
+              highlightText={hl?.selectedText ?? ""}
+              color={hl?.color ?? "yellow"}
+              note={hl?.note}
+              surroundingContext={surroundingContext}
+              isPosted={hl?.isPosted}
+              postCaption={hl?.postCaption}
+              postConfig={hl?.postConfig}
+              readerName={user.name}
+              onPublishedChange={(result) => {
+                setOptimisticHighlights((prev) =>
+                  prev.map((item) =>
+                    item.id === result.id
+                      ? {
+                          ...item,
+                          isPosted: result.isPosted,
+                          postCaption: result.postCaption,
+                          postConfig: result.postConfig,
+                        }
+                      : item,
+                  ),
+                );
+                setStoryDialogData((prev) =>
+                  prev.highlight && prev.highlight.id === result.id
+                    ? {
+                        ...prev,
+                        highlight: {
+                          ...prev.highlight,
+                          isPosted: result.isPosted,
+                          postCaption: result.postCaption,
+                          postConfig: result.postConfig,
+                        },
+                      }
+                    : prev,
+                );
+              }}
+            />
+          );
+        })()}
+
+        <FlexReadingDialog
+          isOpen={isSessionComposerOpen}
+          theme={theme}
+          onClose={() => {
+            setIsSessionComposerOpen(false);
+            handleResumeReading();
+          }}
+          session={createdSession}
           bookTitle={book.title}
           bookAuthor={book.author}
-          chapterNumber={activeChapterNum}
-          highlightText={storyDialogData.text}
-          color={storyDialogData.color}
-          note={storyDialogData.note}
-          readerName={user.name}
+          bookSlug={slug}
+          bookCoverUrl={book.coverUrl}
+          bookCoverColor={book.coverColor}
+          streakDays={sessionsData?.summary?.currentStreakDays ?? null}
+          recentSessions={
+            sessionsData?.data ?? (createdSession ? [createdSession] : [])
+          }
+          userName={user.name}
+          onPublishedChange={(result) => {
+            setIsSessionPosted(result.isPosted);
+            setCreatedSession((prev) =>
+              prev && prev.id === result.id
+                ? {
+                    ...prev,
+                    isPosted: result.isPosted,
+                    title: result.title,
+                    note: result.note,
+                    postConfig: result.postConfig,
+                  }
+                : prev,
+            );
+          }}
         />
 
         {/* Marginalia Comments Drawer */}
@@ -1962,146 +3467,77 @@ function ReaderBook() {
           onClose={() => setMarginaliaParagraph(null)}
         />
 
-        {/* Finish Session Celebration Modal */}
-        {isFinishModalOpen && sessionSummary && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="finish-title"
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-200 text-foreground"
-          >
-            <div className="max-w-md w-full bg-card border border-border rounded-[12px] p-6 shadow-2xl relative">
-              <button
-                type="button"
-                onClick={closeSessionSummary}
-                className="absolute right-4 top-4 p-1.5 text-muted-foreground hover:text-foreground rounded-full hover:bg-muted"
-                aria-label="Tutup"
-              >
-                <X className="size-4" />
-              </button>
-
-              <div className="text-center">
-                <div className="size-14 rounded-full bg-[var(--color-accent)]/15 text-[var(--color-accent)] flex items-center justify-center mx-auto mb-3">
-                  <Trophy className="size-7" />
-                </div>
-
-                <h3 id="finish-title" className="font-serif text-xl font-bold">
-                  Sesi Membaca Tercatat!
-                </h3>
-                <p className="text-xs text-muted-foreground mt-1 font-sans">
-                  Pencapaian membaca Anda untuk <strong>{book.title}</strong>{" "}
-                  telah disimpan di linimasa profil.
-                </p>
-
-                {/* Telemetry Highlights */}
-                <div className="mt-5 grid grid-cols-3 gap-2 p-3 rounded-[8px] bg-muted/40 border border-border font-mono text-center">
-                  <div>
-                    <span className="text-[10px] uppercase text-muted-foreground block">
-                      Durasi
-                    </span>
-                    <span className="font-bold text-sm text-foreground">
-                      {sessionSummary.durationMinutes} mnt
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] uppercase text-muted-foreground block">
-                      Halaman
-                    </span>
-                    <span className="font-bold text-sm text-foreground">
-                      {sessionSummary.pagesRead} hal
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] uppercase text-muted-foreground block">
-                      Kecepatan
-                    </span>
-                    <span className="font-bold text-sm text-[var(--color-accent)] flex items-center justify-center gap-0.5">
-                      <Flame className="size-3" />
-                      {sessionSummary.wpm} WPM
-                    </span>
-                  </div>
-                </div>
-
-                {/* Actions */}
-                <div className="mt-6 flex flex-col gap-2.5">
-                  {createdSessionId && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={async () => {
-                        const nextPosted = !isSessionPosted;
-                        setIsSessionPosted(nextPosted);
-                        try {
-                          await togglePostSessionMutation.mutateAsync({
-                            sessionId: createdSessionId,
-                            isPosted: nextPosted,
-                          });
-                        } catch (err) {
-                          console.error("Gagal mengubah publikasi sesi:", err);
-                        }
-                      }}
-                      className={`gap-2 font-mono text-xs cursor-pointer transition-colors ${
-                        isSessionPosted
-                          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/40"
-                          : "border-border hover:bg-muted"
-                      }`}
-                    >
-                      <Sparkles className="size-3.5" />
-                      <span>
-                        {isSessionPosted
-                          ? "Sesi Dipost ke Linimasa Publik ✓"
-                          : "Post Sesi ke Linimasa Komunitas / Publik"}
-                      </span>
-                    </Button>
-                  )}
-
-                  <Button
-                    asChild
-                    className="gap-2 font-mono text-xs bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent)]/90"
-                  >
-                    <Link to="/app" search={{ tab: "library" }}>
-                      <Share2 className="size-3.5" />
-                      Flex Your Reading di My Library
-                    </Link>
-                  </Button>
-
-                  {nextChapter !== undefined ? (
-                    <Button
-                      variant="outline"
-                      onClick={() => {
-                        closeSessionSummary();
-                        void handleSelectChapter(nextChapter);
-                      }}
-                      className="font-mono text-xs"
-                    >
-                      Lanjut ke Bab {nextChapter}
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="outline"
-                      asChild
-                      className="font-mono text-xs"
-                    >
-                      <Link to="/app" search={{ tab: "home" }}>
-                        Kembali ke Home
-                      </Link>
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-        {/* Author Manuscript Submission & Configuration Dialog */}
-        {isAuthorOrPublisher && (
+        {/* Post-Reading Session Summary & Optional Share Sheet */}
+        <PostReadingExitSheet
+          isOpen={isExitPromptOpen}
+          theme={theme}
+          summary={sessionSummary}
+          isPosted={isSessionPosted}
+          isSubmittingPost={togglePostSessionMutation.isPending}
+          postError={postSessionError}
+          nextChapter={nextChapter}
+          onSkipAndExit={() => void navigateBackFromReader("book")}
+          onResumeReading={handleResumeReading}
+          onContinueNextChapter={(targetChapter) => {
+            handleResumeReading();
+            void handleSelectChapter(targetChapter);
+          }}
+          onPublishSession={handlePublishSession}
+          onOpenExternalComposer={() => {
+            setIsExitPromptOpen(false);
+            setIsSessionComposerOpen(true);
+          }}
+        />
+        {/* Author Manuscript Submission & Configuration Dialog (Author Studio ONLY) */}
+        {isAuthorEditorialMode && !isPublisherStudioContext && (
           <ManuscriptConfigDialog
             isOpen={isConfigDialogOpen}
             onClose={() => setIsConfigDialogOpen(false)}
             initialData={{
-              title: editorialTitle || book.title,
-              synopsis: book.synopsis || "",
-              publisherId: manuscript?.publisherId || "",
-              digitalPolicy: book.digitalPolicy,
+              title: isManuscript ? editorialTitle : book.title,
+              synopsis: isManuscript ? editorialSynopsis : book.synopsis || "",
+              authorName:
+                manuscript?.authorPenName ||
+                manuscript?.authorName ||
+                user.name ||
+                "Penulis AnzaBook",
+              coverUrl: editorialCoverUrl ?? manuscript?.coverUrl ?? null,
+              coverColor: editorialCoverColor || manuscript?.coverColor || null,
+              chapterCount: displayChapters.length,
+              hasBodyContent: hasManuscriptBodyContent(liveChapters),
+              category: manuscript?.category || "",
+              sourceLanguage: manuscript?.sourceLanguage || "id",
+              targetAudience: manuscript?.targetAudience || "general",
+              authorNotes: manuscript?.authorNotes || "",
+              isbn: manuscript?.isbn || "",
+              estimatedPages: manuscript?.estimatedPages || 180,
+              publisherId:
+                search.targetPublisherId || manuscript?.publisherId || "",
+              digitalPolicy: effectiveManuscriptPolicy,
+              proposedDigitalPriceIdr:
+                manuscript?.proposedDigitalPriceIdr ??
+                DEFAULT_DIGITAL_BOOK_PRICE_IDR,
+            }}
+            onSaveConfig={async (config) => {
+              await handleSaveDraft();
+              if (isManuscript && manuscriptId) {
+                await updateManuscriptMutation.mutateAsync({
+                  idOrSlug: manuscriptId,
+                  input: {
+                    publisherId: config.publisherId || null,
+                    category: config.category,
+                    sourceLanguage: config.sourceLanguage,
+                    targetAudience: config.targetAudience,
+                    authorNotes: config.authorNotes || null,
+                    isbn: config.isbn || null,
+                    estimatedPages: config.estimatedPages,
+                    proposedDigitalPolicy: config.digitalPolicy,
+                    proposedDigitalPriceIdr:
+                      config.proposedDigitalPriceIdr ?? null,
+                  },
+                });
+                await refetchManuscript();
+              }
             }}
             onSubmit={async (config) => {
               await handleSaveDraft();
@@ -2109,10 +3545,16 @@ function ReaderBook() {
                 await updateManuscriptMutation.mutateAsync({
                   idOrSlug: manuscriptId,
                   input: {
-                    title: config.title,
-                    synopsis: config.synopsis,
+                    publisherId: config.publisherId || null,
                     category: config.category,
+                    sourceLanguage: config.sourceLanguage,
+                    targetAudience: config.targetAudience,
+                    authorNotes: config.authorNotes || null,
+                    isbn: config.isbn || null,
+                    estimatedPages: config.estimatedPages,
                     proposedDigitalPolicy: config.digitalPolicy,
+                    proposedDigitalPriceIdr:
+                      config.proposedDigitalPriceIdr ?? null,
                   },
                 });
                 await submitDraftMutation.mutateAsync({
@@ -2121,106 +3563,220 @@ function ReaderBook() {
                 });
                 setIsConfigDialogOpen(false);
                 refetchManuscript();
-                navigate({ to: "/app", search: { tab: "profile" } });
+                await navigate({
+                  to: "/app",
+                  search: { tab: "profile", subtab: "author_studio" },
+                });
               }
             }}
+            isSavingConfig={updateManuscriptMutation.isPending}
             isSubmitting={submitDraftMutation.isPending}
           />
         )}
 
-        {/* Publisher Review & Revision Inline Bar (Zero Modal Dialog - Read & Review seamlessly) */}
-        {isPublisherReview && isManuscript && (
-          <div className="fixed bottom-0 inset-x-0 z-50 bg-card/95 backdrop-blur-md border-t border-border shadow-2xl p-3 sm:px-6 animate-in slide-in-from-bottom duration-200">
-            <div className="max-w-4xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3">
-              <div className="flex-1 w-full space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground font-semibold">
-                    Studio Penerbit: Meninjau Naskah &quot;
-                    {editorialTitle || book.title}&quot;
-                  </span>
+        {/* Publisher Atomic Catalog Publish Dialog (Publisher Studio ONLY) */}
+        {isPublisherStudioContext &&
+          isPublisherCurator &&
+          (canPublishInStudio || isPublishDialogOpen) &&
+          isManuscript &&
+          manuscript &&
+          activePublisherSlug && (
+            <PublishManuscriptDialog
+              isOpen={isPublishDialogOpen}
+              onClose={() => setIsPublishDialogOpen(false)}
+              publisherSlug={activePublisherSlug}
+              publisherName={
+                managedTargetPublisher?.name ?? manuscript.publisherName
+              }
+              manuscript={manuscript}
+              initialTitle={editorialTitle}
+              initialSynopsis={editorialSynopsis}
+              initialCoverUrl={editorialCoverUrl}
+              initialCoverColor={editorialCoverColor}
+              initialHasBodyContent={hasManuscriptBodyContent(liveChapters)}
+            />
+          )}
+
+        {/* Publisher Review & Revision Bar */}
+        {isPublisherReview &&
+          isManuscript &&
+          manuscript &&
+          activePublisherSlug && (
+            <div className="fixed bottom-0 inset-x-0 z-50 bg-[var(--color-paper-2)]/95 backdrop-blur-md border-t border-[var(--color-rule)] shadow-2xl p-3 sm:px-6 text-[var(--color-ink)]">
+              <div className="max-w-5xl mx-auto space-y-2">
+                {reviewError && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-3 py-1.5 text-xs"
+                  >
+                    {reviewError}
+                  </p>
+                )}
+
+                <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+                  <div className="flex-1 w-full space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="size-2 rounded-full bg-[var(--color-accent)]" />
+                      <label
+                        htmlFor="studio-review-notes"
+                        className="text-[11px] font-mono uppercase tracking-wider text-[var(--color-muted)] font-semibold"
+                      >
+                        Kurasi {managedTargetPublisher?.name || "Penerbit"}:{" "}
+                        {editorialTitle || "Naskah Tanpa Judul"}
+                      </label>
+                    </div>
+                    <input
+                      id="studio-review-notes"
+                      type="text"
+                      value={editorialNotes}
+                      onChange={(e) => {
+                        setEditorialNotes(e.target.value);
+                        if (reviewError) setReviewError(null);
+                      }}
+                      placeholder="Ketik catatan editorial, instruksi revisi, atau alasan penolakan..."
+                      className="w-full min-h-11 text-xs bg-[var(--color-paper)] border border-[var(--color-rule)] rounded-lg px-3 py-2 outline-none focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] placeholder:text-[var(--color-muted)]"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0 justify-end">
+                    {manuscript.status !== "in_editing" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={reviewPublisherMutation.isPending}
+                        onClick={async () => {
+                          setReviewError(null);
+                          try {
+                            await reviewPublisherMutation.mutateAsync({
+                              slug: activePublisherSlug,
+                              idOrSlug: manuscriptId,
+                              input: {
+                                action: "start_editing",
+                                notes: editorialNotes.trim() || undefined,
+                              },
+                            });
+                            setEditMode("edit");
+                            await refetchManuscript();
+                          } catch (err) {
+                            setReviewError(
+                              err instanceof Error
+                                ? err.message
+                                : "Gagal memulai penyuntingan naskah.",
+                            );
+                          }
+                        }}
+                        className="min-h-11 px-3.5 text-xs font-semibold rounded-xl cursor-pointer"
+                      >
+                        Mulai Sunting
+                      </Button>
+                    )}
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={reviewPublisherMutation.isPending}
+                      onClick={async () => {
+                        const trimmed = editorialNotes.trim();
+                        if (!trimmed) {
+                          setReviewError(
+                            "Isi catatan revisi sebelum meminta perbaikan kepada penulis.",
+                          );
+                          return;
+                        }
+                        setReviewError(null);
+                        try {
+                          await reviewPublisherMutation.mutateAsync({
+                            slug: activePublisherSlug,
+                            idOrSlug: manuscriptId,
+                            input: {
+                              action: "request_revision",
+                              notes: trimmed,
+                            },
+                          });
+                          await refetchManuscript();
+                          void navigate({
+                            to: "/p/$slug/studio",
+                            params: { slug: activePublisherSlug },
+                          });
+                        } catch (err) {
+                          setReviewError(
+                            err instanceof Error
+                              ? err.message
+                              : "Gagal mengirim permintaan revisi.",
+                          );
+                        }
+                      }}
+                      className="min-h-11 px-3.5 text-xs font-semibold border-[var(--color-accent)]/60 bg-[var(--color-accent-soft)] text-[var(--color-ink)] rounded-xl cursor-pointer"
+                    >
+                      Minta Revisi
+                    </Button>
+
+                    <Button
+                      type="button"
+                      disabled={
+                        reviewPublisherMutation.isPending || !canPublishInStudio
+                      }
+                      onClick={() => {
+                        if (!canPublishInStudio) return;
+                        setReviewError(null);
+                        setIsPublishDialogOpen(true);
+                      }}
+                      title={
+                        canPublishInStudio
+                          ? "Konfigurasi dan terbitkan naskah ke katalog"
+                          : "Menunggu penulis mengajukan ulang setelah revisi"
+                      }
+                      className="min-h-11 px-4 text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 rounded-xl cursor-pointer disabled:opacity-50"
+                    >
+                      {canPublishInStudio
+                        ? "Setujui & Terbitkan"
+                        : "Menunggu Revisi Penulis"}
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={reviewPublisherMutation.isPending}
+                      onClick={async () => {
+                        const trimmed = editorialNotes.trim();
+                        if (!trimmed) {
+                          setReviewError(
+                            "Isi alasan penolakan sebelum menolak naskah.",
+                          );
+                          return;
+                        }
+                        setReviewError(null);
+                        try {
+                          await reviewPublisherMutation.mutateAsync({
+                            slug: activePublisherSlug,
+                            idOrSlug: manuscriptId,
+                            input: {
+                              action: "reject",
+                              notes: trimmed,
+                            },
+                          });
+                          await refetchManuscript();
+                          void navigate({
+                            to: "/p/$slug/studio",
+                            params: { slug: activePublisherSlug },
+                          });
+                        } catch (err) {
+                          setReviewError(
+                            err instanceof Error
+                              ? err.message
+                              : "Gagal menolak naskah.",
+                          );
+                        }
+                      }}
+                      className="min-h-11 px-3.5 text-xs text-[var(--color-error)] border-[var(--color-error)]/40 hover:bg-[var(--color-error-soft)] rounded-xl cursor-pointer"
+                    >
+                      Tolak
+                    </Button>
+                  </div>
                 </div>
-                <input
-                  type="text"
-                  value={editorialNotes}
-                  onChange={(e) => setEditorialNotes(e.target.value)}
-                  placeholder="Ketik catatan kurasi atau instruksi revisi untuk penulis di sini..."
-                  className="w-full text-xs bg-background/80 border border-border/80 rounded-lg px-3 py-1.5 outline-none focus:border-[var(--color-accent)] placeholder:text-muted-foreground/60"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0 w-full md:w-auto justify-end">
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={reviewMutation.isPending}
-                  onClick={async () => {
-                    await reviewMutation.mutateAsync({
-                      idOrSlug: manuscriptId,
-                      input: {
-                        action: "request_revision",
-                        notes:
-                          editorialNotes ||
-                          "Perlu revisi pada bagian tertentu sesuai catatan editorial.",
-                      },
-                    });
-                    refetchManuscript();
-                    navigate({ to: "/app", search: { tab: "profile" } });
-                  }}
-                  className="h-8 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-lg cursor-pointer"
-                >
-                  Minta Revisi
-                </Button>
-
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={reviewMutation.isPending}
-                  onClick={async () => {
-                    await reviewMutation.mutateAsync({
-                      idOrSlug: manuscriptId,
-                      input: {
-                        action: "approve",
-                        notes:
-                          editorialNotes || "Naskah disetujui untuk terbit.",
-                      },
-                    });
-                    refetchManuscript();
-                    navigate({ to: "/app", search: { tab: "profile" } });
-                  }}
-                  className="h-8 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg cursor-pointer"
-                >
-                  {reviewMutation.isPending
-                    ? "Menerbitkan..."
-                    : "Setujui & Terbitkan"}
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={reviewMutation.isPending}
-                  onClick={async () => {
-                    await reviewMutation.mutateAsync({
-                      idOrSlug: manuscriptId,
-                      input: {
-                        action: "reject",
-                        notes:
-                          editorialNotes ||
-                          "Naskah belum sesuai dengan kriteria kurasi penerbit.",
-                      },
-                    });
-                    refetchManuscript();
-                    navigate({ to: "/app", search: { tab: "profile" } });
-                  }}
-                  className="h-8 text-xs text-destructive border-destructive/30 hover:bg-destructive/10 rounded-lg"
-                >
-                  Tolak
-                </Button>
               </div>
             </div>
-          </div>
-        )}
+          )}
       </div>
     </DrmShield>
   );

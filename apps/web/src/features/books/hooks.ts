@@ -5,6 +5,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type {
+  BookCheckoutInput,
   ListBooksInput,
   ReadBookInput,
   StockInput,
@@ -18,6 +19,10 @@ import type {
   SaveReadingProgressInput,
 } from "@starter/shared/validators/reading";
 import type {
+  RecordDrmEventInput,
+  SubmitDrmAppealInput,
+} from "@starter/shared/validators/drm";
+import type {
   BookHighlightDto,
   ReadingProgressDto,
   ReadingProgressScope,
@@ -29,16 +34,21 @@ import {
   createChapterComment,
   createHighlight,
   deleteHighlight,
-  purchaseBookAlacarte,
+  purchaseDigitalBook,
+  recordDrmEvent,
+  refreshBookPurchaseOrder,
   restartBookReading,
   saveReadingProgress,
+  startBookCheckout,
+  submitReaderDrmAppeal,
 } from "./api";
-import type { PurchaseBookAlacarteInput } from "@starter/shared/validators/publisher";
+import type { PurchaseBookInput } from "@starter/shared/validators/publisher";
 import {
   allHighlightsQuery,
   authorsQuery,
   bookDetailQuery,
   bookHighlightsQuery,
+  bookPurchaseOrderQuery,
   bookReaderQuery,
   bookReviewsQuery,
   bookSessionsQuery,
@@ -48,6 +58,7 @@ import {
   categoriesQuery,
   chapterCommentsQuery,
   collectionsQuery,
+  readerDrmStatusQuery,
   readingProgressQuery,
 } from "./queries";
 
@@ -55,8 +66,11 @@ export function useBooks(params?: ListBooksInput) {
   return useSuspenseQuery(booksListQuery(params));
 }
 
-export function useCatalogBooks(params: ListBooksInput) {
-  return useQuery(booksListQuery(params));
+export function useCatalogBooks(params: ListBooksInput, enabled = true) {
+  return useQuery({
+    ...booksListQuery(params),
+    enabled,
+  });
 }
 
 export function useBookDetail(slug: string) {
@@ -64,19 +78,31 @@ export function useBookDetail(slug: string) {
 }
 
 export function useBookStock(slug: string, query?: StockInput) {
-  return useQuery(bookStockQuery(slug, query));
+  return useQuery({
+    ...bookStockQuery(slug, query),
+    enabled: Boolean(slug),
+  });
 }
 
 export function useBookReader(slug: string, query: ReadBookInput) {
-  return useQuery(bookReaderQuery(slug, query));
+  return useQuery({
+    ...bookReaderQuery(slug, query),
+    enabled: Boolean(slug),
+  });
 }
 
 export function useBookReviews(slug: string) {
-  return useQuery(bookReviewsQuery(slug));
+  return useQuery({
+    ...bookReviewsQuery(slug),
+    enabled: Boolean(slug),
+  });
 }
 
 export function useChapterComments(slug: string, chapterId: string) {
-  return useQuery(chapterCommentsQuery(slug, chapterId));
+  return useQuery({
+    ...chapterCommentsQuery(slug, chapterId),
+    enabled: Boolean(slug && chapterId),
+  });
 }
 
 export function useClaimBookCode(slug: string) {
@@ -114,16 +140,25 @@ export function useCreateComment(slug: string) {
   });
 }
 
-export function useAuthors() {
-  return useQuery(authorsQuery());
+export function useAuthors(enabled = true) {
+  return useQuery({
+    ...authorsQuery(),
+    enabled,
+  });
 }
 
-export function useCollections() {
-  return useQuery(collectionsQuery());
+export function useCollections(enabled = true) {
+  return useQuery({
+    ...collectionsQuery(),
+    enabled,
+  });
 }
 
-export function useCategories() {
-  return useQuery(categoriesQuery());
+export function useCategories(enabled = true) {
+  return useQuery({
+    ...categoriesQuery(),
+    enabled,
+  });
 }
 
 export function useReadingProgress(
@@ -226,7 +261,10 @@ export function useDeleteHighlight(bookId?: string) {
 }
 
 export function useBookSessions(bookId: string) {
-  return useQuery(bookSessionsQuery(bookId));
+  return useQuery({
+    ...bookSessionsQuery(bookId),
+    enabled: Boolean(bookId),
+  });
 }
 
 export function useCreateBookReview(slug: string) {
@@ -240,16 +278,73 @@ export function useCreateBookReview(slug: string) {
   });
 }
 
-export function usePurchaseBookAlacarte(slug: string) {
+export function usePurchaseDigitalBook(slug: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input?: PurchaseBookAlacarteInput) =>
-      purchaseBookAlacarte(slug, input),
+    mutationFn: (input?: PurchaseBookInput) => purchaseDigitalBook(slug, input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: booksKeys.detail(slug) });
       queryClient.invalidateQueries({
         queryKey: booksKeys.readers(),
       });
+    },
+  });
+}
+
+export function useStartBookCheckout(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: BookCheckoutInput) => startBookCheckout(slug, input),
+    onSuccess: (order) => {
+      queryClient.setQueryData(booksKeys.purchaseOrder(order.id), order);
+    },
+  });
+}
+
+export function useBookPurchaseOrder(purchaseId: string) {
+  return useQuery({
+    ...bookPurchaseOrderQuery(purchaseId),
+  });
+}
+
+export function useRefreshBookPurchaseOrder(purchaseId: string, slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => refreshBookPurchaseOrder(purchaseId),
+    onSuccess: (order) => {
+      queryClient.setQueryData(booksKeys.purchaseOrder(purchaseId), order);
+      if (order.status === "paid") {
+        queryClient.invalidateQueries({ queryKey: booksKeys.detail(slug) });
+        queryClient.invalidateQueries({ queryKey: booksKeys.readers() });
+      }
+    },
+  });
+}
+
+export function useReaderDrmStatus() {
+  return useQuery(readerDrmStatusQuery());
+}
+
+export function useSubmitReaderDrmAppeal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SubmitDrmAppealInput) => submitReaderDrmAppeal(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: booksKeys.drmStatus() });
+      void queryClient.invalidateQueries({ queryKey: booksKeys.readers() });
+    },
+  });
+}
+
+export function useRecordDrmEvent() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RecordDrmEventInput) => recordDrmEvent(input),
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: booksKeys.drmStatus() });
+      if (data.suspensionTriggered) {
+        void queryClient.invalidateQueries({ queryKey: booksKeys.readers() });
+      }
     },
   });
 }

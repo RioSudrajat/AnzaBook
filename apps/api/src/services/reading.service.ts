@@ -1,5 +1,11 @@
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
-import { bookProgressPercent } from "@starter/shared/reading-progress";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
+import {
+  bookProgressPercent,
+  computeWordWeightedProgress,
+  countContentWords,
+  extractPlainParagraphs,
+  wordsToStandardPages,
+} from "@starter/shared/reading-progress";
 import { db } from "../db";
 import {
   books,
@@ -41,7 +47,11 @@ export async function createReadingSession(
   input: CreateReadingSessionInput,
 ): Promise<ReadingSessionDto> {
   const [book] = await db
-    .select({ title: books.title, digitalPolicy: books.digitalPolicy })
+    .select({
+      title: books.title,
+      coverUrl: books.coverUrl,
+      digitalPolicy: books.digitalPolicy,
+    })
     .from(books)
     .where(eq(books.id, input.bookId))
     .limit(1);
@@ -49,10 +59,12 @@ export async function createReadingSession(
   if (!book)
     throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
 
+  const resolvedPagesRead =
+    input.pagesRead ??
+    (input.wordsRead != null ? wordsToStandardPages(input.wordsRead) : 0);
+
   const hasMembership = !!(await getActiveMembership(userId));
-  const isNakamaEligible =
-    book.digitalPolicy === "sample_only" ||
-    book.digitalPolicy === "hybrid_nakama_alacarte";
+  const isNakamaEligible = book.digitalPolicy === "nakama_subscription";
   const isWpmValid = input.avgWpm >= 80 && input.avgWpm <= 600;
   const isDurationValid =
     input.durationSeconds >= 120 && input.durationSeconds <= 3600;
@@ -67,10 +79,17 @@ export async function createReadingSession(
         id: input.sessionId,
         userId,
         bookId: input.bookId,
-        pagesRead: input.pagesRead,
+        title: input.title ?? null,
+        pagesRead: resolvedPagesRead,
+        wordsRead: input.wordsRead ?? null,
         durationSeconds: input.durationSeconds,
         avgWpm: input.avgWpm,
         mode: input.mode,
+        startProgressPercent: input.startProgressPercent ?? null,
+        endProgressPercent: input.endProgressPercent ?? null,
+        startChapterNumber: input.startChapterNumber ?? null,
+        endChapterNumber: input.endChapterNumber ?? null,
+        highlightsCount: input.highlightsCount ?? 0,
         isValidForRoyalty,
       })
       .onConflictDoNothing({ target: readingSessions.id })
@@ -85,28 +104,6 @@ export async function createReadingSession(
           set: { shelfStatus: "reading" },
           setWhere: eq(userShelves.shelfStatus, "want_to_read"),
         });
-
-      // Prune old sessions: retain only the latest 10 sessions per book per user
-      const excess = await tx
-        .select({ id: readingSessions.id })
-        .from(readingSessions)
-        .where(
-          and(
-            eq(readingSessions.userId, userId),
-            eq(readingSessions.bookId, input.bookId),
-          ),
-        )
-        .orderBy(desc(readingSessions.createdAt))
-        .offset(10);
-
-      if (excess.length > 0) {
-        await tx.delete(readingSessions).where(
-          inArray(
-            readingSessions.id,
-            excess.map((r) => r.id),
-          ),
-        );
-      }
 
       return inserted;
     }
@@ -134,11 +131,23 @@ export async function createReadingSession(
     id: session.id,
     bookId: session.bookId,
     bookTitle: book.title,
+    bookCoverUrl: book.coverUrl,
+    title: session.title,
     pagesRead: session.pagesRead,
+    wordsRead: session.wordsRead,
     durationSeconds: session.durationSeconds,
     avgWpm: session.avgWpm,
     mode: session.mode as ReadingMode,
+    startProgressPercent: session.startProgressPercent,
+    endProgressPercent: session.endProgressPercent,
+    startChapterNumber: session.startChapterNumber,
+    endChapterNumber: session.endChapterNumber,
+    highlightsCount: session.highlightsCount,
     isValidForRoyalty: session.isValidForRoyalty,
+    isPosted: session.isPosted,
+    note: session.note,
+    postConfig: session.postConfig ?? null,
+    postedAt: session.postedAt ? session.postedAt.toISOString() : null,
     createdAt: session.createdAt.toISOString(),
   };
 }
@@ -154,12 +163,22 @@ export async function listReadingSessions(
       id: readingSessions.id,
       bookId: readingSessions.bookId,
       bookTitle: books.title,
+      bookCoverUrl: books.coverUrl,
+      title: readingSessions.title,
       pagesRead: readingSessions.pagesRead,
+      wordsRead: readingSessions.wordsRead,
       durationSeconds: readingSessions.durationSeconds,
       avgWpm: readingSessions.avgWpm,
       mode: readingSessions.mode,
+      startProgressPercent: readingSessions.startProgressPercent,
+      endProgressPercent: readingSessions.endProgressPercent,
+      startChapterNumber: readingSessions.startChapterNumber,
+      endChapterNumber: readingSessions.endChapterNumber,
+      highlightsCount: readingSessions.highlightsCount,
+      isValidForRoyalty: readingSessions.isValidForRoyalty,
       isPosted: readingSessions.isPosted,
       note: readingSessions.note,
+      postConfig: readingSessions.postConfig,
       postedAt: readingSessions.postedAt,
       createdAt: readingSessions.createdAt,
     })
@@ -174,12 +193,22 @@ export async function listReadingSessions(
     id: r.id,
     bookId: r.bookId,
     bookTitle: r.bookTitle,
+    bookCoverUrl: r.bookCoverUrl,
+    title: r.title,
     pagesRead: r.pagesRead,
+    wordsRead: r.wordsRead,
     durationSeconds: r.durationSeconds,
     avgWpm: r.avgWpm,
     mode: r.mode as ReadingMode,
+    startProgressPercent: r.startProgressPercent,
+    endProgressPercent: r.endProgressPercent,
+    startChapterNumber: r.startChapterNumber,
+    endChapterNumber: r.endChapterNumber,
+    highlightsCount: r.highlightsCount,
+    isValidForRoyalty: r.isValidForRoyalty,
     isPosted: r.isPosted,
     note: r.note,
+    postConfig: r.postConfig ?? null,
     postedAt: r.postedAt ? r.postedAt.toISOString() : null,
     createdAt: r.createdAt.toISOString(),
   }));
@@ -342,8 +371,7 @@ export async function saveReadingProgress(
   const paragraphCount =
     scope === "preview"
       ? getPreviewParagraphCount(chapter.contentId)
-      : chapter.contentId.split(/\n\n+/).filter((paragraph) => paragraph.trim())
-          .length;
+      : extractPlainParagraphs(chapter.contentId).length;
   if (
     (input.lastParagraphIndex !== undefined &&
       input.lastParagraphIndex >= paragraphCount) ||
@@ -379,7 +407,10 @@ export async function saveReadingProgress(
   const chapters =
     scope === "full"
       ? await db
-          .select({ number: bookChapters.chapterNumber })
+          .select({
+            number: bookChapters.chapterNumber,
+            contentId: bookChapters.contentId,
+          })
           .from(bookChapters)
           .where(eq(bookChapters.bookId, bookId))
           .orderBy(bookChapters.chapterNumber)
@@ -387,11 +418,21 @@ export async function saveReadingProgress(
   const chapterIndex = chapters.findIndex(
     (item) => item.number === input.lastChapterNumber,
   );
-  const progressPercent = bookProgressPercent(
-    chapterIndex,
-    chapters.length,
-    input.lastScrollPercent,
+  const chapterWordCounts = chapters.map((item) =>
+    countContentWords(item.contentId),
   );
+  const progressPercent =
+    scope === "full"
+      ? computeWordWeightedProgress(
+          chapterWordCounts,
+          chapterIndex,
+          input.lastScrollPercent / 100,
+        )
+      : bookProgressPercent(
+          chapterIndex,
+          chapters.length,
+          input.lastScrollPercent,
+        );
   const shelfStatus = progressPercent >= 100 ? "finished" : "reading";
 
   const row = await db.transaction(async (tx) => {
@@ -419,12 +460,19 @@ export async function saveReadingProgress(
 
     await tx
       .insert(userShelves)
-      .values({ userId, bookId, shelfStatus, progressPercent })
+      .values({
+        userId,
+        bookId,
+        shelfStatus,
+        progressPercent,
+        lastChapter: input.lastChapterNumber,
+      })
       .onConflictDoUpdate({
         target: [userShelves.userId, userShelves.bookId],
         set: {
           shelfStatus: sql`case when ${userShelves.shelfStatus} = 'finished' then 'finished' else ${shelfStatus} end`,
           progressPercent: sql`greatest(${userShelves.progressPercent}, ${progressPercent})`,
+          lastChapter: input.lastChapterNumber,
         },
       });
     return saved;
@@ -438,58 +486,175 @@ export async function listHighlights(
   bookId: string,
 ): Promise<BookHighlightDto[]> {
   const rows = await db
-    .select()
+    .select({
+      highlight: bookHighlights,
+      bookSlug: books.slug,
+      bookTitle: books.title,
+      bookAuthor: books.author,
+      bookCoverUrl: books.coverUrl,
+      bookCoverColor: books.coverColor,
+      bookPublishedYear: books.publishedYear,
+      bookGenres: books.genres,
+      bookPageCount: books.pageCount,
+    })
     .from(bookHighlights)
+    .innerJoin(books, eq(bookHighlights.bookId, books.id))
     .where(
       and(eq(bookHighlights.userId, userId), eq(bookHighlights.bookId, bookId)),
     )
     .orderBy(desc(bookHighlights.createdAt));
 
-  return rows.map((r) => ({
-    id: r.id,
-    userId: r.userId,
-    bookId: r.bookId,
-    chapterId: r.chapterId,
-    chapterNumber: r.chapterNumber,
-    pageNumber: r.pageNumber,
-    selectedText: r.selectedText,
-    color: r.color as HighlightColor,
-    note: r.note,
-    isPosted: r.isPosted,
-    postedAt: r.postedAt ? r.postedAt.toISOString() : null,
-    createdAt: r.createdAt.toISOString(),
-  }));
+  return rows.map(
+    ({
+      highlight: r,
+      bookSlug,
+      bookTitle,
+      bookAuthor,
+      bookCoverUrl,
+      bookCoverColor,
+      bookPublishedYear,
+      bookGenres,
+      bookPageCount,
+    }) => ({
+      id: r.id,
+      userId: r.userId,
+      bookId: r.bookId,
+      bookSlug,
+      bookTitle,
+      bookAuthor,
+      bookCoverUrl,
+      bookCoverColor,
+      bookPublishedYear,
+      bookGenres: (bookGenres as string[]) || [],
+      bookPageCount,
+      chapterId: r.chapterId,
+      chapterNumber: r.chapterNumber,
+      pageNumber: r.pageNumber,
+      selectedText: r.selectedText,
+      color: r.color as HighlightColor,
+      note: r.note,
+      postCaption: r.postCaption,
+      postConfig: r.postConfig ?? null,
+      isPosted: r.isPosted,
+      postedAt: r.postedAt ? r.postedAt.toISOString() : null,
+      createdAt: r.createdAt.toISOString(),
+    }),
+  );
 }
 
 export async function listAllUserHighlights(
   userId: string,
 ): Promise<BookHighlightDto[]> {
   const rows = await db
-    .select()
+    .select({
+      highlight: bookHighlights,
+      bookSlug: books.slug,
+      bookTitle: books.title,
+      bookAuthor: books.author,
+      bookCoverUrl: books.coverUrl,
+      bookCoverColor: books.coverColor,
+      bookPublishedYear: books.publishedYear,
+      bookGenres: books.genres,
+      bookPageCount: books.pageCount,
+    })
     .from(bookHighlights)
+    .innerJoin(books, eq(bookHighlights.bookId, books.id))
     .where(eq(bookHighlights.userId, userId))
     .orderBy(desc(bookHighlights.createdAt));
 
-  return rows.map((r) => ({
-    id: r.id,
-    userId: r.userId,
-    bookId: r.bookId,
-    chapterId: r.chapterId,
-    chapterNumber: r.chapterNumber,
-    pageNumber: r.pageNumber,
-    selectedText: r.selectedText,
-    color: r.color as HighlightColor,
-    note: r.note,
-    isPosted: r.isPosted,
-    postedAt: r.postedAt ? r.postedAt.toISOString() : null,
-    createdAt: r.createdAt.toISOString(),
-  }));
+  return rows.map(
+    ({
+      highlight: r,
+      bookSlug,
+      bookTitle,
+      bookAuthor,
+      bookCoverUrl,
+      bookCoverColor,
+      bookPublishedYear,
+      bookGenres,
+      bookPageCount,
+    }) => ({
+      id: r.id,
+      userId: r.userId,
+      bookId: r.bookId,
+      bookSlug,
+      bookTitle,
+      bookAuthor,
+      bookCoverUrl,
+      bookCoverColor,
+      bookPublishedYear,
+      bookGenres: (bookGenres as string[]) || [],
+      bookPageCount,
+      chapterId: r.chapterId,
+      chapterNumber: r.chapterNumber,
+      pageNumber: r.pageNumber,
+      selectedText: r.selectedText,
+      color: r.color as HighlightColor,
+      note: r.note,
+      postCaption: r.postCaption,
+      postConfig: r.postConfig ?? null,
+      isPosted: r.isPosted,
+      postedAt: r.postedAt ? r.postedAt.toISOString() : null,
+      createdAt: r.createdAt.toISOString(),
+    }),
+  );
 }
 
 export async function createHighlight(
   userId: string,
   input: CreateHighlightInput,
 ): Promise<BookHighlightDto> {
+  const [book] = await db
+    .select({ id: books.id, digitalPolicy: books.digitalPolicy })
+    .from(books)
+    .where(eq(books.id, input.bookId))
+    .limit(1);
+
+  if (!book) {
+    throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
+  }
+
+  const { hasFullAccess } = await getBookReadAccess(book, userId);
+  if (!hasFullAccess && input.chapterNumber !== 1) {
+    throw new HttpError(
+      403,
+      "FORBIDDEN_DIGITAL_ACCESS",
+      "Kutipan ini berada di luar bagian buku yang bisa dibaca.",
+    );
+  }
+
+  if (input.chapterId) {
+    const [chapter] = await db
+      .select({
+        id: bookChapters.id,
+        chapterNumber: bookChapters.chapterNumber,
+      })
+      .from(bookChapters)
+      .where(
+        and(
+          eq(bookChapters.id, input.chapterId),
+          eq(bookChapters.bookId, input.bookId),
+        ),
+      )
+      .limit(1);
+
+    if (!chapter) {
+      throw new HttpError(
+        422,
+        "INVALID_CHAPTER_REFERENCE",
+        "Bab tidak sesuai dengan buku yang dipilih.",
+      );
+    }
+
+    if (!hasFullAccess && chapter.chapterNumber !== 1) {
+      throw new HttpError(
+        403,
+        "FORBIDDEN_DIGITAL_ACCESS",
+        "Kutipan ini berada di luar bagian buku yang bisa dibaca.",
+      );
+    }
+  }
+
   const [created] = await db
     .insert(bookHighlights)
     .values({
@@ -514,6 +679,8 @@ export async function createHighlight(
     selectedText: created.selectedText,
     color: created.color as HighlightColor,
     note: created.note,
+    postCaption: created.postCaption,
+    postConfig: created.postConfig ?? null,
     isPosted: created.isPosted,
     postedAt: created.postedAt ? created.postedAt.toISOString() : null,
     createdAt: created.createdAt.toISOString(),
@@ -552,10 +719,23 @@ export async function listSessionsForBook(
       id: readingSessions.id,
       bookId: readingSessions.bookId,
       bookTitle: books.title,
+      bookCoverUrl: books.coverUrl,
+      title: readingSessions.title,
       pagesRead: readingSessions.pagesRead,
+      wordsRead: readingSessions.wordsRead,
       durationSeconds: readingSessions.durationSeconds,
       avgWpm: readingSessions.avgWpm,
       mode: readingSessions.mode,
+      startProgressPercent: readingSessions.startProgressPercent,
+      endProgressPercent: readingSessions.endProgressPercent,
+      startChapterNumber: readingSessions.startChapterNumber,
+      endChapterNumber: readingSessions.endChapterNumber,
+      highlightsCount: readingSessions.highlightsCount,
+      isValidForRoyalty: readingSessions.isValidForRoyalty,
+      isPosted: readingSessions.isPosted,
+      note: readingSessions.note,
+      postConfig: readingSessions.postConfig,
+      postedAt: readingSessions.postedAt,
       createdAt: readingSessions.createdAt,
     })
     .from(readingSessions)
@@ -573,10 +753,23 @@ export async function listSessionsForBook(
     id: r.id,
     bookId: r.bookId,
     bookTitle: r.bookTitle,
+    bookCoverUrl: r.bookCoverUrl,
+    title: r.title,
     pagesRead: r.pagesRead,
+    wordsRead: r.wordsRead,
     durationSeconds: r.durationSeconds,
     avgWpm: r.avgWpm,
     mode: r.mode as ReadingMode,
+    startProgressPercent: r.startProgressPercent,
+    endProgressPercent: r.endProgressPercent,
+    startChapterNumber: r.startChapterNumber,
+    endChapterNumber: r.endChapterNumber,
+    highlightsCount: r.highlightsCount,
+    isValidForRoyalty: r.isValidForRoyalty,
+    isPosted: r.isPosted,
+    note: r.note,
+    postConfig: r.postConfig ?? null,
+    postedAt: r.postedAt ? r.postedAt.toISOString() : null,
     createdAt: r.createdAt.toISOString(),
   }));
 }
@@ -586,13 +779,22 @@ export async function restartBookReading(
   bookId: string,
 ): Promise<{ success: boolean; shelfStatus: string; progressPercent: number }> {
   const [book] = await db
-    .select({ id: books.id })
+    .select({ id: books.id, digitalPolicy: books.digitalPolicy })
     .from(books)
     .where(eq(books.id, bookId))
     .limit(1);
 
   if (!book) {
     throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
+  }
+
+  const { hasFullAccess } = await getBookReadAccess(book, userId);
+  if (!hasFullAccess) {
+    throw new HttpError(
+      403,
+      "FORBIDDEN_DIGITAL_ACCESS",
+      "Anda tidak memiliki akses penuh untuk mengulang baca buku ini.",
+    );
   }
 
   const [firstChapter] = await db

@@ -3,24 +3,34 @@ import type {
   AdminCalendarDto,
   AdminClaimBatchCodesDto,
   AdminCreateClaimBatchResultDto,
+  AdminDrmEventsListResponse,
+  AdminDrmSuspensionsListResponse,
   AdminNoteDto,
   AdminOverviewDto,
-  AdminPublishManuscriptResultDto,
+  AdminSpotModerationItemDto,
   DataResponse,
-  ManuscriptSubmissionDto,
+  DrmReaderSuspensionDto,
+  DrmWatermarkTraceDto,
   Paginated,
   PublisherDto,
 } from "@starter/shared/types";
 import type {
-  AdminEditManuscriptInput,
+  AdminDrmEventsQueryInput,
+  AdminDrmSuspensionsQueryInput,
+  AdminReviewDrmAppealInput,
+} from "@starter/shared/validators/drm";
+import type {
   AdminListQueryInput,
-  AdminPublishManuscriptInput,
   AdminReviewAuthorApplicationInput,
   AdminVerifyCalendarInput,
   AdminVerifyPublisherInput,
 } from "@starter/shared/validators/admin";
 import type { ListNotesInput } from "@starter/shared/validators/notes";
 import type { CreateClaimBatchInput } from "@starter/shared/validators/publisher";
+import type {
+  ListAdminSpotsQueryInput,
+  ModerateSpotInput,
+} from "@starter/shared/validators/spots";
 import { apiFetch } from "@/lib/api/client";
 
 // Cross-account & admin-only endpoints. The API answers 403 unless the caller's stored role
@@ -141,60 +151,6 @@ export async function verifyPublisher(
   return data;
 }
 
-// ---------------- Manuscripts & Curation Editor ---------------- //
-
-export async function getAdminManuscripts(
-  params?: AdminListQueryInput,
-  signal?: AbortSignal,
-): Promise<ManuscriptSubmissionDto[]> {
-  const { data } = await apiFetch<DataResponse<ManuscriptSubmissionDto[]>>(
-    "/api/admin/manuscripts",
-    {
-      query: params,
-      signal,
-    },
-  );
-  return data;
-}
-
-export async function getAdminManuscriptDetail(
-  id: string,
-  signal?: AbortSignal,
-): Promise<ManuscriptSubmissionDto> {
-  const { data } = await apiFetch<DataResponse<ManuscriptSubmissionDto>>(
-    `/api/admin/manuscripts/${encodeURIComponent(id)}`,
-    { signal },
-  );
-  return data;
-}
-
-export async function updateAdminManuscript(
-  id: string,
-  input: AdminEditManuscriptInput,
-): Promise<ManuscriptSubmissionDto> {
-  const { data } = await apiFetch<DataResponse<ManuscriptSubmissionDto>>(
-    `/api/admin/manuscripts/${encodeURIComponent(id)}`,
-    {
-      method: "PATCH",
-      body: input,
-    },
-  );
-  return data;
-}
-
-export async function publishAdminManuscript(
-  id: string,
-  overrides?: AdminPublishManuscriptInput,
-): Promise<AdminPublishManuscriptResultDto> {
-  const { data } = await apiFetch<
-    DataResponse<AdminPublishManuscriptResultDto>
-  >(`/api/admin/manuscripts/${encodeURIComponent(id)}/publish`, {
-    method: "POST",
-    body: overrides ?? {},
-  });
-  return data;
-}
-
 // ---------------- Claim Code Batches (Skema A Phygital) ---------------- //
 
 export async function createClaimBatch(
@@ -217,6 +173,92 @@ export async function getClaimBatchCodes(
   const { data } = await apiFetch<DataResponse<AdminClaimBatchCodesDto>>(
     `/api/admin/claim-batches/${encodeURIComponent(batchId)}/codes`,
     { signal },
+  );
+  return data;
+}
+
+// ---------------- DRM Security Audit Monitoring ---------------- //
+
+export function getAdminDrmEvents(
+  params?: AdminDrmEventsQueryInput,
+  signal?: AbortSignal,
+): Promise<AdminDrmEventsListResponse> {
+  return apiFetch<AdminDrmEventsListResponse>("/api/admin/drm-events", {
+    query: params,
+    signal,
+  });
+}
+
+export async function traceAdminDrmWatermark(
+  watermarkCode: string,
+  signal?: AbortSignal,
+): Promise<DrmWatermarkTraceDto> {
+  const { data } = await apiFetch<DataResponse<DrmWatermarkTraceDto>>(
+    `/api/admin/drm-events/trace/${encodeURIComponent(watermarkCode)}`,
+    { signal },
+  );
+  return data;
+}
+
+export function getAdminDrmSuspensions(
+  params?: AdminDrmSuspensionsQueryInput,
+  signal?: AbortSignal,
+): Promise<AdminDrmSuspensionsListResponse> {
+  return apiFetch<AdminDrmSuspensionsListResponse>(
+    "/api/admin/drm-suspensions",
+    {
+      query: params,
+      signal,
+    },
+  );
+}
+
+export async function reviewAdminDrmSuspension(
+  id: string,
+  input: AdminReviewDrmAppealInput,
+): Promise<DrmReaderSuspensionDto> {
+  const { data } = await apiFetch<DataResponse<DrmReaderSuspensionDto>>(
+    `/api/admin/drm-suspensions/${encodeURIComponent(id)}/review`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
+// ---------------- Reading Spots Moderation ---------------- //
+
+export async function getAdminSpots(
+  params?: ListAdminSpotsQueryInput,
+  signal?: AbortSignal,
+): Promise<AdminSpotModerationItemDto[]> {
+  const { data } = await apiFetch<DataResponse<AdminSpotModerationItemDto[]>>(
+    "/api/admin/spots",
+    {
+      query: {
+        status: params?.status,
+        hasOpenReports: params?.hasOpenReports,
+        q: params?.q?.trim() || undefined,
+        limit: params?.limit,
+        offset: params?.offset,
+      },
+      signal,
+    },
+  );
+  return Array.isArray(data) ? data : [];
+}
+
+export async function moderateAdminSpot(
+  id: string,
+  input: ModerateSpotInput,
+): Promise<AdminSpotModerationItemDto> {
+  const { data } = await apiFetch<DataResponse<AdminSpotModerationItemDto>>(
+    `/api/admin/spots/${encodeURIComponent(id)}/moderate`,
+    {
+      method: "PATCH",
+      body: input,
+    },
   );
   return data;
 }

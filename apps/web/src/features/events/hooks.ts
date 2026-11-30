@@ -1,14 +1,22 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import type {
+  AddCalendarMemberInput,
   CheckInRsvpInput,
   CreateCalendarInput,
   CreateEventInput,
   ListEventsInput,
   ReportEventInput,
   RsvpEventInput,
+  UpdateCalendarMemberInput,
   UpdateEventInput,
 } from "@starter/shared/validators/community";
 import {
+  addCalendarMember,
   approveRsvp,
   cancelRsvp,
   checkInRsvp,
@@ -18,9 +26,11 @@ import {
   joinCalendar,
   leaveCalendar,
   rejectRsvp,
+  removeCalendarMember,
   reportEvent,
   rsvpEvent,
   toggleFollowCalendar,
+  updateCalendarMemberRole,
   updateEvent,
 } from "./api";
 import {
@@ -30,6 +40,7 @@ import {
   communityWalletQuery,
   eventAttendeesQuery,
   eventDetailQuery,
+  eventsInfiniteQuery,
   eventsKeys,
   eventsQuery,
   locationSuggestionsQuery,
@@ -39,8 +50,15 @@ export function useEvents(params?: ListEventsInput) {
   return useQuery(eventsQuery(params));
 }
 
+export function useInfiniteEvents(params?: Omit<ListEventsInput, "offset">) {
+  return useInfiniteQuery(eventsInfiniteQuery(params));
+}
+
 export function useEvent(slug: string) {
-  return useQuery(eventDetailQuery(slug));
+  return useQuery({
+    ...eventDetailQuery(slug),
+    enabled: Boolean(slug),
+  });
 }
 
 export const useEventDetail = useEvent;
@@ -50,7 +68,10 @@ export function useCalendars() {
 }
 
 export function useCalendar(slug: string) {
-  return useQuery(calendarDetailQuery(slug));
+  return useQuery({
+    ...calendarDetailQuery(slug),
+    enabled: Boolean(slug),
+  });
 }
 
 export function useLocationSuggestions() {
@@ -91,7 +112,10 @@ export function useCancelRsvp(slug: string) {
 }
 
 export function useEventAttendees(slug: string) {
-  return useQuery(eventAttendeesQuery(slug));
+  return useQuery({
+    ...eventAttendeesQuery(slug),
+    enabled: Boolean(slug),
+  });
 }
 
 export function useUpdateEvent(slug: string) {
@@ -147,6 +171,7 @@ export function useCheckInRsvp(slug: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: eventsKeys.detail(slug) });
       queryClient.invalidateQueries({ queryKey: eventsKeys.attendees(slug) });
+      queryClient.invalidateQueries({ queryKey: eventsKeys.lists() });
     },
   });
 }
@@ -179,11 +204,17 @@ export function useToggleFollowCalendar(slug: string) {
 }
 
 export function useCalendarMembers(slug: string) {
-  return useQuery(calendarMembersQuery(slug));
+  return useQuery({
+    ...calendarMembersQuery(slug),
+    enabled: Boolean(slug),
+  });
 }
 
-export function useCommunityWallet(slug: string) {
-  return useQuery(communityWalletQuery(slug));
+export function useCommunityWallet(slug: string, enabled = true) {
+  return useQuery({
+    ...communityWalletQuery(slug),
+    enabled: Boolean(slug) && enabled,
+  });
 }
 
 export function useJoinCalendar(slug: string) {
@@ -209,6 +240,55 @@ export function useLeaveCalendar(slug: string) {
       queryClient.invalidateQueries({
         queryKey: eventsKeys.calendarMembers(slug),
       });
+      queryClient.invalidateQueries({ queryKey: eventsKeys.calendars() });
+    },
+  });
+}
+
+export function useAddCalendarMember(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AddCalendarMemberInput) =>
+      addCalendarMember(slug, input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: eventsKeys.calendarMembers(slug),
+      });
+      queryClient.invalidateQueries({ queryKey: eventsKeys.calendar(slug) });
+      queryClient.invalidateQueries({ queryKey: eventsKeys.calendars() });
+    },
+  });
+}
+
+export function useUpdateCalendarMemberRole(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      memberId,
+      input,
+    }: {
+      memberId: string;
+      input: UpdateCalendarMemberInput;
+    }) => updateCalendarMemberRole(slug, memberId, input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: eventsKeys.calendarMembers(slug),
+      });
+      queryClient.invalidateQueries({ queryKey: eventsKeys.calendar(slug) });
+      queryClient.invalidateQueries({ queryKey: eventsKeys.calendars() });
+    },
+  });
+}
+
+export function useRemoveCalendarMember(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (memberId: string) => removeCalendarMember(slug, memberId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: eventsKeys.calendarMembers(slug),
+      });
+      queryClient.invalidateQueries({ queryKey: eventsKeys.calendar(slug) });
       queryClient.invalidateQueries({ queryKey: eventsKeys.calendars() });
     },
   });

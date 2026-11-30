@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   createFileRoute,
   Link,
@@ -12,25 +13,30 @@ import {
   Check,
   ChevronRight,
   Crown,
+  KeyRound,
   Loader2,
   MapPin,
   MessageSquare,
-  Package,
-  ShoppingBag,
-  Sparkles,
+  Share2,
   Star,
 } from "lucide-react";
+import { z } from "zod";
 import type {
   BookDetailDto,
   BookSummaryDto,
   EditionTier,
 } from "@starter/shared/types";
+import { AnzaLogoMark } from "@/components/brand";
 import { SiteFooter } from "@/components/site-footer";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { AppShell } from "@/features/dashboard/components/app-shell";
 import { Button } from "@/components/ui/button";
+import { BookDetailSkeleton } from "@/components/ui/page-skeletons";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api/client";
+import { isUsableAssetUrl } from "@/lib/media-url";
+import { sanitizeReturnTo } from "@/lib/navigation-return";
+import { formatRupiah } from "@/features/membership/presentation";
 import {
   bookPagePath,
   bookPreviewPath,
@@ -39,20 +45,27 @@ import {
 import { FlagIcon } from "@/components/ui/flag-icon";
 import { BookCover } from "@/features/books/components/book-cover";
 import { BookCatalogCard } from "@/features/books/components/book-catalog-card";
+import { BookShareDialog } from "@/features/books/components/book-share-dialog";
 import { ClaimCodeDialog } from "@/features/books/components/claim-code-dialog";
-import { LiveStockTracker } from "@/features/books/components/live-stock-tracker";
-import { StoreMap } from "@/features/books/components/store-map";
+import { SinglePurchaseCard } from "@/features/books/components/single-purchase-card";
 import {
   useBookDetail,
   useBookReviews,
-  useBooks,
+  useCatalogBooks,
   useCreateReview,
-  usePurchaseBookAlacarte,
 } from "@/features/books/hooks";
 import { bookDetailQuery } from "@/features/books/queries";
 import { useUpsertShelf } from "@/features/community/hooks";
+import { userShelvesQuery } from "@/features/community/queries";
+
+const bookDetailSearchSchema = z.object({
+  returnTo: z.string().optional(),
+});
 
 export const Route = createFileRoute("/books/$slug")({
+  validateSearch: bookDetailSearchSchema,
+  pendingMs: 0,
+  pendingComponent: BookDetailSkeleton,
   loader: async ({ context, params }) => {
     try {
       const { slug, title, author, synopsis } =
@@ -97,122 +110,49 @@ export const Route = createFileRoute("/books/$slug")({
   component: BookDetailPage,
 });
 
-function formatIdr(amount: number): string {
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
-
 function B2B2CActionButtons({
   book,
   isLoggedIn,
   onStartReading,
-  onReadSample,
-  onSaveToLibrary,
-  onPurchaseAlacarte,
-  shelfSaved,
-  shelfError,
-  isSavingShelf,
-  isPurchasing,
-  purchaseError,
-  purchaseSuccess,
+  returnTo,
 }: {
   book: BookDetailDto;
   isLoggedIn: boolean;
   onStartReading: () => void;
-  onReadSample: () => void;
-  onSaveToLibrary: () => void;
-  onPurchaseAlacarte: () => void;
-  shelfSaved: boolean;
-  shelfError: boolean;
-  isSavingShelf: boolean;
-  isPurchasing: boolean;
-  purchaseError: string | null;
-  purchaseSuccess: boolean;
+  returnTo?: string | null;
 }) {
   const policy = book.digitalPolicy;
-  const isClaimOnly = policy === "print_claim_only";
-  const isSampleOnly = policy === "sample_only";
-  const isAlacarteOnly = policy === "alacarte_only";
-  const isHybrid = policy === "hybrid_nakama_alacarte";
+  const isNakamaOnly = policy === "nakama_subscription";
+  const isSinglePurchase = policy === "single_purchase";
   const isFree = policy === "free_open";
 
-  const priceFormatted = book.alacartePriceIdr
-    ? formatIdr(book.alacartePriceIdr)
-    : "Rp25.000";
-
   return (
-    <div className="w-full max-w-[280px] space-y-3 font-mono text-left">
-      {/* 1. Policy Context Notice / Badge */}
-      {isClaimOnly && (
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] font-sans leading-snug text-amber-900 dark:text-amber-200">
-          <div className="font-bold flex items-center gap-1 text-amber-700 dark:text-amber-300 font-mono text-[10px] uppercase">
-            <span>🛡️ Eksklusif Cetak Fisik</span>
-          </div>
-          <p className="mt-1 text-[11px]">
-            Eksklusif Pemilik Buku Cetak Resmi — Tidak Dijual Eceran Digital.
-            Masukkan kode unik buku fisik Anda untuk membuka akses.
-          </p>
-        </div>
-      )}
-
-      {isSampleOnly && (
-        <div className="rounded-lg border border-border/80 bg-muted/40 p-2.5 text-[11px] font-sans leading-snug text-foreground/80">
-          <div className="font-bold flex items-center gap-1 font-mono text-[10px] uppercase text-foreground">
-            <span>👑 Nakama Reader Pool</span>
+    <div className="w-full lg:max-w-[296px] space-y-3 font-mono text-left">
+      {isNakamaOnly && (
+        <div className="rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-3 text-[11px] font-sans leading-snug text-[var(--color-ink-2)]">
+          <div className="font-bold flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--color-ink)]">
+            <Crown
+              className="size-3.5 text-[var(--color-accent)] shrink-0"
+              aria-hidden="true"
+            />
+            <span>Khusus Anggota Nakama</span>
           </div>
           <p className="mt-1 text-[11px]">
             Buka Penuh dengan Langganan Nakama — Buku ini termasuk dalam
-            Ekosistem Nakama Club Reader.
+            ekosistem langganan Nakama Club.
           </p>
         </div>
       )}
 
-      {/* 2. Primary B2B2C Action Scheme Buttons */}
-      {/* Scheme A: print_claim_only */}
-      {isClaimOnly && (
-        <>
-          {isLoggedIn ? (
-            <ClaimCodeDialog
-              slug={book.slug}
-              bookTitle={book.title}
-              hasClaimedDigital={book.hasClaimedDigital}
-            />
-          ) : (
-            <Button
-              asChild
-              size="lg"
-              className="w-full h-12 bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs gap-2 shadow-md transition-all active:scale-95"
-            >
-              <Link to="/sign-in" search={{ redirect: `/books/${book.slug}` }}>
-                🔑 Klaim Kode Buku Cetak Asli
-              </Link>
-            </Button>
-          )}
-
-          <Button
-            onClick={onReadSample}
-            variant="outline"
-            size="lg"
-            className="w-full h-11 bg-background text-foreground border-border hover:bg-muted font-medium text-xs gap-2 transition-all active:scale-95"
-          >
-            <BookOpen className="size-4" />
-            Baca Sampel Bab 1
-          </Button>
-        </>
-      )}
-
-      {/* Scheme B: sample_only */}
-      {isSampleOnly && (
+      {/* Model 1: nakama_subscription */}
+      {isNakamaOnly && (
         <>
           <Button
             onClick={onStartReading}
             size="lg"
-            className="w-full h-12 bg-red-600 hover:bg-red-500 text-white font-bold text-xs gap-2 shadow-md transition-all active:scale-95"
+            className="w-full min-h-11 bg-[var(--color-accent)] hover:brightness-95 text-[var(--color-accent-ink)] font-semibold text-xs gap-2 transition-colors cursor-pointer"
           >
-            <BookOpen className="size-4" />
+            <BookOpen className="size-4" aria-hidden="true" />
             Mulai Membaca
           </Button>
 
@@ -220,184 +160,73 @@ function B2B2CActionButtons({
             asChild
             variant="outline"
             size="lg"
-            className="w-full h-11 border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-900 dark:text-amber-200 font-medium text-xs gap-2 transition-all active:scale-95"
+            className="w-full min-h-11 border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] hover:brightness-95 text-[var(--color-ink)] font-medium text-xs gap-2 transition-colors"
           >
             <Link to="/membership">
-              <Sparkles className="size-4 text-amber-500" />
+              <Crown
+                className="size-4 text-[var(--color-accent)]"
+                aria-hidden="true"
+              />
               Buka Penuh dengan Nakama
             </Link>
           </Button>
 
-          {book.hasPhysical &&
-            (isLoggedIn ? (
-              <ClaimCodeDialog
-                slug={book.slug}
-                bookTitle={book.title}
-                hasClaimedDigital={book.hasClaimedDigital}
-              />
-            ) : (
-              <Button
-                asChild
-                variant="outline"
-                size="sm"
-                className="w-full h-10 text-xs"
-              >
-                <Link
-                  to="/sign-in"
-                  search={{ redirect: `/books/${book.slug}` }}
-                >
-                  Klaim Kode Buku Fisik
-                </Link>
-              </Button>
-            ))}
-        </>
-      )}
-
-      {/* Scheme C: alacarte_only */}
-      {isAlacarteOnly && (
-        <>
-          <Button
-            onClick={onPurchaseAlacarte}
-            disabled={isPurchasing}
-            size="lg"
-            className="w-full h-12 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs gap-2 shadow-md transition-all active:scale-95"
-          >
-            {isPurchasing ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Memproses Pembelian...
-              </>
-            ) : purchaseSuccess ? (
-              <>
-                <Check className="size-4" />
-                Akses Berhasil Dibeli!
-              </>
-            ) : (
-              <>
-                <ShoppingBag className="size-4" />
-                Beli Akses Digital Selamanya ({priceFormatted})
-              </>
-            )}
-          </Button>
-
-          <Button
-            onClick={onReadSample}
-            variant="outline"
-            size="lg"
-            className="w-full h-11 bg-background text-foreground border-border hover:bg-muted font-medium text-xs gap-2 transition-all active:scale-95"
-          >
-            <BookOpen className="size-4" />
-            Baca Sampel Bab 1
-          </Button>
-
-          {purchaseError && (
-            <p role="alert" className="text-xs text-destructive font-sans">
-              {purchaseError}
-            </p>
+          {isLoggedIn ? (
+            <ClaimCodeDialog
+              slug={book.slug}
+              bookTitle={book.title}
+              hasClaimedDigital={book.hasClaimedDigital}
+              returnTo={returnTo}
+              className="w-full"
+            />
+          ) : (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="w-full min-h-11 border-[var(--color-rule)] text-xs gap-1.5"
+            >
+              <Link to="/sign-in" search={{ redirect: `/books/${book.slug}` }}>
+                <KeyRound
+                  className="size-3.5 text-[var(--color-accent)]"
+                  aria-hidden="true"
+                />
+                Klaim Akses Digital Buku Fisik
+              </Link>
+            </Button>
           )}
         </>
       )}
 
-      {/* Scheme Hybrid: hybrid_nakama_alacarte */}
-      {isHybrid && (
-        <>
-          <Button
-            onClick={onPurchaseAlacarte}
-            disabled={isPurchasing}
-            size="lg"
-            className="w-full h-12 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs gap-2 shadow-md transition-all active:scale-95"
-          >
-            {isPurchasing ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <ShoppingBag className="size-4" />
-            )}
-            Beli Akses Digital ({priceFormatted})
-          </Button>
-
-          <Button
-            asChild
-            variant="outline"
-            size="lg"
-            className="w-full h-11 border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-900 dark:text-amber-200 font-medium text-xs gap-2 transition-all active:scale-95"
-          >
-            <Link to="/membership">
-              <Sparkles className="size-4 text-amber-500" />
-              Buka dengan Nakama (Rp39rb/bln)
-            </Link>
-          </Button>
-
-          <Button
-            onClick={onReadSample}
-            variant="outline"
-            size="sm"
-            className="w-full h-10 bg-background text-foreground text-xs gap-2 transition-all active:scale-95"
-          >
-            <BookOpen className="size-3.5" />
-            Baca Sampel Bab 1
-          </Button>
-        </>
+      {/* Model 2: single_purchase */}
+      {isSinglePurchase && (
+        <SinglePurchaseCard
+          book={book}
+          isLoggedIn={isLoggedIn}
+          onStartReading={onStartReading}
+          returnTo={returnTo}
+        />
       )}
 
-      {/* Scheme Free: free_open */}
+      {/* Model 3: free_open */}
       {isFree && (
         <Button
           onClick={onStartReading}
           size="lg"
-          className="w-full h-12 bg-red-600 hover:bg-red-500 text-white font-bold text-xs gap-2 shadow-md transition-all active:scale-95"
+          className="w-full min-h-11 bg-[var(--color-accent)] hover:brightness-95 text-[var(--color-accent-ink)] font-semibold text-xs gap-2 transition-colors cursor-pointer"
         >
-          <BookOpen className="size-4" />
+          <BookOpen className="size-4" aria-hidden="true" />
           Mulai Membaca
-        </Button>
-      )}
-
-      {/* Save to Library Button (common for all) */}
-      <Button
-        onClick={onSaveToLibrary}
-        variant="outline"
-        size="lg"
-        disabled={isSavingShelf || shelfSaved}
-        className="w-full h-11 bg-background text-foreground border-border hover:bg-muted font-medium text-xs gap-2 transition-all active:scale-95"
-      >
-        {shelfSaved ? (
-          <>
-            <Check className="size-4 text-emerald-600" />
-            Tersimpan di Rak!
-          </>
-        ) : (
-          <>
-            <BookMarked className="size-4" />
-            Save to Library
-          </>
-        )}
-      </Button>
-
-      {shelfError && (
-        <p role="alert" className="text-sm text-destructive font-sans">
-          Buku belum tersimpan. Coba lagi.
-        </p>
-      )}
-
-      {/* Physical Stock Button */}
-      {book.hasPhysical && (
-        <Button
-          asChild
-          variant="outline"
-          size="lg"
-          className="w-full min-h-11 font-mono text-xs"
-        >
-          <a href="#stok-buku">
-            <Package className="size-4 mr-1.5" />
-            Lihat Stok Buku Fisik
-          </a>
         </Button>
       )}
     </div>
   );
 }
 
-export default function BookDetailPage() {
+function BookDetailPage() {
   const { slug } = Route.useParams();
+  const { returnTo } = Route.useSearch();
+  const safeReturnTo = sanitizeReturnTo(returnTo);
   const navigate = useNavigate();
   const isLoggedIn = !!Route.useRouteContext().session;
   const sessionUser = Route.useRouteContext().session?.user;
@@ -405,7 +234,10 @@ export default function BookDetailPage() {
   const { data: book } = useBookDetail(slug);
   const { data: reviews = [] } = useBookReviews(slug);
   const primaryCategory = book.categories?.[0] || book.genres?.[0];
-  const { data: relatedBooksData } = useBooks({ category: primaryCategory });
+  const { data: relatedBooksData } = useCatalogBooks(
+    { category: primaryCategory },
+    Boolean(primaryCategory),
+  );
   const relatedBooks = (relatedBooksData?.data || []).filter(
     (b: { slug: string }) => b.slug !== book.slug,
   );
@@ -420,12 +252,21 @@ export default function BookDetailPage() {
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewSuccess, setReviewSuccess] = useState(false);
 
-  const [purchaseError, setPurchaseError] = useState<string | null>(null);
-  const [purchaseSuccess, setPurchaseSuccess] = useState(false);
+  const [shareTrigger, setShareTrigger] = useState<HTMLButtonElement | null>(
+    null,
+  );
 
   const upsertShelfMutation = useUpsertShelf();
+  const { data: userShelves } = useQuery({
+    ...userShelvesQuery(),
+    enabled: isLoggedIn,
+  });
+  const existingShelf = userShelves?.find((item) => item.bookId === book.id);
+  const isBookSaved =
+    shelfSaved ||
+    Boolean(existingShelf?.favorite) ||
+    existingShelf?.shelfStatus === "want_to_read";
   const createReviewMutation = useCreateReview(slug);
-  const purchaseMutation = usePurchaseBookAlacarte(slug);
 
   // Capture Affiliate Referral ref=cal_<slug> to sessionStorage
   useEffect(() => {
@@ -439,61 +280,17 @@ export default function BookDetailPage() {
   }, []);
 
   const handleStartReading = () => {
+    const targetReturn = isLoggedIn
+      ? (safeReturnTo ?? `/books/${book.slug}`)
+      : undefined;
     navigate({
       to: "/read/$slug",
       params: { slug: book.slug },
-      search: {},
+      search: targetReturn ? { returnTo: targetReturn } : {},
     });
   };
 
-  const handleReadSample = () => {
-    navigate({
-      to: "/read/$slug",
-      params: { slug: book.slug },
-      search: { chapter: 1 },
-    });
-  };
-
-  const handlePurchaseAlacarte = async () => {
-    if (!isLoggedIn) {
-      navigate({
-        to: "/sign-in",
-        search: { redirect: `/books/${book.slug}` },
-      });
-      return;
-    }
-
-    setPurchaseError(null);
-    try {
-      const affiliateRef =
-        typeof window !== "undefined"
-          ? sessionStorage.getItem("anzabook_affiliate_ref")
-          : null;
-      const affiliateCalendarSlug = affiliateRef
-        ? affiliateRef.replace(/^cal_/, "")
-        : undefined;
-
-      await purchaseMutation.mutateAsync({
-        bookId: book.id,
-        affiliateCalendarSlug,
-      });
-      setPurchaseSuccess(true);
-      setTimeout(() => {
-        navigate({
-          to: "/read/$slug",
-          params: { slug: book.slug },
-          search: {},
-        });
-      }, 1000);
-    } catch (err: unknown) {
-      const error = err as { message?: string };
-      setPurchaseError(
-        error?.message || "Gagal memproses pembelian buku. Silakan coba lagi.",
-      );
-    }
-  };
-
-  // Action 2: Save to Library
+  // Simpan ke rak baca
   const handleSaveToLibrary = async () => {
     if (!isLoggedIn) {
       navigate({
@@ -508,6 +305,7 @@ export default function BookDetailPage() {
       await upsertShelfMutation.mutateAsync({
         bookId: book.id,
         shelfStatus: "want_to_read",
+        favorite: true,
       });
       setShelfSaved(true);
       setTimeout(() => {
@@ -515,7 +313,7 @@ export default function BookDetailPage() {
           to: "/app",
           search: { tab: "library" },
         });
-      }, 600);
+      }, 450);
     } catch {
       setShelfError(true);
     }
@@ -549,7 +347,13 @@ export default function BookDetailPage() {
     }
   };
 
-  const isPremium = book.accessTier === "premium";
+  const isPremium = book.accessTier !== "free";
+  const showClaimCode =
+    book.digitalPolicy !== "free_open" || book.hasClaimedDigital;
+  const hasSinglePurchasePrice =
+    book.digitalPolicy === "single_purchase" &&
+    typeof book.digitalPriceIdr === "number" &&
+    book.digitalPriceIdr > 0;
 
   const body = (
     <>
@@ -559,48 +363,125 @@ export default function BookDetailPage() {
           sessionUser ? "" : "sticky top-0 z-30"
         }`}
       >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-14 py-1.5 flex items-center justify-between gap-2">
           <SmartBackButton
+            returnTo={safeReturnTo}
             fallbackTo={sessionUser ? "/app" : "/"}
             label="Kembali"
-            className="-ml-2"
+            className="-ml-2 shrink-0"
           />
 
-          {book.hasPhysical &&
-            (isLoggedIn ? (
-              <ClaimCodeDialog
-                slug={book.slug}
-                bookTitle={book.title}
-                hasClaimedDigital={book.hasClaimedDigital}
-              />
-            ) : (
-              <Button asChild variant="outline" size="sm" className="min-h-11">
-                <Link
-                  to="/sign-in"
-                  search={{ redirect: `/books/${book.slug}` }}
+          <div className="hidden sm:block shrink-0">
+            {showClaimCode &&
+              (isLoggedIn ? (
+                <ClaimCodeDialog
+                  slug={book.slug}
+                  bookTitle={book.title}
+                  hasClaimedDigital={book.hasClaimedDigital}
+                  returnTo={safeReturnTo}
+                />
+              ) : (
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11"
                 >
-                  Klaim kode cetak
-                </Link>
-              </Button>
-            ))}
+                  <Link
+                    to="/sign-in"
+                    search={{ redirect: `/books/${book.slug}` }}
+                  >
+                    Klaim kode cetak
+                  </Link>
+                </Button>
+              ))}
+          </div>
         </div>
       </div>
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 pb-16 space-y-12">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 sm:pt-10 pb-16 space-y-12">
         {/* 2-Column Hero: Left Book Details & TOC, Right 3D Cover & Action Buttons */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-          {/* Left Column: Details, Metadata, TOC, Store Map, Reviews */}
+          {/* Left Column: Details, Metadata, TOC, Reviews */}
           <div className="lg:col-span-8 space-y-8">
             <div className="space-y-4">
-              {isPremium && (
-                <span className="inline-flex items-center gap-2 rounded-md bg-muted px-3 py-1 font-mono text-xs font-semibold text-foreground">
-                  <Crown className="size-4" aria-hidden="true" />
-                  Premium
-                </span>
+              {/* Mobile Cover placed above title */}
+              <div className="flex justify-center pb-2 lg:hidden">
+                <BookCover
+                  book={book}
+                  className="w-[176px] max-w-full sm:w-[210px]"
+                />
+              </div>
+
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0 flex-1 space-y-2">
+                  {(isPremium || book.digitalPolicy === "single_purchase") && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-2 rounded-md bg-[var(--color-paper-3)] border border-[var(--color-rule)] px-3 py-1 font-mono text-xs font-semibold text-[var(--color-ink)]">
+                        <Crown
+                          className="size-4 text-[var(--color-accent)]"
+                          aria-hidden="true"
+                        />
+                        Premium
+                      </span>
+                      {hasSinglePurchasePrice && book.digitalPriceIdr && (
+                        <span className="inline-flex items-center rounded-md bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/30 px-2.5 py-1 font-mono text-xs font-semibold text-[var(--color-ink)] tabular-nums">
+                          {formatRupiah(book.digitalPriceIdr)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <h1 className="font-serif text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-foreground leading-[1.2] pt-1">
+                    {book.title}
+                  </h1>
+                </div>
+
+                {/* Secondary actions: Icon-only buttons placed cleanly alongside header */}
+                <div className="shrink-0 flex items-center gap-2 pt-1">
+                  <Button
+                    type="button"
+                    onClick={handleSaveToLibrary}
+                    variant="outline"
+                    size="icon"
+                    disabled={upsertShelfMutation.isPending || isBookSaved}
+                    aria-label={
+                      isBookSaved ? "Tersimpan di Rak!" : "Simpan ke Rak Baca"
+                    }
+                    aria-pressed={isBookSaved}
+                    title={
+                      isBookSaved ? "Tersimpan di Rak!" : "Simpan ke Rak Baca"
+                    }
+                    className="size-11 rounded-lg border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] cursor-pointer"
+                  >
+                    {isBookSaved ? (
+                      <Check
+                        className="size-4 text-[var(--color-green)]"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <BookMarked className="size-4" aria-hidden="true" />
+                    )}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    onClick={(event) => setShareTrigger(event.currentTarget)}
+                    variant="outline"
+                    size="icon"
+                    aria-label="Bagikan Buku"
+                    title="Bagikan Buku"
+                    className="size-11 rounded-lg border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] cursor-pointer"
+                  >
+                    <Share2 className="size-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+
+              {shelfError && (
+                <p role="alert" className="text-sm text-destructive font-sans">
+                  Buku belum tersimpan. Coba lagi.
+                </p>
               )}
-              <h1 className="font-serif text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-foreground leading-[1.2] pt-2">
-                {book.title}
-              </h1>
 
               {/* Author & Publisher Details */}
               <div className="mt-4 flex flex-wrap items-center gap-6 text-sm text-foreground/90">
@@ -612,10 +493,12 @@ export default function BookDetailPage() {
                   {book.authorUserId ? (
                     <Link
                       to="/u/$username"
-                      params={{ username: book.authorUserId }}
+                      params={{
+                        username: book.authorUsername || book.authorUserId,
+                      }}
                       className="flex items-center gap-2 hover:underline group cursor-pointer"
                     >
-                      {book.authorAvatar ? (
+                      {isUsableAssetUrl(book.authorAvatar) ? (
                         <img
                           src={book.authorAvatar}
                           alt={book.author}
@@ -632,7 +515,7 @@ export default function BookDetailPage() {
                     </Link>
                   ) : (
                     <div className="flex items-center gap-2">
-                      {book.authorAvatar ? (
+                      {isUsableAssetUrl(book.authorAvatar) ? (
                         <img
                           src={book.authorAvatar}
                           alt={book.author}
@@ -661,24 +544,36 @@ export default function BookDetailPage() {
                       }}
                       className="flex items-center gap-2 hover:underline group cursor-pointer"
                     >
-                      <img
-                        src={book.editorAvatar || "/icon.svg"}
-                        alt={book.editor || "Anza Book"}
-                        className="size-6 rounded-[5px] object-contain border border-border/40 shadow-xs"
-                      />
+                      {isUsableAssetUrl(
+                        book.publisherLogoUrl || book.editorAvatar,
+                      ) ? (
+                        <img
+                          src={book.publisherLogoUrl || book.editorAvatar || ""}
+                          alt={book.publisherName || book.editor || "AnzaBook"}
+                          className="size-6 rounded-full object-cover shrink-0"
+                        />
+                      ) : (
+                        <AnzaLogoMark className="size-5 text-foreground shrink-0" />
+                      )}
                       <span className="font-semibold text-foreground/90 group-hover:text-[var(--color-accent)]">
-                        {book.editor || "Anza Book"}
+                        {book.publisherName || book.editor || "AnzaBook"}
                       </span>
                     </Link>
                   ) : (
                     <div className="flex items-center gap-2">
-                      <img
-                        src={book.editorAvatar || "/icon.svg"}
-                        alt={book.editor || "Anza Book"}
-                        className="size-6 rounded-[5px] object-contain border border-border/40 shadow-xs"
-                      />
+                      {isUsableAssetUrl(
+                        book.publisherLogoUrl || book.editorAvatar,
+                      ) ? (
+                        <img
+                          src={book.publisherLogoUrl || book.editorAvatar || ""}
+                          alt={book.publisherName || book.editor || "AnzaBook"}
+                          className="size-6 rounded-full object-cover shrink-0"
+                        />
+                      ) : (
+                        <AnzaLogoMark className="size-5 text-foreground shrink-0" />
+                      )}
                       <span className="font-semibold text-foreground/90">
-                        {book.editor || "Anza Book"}
+                        {book.publisherName || book.editor || "AnzaBook"}
                       </span>
                     </div>
                   )}
@@ -721,6 +616,16 @@ export default function BookDetailPage() {
                 </div>
               </div>
 
+              {/* Mobile Primary Action CTA directly below metadata */}
+              <div className="block lg:hidden pt-2">
+                <B2B2CActionButtons
+                  book={book}
+                  isLoggedIn={isLoggedIn}
+                  onStartReading={handleStartReading}
+                  returnTo={safeReturnTo}
+                />
+              </div>
+
               {/* Synopsis */}
               <div className="mt-6 prose prose-neutral dark:prose-invert max-w-none">
                 <p className="font-serif text-base leading-relaxed text-foreground/90">
@@ -743,27 +648,49 @@ export default function BookDetailPage() {
                 ))}
               </div>
 
-              {/* Mobile Cover & Action Buttons Block */}
-              <div className="block lg:hidden my-6 p-4 rounded-xl border border-border/80 bg-card/60 flex flex-col items-center">
-                <BookCover
-                  book={book}
-                  className="mb-6 w-[200px] max-w-full sm:w-[240px]"
-                />
-                <B2B2CActionButtons
-                  book={book}
-                  isLoggedIn={isLoggedIn}
-                  onStartReading={handleStartReading}
-                  onReadSample={handleReadSample}
-                  onSaveToLibrary={handleSaveToLibrary}
-                  onPurchaseAlacarte={handlePurchaseAlacarte}
-                  shelfSaved={shelfSaved}
-                  shelfError={shelfError}
-                  isSavingShelf={upsertShelfMutation.isPending}
-                  isPurchasing={purchaseMutation.isPending}
-                  purchaseError={purchaseError}
-                  purchaseSuccess={purchaseSuccess}
-                />
-              </div>
+              {/* Bibliography & Edition Metadata */}
+              {(() => {
+                const hasBibliography = Boolean(
+                  book.publishedYear ||
+                  book.collectionName ||
+                  book.pageCount > 0,
+                );
+                if (!hasBibliography) return null;
+                return (
+                  <dl className="mt-5 grid grid-cols-2 sm:grid-cols-3 gap-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-3.5 text-xs">
+                    {book.publishedYear && (
+                      <div>
+                        <dt className="font-mono text-[11px] text-[var(--color-muted)]">
+                          Tahun Terbit
+                        </dt>
+                        <dd className="font-semibold text-[var(--color-ink)] mt-0.5">
+                          {book.publishedYear}
+                        </dd>
+                      </div>
+                    )}
+                    {book.pageCount > 0 && (
+                      <div>
+                        <dt className="font-mono text-[11px] text-[var(--color-muted)]">
+                          Tebal Halaman
+                        </dt>
+                        <dd className="font-semibold text-[var(--color-ink)] mt-0.5">
+                          {book.pageCount} halaman
+                        </dd>
+                      </div>
+                    )}
+                    {book.collectionName && (
+                      <div>
+                        <dt className="font-mono text-[11px] text-[var(--color-muted)]">
+                          Seri / Koleksi
+                        </dt>
+                        <dd className="font-semibold text-[var(--color-ink)] mt-0.5">
+                          {book.collectionName}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                );
+              })()}
             </div>
 
             {/* Interactive Table of Contents */}
@@ -777,7 +704,10 @@ export default function BookDetailPage() {
                     key={chap.id}
                     to="/read/$slug"
                     params={{ slug: book.slug }}
-                    search={{ chapter: chap.chapterNumber }}
+                    search={{
+                      chapter: chap.chapterNumber,
+                      ...(safeReturnTo ? { returnTo: safeReturnTo } : {}),
+                    }}
                     className="flex min-h-11 items-center justify-between gap-4 p-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group"
                   >
                     <div className="flex items-center gap-3">
@@ -791,7 +721,7 @@ export default function BookDetailPage() {
 
                     <div className="flex items-center gap-1 text-muted-foreground group-hover:text-foreground transition-colors">
                       <span className="text-[11px] font-mono opacity-0 group-hover:opacity-100 transition-opacity">
-                        Baca Bab Ini
+                        Baca Chapter Ini
                       </span>
                       <ChevronRight className="size-4" />
                     </div>
@@ -799,36 +729,6 @@ export default function BookDetailPage() {
                 ))}
               </div>
             </div>
-
-            {/* Physical Store Stock Section (Map & Table) */}
-            {book.hasPhysical && (
-              <div
-                id="stok-buku"
-                className="scroll-mt-20 space-y-6 border-t border-border pt-6"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <Package className="size-5 text-[var(--color-accent)]" />
-                    <h2 className="font-serif text-xl font-bold tracking-tight text-foreground">
-                      Titik Ketersediaan Stok Buku Fisik
-                    </h2>
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Pantau sebaran eksemplar fisik di jaringan toko buku mitra
-                    Gramedia dan komunitas di berbagai kota.
-                  </p>
-                </div>
-
-                {/* OpenStreetMap Interactive Map */}
-                <StoreMap stocks={book.storeStocks} />
-
-                {/* Stock Table */}
-                <LiveStockTracker
-                  slug={book.slug}
-                  initialStocks={book.storeStocks}
-                />
-              </div>
-            )}
 
             {/* Section: Verified Reader Reviews */}
             <div className="pt-6 border-t border-border space-y-6">
@@ -1052,7 +952,7 @@ export default function BookDetailPage() {
             </div>
           </div>
 
-          {/* Right Column: 3D Thick Book Cover & 3 Smart Action Buttons (Desktop Sticky) */}
+          {/* Right Column: 3D Thick Book Cover & Primary Action CTA (Desktop Sticky) */}
           <div className="hidden lg:flex lg:col-span-4 sticky top-28 flex-col items-center">
             <BookCover
               book={book}
@@ -1063,15 +963,7 @@ export default function BookDetailPage() {
               book={book}
               isLoggedIn={isLoggedIn}
               onStartReading={handleStartReading}
-              onReadSample={handleReadSample}
-              onSaveToLibrary={handleSaveToLibrary}
-              onPurchaseAlacarte={handlePurchaseAlacarte}
-              shelfSaved={shelfSaved}
-              shelfError={shelfError}
-              isSavingShelf={upsertShelfMutation.isPending}
-              isPurchasing={purchaseMutation.isPending}
-              purchaseError={purchaseError}
-              purchaseSuccess={purchaseSuccess}
+              returnTo={safeReturnTo}
             />
           </div>
         </div>
@@ -1111,7 +1003,7 @@ export default function BookDetailPage() {
                   key={ev.id}
                   to="/events/$slug"
                   params={{ slug: ev.slug }}
-                  className="group block p-4 rounded-[10px] bg-background border border-border/80 hover:border-foreground/30 transition-all shadow-sm"
+                  className="group block p-4 rounded-[10px] bg-[var(--color-paper-2)] border border-[var(--color-rule)] hover:border-[var(--color-ink)]/30 transition-colors"
                 >
                   <div className="flex gap-3">
                     {ev.coverUrl ? (
@@ -1131,8 +1023,8 @@ export default function BookDetailPage() {
                           weekday: "short",
                           day: "numeric",
                           month: "short",
-                        })}{" "}
-                        ·{" "}
+                        })}
+                        {" — "}
                         {new Date(ev.startsAt).toLocaleTimeString("id-ID", {
                           hour: "2-digit",
                           minute: "2-digit",
@@ -1184,7 +1076,7 @@ export default function BookDetailPage() {
               </Link>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5">
               {relatedBooks.slice(0, 4).map((relBook: BookSummaryDto) => (
                 <BookCatalogCard key={relBook.id} book={relBook} />
               ))}
@@ -1192,6 +1084,20 @@ export default function BookDetailPage() {
           </div>
         )}
       </div>
+
+      {shareTrigger && (
+        <BookShareDialog
+          slug={book.slug}
+          title={book.title}
+          url={
+            typeof window !== "undefined"
+              ? new URL(bookPagePath(book.slug), window.location.origin).href
+              : bookPagePath(book.slug)
+          }
+          trigger={shareTrigger}
+          onClose={() => setShareTrigger(null)}
+        />
+      )}
     </>
   );
 

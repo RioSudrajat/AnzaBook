@@ -6,8 +6,13 @@ import type {
   ReadingSessionDto,
 } from "@starter/shared/types";
 import { siteConfig } from "@/config/site";
-import { useAuthors, useBooks, useCollections } from "@/features/books/hooks";
-import { useUserShelves } from "@/features/community/hooks";
+import {
+  useAuthors,
+  useCatalogBooks,
+  useCollections,
+} from "@/features/books/hooks";
+import { useReadingSessions, useUserShelves } from "@/features/community/hooks";
+import { prefetchAppTab } from "@/features/dashboard/prefetch";
 import { AllHighlightsDialog } from "@/features/dashboard/components/all-highlights-dialog";
 import { AppShell } from "@/features/dashboard/components/app-shell";
 import { DashboardEvents } from "@/features/events/components/dashboard-events";
@@ -17,6 +22,7 @@ import { DashboardHome } from "@/features/dashboard/components/dashboard-home";
 import { DashboardLibrary } from "@/features/dashboard/components/dashboard-library";
 import { DashboardProfile } from "@/features/dashboard/components/dashboard-profile";
 import { DashboardSettings } from "@/features/dashboard/components/dashboard-settings";
+import { PublisherHubView } from "@/features/publisher/components/publisher-hub-view";
 import { useMembershipSummary } from "@/features/membership/hooks";
 import { HighlightStoryDialog } from "@/features/reader/components/highlight-story-dialog";
 import { FlexReadingDialog } from "@/features/share/components/flex-reading-dialog";
@@ -49,9 +55,21 @@ const appSearchSchema = z.object({
       "publisher",
       "community",
     ])
-    .optional(),
+    .optional()
+    .catch(undefined),
   slug: z.string().optional(),
   view: z.string().optional(),
+  subtab: z
+    .enum([
+      "activity",
+      "reviews",
+      "community",
+      "works",
+      "author_studio",
+      "publisher_studio",
+    ])
+    .optional()
+    .catch(undefined),
   category: z.string().min(1).max(50).optional().catch(undefined),
   collection: z.string().min(1).max(120).optional().catch(undefined),
   q: z.string().max(120).optional().catch(undefined),
@@ -63,6 +81,21 @@ const appSearchSchema = z.object({
 
 export const Route = createFileRoute("/_protected/app")({
   validateSearch: appSearchSchema,
+  loaderDeps: ({ search }) => ({
+    tab: search.tab ?? "home",
+    category: search.category,
+    collection: search.collection,
+  }),
+  loader: ({ context, deps }) => {
+    const work = prefetchAppTab(context.queryClient, deps.tab, {
+      category: deps.category,
+      collection: deps.collection,
+    });
+    if (typeof window === "undefined") {
+      return work;
+    }
+    void work;
+  },
   head: () => ({ meta: [{ title: `Pustaka & Studio | ${siteConfig.name}` }] }),
   component: AppPage,
 });
@@ -77,7 +110,7 @@ const TAB_TITLES: Record<string, string> = {
   settings: "Settings",
 };
 
-export default function AppPage() {
+function AppPage() {
   const { user } = Route.useRouteContext().session;
   const search = Route.useSearch();
   const navigate = useNavigate();
@@ -89,18 +122,6 @@ export default function AppPage() {
     currentTabRaw === "share"
       ? "library"
       : (currentTabRaw as AppTab);
-
-  const { data: booksData } = useBooks();
-  const { data: authors = [] } = useAuthors();
-  const { data: collections = [] } = useCollections();
-  const { data: shelves = [] } = useUserShelves();
-  const { data: membership } = useMembershipSummary();
-
-  const books = booksData?.data || [];
-  const bulletinBook = booksData?.bulletin || null;
-  const currentlyReading = shelves.filter(
-    (item) => item.shelfStatus === "reading",
-  );
 
   const [isAllHighlightsOpen, setIsAllHighlightsOpen] = useState(false);
   const [flexStoryState, setFlexStoryState] = useState<{
@@ -120,6 +141,57 @@ export default function AppPage() {
     isOpen: false,
     highlight: null,
   });
+
+  const needsHomeData = activeTab === "home";
+  const needsShelvesData =
+    activeTab === "home" || activeTab === "library" || activeTab === "profile";
+  const needsSessionsData = activeTab === "library" || activeTab === "profile";
+  const needsCatalogForStories =
+    needsHomeData ||
+    flexStoryState.isOpen ||
+    Boolean(quoteStoryState.highlight);
+
+  const { data: booksData, isPending: isBooksPending } = useCatalogBooks(
+    {},
+    needsCatalogForStories,
+  );
+  const { data: authors = [] } = useAuthors(needsHomeData);
+  const { data: collections = [] } = useCollections(needsHomeData);
+  const { data: shelves = [], isPending: isShelvesPending } =
+    useUserShelves(needsShelvesData);
+  const { data: sessionsData } = useReadingSessions(
+    undefined,
+    needsSessionsData,
+  );
+  const { data: membership } = useMembershipSummary();
+
+  const recentSessions = sessionsData?.data ?? [];
+  const streakDays = sessionsData?.summary?.currentStreakDays ?? null;
+
+  const books = booksData?.data || [];
+  const bulletinBook = booksData?.bulletin || null;
+  const resolveBookMeta = (
+    bookId?: string | null,
+    fallbackTitle?: string | null,
+    fallbackCoverUrl?: string | null,
+  ) => {
+    const matched = bookId
+      ? (shelves.find((item) => item.bookId === bookId)?.book ??
+        books.find((item) => item.id === bookId) ??
+        null)
+      : null;
+
+    return {
+      title: matched?.title || fallbackTitle?.trim() || "AnzaBook",
+      author: matched?.author ?? null,
+      slug: matched?.slug ?? null,
+      coverUrl: matched?.coverUrl ?? fallbackCoverUrl ?? null,
+      coverColor: matched?.coverColor ?? null,
+    };
+  };
+  const currentlyReading = shelves.filter(
+    (item) => item.shelfStatus === "reading",
+  );
 
   const handleTabChange = (tab: AppTab) => {
     navigate({
@@ -141,7 +213,7 @@ export default function AppPage() {
   const title =
     activeTab === "profile"
       ? search.view === "edit"
-        ? "Edit Profile"
+        ? "Sunting Profil"
         : "Profil Saya"
       : (TAB_TITLES[activeTab] ?? "Settings");
 
@@ -173,6 +245,7 @@ export default function AppPage() {
           bulletinBook={bulletinBook}
           collections={collections}
           currentlyReading={currentlyReading}
+          isLoading={isBooksPending || isShelvesPending}
         />
       )}
 
@@ -183,18 +256,33 @@ export default function AppPage() {
         />
       )}
 
-      {activeTab === "events" && <DashboardEvents />}
+      {activeTab === "events" && (
+        <DashboardEvents
+          key={search.view === "hosting" ? "hosting" : "default"}
+          initialView={search.view === "hosting" ? "hosting" : undefined}
+        />
+      )}
 
       {activeTab === "community" &&
         (search.slug ? (
-          <CommunityHubView slug={search.slug} isInsideApp />
+          <CommunityHubView
+            slug={search.slug}
+            isInsideApp
+            returnTo="/app?tab=events"
+          />
         ) : (
-          <DashboardEvents />
+          <DashboardEvents
+            key={search.view === "hosting" ? "hosting" : "default"}
+            initialView={search.view === "hosting" ? "hosting" : undefined}
+          />
         ))}
+
+      {activeTab === "publisher" && <PublisherHubView />}
 
       {activeTab === "library" && (
         <DashboardLibrary
           shelves={shelves}
+          isLoading={isShelvesPending}
           onOpenAllHighlights={() => setIsAllHighlightsOpen(true)}
           onOpenFlexStory={(session, bookTitle) => {
             setFlexStoryState({ isOpen: true, session, bookTitle });
@@ -206,21 +294,44 @@ export default function AppPage() {
         <DashboardProfile
           isOwnProfile
           isEditing={search.view === "edit"}
+          subtab={search.subtab}
+          onSubTabChange={(nextSubTab) => {
+            void navigate({
+              to: "/app",
+              search: (prev) => ({
+                ...prev,
+                tab: "profile",
+                subtab: nextSubTab,
+              }),
+              replace: true,
+              resetScroll: false,
+            });
+          }}
           onStartEdit={() => {
             navigate({
               to: "/app",
-              search: { tab: "profile", view: "edit" },
+              search: {
+                tab: "profile",
+                view: "edit",
+                subtab: search.subtab,
+              },
             });
           }}
           onFinishEdit={() => {
             navigate({
               to: "/app",
-              search: { tab: "profile" },
+              search: {
+                tab: "profile",
+                subtab: search.subtab,
+              },
             });
           }}
           onNavigateSettings={() => handleTabChange("settings")}
           onOpenFlexStory={(session, bookTitle) => {
             setFlexStoryState({ isOpen: true, session, bookTitle });
+          }}
+          onOpenQuoteStory={(hl) => {
+            setQuoteStoryState({ isOpen: true, highlight: hl });
           }}
         />
       )}
@@ -249,29 +360,63 @@ export default function AppPage() {
         }}
       />
 
-      <FlexReadingDialog
-        isOpen={flexStoryState.isOpen}
-        session={flexStoryState.session}
-        bookTitle={flexStoryState.bookTitle}
-        userName={user.name}
-        onClose={() =>
-          setFlexStoryState((prev) => ({ ...prev, isOpen: false }))
-        }
-      />
+      {(() => {
+        const flexMeta = resolveBookMeta(
+          flexStoryState.session?.bookId,
+          flexStoryState.bookTitle || flexStoryState.session?.bookTitle,
+          flexStoryState.session?.bookCoverUrl,
+        );
+        return (
+          <FlexReadingDialog
+            isOpen={flexStoryState.isOpen}
+            session={flexStoryState.session}
+            bookTitle={flexMeta.title}
+            bookAuthor={flexMeta.author}
+            bookSlug={flexMeta.slug}
+            bookCoverUrl={flexMeta.coverUrl}
+            bookCoverColor={flexMeta.coverColor}
+            streakDays={streakDays}
+            recentSessions={recentSessions}
+            userName={user.name}
+            onClose={() =>
+              setFlexStoryState((prev) => ({ ...prev, isOpen: false }))
+            }
+          />
+        );
+      })()}
 
-      {quoteStoryState.highlight && (
-        <HighlightStoryDialog
-          isOpen={quoteStoryState.isOpen}
-          onClose={() => setQuoteStoryState({ isOpen: false, highlight: null })}
-          bookTitle="Sains, Logika, dan Seni untuk Hidup Bermutu"
-          bookAuthor="Zenius"
-          chapterNumber={quoteStoryState.highlight.chapterNumber}
-          highlightText={quoteStoryState.highlight.selectedText}
-          color={quoteStoryState.highlight.color}
-          note={quoteStoryState.highlight.note || undefined}
-          readerName={user.name}
-        />
-      )}
+      {quoteStoryState.highlight &&
+        (() => {
+          const hl = quoteStoryState.highlight;
+          const quoteMeta = resolveBookMeta(
+            hl.bookId,
+            hl.bookTitle,
+            hl.bookCoverUrl,
+          );
+          return (
+            <HighlightStoryDialog
+              isOpen={quoteStoryState.isOpen}
+              onClose={() =>
+                setQuoteStoryState({ isOpen: false, highlight: null })
+              }
+              highlightId={hl.id}
+              bookTitle={quoteMeta.title}
+              bookAuthor={quoteMeta.author}
+              bookSlug={quoteMeta.slug}
+              bookCoverUrl={hl.bookCoverUrl ?? quoteMeta.coverUrl}
+              bookCoverColor={quoteMeta.coverColor}
+              chapterNumber={hl.chapterNumber}
+              pageNumber={hl.pageNumber}
+              highlightText={hl.selectedText}
+              color={hl.color}
+              note={hl.note || undefined}
+              isPosted={hl.isPosted}
+              postCaption={hl.postCaption}
+              postConfig={hl.postConfig}
+              readerName={user.name}
+            />
+          );
+        })()}
     </AppShell>
   );
 }

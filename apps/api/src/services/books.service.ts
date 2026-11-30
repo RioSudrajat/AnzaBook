@@ -1,4 +1,17 @@
-import { and, desc, eq, gte, ilike, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { db } from "../db";
 import { env } from "../config/env";
 import {
@@ -11,28 +24,40 @@ import {
   communityEvents,
   communityWalletLedgers,
   eventRsvps,
+  publisherMembers,
   publishers,
   storeBranches,
   storeInventories,
+  user,
   userShelves,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
-import { getActiveMembership } from "./membership.service";
+import {
+  assertReaderNotSuspended,
+  enforceChapterWindowRateLimit,
+  issueOrGetDrmWatermarkSession,
+} from "./drm.service";
+import { getActiveMembership, membershipGateway } from "./membership.service";
+import type { VerifiedPayment } from "./membership-payment";
+import { membershipTaxBreakdown, nextOrderStatus } from "./membership-policy";
+import { countContentWords } from "@starter/shared/reading-progress";
 import type {
+  BookCheckoutInput,
   ListBooksQuery,
   ReadBookQuery,
   StockQuery,
 } from "@starter/shared/validators/books";
-import type { PurchaseBookAlacarteInput } from "@starter/shared/validators/publisher";
+import type { PurchaseBookInput } from "@starter/shared/validators/publisher";
 import type {
   AccessTier,
   BookChapterSummaryDto,
   BookDetailDto,
+  BookDistributionModel,
   BookPurchaseDto,
+  BookPurchaseOrderDto,
   BookReaderPayloadDto,
   BookSummaryDto,
   CommunityEventSummaryDto,
-  DigitalPolicy,
   EditionTier,
   PartnerType,
   StoreStockItemDto,
@@ -47,6 +72,7 @@ export async function listBookChapters(
       id: bookChapters.id,
       chapterNumber: bookChapters.chapterNumber,
       title: bookChapters.titleId,
+      contentId: bookChapters.contentId,
     })
     .from(bookChapters)
     .where(eq(bookChapters.bookId, bookId))
@@ -56,11 +82,12 @@ export async function listBookChapters(
     ? await hasActiveEventBookSampleAccess(bookId, userId)
     : false;
 
-  return chapters.map((chapter) => ({
+  return chapters.map(({ contentId, ...chapter }) => ({
     ...chapter,
     isSample:
       chapter.chapterNumber === 1 ||
       (hasEventAccess && chapter.chapterNumber === 2),
+    wordCount: countContentWords(contentId),
   }));
 }
 
@@ -138,45 +165,25 @@ export async function getBookReadAccess(
     return { hasFullAccess: true, accessExpiresAt: null, hasEventSampleAccess };
   }
 
-  // 2. Physical claim code unlocks all digital policies
+  // 2. Physical claim code unlocks all paid digital policies
   const isClaimed = await hasClaimedBook(book.id, userId);
   if (isClaimed) {
     return { hasFullAccess: true, accessExpiresAt: null, hasEventSampleAccess };
   }
 
-  // 3. Skema A: print_claim_only requires physical claim code redemption. Nakama does not unlock.
-  if (book.digitalPolicy === "print_claim_only") {
+  // 3. Single purchase: permanent digital purchase required. Nakama membership does NOT unlock.
+  if (book.digitalPolicy === "single_purchase") {
+    const isPurchased = await hasPurchasedBook(book.id, userId);
     return {
-      hasFullAccess: false,
+      hasFullAccess: isPurchased,
       accessExpiresAt: null,
       hasEventSampleAccess,
     };
   }
 
-  // 4. Check ala carte purchase for alacarte_only and hybrid_nakama_alacarte
-  const isPurchased =
-    book.digitalPolicy === "alacarte_only" ||
-    book.digitalPolicy === "hybrid_nakama_alacarte"
-      ? await hasPurchasedBook(book.id, userId)
-      : false;
-
-  if (isPurchased) {
-    return { hasFullAccess: true, accessExpiresAt: null, hasEventSampleAccess };
-  }
-
-  // 5. Skema C: alacarte_only requires purchase or physical claim. Nakama does not unlock.
-  if (book.digitalPolicy === "alacarte_only") {
-    return {
-      hasFullAccess: false,
-      accessExpiresAt: null,
-      hasEventSampleAccess,
-    };
-  }
-
-  // 6. Skema B (sample_only) and Skema Hibrida (hybrid_nakama_alacarte) check active Nakama membership
+  // 4. Nakama subscription: active Nakama membership unlocks
   const membership =
-    book.digitalPolicy === "sample_only" ||
-    book.digitalPolicy === "hybrid_nakama_alacarte"
+    book.digitalPolicy === "nakama_subscription"
       ? await getActiveMembership(userId)
       : null;
 
@@ -243,34 +250,416 @@ export async function resolveCommunityAffiliateAttribution(
 
 function toBookPurchaseDto(
   purchase: typeof bookPurchases.$inferSelect,
-  book?: Pick<typeof books.$inferSelect, "title" | "coverUrl">,
+  book?: Pick<typeof books.$inferSelect, "slug" | "title" | "coverUrl">,
 ): BookPurchaseDto {
   return {
     id: purchase.id,
     userId: purchase.userId,
     bookId: purchase.bookId,
+    bookSlug: book?.slug,
     bookTitle: book?.title,
     bookCoverUrl: book?.coverUrl,
     priceIdr: purchase.priceIdr,
+    tax:
+      purchase.subtotalIdr === null ||
+      purchase.taxIdr === null ||
+      purchase.taxRateBps === null
+        ? null
+        : {
+            subtotalIdr: purchase.subtotalIdr,
+            taxIdr: purchase.taxIdr,
+            rateBps: purchase.taxRateBps,
+          },
     publisherShareIdr: purchase.publisherShareIdr,
     affiliateCalendarId: purchase.affiliateCalendarId,
     affiliateCommissionIdr: purchase.affiliateCommissionIdr,
     anzabookNetIdr: purchase.anzabookNetIdr,
-    status: purchase.status as "pending" | "paid" | "failed",
+    status: purchase.status,
     paymentMethod: purchase.paymentMethod,
+    checkoutUrl: purchase.checkoutUrl,
     createdAt: purchase.createdAt.toISOString(),
+    paidAt: purchase.paidAt?.toISOString() ?? null,
   };
 }
 
-export async function purchaseBookAlacarte(
+const BOOK_DAY_MS = 24 * 60 * 60 * 1000;
+const BOOK_CHECKOUT_WINDOW_MS = 10 * 60 * 1000;
+const BOOK_CHECKOUT_LIMIT = 6;
+
+function toBookPurchaseOrderDto(
+  purchase: typeof bookPurchases.$inferSelect,
+  book: Pick<typeof books.$inferSelect, "slug" | "title" | "coverUrl">,
+): BookPurchaseOrderDto {
+  const awaitingPayment =
+    purchase.status === "pending" || purchase.status === "failed";
+  const linkExpired =
+    awaitingPayment &&
+    Boolean(
+      purchase.checkoutCreatedAt &&
+      Date.now() - purchase.checkoutCreatedAt.getTime() >= BOOK_DAY_MS,
+    );
+  return {
+    id: purchase.id,
+    bookId: purchase.bookId,
+    bookSlug: book.slug,
+    bookTitle: book.title,
+    bookCoverUrl: book.coverUrl,
+    priceIdr: purchase.priceIdr,
+    tax:
+      purchase.subtotalIdr === null ||
+      purchase.taxIdr === null ||
+      purchase.taxRateBps === null
+        ? null
+        : {
+            subtotalIdr: purchase.subtotalIdr,
+            taxIdr: purchase.taxIdr,
+            rateBps: purchase.taxRateBps,
+          },
+    status: linkExpired ? "expired" : purchase.status,
+    checkoutUrl: awaitingPayment && !linkExpired ? purchase.checkoutUrl : null,
+    createdAt: purchase.createdAt.toISOString(),
+    paidAt: purchase.paidAt?.toISOString() ?? null,
+  };
+}
+
+async function reserveBookCheckoutOrder(
   userId: string,
   slug: string,
-  input?: PurchaseBookAlacarteInput,
+  input: BookCheckoutInput,
+) {
+  return db.transaction(async (tx) => {
+    await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, userId))
+      .for("no key update");
+
+    const [book] = await tx
+      .select()
+      .from(books)
+      .where(and(eq(books.slug, slug), eq(books.isArchived, false)))
+      .limit(1);
+
+    if (!book) {
+      throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
+    }
+    if (
+      book.digitalPolicy !== "single_purchase" ||
+      book.digitalPriceIdr === null ||
+      book.digitalPriceIdr <= 0
+    ) {
+      throw new HttpError(
+        400,
+        "BOOK_NOT_PURCHASABLE",
+        "Buku ini tidak tersedia untuk pembelian satuan digital.",
+      );
+    }
+
+    const [existingRequest] = await tx
+      .select()
+      .from(bookPurchases)
+      .where(
+        and(
+          eq(bookPurchases.userId, userId),
+          eq(bookPurchases.requestId, input.requestId),
+        ),
+      );
+    if (existingRequest) {
+      if (existingRequest.bookId !== book.id) {
+        throw new HttpError(
+          409,
+          "CHECKOUT_CONFLICT",
+          "Pesanan buku berubah. Buat pesanan baru.",
+        );
+      }
+      return { purchaseId: existingRequest.id, book };
+    }
+
+    const [alreadyPaid] = await tx
+      .select({ id: bookPurchases.id })
+      .from(bookPurchases)
+      .where(
+        and(
+          eq(bookPurchases.bookId, book.id),
+          eq(bookPurchases.userId, userId),
+          eq(bookPurchases.status, "paid"),
+        ),
+      );
+    if (alreadyPaid) {
+      throw new HttpError(
+        409,
+        "BOOK_ALREADY_PURCHASED",
+        "Buku ini sudah Anda miliki secara penuh.",
+      );
+    }
+
+    const recent = await tx
+      .select({ id: bookPurchases.id })
+      .from(bookPurchases)
+      .where(
+        and(
+          eq(bookPurchases.userId, userId),
+          gt(
+            bookPurchases.createdAt,
+            new Date(Date.now() - BOOK_CHECKOUT_WINDOW_MS),
+          ),
+        ),
+      )
+      .limit(BOOK_CHECKOUT_LIMIT);
+    if (recent.length >= BOOK_CHECKOUT_LIMIT) {
+      throw new HttpError(
+        429,
+        "CHECKOUT_RATE_LIMIT",
+        "Terlalu banyak percobaan pembayaran buku. Coba lagi nanti.",
+      );
+    }
+
+    const rateBps = env.membershipTaxRateBps;
+    if (rateBps === null) {
+      throw new HttpError(
+        503,
+        "PAYMENT_UNAVAILABLE",
+        "Perhitungan pajak pembayaran belum tersedia.",
+      );
+    }
+    const tax = membershipTaxBreakdown(book.digitalPriceIdr, rateBps);
+    const grossPriceIdr = tax.subtotalIdr + tax.taxIdr;
+    const subtotalForShare = tax.subtotalIdr;
+
+    const affiliateCalendarId = await resolveCommunityAffiliateAttribution(
+      userId,
+      input,
+    );
+    const publisherShareIdr = Math.round(subtotalForShare * 0.75);
+    const affiliateCommissionIdr = affiliateCalendarId
+      ? Math.round(subtotalForShare * 0.1)
+      : 0;
+    const anzabookNetIdr =
+      subtotalForShare - publisherShareIdr - affiliateCommissionIdr;
+
+    const [inserted] = await tx
+      .insert(bookPurchases)
+      .values({
+        requestId: input.requestId,
+        userId,
+        bookId: book.id,
+        priceIdr: grossPriceIdr,
+        subtotalIdr: tax.subtotalIdr,
+        taxIdr: tax.taxIdr,
+        taxRateBps: tax.rateBps,
+        currency: "IDR",
+        publisherShareIdr,
+        affiliateCalendarId,
+        affiliateCommissionIdr,
+        anzabookNetIdr,
+        status: "pending",
+        paymentMethod: "qris",
+      })
+      .returning({ id: bookPurchases.id });
+
+    return { purchaseId: inserted.id, book };
+  });
+}
+
+export async function startBookCheckout(
+  userId: string,
+  slug: string,
+  input: BookCheckoutInput,
+): Promise<BookPurchaseOrderDto> {
+  const gateway = membershipGateway();
+  const { purchaseId, book } = await reserveBookCheckoutOrder(
+    userId,
+    slug,
+    input,
+  );
+
+  return db.transaction(async (tx) => {
+    const [order] = await tx
+      .select()
+      .from(bookPurchases)
+      .where(
+        and(eq(bookPurchases.id, purchaseId), eq(bookPurchases.userId, userId)),
+      )
+      .for("update");
+
+    if (!order) {
+      throw new HttpError(404, "ORDER_NOT_FOUND", "Pesanan tidak ditemukan.");
+    }
+    if (order.checkoutUrl || order.status !== "pending") {
+      return toBookPurchaseOrderDto(order, book);
+    }
+
+    const subtotalIdr = order.subtotalIdr ?? order.priceIdr;
+    const taxIdr = order.taxIdr ?? 0;
+
+    const checkoutUrl = await gateway.createBookCheckout({
+      id: order.id,
+      bookSlug: book.slug,
+      bookTitle: book.title,
+      priceIdr: order.priceIdr,
+      subtotalIdr,
+      taxIdr,
+    });
+
+    const [updated] = await tx
+      .update(bookPurchases)
+      .set({
+        checkoutUrl,
+        checkoutCreatedAt: new Date(),
+      })
+      .where(eq(bookPurchases.id, order.id))
+      .returning();
+
+    return toBookPurchaseOrderDto(updated, book);
+  });
+}
+
+export async function getBookPurchaseOrder(
+  userId: string,
+  purchaseId: string,
+): Promise<BookPurchaseOrderDto> {
+  const [row] = await db
+    .select({
+      purchase: bookPurchases,
+      book: {
+        slug: books.slug,
+        title: books.title,
+        coverUrl: books.coverUrl,
+      },
+    })
+    .from(bookPurchases)
+    .innerJoin(books, eq(bookPurchases.bookId, books.id))
+    .where(
+      and(eq(bookPurchases.id, purchaseId), eq(bookPurchases.userId, userId)),
+    )
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(
+      404,
+      "ORDER_NOT_FOUND",
+      "Pesanan buku tidak ditemukan.",
+    );
+  }
+
+  return toBookPurchaseOrderDto(row.purchase, row.book);
+}
+
+export async function bookPurchaseOrderExists(
+  orderId: string,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: bookPurchases.id })
+    .from(bookPurchases)
+    .where(eq(bookPurchases.id, orderId))
+    .limit(1);
+  return Boolean(row);
+}
+
+export async function reconcileBookPurchasePayment(payment: VerifiedPayment) {
+  await db.transaction(async (tx) => {
+    const [order] = await tx
+      .select()
+      .from(bookPurchases)
+      .where(eq(bookPurchases.id, payment.orderId))
+      .for("update");
+
+    if (!order) return;
+
+    if (
+      order.priceIdr !== payment.priceIdr ||
+      order.currency !== payment.currency
+    ) {
+      throw new HttpError(
+        409,
+        "PAYMENT_AMOUNT_MISMATCH",
+        "Nominal pembayaran tidak cocok dengan harga buku.",
+      );
+    }
+
+    if (
+      order.paidTransactionId &&
+      order.paidTransactionId !== payment.transactionId
+    ) {
+      return;
+    }
+
+    const status = nextOrderStatus(order.status, payment.status);
+    if (status === order.status) return;
+
+    const changedToPaid = status === "paid";
+    const paidAt = changedToPaid
+      ? new Date(
+          Math.max(
+            order.createdAt.getTime(),
+            Math.min(payment.paidAt?.getTime() ?? Date.now(), Date.now()),
+          ),
+        )
+      : order.paidAt;
+
+    await tx
+      .update(bookPurchases)
+      .set({
+        status,
+        paidAt,
+        paidTransactionId: changedToPaid
+          ? payment.transactionId
+          : order.paidTransactionId,
+      })
+      .where(eq(bookPurchases.id, order.id));
+
+    if (
+      changedToPaid &&
+      order.affiliateCalendarId &&
+      order.affiliateCommissionIdr > 0
+    ) {
+      const [existingLedger] = await tx
+        .select({ id: communityWalletLedgers.id })
+        .from(communityWalletLedgers)
+        .where(
+          and(
+            eq(communityWalletLedgers.calendarId, order.affiliateCalendarId),
+            eq(communityWalletLedgers.entryType, "affiliate_book_purchase"),
+            eq(communityWalletLedgers.sourceBookPurchaseId, order.id),
+          ),
+        )
+        .limit(1);
+
+      if (!existingLedger) {
+        const [book] = await tx
+          .select({ title: books.title })
+          .from(books)
+          .where(eq(books.id, order.bookId))
+          .limit(1);
+        await tx.insert(communityWalletLedgers).values({
+          calendarId: order.affiliateCalendarId,
+          entryType: "affiliate_book_purchase",
+          amountIdr: order.affiliateCommissionIdr,
+          sourceBookPurchaseId: order.id,
+          description: `Komisi afiliasi pembelian buku "${book?.title ?? "AnzaBook"}"`,
+        });
+      }
+    }
+  });
+}
+
+export async function purchaseDigitalBook(
+  userId: string,
+  slug: string,
+  input?: PurchaseBookInput,
 ): Promise<BookPurchaseDto> {
+  if (env.MIDTRANS_ENV === "production") {
+    throw new HttpError(
+      503,
+      "PAYMENT_UNAVAILABLE",
+      "Pembelian buku satuan langsung belum tersedia pada mode produksi.",
+    );
+  }
+
   const [book] = await db
     .select()
     .from(books)
-    .where(eq(books.slug, slug))
+    .where(and(eq(books.slug, slug), eq(books.isArchived, false)))
     .limit(1);
 
   if (!book) {
@@ -278,19 +667,17 @@ export async function purchaseBookAlacarte(
   }
 
   if (
-    book.alacartePriceIdr === null ||
-    book.alacartePriceIdr <= 0 ||
-    (book.digitalPolicy !== "alacarte_only" &&
-      book.digitalPolicy !== "hybrid_nakama_alacarte")
+    book.digitalPriceIdr === null ||
+    book.digitalPriceIdr <= 0 ||
+    book.digitalPolicy !== "single_purchase"
   ) {
     throw new HttpError(
       400,
-      "BOOK_NOT_ALACARTE",
-      "Buku ini tidak tersedia untuk pembelian satuan ala carte.",
+      "BOOK_NOT_PURCHASABLE",
+      "Buku ini tidak tersedia untuk pembelian satuan digital.",
     );
   }
 
-  // If bookId is provided in body, verify it matches
   if (input?.bookId && input.bookId !== book.id) {
     throw new HttpError(
       422,
@@ -308,7 +695,7 @@ export async function purchaseBookAlacarte(
     );
   }
 
-  const priceIdr = book.alacartePriceIdr;
+  const priceIdr = book.digitalPriceIdr;
   const publisherShareIdr = Math.round(priceIdr * 0.75);
   const affiliateCalendarId = await resolveCommunityAffiliateAttribution(
     userId,
@@ -320,6 +707,12 @@ export async function purchaseBookAlacarte(
   const anzabookNetIdr = priceIdr - publisherShareIdr - affiliateCommissionIdr;
 
   const purchase = await db.transaction(async (tx) => {
+    await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, userId))
+      .for("no key update");
+
     const [existing] = await tx
       .select({ id: bookPurchases.id })
       .from(bookPurchases)
@@ -350,6 +743,7 @@ export async function purchaseBookAlacarte(
         affiliateCommissionIdr,
         anzabookNetIdr,
         status: "paid",
+        paidAt: new Date(),
         paymentMethod: input?.paymentMethod || "manual_or_midtrans",
       })
       .returning();
@@ -381,7 +775,7 @@ export function getPreviewParagraphCount(text: string): number {
   return Math.min(3, Math.max(1, splitParagraphs(text).length - 1));
 }
 
-function previewText(text: string | null, count: number): string | null {
+export function previewText(text: string | null, count: number): string | null {
   if (text === null) return null;
   const paragraphs = splitParagraphs(text);
   if (paragraphs.length === 1) {
@@ -437,17 +831,26 @@ export async function getReadableParagraphCount(
   );
 }
 
-export function toBookSummary(row: typeof books.$inferSelect): BookSummaryDto {
+export type BookSummaryPublisher = {
+  name: string | null;
+  slug: string | null;
+  logoUrl: string | null;
+};
+
+export function toBookSummary(
+  row: typeof books.$inferSelect,
+  publisher?: BookSummaryPublisher | null,
+  authorAvatarFallback?: string | null,
+  authorUsername?: string | null,
+): BookSummaryDto {
   return {
     id: row.id,
     slug: row.slug,
     title: row.title,
-    originalTitle: row.originalTitle,
     author: row.author,
-    authorAvatar: row.authorAvatar,
+    authorAvatar: row.authorAvatar ?? authorAvatarFallback ?? null,
     editor: row.editor,
     editorAvatar: row.editorAvatar,
-    translator: row.translator,
     coverUrl: row.coverUrl,
     coverColor: row.coverColor,
     synopsis: row.synopsis,
@@ -457,7 +860,7 @@ export function toBookSummary(row: typeof books.$inferSelect): BookSummaryDto {
     totalChapters: row.totalChapters,
     readingMinutes: row.readingMinutes,
     audioDurationMinutes: row.audioDurationMinutes,
-    digitalPolicy: row.digitalPolicy as DigitalPolicy,
+    digitalPolicy: row.digitalPolicy as BookDistributionModel,
     accessTier: (row.accessTier as AccessTier) || "free",
     hasPhysical: row.hasPhysical,
     isWeeklyBulletin: row.isWeeklyBulletin,
@@ -470,13 +873,20 @@ export function toBookSummary(row: typeof books.$inferSelect): BookSummaryDto {
     collectionName: row.collectionName,
     genres: (row.genres as string[]) || [],
     publisherId: row.publisherId,
+    publisherSlug: publisher?.slug ?? null,
+    publisherName: publisher?.name ?? null,
+    publisherLogoUrl: publisher?.logoUrl ?? null,
     authorUserId: row.authorUserId,
-    alacartePriceIdr: row.alacartePriceIdr,
+    authorUsername: authorUsername ?? null,
+    digitalPriceIdr: row.digitalPriceIdr,
+    isArchived: row.isArchived,
   };
 }
 
 export async function listBooks(query: ListBooksQuery) {
-  const conditions = [];
+  const conditions: (SQL<unknown> | undefined)[] = [
+    eq(books.isArchived, false),
+  ];
   if (query.search) {
     const keyword = `%${query.search}%`;
     conditions.push(
@@ -526,25 +936,81 @@ export async function listBooks(query: ListBooksQuery) {
     }
   }
 
-  const rows = await db
-    .select()
-    .from(books)
-    .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(books.isWeeklyBulletin), desc(books.createdAt), books.id)
-    .limit(query.limit + 1)
-    .offset(query.offset);
+  const hasFilters = Boolean(
+    query.search ||
+    query.category ||
+    query.language ||
+    (query.accessTier && query.accessTier !== "all") ||
+    (query.digitalPolicy && query.digitalPolicy !== "all") ||
+    query.collection ||
+    query.publisher ||
+    query.offset > 0,
+  );
 
-  const data = rows.slice(0, query.limit).map(toBookSummary);
+  const [rows, bulletinQueryRow] = await Promise.all([
+    db
+      .select({
+        book: books,
+        publisher: {
+          name: publishers.name,
+          slug: publishers.slug,
+          logoUrl: publishers.logoUrl,
+        },
+        authorUserImage: user.image,
+        authorUsername: user.username,
+      })
+      .from(books)
+      .leftJoin(publishers, eq(books.publisherId, publishers.id))
+      .leftJoin(user, eq(books.authorUserId, user.id))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(books.isWeeklyBulletin), desc(books.createdAt), books.id)
+      .limit(query.limit + 1)
+      .offset(query.offset),
+    hasFilters
+      ? db
+          .select({
+            book: books,
+            publisher: {
+              name: publishers.name,
+              slug: publishers.slug,
+              logoUrl: publishers.logoUrl,
+            },
+            authorUserImage: user.image,
+            authorUsername: user.username,
+          })
+          .from(books)
+          .leftJoin(publishers, eq(books.publisherId, publishers.id))
+          .leftJoin(user, eq(books.authorUserId, user.id))
+          .where(
+            and(eq(books.isWeeklyBulletin, true), eq(books.isArchived, false)),
+          )
+          .limit(1)
+          .then((r) => r[0] ?? null)
+      : Promise.resolve(null),
+  ]);
 
-  const [bulletinRow] = await db
-    .select()
-    .from(books)
-    .where(eq(books.isWeeklyBulletin, true))
-    .limit(1);
+  const data = rows
+    .slice(0, query.limit)
+    .map(({ book, publisher, authorUserImage, authorUsername }) =>
+      toBookSummary(book, publisher, authorUserImage, authorUsername),
+    );
+
+  const bulletinFromData = !hasFilters
+    ? (data.find((b) => b.isWeeklyBulletin) ?? null)
+    : null;
 
   return {
     data,
-    bulletin: bulletinRow ? toBookSummary(bulletinRow) : null,
+    bulletin:
+      bulletinFromData ??
+      (bulletinQueryRow
+        ? toBookSummary(
+            bulletinQueryRow.book,
+            bulletinQueryRow.publisher,
+            bulletinQueryRow.authorUserImage,
+            bulletinQueryRow.authorUsername,
+          )
+        : null),
     meta: {
       limit: query.limit,
       offset: query.offset,
@@ -557,129 +1023,165 @@ export async function getBookBySlug(
   slug: string,
   userId?: string,
 ): Promise<BookDetailDto | null> {
-  const [book] = await db
-    .select()
+  const [bookRow] = await db
+    .select({
+      book: books,
+      publisher: {
+        name: publishers.name,
+        slug: publishers.slug,
+        logoUrl: publishers.logoUrl,
+      },
+      authorUserImage: user.image,
+      authorUsername: user.username,
+    })
     .from(books)
+    .leftJoin(publishers, eq(books.publisherId, publishers.id))
+    .leftJoin(user, eq(books.authorUserId, user.id))
     .where(eq(books.slug, slug))
     .limit(1);
 
-  if (!book) return null;
+  if (!bookRow) return null;
+  const { book, publisher, authorUserImage, authorUsername } = bookRow;
 
-  let publisherSlug: string | null = null;
-  if (book.publisherId) {
-    const [pub] = await db
-      .select({ slug: publishers.slug })
-      .from(publishers)
-      .where(eq(publishers.id, book.publisherId))
-      .limit(1);
-    if (pub) publisherSlug = pub.slug;
+  const [hasClaimedDigital, hasPurchasedDigital] = userId
+    ? await Promise.all([
+        hasClaimedBook(book.id, userId),
+        hasPurchasedBook(book.id, userId),
+      ])
+    : [false, false];
+
+  if (book.isArchived) {
+    let isTeam = Boolean(userId && book.authorUserId === userId);
+    if (!isTeam && userId && book.publisherId) {
+      const [member] = await db
+        .select({ id: publisherMembers.id })
+        .from(publisherMembers)
+        .where(
+          and(
+            eq(publisherMembers.publisherId, book.publisherId),
+            eq(publisherMembers.userId, userId),
+          ),
+        )
+        .limit(1);
+      isTeam = Boolean(member);
+    }
+    if (!hasPurchasedDigital && !hasClaimedDigital && !isTeam) {
+      return null;
+    }
   }
 
-  const editions = await db
-    .select()
-    .from(bookPrintEditions)
-    .where(eq(bookPrintEditions.bookId, book.id));
-
-  const stocks = await db
-    .select({
-      id: storeInventories.id,
-      branchName: storeBranches.branchName,
-      partnerType: storeBranches.chainName,
-      city: storeBranches.city,
-      address: storeBranches.address,
-      latitude: storeBranches.latitude,
-      longitude: storeBranches.longitude,
-      rakyatStock: storeInventories.rakyatStock,
-      standardStock: storeInventories.standardStock,
-      lastStockCheck: storeInventories.lastSyncedAt,
-    })
-    .from(storeInventories)
-    .innerJoin(storeBranches, eq(storeInventories.branchId, storeBranches.id))
-    .where(eq(storeInventories.bookId, book.id));
-
-  const hasClaimedDigital = userId
-    ? await hasClaimedBook(book.id, userId)
-    : false;
-  const chapters = await listBookChapters(book.id);
-
-  const shelves = await db
-    .select({ id: userShelves.id })
-    .from(userShelves)
-    .where(eq(userShelves.bookId, book.id));
-
-  const eventRows = await db
-    .select({
-      event: communityEvents,
-      calendar: communityCalendars,
-    })
-    .from(communityEvents)
-    .innerJoin(
-      communityCalendars,
-      eq(communityEvents.calendarId, communityCalendars.id),
-    )
-    .where(
-      and(
-        eq(communityEvents.bookId, book.id),
-        eq(communityEvents.status, "published"),
-      ),
-    )
-    .orderBy(communityEvents.startsAt)
-    .limit(5);
-
-  const upcomingEvents = await Promise.all(
-    eventRows.map(async ({ event: ev, calendar: cal }) => {
-      const [goingRes] = await db
+  const [editions, stocks, chapters, [shelfCountRow], eventRows] =
+    await Promise.all([
+      db
+        .select()
+        .from(bookPrintEditions)
+        .where(eq(bookPrintEditions.bookId, book.id)),
+      db
+        .select({
+          id: storeInventories.id,
+          branchName: storeBranches.branchName,
+          partnerType: storeBranches.chainName,
+          city: storeBranches.city,
+          address: storeBranches.address,
+          latitude: storeBranches.latitude,
+          longitude: storeBranches.longitude,
+          rakyatStock: storeInventories.rakyatStock,
+          standardStock: storeInventories.standardStock,
+          lastStockCheck: storeInventories.lastSyncedAt,
+        })
+        .from(storeInventories)
+        .innerJoin(
+          storeBranches,
+          eq(storeInventories.branchId, storeBranches.id),
+        )
+        .where(eq(storeInventories.bookId, book.id)),
+      listBookChapters(book.id),
+      db
         .select({ count: sql<number>`count(*)` })
-        .from(eventRsvps)
+        .from(userShelves)
+        .where(eq(userShelves.bookId, book.id)),
+      db
+        .select({
+          event: communityEvents,
+          calendar: communityCalendars,
+        })
+        .from(communityEvents)
+        .innerJoin(
+          communityCalendars,
+          eq(communityEvents.calendarId, communityCalendars.id),
+        )
         .where(
-          and(eq(eventRsvps.eventId, ev.id), eq(eventRsvps.status, "going")),
-        );
-      const goingCount = Number(goingRes?.count || 0);
+          and(
+            eq(communityEvents.bookId, book.id),
+            eq(communityEvents.status, "published"),
+          ),
+        )
+        .orderBy(communityEvents.startsAt)
+        .limit(5),
+    ]);
 
-      return {
-        id: ev.id,
-        slug: ev.slug,
-        calendarId: ev.calendarId,
-        calendarName: cal.name,
-        calendarSlug: cal.slug,
-        calendarAvatarUrl: cal.avatarUrl,
-        bookId: ev.bookId,
-        bookSummary: null,
-        featuredWork: ev.featuredWork,
-        title: ev.title,
-        description: ev.description,
-        coverUrl: ev.coverUrl,
-        themePreset: ev.themePreset as CommunityEventSummaryDto["themePreset"],
-        visibility: ev.visibility as CommunityEventSummaryDto["visibility"],
-        eventType: ev.eventType as CommunityEventSummaryDto["eventType"],
-        categoryTag: ev.categoryTag,
-        coHosts: ev.coHosts,
-        format: ev.format as CommunityEventSummaryDto["format"],
-        district: ev.district,
-        city: ev.city,
-        venueName: ev.hideAddressUntilApproved ? null : ev.venueName,
-        venueAddress: ev.hideAddressUntilApproved ? null : ev.venueAddress,
-        hideAddressUntilApproved: ev.hideAddressUntilApproved,
-        isAddressHidden: ev.hideAddressUntilApproved,
-        latitude: ev.hideAddressUntilApproved ? null : ev.latitude,
-        longitude: ev.hideAddressUntilApproved ? null : ev.longitude,
-        startsAt: ev.startsAt.toISOString(),
-        endsAt: ev.endsAt.toISOString(),
-        timezone: ev.timezone,
-        capacity: ev.capacity,
-        requiresApproval: ev.requiresApproval,
-        allowWaitlist: ev.allowWaitlist,
-        status: ev.status as CommunityEventSummaryDto["status"],
-        attendeeCount: goingCount,
-        attendeesPreview: [],
-        userRsvpStatus: null,
-      };
-    }),
-  );
+  const eventIds = eventRows.map((row) => row.event.id);
+  const goingCountMap = new Map<string, number>();
+  if (eventIds.length > 0) {
+    const goingCounts = await db
+      .select({
+        eventId: eventRsvps.eventId,
+        count: sql<number>`count(*)`,
+      })
+      .from(eventRsvps)
+      .where(
+        and(
+          inArray(eventRsvps.eventId, eventIds),
+          eq(eventRsvps.status, "going"),
+        ),
+      )
+      .groupBy(eventRsvps.eventId);
+    for (const row of goingCounts) {
+      goingCountMap.set(row.eventId, Number(row.count || 0));
+    }
+  }
+
+  const upcomingEvents = eventRows.map(({ event: ev, calendar: cal }) => ({
+    id: ev.id,
+    slug: ev.slug,
+    calendarId: ev.calendarId,
+    calendarName: cal.name,
+    calendarSlug: cal.slug,
+    calendarAvatarUrl: cal.avatarUrl,
+    bookId: ev.bookId,
+    bookSummary: null,
+    featuredWork: ev.featuredWork,
+    title: ev.title,
+    description: ev.description,
+    coverUrl: ev.coverUrl,
+    themePreset: ev.themePreset as CommunityEventSummaryDto["themePreset"],
+    visibility: ev.visibility as CommunityEventSummaryDto["visibility"],
+    eventType: ev.eventType as CommunityEventSummaryDto["eventType"],
+    categoryTag: ev.categoryTag,
+    coHosts: ev.coHosts,
+    format: ev.format as CommunityEventSummaryDto["format"],
+    district: ev.district,
+    city: ev.city,
+    venueName: ev.hideAddressUntilApproved ? null : ev.venueName,
+    venueAddress: ev.hideAddressUntilApproved ? null : ev.venueAddress,
+    hideAddressUntilApproved: ev.hideAddressUntilApproved,
+    isAddressHidden: ev.hideAddressUntilApproved,
+    latitude: ev.hideAddressUntilApproved ? null : ev.latitude,
+    longitude: ev.hideAddressUntilApproved ? null : ev.longitude,
+    startsAt: ev.startsAt.toISOString(),
+    endsAt: ev.endsAt.toISOString(),
+    timezone: ev.timezone,
+    capacity: ev.capacity,
+    requiresApproval: ev.requiresApproval,
+    allowWaitlist: ev.allowWaitlist,
+    status: ev.status as CommunityEventSummaryDto["status"],
+    attendeeCount: goingCountMap.get(ev.id) ?? 0,
+    attendeesPreview: [],
+    userRsvpStatus: null,
+  }));
 
   return {
-    ...toBookSummary(book),
-    publisherSlug,
+    ...toBookSummary(book, publisher, authorUserImage, authorUsername),
     chapters,
     editions: editions.map((e) => ({
       id: e.id,
@@ -708,7 +1210,10 @@ export async function getBookBySlug(
       lastStockCheck: s.lastStockCheck.toISOString(),
     })),
     hasClaimedDigital,
-    totalShelved: shelves.length,
+    hasPurchasedDigital,
+    checkoutAvailable: Boolean(env.MIDTRANS_SERVER_KEY),
+    isArchived: book.isArchived,
+    totalShelved: Number(shelfCountRow?.count || 0),
     upcomingEvents,
   };
 }
@@ -835,8 +1340,13 @@ export async function claimPrintCode(
 export async function getBookReaderPayload(
   slug: string,
   userId: string,
-  userEmail: string,
   query: ReadBookQuery,
+  authSessionId?: string | null,
+  requestContext?: {
+    userRole?: string | null;
+    userAgent?: string | null;
+    ipAddress?: string | null;
+  },
 ): Promise<BookReaderPayloadDto & { watermark: string }> {
   const [book] = await db
     .select()
@@ -847,7 +1357,13 @@ export async function getBookReaderPayload(
   if (!book)
     throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
 
+  await assertReaderNotSuspended(userId, requestContext?.userRole);
+
   const access = await getBookReadAccess(book, userId);
+
+  if (book.isArchived && !access.hasFullAccess) {
+    throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
+  }
   const requestedChapterNum = query.chapter;
   const isSampleAllowed =
     requestedChapterNum === 1 ||
@@ -865,6 +1381,10 @@ export async function getBookReaderPayload(
     query.continuous === "true" &&
     access.hasFullAccess &&
     query.mode === "full";
+  const windowSize = continuous
+    ? Math.min(2, Math.max(1, query.windowSize ?? 2))
+    : 1;
+  const maxChapterNum = requestedChapterNum + windowSize - 1;
   const rows = await db
     .select()
     .from(bookChapters)
@@ -872,7 +1392,10 @@ export async function getBookReaderPayload(
       and(
         eq(bookChapters.bookId, book.id),
         continuous
-          ? undefined
+          ? and(
+              gte(bookChapters.chapterNumber, requestedChapterNum),
+              lte(bookChapters.chapterNumber, maxChapterNum),
+            )
           : eq(bookChapters.chapterNumber, requestedChapterNum),
       ),
     )
@@ -887,6 +1410,7 @@ export async function getBookReaderPayload(
     const previewCount = isFullChapter
       ? 0
       : getPreviewParagraphCount(row.contentId);
+    const fullWordCount = countContentWords(row.contentId || row.contentEn);
     const contentId = isFullChapter
       ? row.contentId
       : (previewText(row.contentId, previewCount) ?? "");
@@ -903,6 +1427,8 @@ export async function getBookReaderPayload(
       blueprintContent: query.mode === "blueprint" ? row.blueprintContent : "",
       audioUrl: canPlayAudio ? row.audioUrl : null,
       audioDurationSeconds: canPlayAudio ? row.audioDurationSec : null,
+      fullWordCount,
+      isPreviewTruncated: !isFullChapter,
     };
   });
   const currentChapter = chapters.find(
@@ -912,7 +1438,26 @@ export async function getBookReaderPayload(
     throw new HttpError(404, "CHAPTER_NOT_FOUND", "Bab tidak ditemukan.");
   }
 
-  const allChapters = await listBookChapters(book.id, userId);
+  const [allChapters, watermarkCode] = await Promise.all([
+    listBookChapters(book.id, userId),
+    issueOrGetDrmWatermarkSession({
+      userId,
+      bookId: book.id,
+      authSessionId,
+    }),
+  ]);
+
+  await enforceChapterWindowRateLimit({
+    userId,
+    userRole: requestContext?.userRole ?? null,
+    bookId: book.id,
+    bookSlug: book.slug,
+    requestedChapterNum,
+    deliveredChapters: rows.map((row) => row.chapterNumber),
+    watermarkCode,
+    userAgent: requestContext?.userAgent ?? null,
+    ipAddress: requestContext?.ipAddress ?? null,
+  });
 
   return {
     book: toBookSummary(book),
@@ -921,78 +1466,68 @@ export async function getBookReaderPayload(
     chapters,
     allChapters,
     ...access,
-    watermark: `${userEmail} : ${userId.slice(0, 8)} : ${new Date().toISOString()}`,
+    watermark: watermarkCode,
   };
 }
 
 export async function listAuthors() {
-  const allBooks = await db
+  const rows = await db
     .select({
-      author: books.author,
-      authorAvatar: books.authorAvatar,
+      name: books.author,
+      avatarUrl: sql<string | null>`max(${books.authorAvatar})`,
+      bookCount: sql<number>`count(*)`,
     })
-    .from(books);
+    .from(books)
+    .where(eq(books.isArchived, false))
+    .groupBy(books.author);
 
-  const countMap = new Map<
-    string,
-    { avatarUrl: string | null; count: number }
-  >();
-  for (const b of allBooks) {
-    const existing = countMap.get(b.author);
-    if (existing) {
-      existing.count += 1;
-    } else {
-      countMap.set(b.author, { avatarUrl: b.authorAvatar, count: 1 });
-    }
-  }
-
-  return Array.from(countMap.entries()).map(([name, val]) => ({
-    name,
-    avatarUrl: val.avatarUrl,
-    bookCount: val.count,
+  return rows.map((row) => ({
+    name: row.name,
+    avatarUrl: row.avatarUrl,
+    bookCount: Number(row.bookCount || 0),
   }));
 }
 
 export async function listCollections() {
-  const allBooks = await db
+  const rows = await db
     .select({
-      collectionName: books.collectionName,
-      coverUrl: books.coverUrl,
+      name: books.collectionName,
+      bookCount: sql<number>`count(*)`,
+      coverUrl: sql<string | null>`min(${books.coverUrl})`,
     })
-    .from(books);
+    .from(books)
+    .where(
+      and(
+        eq(books.isArchived, false),
+        sql`${books.collectionName} is not null`,
+      ),
+    )
+    .groupBy(books.collectionName);
 
-  const colMap = new Map<string, { count: number; coverUrl?: string }>();
-  for (const b of allBooks) {
-    if (!b.collectionName) continue;
-    const existing = colMap.get(b.collectionName);
-    if (existing) {
-      existing.count += 1;
-    } else {
-      colMap.set(b.collectionName, { count: 1, coverUrl: b.coverUrl });
-    }
-  }
-
-  return Array.from(colMap.entries()).map(([name, val]) => ({
-    name,
-    slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-    bookCount: val.count,
-    coverUrl: val.coverUrl,
-  }));
+  return rows
+    .filter(
+      (
+        row,
+      ): row is { name: string; bookCount: number; coverUrl: string | null } =>
+        Boolean(row.name),
+    )
+    .map((row) => ({
+      name: row.name,
+      slug: row.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      bookCount: Number(row.bookCount || 0),
+      coverUrl: row.coverUrl ?? undefined,
+    }));
 }
 
 export async function listCategories() {
-  const allBooks = await db
-    .select({ categories: books.categories })
-    .from(books);
-  const catMap = new Map<string, number>();
-  for (const b of allBooks) {
-    const cats = (b.categories as string[]) || [];
-    for (const c of cats) {
-      catMap.set(c, (catMap.get(c) || 0) + 1);
-    }
-  }
-  return Array.from(catMap.entries()).map(([name, count]) => ({
-    name,
-    bookCount: count,
+  const result = await db.execute<{
+    name: string;
+    book_count: string | number;
+  }>(
+    sql`select cat as name, count(*) as book_count from ${books}, jsonb_array_elements_text(${books.categories}) as cat where ${books.isArchived} = false group by cat`,
+  );
+  return result.rows.map((row) => ({
+    name: row.name,
+    bookCount: Number(row.book_count || 0),
   }));
 }

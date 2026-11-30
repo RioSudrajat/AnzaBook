@@ -15,14 +15,18 @@ import { Route as ProtectedRouteImport } from './routes/_protected'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as MembershipRouteImport } from './routes/membership'
 import { Route as PartnerProgramRouteImport } from './routes/partner-program'
+import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
+import { Route as AuthResetPasswordRouteImport } from './routes/_auth/reset-password'
 import { Route as AuthSignInRouteImport } from './routes/_auth/sign-in'
 import { Route as AuthSignUpRouteImport } from './routes/_auth/sign-up'
 import { Route as ProtectedAdminRouteImport } from './routes/_protected/admin'
 import { Route as ProtectedAppRouteImport } from './routes/_protected/app'
 import { Route as ProtectedNotesRouteImport } from './routes/_protected/notes'
+import { Route as ProtectedSpotsRouteImport } from './routes/_protected/spots'
 import { Route as BookPreviewSlugRouteImport } from './routes/book-preview.$slug'
 import { Route as BooksSlugRouteImport } from './routes/books.$slug'
 import { Route as CSlugRouteImport } from './routes/c.$slug'
+import { Route as EventPreviewSlugRouteImport } from './routes/event-preview.$slug'
 import { Route as EventsSlugRouteImport } from './routes/events.$slug'
 import { Route as PSlugRouteImport } from './routes/p.$slug'
 import { Route as UUsernameRouteImport } from './routes/u.$username'
@@ -31,7 +35,11 @@ import { Route as ProtectedCommunitiesNewRouteImport } from './routes/_protected
 import { Route as ProtectedProfileEditRouteImport } from './routes/_protected/profile.edit'
 import { Route as ProtectedPublishersNewRouteImport } from './routes/_protected/publishers.new'
 import { Route as ProtectedReadSlugRouteImport } from './routes/_protected/read.$slug'
+import { Route as PostPreviewTypeIdRouteImport } from './routes/post-preview.$type.$id'
+import { Route as PostTypeIdRouteImport } from './routes/post.$type.$id'
 import { Route as ProtectedMembershipCheckoutOrderIdRouteImport } from './routes/_protected/membership.checkout.$orderId'
+import { Route as ProtectedPSlugStudioRouteImport } from './routes/_protected/p.$slug.studio'
+import { Route as ProtectedBooksSlugCheckoutPurchaseIdRouteImport } from './routes/_protected/books.$slug.checkout.$purchaseId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -61,6 +69,16 @@ const PartnerProgramRoute = PartnerProgramRouteImport.update({
   path: '/partner-program',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthForgotPasswordRoute = AuthForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => AuthRoute,
+} as any)
+const AuthResetPasswordRoute = AuthResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => AuthRoute,
+} as any)
 const AuthSignInRoute = AuthSignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
@@ -86,6 +104,11 @@ const ProtectedNotesRoute = ProtectedNotesRouteImport.update({
   path: '/notes',
   getParentRoute: () => ProtectedRoute,
 } as any)
+const ProtectedSpotsRoute = ProtectedSpotsRouteImport.update({
+  id: '/spots',
+  path: '/spots',
+  getParentRoute: () => ProtectedRoute,
+} as any)
 const BookPreviewSlugRoute = BookPreviewSlugRouteImport.update({
   id: '/book-preview/$slug',
   path: '/book-preview/$slug',
@@ -99,6 +122,11 @@ const BooksSlugRoute = BooksSlugRouteImport.update({
 const CSlugRoute = CSlugRouteImport.update({
   id: '/c/$slug',
   path: '/c/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EventPreviewSlugRoute = EventPreviewSlugRouteImport.update({
+  id: '/event-preview/$slug',
+  path: '/event-preview/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EventsSlugRoute = EventsSlugRouteImport.update({
@@ -141,10 +169,31 @@ const ProtectedReadSlugRoute = ProtectedReadSlugRouteImport.update({
   path: '/read/$slug',
   getParentRoute: () => ProtectedRoute,
 } as any)
+const PostPreviewTypeIdRoute = PostPreviewTypeIdRouteImport.update({
+  id: '/post-preview/$type/$id',
+  path: '/post-preview/$type/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PostTypeIdRoute = PostTypeIdRouteImport.update({
+  id: '/post/$type/$id',
+  path: '/post/$type/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProtectedMembershipCheckoutOrderIdRoute =
   ProtectedMembershipCheckoutOrderIdRouteImport.update({
     id: '/membership/checkout/$orderId',
     path: '/membership/checkout/$orderId',
+    getParentRoute: () => ProtectedRoute,
+  } as any)
+const ProtectedPSlugStudioRoute = ProtectedPSlugStudioRouteImport.update({
+  id: '/p/$slug/studio',
+  path: '/p/$slug/studio',
+  getParentRoute: () => ProtectedRoute,
+} as any)
+const ProtectedBooksSlugCheckoutPurchaseIdRoute =
+  ProtectedBooksSlugCheckoutPurchaseIdRouteImport.update({
+    id: '/books/$slug/checkout/$purchaseId',
+    path: '/books/$slug/checkout/$purchaseId',
     getParentRoute: () => ProtectedRoute,
   } as any)
 
@@ -153,14 +202,18 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/membership': typeof MembershipRoute
   '/partner-program': typeof PartnerProgramRoute
+  '/forgot-password': typeof AuthForgotPasswordRoute
+  '/reset-password': typeof AuthResetPasswordRoute
   '/sign-in': typeof AuthSignInRoute
   '/sign-up': typeof AuthSignUpRoute
   '/admin': typeof ProtectedAdminRoute
   '/app': typeof ProtectedAppRoute
   '/notes': typeof ProtectedNotesRoute
+  '/spots': typeof ProtectedSpotsRoute
   '/book-preview/$slug': typeof BookPreviewSlugRoute
   '/books/$slug': typeof BooksSlugRoute
   '/c/$slug': typeof CSlugRoute
+  '/event-preview/$slug': typeof EventPreviewSlugRoute
   '/events/$slug': typeof EventsSlugRoute
   '/p/$slug': typeof PSlugRoute
   '/u/$username': typeof UUsernameRoute
@@ -169,21 +222,29 @@ export interface FileRoutesByFullPath {
   '/profile/edit': typeof ProtectedProfileEditRoute
   '/publishers/new': typeof ProtectedPublishersNewRoute
   '/read/$slug': typeof ProtectedReadSlugRoute
+  '/post-preview/$type/$id': typeof PostPreviewTypeIdRoute
+  '/post/$type/$id': typeof PostTypeIdRoute
   '/membership/checkout/$orderId': typeof ProtectedMembershipCheckoutOrderIdRoute
+  '/p/$slug/studio': typeof ProtectedPSlugStudioRoute
+  '/books/$slug/checkout/$purchaseId': typeof ProtectedBooksSlugCheckoutPurchaseIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/membership': typeof MembershipRoute
   '/partner-program': typeof PartnerProgramRoute
+  '/forgot-password': typeof AuthForgotPasswordRoute
+  '/reset-password': typeof AuthResetPasswordRoute
   '/sign-in': typeof AuthSignInRoute
   '/sign-up': typeof AuthSignUpRoute
   '/admin': typeof ProtectedAdminRoute
   '/app': typeof ProtectedAppRoute
   '/notes': typeof ProtectedNotesRoute
+  '/spots': typeof ProtectedSpotsRoute
   '/book-preview/$slug': typeof BookPreviewSlugRoute
   '/books/$slug': typeof BooksSlugRoute
   '/c/$slug': typeof CSlugRoute
+  '/event-preview/$slug': typeof EventPreviewSlugRoute
   '/events/$slug': typeof EventsSlugRoute
   '/p/$slug': typeof PSlugRoute
   '/u/$username': typeof UUsernameRoute
@@ -192,7 +253,11 @@ export interface FileRoutesByTo {
   '/profile/edit': typeof ProtectedProfileEditRoute
   '/publishers/new': typeof ProtectedPublishersNewRoute
   '/read/$slug': typeof ProtectedReadSlugRoute
+  '/post-preview/$type/$id': typeof PostPreviewTypeIdRoute
+  '/post/$type/$id': typeof PostTypeIdRoute
   '/membership/checkout/$orderId': typeof ProtectedMembershipCheckoutOrderIdRoute
+  '/p/$slug/studio': typeof ProtectedPSlugStudioRoute
+  '/books/$slug/checkout/$purchaseId': typeof ProtectedBooksSlugCheckoutPurchaseIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -202,14 +267,18 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/membership': typeof MembershipRoute
   '/partner-program': typeof PartnerProgramRoute
+  '/_auth/forgot-password': typeof AuthForgotPasswordRoute
+  '/_auth/reset-password': typeof AuthResetPasswordRoute
   '/_auth/sign-in': typeof AuthSignInRoute
   '/_auth/sign-up': typeof AuthSignUpRoute
   '/_protected/admin': typeof ProtectedAdminRoute
   '/_protected/app': typeof ProtectedAppRoute
   '/_protected/notes': typeof ProtectedNotesRoute
+  '/_protected/spots': typeof ProtectedSpotsRoute
   '/book-preview/$slug': typeof BookPreviewSlugRoute
   '/books/$slug': typeof BooksSlugRoute
   '/c/$slug': typeof CSlugRoute
+  '/event-preview/$slug': typeof EventPreviewSlugRoute
   '/events/$slug': typeof EventsSlugRoute
   '/p/$slug': typeof PSlugRoute
   '/u/$username': typeof UUsernameRoute
@@ -218,7 +287,11 @@ export interface FileRoutesById {
   '/_protected/profile/edit': typeof ProtectedProfileEditRoute
   '/_protected/publishers/new': typeof ProtectedPublishersNewRoute
   '/_protected/read/$slug': typeof ProtectedReadSlugRoute
+  '/post-preview/$type/$id': typeof PostPreviewTypeIdRoute
+  '/post/$type/$id': typeof PostTypeIdRoute
   '/_protected/membership/checkout/$orderId': typeof ProtectedMembershipCheckoutOrderIdRoute
+  '/_protected/p/$slug/studio': typeof ProtectedPSlugStudioRoute
+  '/_protected/books/$slug/checkout/$purchaseId': typeof ProtectedBooksSlugCheckoutPurchaseIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -227,14 +300,18 @@ export interface FileRouteTypes {
     | '/about'
     | '/membership'
     | '/partner-program'
+    | '/forgot-password'
+    | '/reset-password'
     | '/sign-in'
     | '/sign-up'
     | '/admin'
     | '/app'
     | '/notes'
+    | '/spots'
     | '/book-preview/$slug'
     | '/books/$slug'
     | '/c/$slug'
+    | '/event-preview/$slug'
     | '/events/$slug'
     | '/p/$slug'
     | '/u/$username'
@@ -243,21 +320,29 @@ export interface FileRouteTypes {
     | '/profile/edit'
     | '/publishers/new'
     | '/read/$slug'
+    | '/post-preview/$type/$id'
+    | '/post/$type/$id'
     | '/membership/checkout/$orderId'
+    | '/p/$slug/studio'
+    | '/books/$slug/checkout/$purchaseId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/about'
     | '/membership'
     | '/partner-program'
+    | '/forgot-password'
+    | '/reset-password'
     | '/sign-in'
     | '/sign-up'
     | '/admin'
     | '/app'
     | '/notes'
+    | '/spots'
     | '/book-preview/$slug'
     | '/books/$slug'
     | '/c/$slug'
+    | '/event-preview/$slug'
     | '/events/$slug'
     | '/p/$slug'
     | '/u/$username'
@@ -266,7 +351,11 @@ export interface FileRouteTypes {
     | '/profile/edit'
     | '/publishers/new'
     | '/read/$slug'
+    | '/post-preview/$type/$id'
+    | '/post/$type/$id'
     | '/membership/checkout/$orderId'
+    | '/p/$slug/studio'
+    | '/books/$slug/checkout/$purchaseId'
   id:
     | '__root__'
     | '/'
@@ -275,14 +364,18 @@ export interface FileRouteTypes {
     | '/about'
     | '/membership'
     | '/partner-program'
+    | '/_auth/forgot-password'
+    | '/_auth/reset-password'
     | '/_auth/sign-in'
     | '/_auth/sign-up'
     | '/_protected/admin'
     | '/_protected/app'
     | '/_protected/notes'
+    | '/_protected/spots'
     | '/book-preview/$slug'
     | '/books/$slug'
     | '/c/$slug'
+    | '/event-preview/$slug'
     | '/events/$slug'
     | '/p/$slug'
     | '/u/$username'
@@ -291,7 +384,11 @@ export interface FileRouteTypes {
     | '/_protected/profile/edit'
     | '/_protected/publishers/new'
     | '/_protected/read/$slug'
+    | '/post-preview/$type/$id'
+    | '/post/$type/$id'
     | '/_protected/membership/checkout/$orderId'
+    | '/_protected/p/$slug/studio'
+    | '/_protected/books/$slug/checkout/$purchaseId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -304,9 +401,12 @@ export interface RootRouteChildren {
   BookPreviewSlugRoute: typeof BookPreviewSlugRoute
   BooksSlugRoute: typeof BooksSlugRoute
   CSlugRoute: typeof CSlugRoute
+  EventPreviewSlugRoute: typeof EventPreviewSlugRoute
   EventsSlugRoute: typeof EventsSlugRoute
   PSlugRoute: typeof PSlugRoute
   UUsernameRoute: typeof UUsernameRoute
+  PostPreviewTypeIdRoute: typeof PostPreviewTypeIdRoute
+  PostTypeIdRoute: typeof PostTypeIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -353,6 +453,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PartnerProgramRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_auth/forgot-password': {
+      id: '/_auth/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof AuthForgotPasswordRouteImport
+      parentRoute: typeof AuthRoute
+    }
+    '/_auth/reset-password': {
+      id: '/_auth/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof AuthResetPasswordRouteImport
+      parentRoute: typeof AuthRoute
+    }
     '/_auth/sign-in': {
       id: '/_auth/sign-in'
       path: '/sign-in'
@@ -388,6 +502,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedNotesRouteImport
       parentRoute: typeof ProtectedRoute
     }
+    '/_protected/spots': {
+      id: '/_protected/spots'
+      path: '/spots'
+      fullPath: '/spots'
+      preLoaderRoute: typeof ProtectedSpotsRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
     '/book-preview/$slug': {
       id: '/book-preview/$slug'
       path: '/book-preview/$slug'
@@ -407,6 +528,13 @@ declare module '@tanstack/react-router' {
       path: '/c/$slug'
       fullPath: '/c/$slug'
       preLoaderRoute: typeof CSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/event-preview/$slug': {
+      id: '/event-preview/$slug'
+      path: '/event-preview/$slug'
+      fullPath: '/event-preview/$slug'
+      preLoaderRoute: typeof EventPreviewSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/events/$slug': {
@@ -465,6 +593,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedReadSlugRouteImport
       parentRoute: typeof ProtectedRoute
     }
+    '/post-preview/$type/$id': {
+      id: '/post-preview/$type/$id'
+      path: '/post-preview/$type/$id'
+      fullPath: '/post-preview/$type/$id'
+      preLoaderRoute: typeof PostPreviewTypeIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/post/$type/$id': {
+      id: '/post/$type/$id'
+      path: '/post/$type/$id'
+      fullPath: '/post/$type/$id'
+      preLoaderRoute: typeof PostTypeIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_protected/membership/checkout/$orderId': {
       id: '/_protected/membership/checkout/$orderId'
       path: '/membership/checkout/$orderId'
@@ -472,15 +614,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedMembershipCheckoutOrderIdRouteImport
       parentRoute: typeof ProtectedRoute
     }
+    '/_protected/p/$slug/studio': {
+      id: '/_protected/p/$slug/studio'
+      path: '/p/$slug/studio'
+      fullPath: '/p/$slug/studio'
+      preLoaderRoute: typeof ProtectedPSlugStudioRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
+    '/_protected/books/$slug/checkout/$purchaseId': {
+      id: '/_protected/books/$slug/checkout/$purchaseId'
+      path: '/books/$slug/checkout/$purchaseId'
+      fullPath: '/books/$slug/checkout/$purchaseId'
+      preLoaderRoute: typeof ProtectedBooksSlugCheckoutPurchaseIdRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
   }
 }
 
 interface AuthRouteChildren {
+  AuthForgotPasswordRoute: typeof AuthForgotPasswordRoute
+  AuthResetPasswordRoute: typeof AuthResetPasswordRoute
   AuthSignInRoute: typeof AuthSignInRoute
   AuthSignUpRoute: typeof AuthSignUpRoute
 }
 
 const AuthRouteChildren: AuthRouteChildren = {
+  AuthForgotPasswordRoute: AuthForgotPasswordRoute,
+  AuthResetPasswordRoute: AuthResetPasswordRoute,
   AuthSignInRoute: AuthSignInRoute,
   AuthSignUpRoute: AuthSignUpRoute,
 }
@@ -491,18 +651,22 @@ interface ProtectedRouteChildren {
   ProtectedAdminRoute: typeof ProtectedAdminRoute
   ProtectedAppRoute: typeof ProtectedAppRoute
   ProtectedNotesRoute: typeof ProtectedNotesRoute
+  ProtectedSpotsRoute: typeof ProtectedSpotsRoute
   ProtectedAuthorsNewRoute: typeof ProtectedAuthorsNewRoute
   ProtectedCommunitiesNewRoute: typeof ProtectedCommunitiesNewRoute
   ProtectedProfileEditRoute: typeof ProtectedProfileEditRoute
   ProtectedPublishersNewRoute: typeof ProtectedPublishersNewRoute
   ProtectedReadSlugRoute: typeof ProtectedReadSlugRoute
   ProtectedMembershipCheckoutOrderIdRoute: typeof ProtectedMembershipCheckoutOrderIdRoute
+  ProtectedPSlugStudioRoute: typeof ProtectedPSlugStudioRoute
+  ProtectedBooksSlugCheckoutPurchaseIdRoute: typeof ProtectedBooksSlugCheckoutPurchaseIdRoute
 }
 
 const ProtectedRouteChildren: ProtectedRouteChildren = {
   ProtectedAdminRoute: ProtectedAdminRoute,
   ProtectedAppRoute: ProtectedAppRoute,
   ProtectedNotesRoute: ProtectedNotesRoute,
+  ProtectedSpotsRoute: ProtectedSpotsRoute,
   ProtectedAuthorsNewRoute: ProtectedAuthorsNewRoute,
   ProtectedCommunitiesNewRoute: ProtectedCommunitiesNewRoute,
   ProtectedProfileEditRoute: ProtectedProfileEditRoute,
@@ -510,6 +674,9 @@ const ProtectedRouteChildren: ProtectedRouteChildren = {
   ProtectedReadSlugRoute: ProtectedReadSlugRoute,
   ProtectedMembershipCheckoutOrderIdRoute:
     ProtectedMembershipCheckoutOrderIdRoute,
+  ProtectedPSlugStudioRoute: ProtectedPSlugStudioRoute,
+  ProtectedBooksSlugCheckoutPurchaseIdRoute:
+    ProtectedBooksSlugCheckoutPurchaseIdRoute,
 }
 
 const ProtectedRouteWithChildren = ProtectedRoute._addFileChildren(
@@ -526,9 +693,12 @@ const rootRouteChildren: RootRouteChildren = {
   BookPreviewSlugRoute: BookPreviewSlugRoute,
   BooksSlugRoute: BooksSlugRoute,
   CSlugRoute: CSlugRoute,
+  EventPreviewSlugRoute: EventPreviewSlugRoute,
   EventsSlugRoute: EventsSlugRoute,
   PSlugRoute: PSlugRoute,
   UUsernameRoute: UUsernameRoute,
+  PostPreviewTypeIdRoute: PostPreviewTypeIdRoute,
+  PostTypeIdRoute: PostTypeIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

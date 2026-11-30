@@ -1,12 +1,15 @@
 import { Router } from "express";
 import { z } from "zod";
 import {
+  addCalendarMemberSchema,
   checkInRsvpSchema,
   createCalendarSchema,
   createEventSchema,
   listEventsQuerySchema,
   reportEventSchema,
   rsvpEventSchema,
+  searchEventCollaboratorsQuerySchema,
+  updateCalendarMemberSchema,
   updateCalendarSchema,
   updateEventSchema,
 } from "@starter/shared/validators/community";
@@ -18,8 +21,11 @@ import {
   requirePermission,
 } from "../middleware/auth";
 import { jsonBody } from "../middleware/body";
+import { publicEdgeCache } from "../middleware/no-store";
 import { requireTrustedOrigin } from "../middleware/origin";
+import { createUserWindowLimiter } from "../middleware/user-rate-limit";
 import {
+  addCalendarMember,
   approveRsvp,
   cancelRsvp,
   checkInRsvp,
@@ -37,25 +43,39 @@ import {
   listCalendars,
   listEvents,
   rejectRsvp,
+  removeCalendarMember,
   reportEvent,
   rsvpEvent,
+  searchEventCollaborators,
   toggleFollowCalendar,
   updateCalendar,
+  updateCalendarMemberRole,
   updateEvent,
   verifyCalendar,
 } from "../services/events.service";
 
 export const eventsRouter = Router();
 
+const eventsPublicCache = publicEdgeCache({
+  maxAgeSeconds: 15,
+  sMaxAgeSeconds: 60,
+  swrSeconds: 300,
+});
+
 // ==========================================
 // 1. Calendar Hub Endpoints
 // ==========================================
 
 // List public calendars
-eventsRouter.get("/calendars", optionalAuth, async (req, res) => {
-  const calendars = await listCalendars(req.auth?.user.id);
-  res.json({ data: calendars });
-});
+eventsRouter.get(
+  "/calendars",
+  eventsPublicCache,
+  optionalAuth,
+  async (req, res) => {
+    const calendars = await listCalendars(req.auth?.user.id);
+    res.json({ data: calendars });
+  },
+);
 
 // Calendar detail by slug
 eventsRouter.get("/calendars/:slug", optionalAuth, async (req, res) => {
@@ -163,6 +183,66 @@ eventsRouter.get("/calendars/:slug/members", optionalAuth, async (req, res) => {
   res.json({ data: members });
 });
 
+const limitCalendarMemberLookups = createUserWindowLimiter({
+  limit: 20,
+  code: "CALENDAR_MEMBER_RATE_LIMIT",
+  message:
+    "Terlalu banyak permintaan pengelolaan anggota komunitas. Coba lagi nanti.",
+});
+
+// Add or promote community calendar host/staff/member
+eventsRouter.post(
+  "/calendars/:slug/members",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const actorUserId = getAuth(req).user.id;
+    limitCalendarMemberLookups(actorUserId);
+    const slug = String(req.params.slug);
+    const input = addCalendarMemberSchema.parse(req.body);
+    const member = await addCalendarMember(actorUserId, slug, input);
+    res.status(201).json({ data: member });
+  },
+);
+
+// Update community calendar member role
+eventsRouter.patch(
+  "/calendars/:slug/members/:memberId",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const slug = String(req.params.slug);
+    const memberId = String(req.params.memberId);
+    const input = updateCalendarMemberSchema.parse(req.body);
+    const updated = await updateCalendarMemberRole(
+      getAuth(req).user.id,
+      slug,
+      memberId,
+      input,
+    );
+    res.json({ data: updated });
+  },
+);
+
+// Remove community calendar member
+eventsRouter.delete(
+  "/calendars/:slug/members/:memberId",
+  requireAuth,
+  requireTrustedOrigin,
+  async (req, res) => {
+    const slug = String(req.params.slug);
+    const memberId = String(req.params.memberId);
+    const result = await removeCalendarMember(
+      getAuth(req).user.id,
+      slug,
+      memberId,
+    );
+    res.json({ data: result });
+  },
+);
+
 // Community Wallet balance and ledgers (Owner/Admin only)
 eventsRouter.get("/calendars/:slug/wallet", requireAuth, async (req, res) => {
   const slug = String(req.params.slug);
@@ -183,12 +263,26 @@ eventsRouter.get("/locations/suggestions", requireAuth, async (_req, res) => {
   res.json({ data: suggestions });
 });
 
+const limitCollaboratorSearch = createUserWindowLimiter({
+  limit: 90,
+  code: "COLLABORATOR_SEARCH_RATE_LIMIT",
+  message:
+    "Terlalu banyak permintaan pencarian kolaborator. Coba lagi sebentar.",
+});
+
+eventsRouter.get("/collaborators/search", requireAuth, async (req, res) => {
+  limitCollaboratorSearch(getAuth(req).user.id);
+  const { q } = searchEventCollaboratorsQuerySchema.parse(req.query);
+  const data = await searchEventCollaborators(q);
+  res.json({ data });
+});
+
 // ==========================================
 // 3. Event List & Creation
 // ==========================================
 
 // List events with filters & pagination
-eventsRouter.get("/", optionalAuth, async (req, res) => {
+eventsRouter.get("/", eventsPublicCache, optionalAuth, async (req, res) => {
   const query = listEventsQuerySchema.parse(req.query);
   const result = await listEvents(
     query,

@@ -1,12 +1,21 @@
+import {
+  listAdminSpotsQuerySchema,
+  moderateSpotSchema,
+} from "@starter/shared/validators/spots";
 import { Router, type RequestHandler } from "express";
 import {
-  adminEditManuscriptSchema,
   adminListQuerySchema,
-  adminPublishManuscriptSchema,
   adminReviewAuthorApplicationSchema,
   adminVerifyCalendarSchema,
   adminVerifyPublisherSchema,
 } from "@starter/shared/validators/admin";
+import {
+  adminDrmEventsQuerySchema,
+  adminDrmSuspensionsQuerySchema,
+  adminReviewDrmAppealSchema,
+  drmSuspensionIdParamSchema,
+  watermarkCodeParamSchema,
+} from "@starter/shared/validators/drm";
 import {
   listNotesSchema,
   noteIdSchema,
@@ -19,19 +28,23 @@ import { requireTrustedOrigin } from "../middleware/origin";
 import {
   createAdminClaimBatch,
   getAdminClaimBatchCodes,
-  getAdminManuscriptById,
   getAdminOverview,
   listAdminAuthorApplications,
   listAdminCalendars,
-  listAdminManuscripts,
   listAdminPublishers,
-  publishAdminManuscript,
+  listAdminSpots,
+  moderateAdminSpot,
   reviewAdminAuthorApplication,
-  updateAdminManuscript,
   verifyAdminCalendar,
   verifyAdminPublisher,
 } from "../services/admin-cms.service";
 import { deleteAnyNote, listAnyNotes } from "../services/notes.service";
+import {
+  listAdminDrmEvents,
+  listAdminDrmSuspensions,
+  reviewDrmSuspension,
+  traceDrmWatermarkSession,
+} from "../services/drm.service";
 
 export const adminRouter = Router();
 
@@ -109,34 +122,6 @@ adminRouter.patch("/publishers/:id/verify", jsonBody, async (req, res) => {
   res.json({ data: publisher });
 });
 
-// ---------------- Manuscripts & Catalog Publishing ---------------- //
-
-adminRouter.get("/manuscripts", async (req, res) => {
-  const query = adminListQuerySchema.parse(req.query);
-  const manuscripts = await listAdminManuscripts(query);
-  res.json({ data: manuscripts });
-});
-
-adminRouter.get("/manuscripts/:id", async (req, res) => {
-  const manuscript = await getAdminManuscriptById(req.params.id as string);
-  res.json({ data: manuscript });
-});
-
-adminRouter.patch("/manuscripts/:id", jsonBody, async (req, res) => {
-  const input = adminEditManuscriptSchema.parse(req.body);
-  const manuscript = await updateAdminManuscript(
-    req.params.id as string,
-    input,
-  );
-  res.json({ data: manuscript });
-});
-
-adminRouter.post("/manuscripts/:id/publish", jsonBody, async (req, res) => {
-  const input = adminPublishManuscriptSchema.parse(req.body);
-  const result = await publishAdminManuscript(req.params.id as string, input);
-  res.json({ data: result });
-});
-
 // ---------------- Claim Code Batches (Skema A Phygital) ---------------- //
 
 adminRouter.post("/claim-batches", jsonBody, async (req, res) => {
@@ -149,6 +134,58 @@ adminRouter.get("/claim-batches/:id/codes", async (req, res) => {
   const result = await getAdminClaimBatchCodes(req.params.id as string);
   res.json({ data: result });
 });
+
+// ---------------- DRM Security Monitoring ---------------- //
+
+adminRouter.get("/drm-events", async (req, res) => {
+  const query = adminDrmEventsQuerySchema.parse(req.query);
+  const result = await listAdminDrmEvents(query);
+  res.json(result);
+});
+
+adminRouter.get("/drm-events/trace/:watermarkCode", async (req, res) => {
+  const { watermarkCode } = watermarkCodeParamSchema.parse({
+    watermarkCode: req.params.watermarkCode,
+  });
+  const result = await traceDrmWatermarkSession(watermarkCode);
+  res.json({ data: result });
+});
+
+adminRouter.get("/drm-suspensions", async (req, res) => {
+  const query = adminDrmSuspensionsQuerySchema.parse(req.query);
+  const result = await listAdminDrmSuspensions(query);
+  res.json(result);
+});
+
+adminRouter.patch("/drm-suspensions/:id/review", jsonBody, async (req, res) => {
+  const { id } = drmSuspensionIdParamSchema.parse({ id: req.params.id });
+  const input = adminReviewDrmAppealSchema.parse(req.body);
+  const result = await reviewDrmSuspension(id, getAuth(req).user.id, input);
+  res.json({ data: result });
+});
+
+// ---------------- Reading Spots Moderation ---------------- //
+
+adminRouter.get(
+  "/spots",
+  requirePermission({ spots: ["manage-any"] }),
+  async (req, res) => {
+    const query = listAdminSpotsQuerySchema.parse(req.query);
+    const spots = await listAdminSpots(query);
+    res.json({ data: spots });
+  },
+);
+
+adminRouter.patch(
+  "/spots/:id/moderate",
+  requirePermission({ spots: ["manage-any"] }),
+  jsonBody,
+  async (req, res) => {
+    const input = moderateSpotSchema.parse(req.body);
+    const moderated = await moderateAdminSpot(req.params.id as string, input);
+    res.json({ data: moderated });
+  },
+);
 
 // ---------------- Existing Notes Management ---------------- //
 

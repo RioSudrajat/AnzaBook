@@ -1,4 +1,5 @@
 import { Node, mergeAttributes } from "@tiptap/core";
+import { isAllowedEmbedUrl } from "@/features/reader/content-utils";
 
 export const SubstackButton = Node.create({
   name: "substackButton",
@@ -43,7 +44,7 @@ export const SubstackButton = Node.create({
         "data-text": HTMLAttributes.text,
         "data-variant": HTMLAttributes.variant,
         "data-url": HTMLAttributes.url,
-        class: "my-6 flex justify-center items-center select-none",
+        class: "my-6 flex justify-center items-center select-text",
       }),
       [
         "a",
@@ -54,7 +55,7 @@ export const SubstackButton = Node.create({
           class: `inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-xs font-semibold shadow-xs transition-all cursor-pointer ${
             isPaid
               ? "bg-amber-500 hover:bg-amber-600 text-black font-bold"
-              : "bg-[var(--color-accent)] hover:opacity-90 text-white font-medium"
+              : "bg-[var(--color-accent)] hover:opacity-90 text-[var(--color-accent-ink)] font-semibold"
           }`,
         },
         HTMLAttributes.text,
@@ -100,7 +101,7 @@ export const AudioEmbed = Node.create({
         "data-title": HTMLAttributes.title,
         "data-src": HTMLAttributes.src,
         class:
-          "my-6 p-4 rounded-2xl border border-border/80 bg-muted/30 flex flex-col sm:flex-row items-center gap-3 shadow-2xs select-none",
+          "my-6 p-4 rounded-2xl border border-border/80 bg-muted/30 flex flex-col sm:flex-row items-center gap-3 shadow-2xs select-text",
       }),
       [
         "div",
@@ -173,11 +174,15 @@ export const VideoEmbed = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
+    const src =
+      typeof HTMLAttributes.src === "string" ? HTMLAttributes.src.trim() : "";
+    const isTrustedEmbed = isAllowedEmbedUrl(src);
+
     return [
       "div",
       mergeAttributes(HTMLAttributes, {
         "data-type": "video-embed",
-        "data-src": HTMLAttributes.src,
+        "data-src": src,
         "data-title": HTMLAttributes.title,
         class:
           "my-8 rounded-2xl border border-border/80 overflow-hidden bg-black/90 shadow-sm",
@@ -188,17 +193,26 @@ export const VideoEmbed = Node.create({
           class:
             "aspect-video w-full flex items-center justify-center bg-muted/20 relative",
         },
-        [
-          "iframe",
-          {
-            src: HTMLAttributes.src,
-            title: HTMLAttributes.title,
-            class: "w-full h-full border-0",
-            allow:
-              "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
-            allowfullscreen: "true",
-          },
-        ],
+        isTrustedEmbed
+          ? [
+              "iframe",
+              {
+                src,
+                title: HTMLAttributes.title,
+                class: "w-full h-full border-0",
+                allow:
+                  "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
+                allowfullscreen: "true",
+              },
+            ]
+          : [
+              "div",
+              {
+                class:
+                  "p-6 text-center text-xs text-muted-foreground font-mono space-y-1",
+              },
+              "Tautan video eksternal tidak termasuk host embed yang diizinkan (YouTube, Vimeo, Spotify, SoundCloud).",
+            ],
       ],
       [
         "div",
@@ -235,7 +249,7 @@ export const CalloutBox = Node.create({
       mergeAttributes(HTMLAttributes, {
         "data-type": "callout-box",
         class:
-          "my-6 p-4 rounded-xl border-l-4 border-l-[var(--color-accent)] bg-muted/40 border border-border/60 text-sm font-sans leading-relaxed shadow-2xs",
+          "my-6 p-4 rounded-xl bg-muted/40 border border-border/80 text-sm font-sans leading-relaxed shadow-2xs",
       }),
       [
         "div",
@@ -276,7 +290,7 @@ export const FinancialChart = Node.create({
       mergeAttributes(HTMLAttributes, {
         "data-type": "financial-chart",
         class:
-          "my-8 p-5 rounded-2xl border border-border/80 bg-muted/20 font-mono text-xs shadow-2xs select-none",
+          "my-8 p-5 rounded-2xl border border-border/80 bg-muted/20 font-mono text-xs shadow-2xs select-text",
       }),
       [
         "div",
@@ -388,7 +402,7 @@ export const LatexBlock = Node.create({
       mergeAttributes(HTMLAttributes, {
         "data-type": "latex-block",
         class:
-          "my-6 p-4 rounded-xl border border-border/70 bg-muted/30 text-center font-mono text-sm shadow-2xs select-none",
+          "my-6 p-4 rounded-xl border border-border/70 bg-muted/30 text-center font-mono text-sm shadow-2xs select-text",
       }),
       [
         "div",
@@ -439,7 +453,7 @@ export const Collapsible = Node.create({
         "summary",
         {
           class:
-            "font-semibold text-foreground cursor-pointer select-none hover:text-[var(--color-accent)]",
+            "font-semibold text-foreground cursor-pointer select-text hover:text-[var(--color-accent)]",
         },
         HTMLAttributes.summary,
       ],
@@ -504,7 +518,7 @@ export const PollBlock = Node.create({
       mergeAttributes(HTMLAttributes, {
         "data-type": "poll-block",
         class:
-          "my-8 p-5 rounded-2xl border border-border/80 bg-background shadow-xs select-none",
+          "my-8 p-5 rounded-2xl border border-border/80 bg-background shadow-xs select-text",
       }),
       [
         "div",
@@ -579,7 +593,7 @@ export const PredictionMarket = Node.create({
       mergeAttributes(HTMLAttributes, {
         "data-type": "prediction-market",
         class:
-          "my-6 p-4 rounded-xl border border-border/80 bg-muted/20 shadow-2xs select-none flex items-center justify-between gap-3",
+          "my-6 p-4 rounded-xl border border-border/80 bg-muted/20 shadow-2xs select-text flex items-center justify-between gap-3",
       }),
       [
         "div",
@@ -752,7 +766,7 @@ export const ThinDivider = Node.create({
       "div",
       mergeAttributes(HTMLAttributes, {
         "data-type": "divider-thin",
-        class: "my-8 border-t border-current/15 w-full select-none",
+        class: "my-8 border-t border-current/15 w-full select-text",
       }),
     ];
   },
@@ -777,7 +791,7 @@ export const MediumDivider = Node.create({
       "div",
       mergeAttributes(HTMLAttributes, {
         "data-type": "divider-medium",
-        class: "my-8 border-t-2 border-current/30 w-full select-none",
+        class: "my-8 border-t-2 border-current/30 w-full select-text",
       }),
     ];
   },
