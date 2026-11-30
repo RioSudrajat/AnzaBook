@@ -241,10 +241,16 @@ export function ReaderToolbar({
                   ? "..."
                   : draftSaveStatus === "saved" && !hasUnsavedChanges
                     ? "Tersimpan"
-                    : hasUnsavedChanges
-                      ? "Simpan*"
-                      : "Simpan"}
+                    : "Simpan"}
               </span>
+              {hasUnsavedChanges &&
+                !isSavingDraft &&
+                draftSaveStatus !== "saving" && (
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-[var(--color-accent)]"
+                  />
+                )}
             </button>
           )}
 
@@ -500,6 +506,7 @@ export function ReaderToolbar({
                   ? "border-[var(--color-error)]/70 bg-[var(--color-error-soft)] text-[var(--color-ink)]"
                   : "border-border/80 bg-background hover:bg-muted text-foreground"
               }`}
+              aria-label="Simpan"
               title={
                 hasUnsavedChanges
                   ? "Ada perubahan belum disimpan (Ctrl+S)"
@@ -519,10 +526,16 @@ export function ReaderToolbar({
                   ? "Menyimpan..."
                   : draftSaveStatus === "saved" && !hasUnsavedChanges
                     ? "Tersimpan"
-                    : hasUnsavedChanges
-                      ? "Simpan*"
-                      : "Simpan"}
+                    : "Simpan"}
               </span>
+              {hasUnsavedChanges &&
+                !isSavingDraft &&
+                draftSaveStatus !== "saving" && (
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-[var(--color-accent)]"
+                  />
+                )}
             </button>
           )}
 
