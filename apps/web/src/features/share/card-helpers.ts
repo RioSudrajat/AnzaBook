@@ -1,4 +1,7 @@
-import { classifyReadingTempo } from "@starter/shared/reading-progress";
+import {
+  classifyReadingTempo,
+  extractPlainParagraphs,
+} from "@starter/shared/reading-progress";
 import type {
   CardAspect,
   ExplorePostItemDto,
@@ -352,11 +355,16 @@ export function extractSurroundingContext(
     return null;
   }
 
-  const cleanedChapter = chapterText
-    .replace(/<!--\s*pagebreak\s*-->/gi, " ")
-    .replace(/---pagebreak---/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const trimmed = chapterText.trim();
+  const rawSource =
+    trimmed.startsWith("{") && trimmed.includes('"type"')
+      ? extractPlainParagraphs(trimmed).join(" ")
+      : trimmed
+          .replace(/<!--\s*pagebreak\s*-->/gi, " ")
+          .replace(/---pagebreak---/gi, " ")
+          .replace(/<[^>]*>/g, " ");
+
+  const cleanedChapter = rawSource.replace(/\s+/g, " ").trim();
 
   if (!cleanedChapter) {
     return null;

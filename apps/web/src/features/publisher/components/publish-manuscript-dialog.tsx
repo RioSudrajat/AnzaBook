@@ -30,6 +30,8 @@ export interface PublishManuscriptDialogProps {
   initialCoverUrl?: string | null;
   initialCoverColor?: string | null;
   initialHasBodyContent?: boolean;
+  initialChapterCount?: number;
+  isCatalogRevision?: boolean;
   onEditInEditor?: () => void;
   onPublished?: (result: PublishManuscriptResultDto) => void;
 }
@@ -66,10 +68,13 @@ function PublishDialogFormContent({
   initialCoverUrl,
   initialCoverColor,
   initialHasBodyContent,
+  initialChapterCount,
+  isCatalogRevision,
   onEditInEditor,
   onPublished,
 }: Omit<PublishManuscriptDialogProps, "isOpen">) {
   const publishMutation = usePublishPublisherManuscript();
+  const isRevision = Boolean(isCatalogRevision ?? manuscript.isCatalogRevision);
 
   const resolvedTitle = (initialTitle ?? manuscript.title ?? "").trim();
   const resolvedSynopsis = (
@@ -110,7 +115,8 @@ function PublishDialogFormContent({
     useState<PublishManuscriptResultDto | null>(null);
 
   const chapterCount =
-    manuscript.chapters?.length || manuscript.totalChapters || 1;
+    initialChapterCount ??
+    (manuscript.chapters?.length || manuscript.totalChapters || 1);
   const hasBodyContent =
     initialHasBodyContent ??
     (manuscript.chapters
@@ -195,7 +201,7 @@ function PublishDialogFormContent({
           author: authorOverride.trim() || undefined,
           digitalPolicy,
           digitalPriceIdr: parsedPrice,
-          hasPhysical: false,
+          ...(isRevision ? {} : { hasPhysical: false }),
           categories: categories.length > 0 ? categories : undefined,
           publishedYear:
             parsedYear && Number.isFinite(parsedYear) ? parsedYear : undefined,
@@ -223,8 +229,14 @@ function PublishDialogFormContent({
       <StudioDrawer
         isOpen
         onClose={onClose}
-        title="Buku Resmi Diterbitkan"
-        subtitle={`Naskah "${resolvedTitle}" telah masuk ke katalog resmi${publisherName ? ` ${publisherName}` : " AnzaBook"}.`}
+        title={
+          isRevision ? "Pembaruan Buku Diterbitkan" : "Buku Resmi Diterbitkan"
+        }
+        subtitle={
+          isRevision
+            ? `Pembaruan untuk "${resolvedTitle}" telah ditayangkan di katalog resmi${publisherName ? ` ${publisherName}` : " AnzaBook"}.`
+            : `Naskah "${resolvedTitle}" telah masuk ke katalog resmi${publisherName ? ` ${publisherName}` : " AnzaBook"}.`
+        }
         titleId="publish-dialog-title"
         widthClass="max-w-xl"
       >
@@ -281,8 +293,14 @@ function PublishDialogFormContent({
     <StudioDrawer
       isOpen
       onClose={onClose}
-      title="Konfirmasi Penerbitan Naskah"
-      subtitle={`Periksa pratinjau kartu buku dari Editor dan atur skema distribusi digital untuk ${publisherName || publisherSlug}.`}
+      title={
+        isRevision ? "Perbarui Buku di Katalog" : "Konfirmasi Penerbitan Naskah"
+      }
+      subtitle={
+        isRevision
+          ? `Periksa pratinjau pembaruan dari Editor sebelum menayangkan ulang ke katalog ${publisherName || publisherSlug}.`
+          : `Periksa pratinjau kartu buku dari Editor dan atur skema distribusi digital untuk ${publisherName || publisherSlug}.`
+      }
       titleId="publish-dialog-title"
       widthClass="max-w-3xl"
       isDirty={isDirty}
@@ -592,8 +610,12 @@ function PublishDialogFormContent({
               className="min-h-11 px-5 text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 cursor-pointer disabled:opacity-50"
             >
               {publishMutation.isPending
-                ? "Menerbitkan Naskah..."
-                : "Terbitkan Sekarang"}
+                ? isRevision
+                  ? "Memperbarui Katalog..."
+                  : "Menerbitkan Naskah..."
+                : isRevision
+                  ? "Perbarui Katalog"
+                  : "Terbitkan Sekarang"}
             </Button>
           </div>
         </form>
@@ -616,6 +638,8 @@ export function PublishManuscriptDialog(props: PublishManuscriptDialogProps) {
       initialCoverUrl={props.initialCoverUrl}
       initialCoverColor={props.initialCoverColor}
       initialHasBodyContent={props.initialHasBodyContent}
+      initialChapterCount={props.initialChapterCount}
+      isCatalogRevision={props.isCatalogRevision}
       onEditInEditor={props.onEditInEditor}
       onPublished={props.onPublished}
     />

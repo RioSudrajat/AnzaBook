@@ -1,3 +1,7 @@
+import {
+  extractTiptapParagraphs,
+  type TiptapTextNode,
+} from "@starter/shared/reading-progress";
 import type { BookReaderChapterDto } from "@starter/shared/types";
 
 export type SlidePosition = {
@@ -55,35 +59,10 @@ export function extractCleanSlideParagraphs(
   const trimmed = content.trim();
   if (trimmed.startsWith("{") && trimmed.includes('"type"')) {
     try {
-      interface TipTapAstNode {
-        type?: string;
-        text?: string;
-        content?: TipTapAstNode[];
+      const parsed = JSON.parse(trimmed) as TiptapTextNode;
+      if (parsed && parsed.type === "doc" && Array.isArray(parsed.content)) {
+        return extractTiptapParagraphs(parsed);
       }
-      const parsed = JSON.parse(trimmed) as TipTapAstNode;
-      const paras: string[] = [];
-      const traverse = (node: TipTapAstNode) => {
-        if (!node) return;
-        if (node.type === "chapterBreak" || node.type === "pageBreak") return;
-        if (node.type === "text" && node.text) {
-          paras.push(node.text);
-        } else if (node.content && Array.isArray(node.content)) {
-          const directText = node.content
-            .filter((c: TipTapAstNode) => c.type === "text")
-            .map((c: TipTapAstNode) => c.text || "")
-            .join("")
-            .trim();
-          if (directText) {
-            paras.push(directText);
-          } else {
-            node.content.forEach(traverse);
-          }
-        }
-      };
-      if (parsed.content && Array.isArray(parsed.content)) {
-        parsed.content.forEach(traverse);
-      }
-      if (paras.length > 0) return paras;
     } catch {
       // Fallback
     }

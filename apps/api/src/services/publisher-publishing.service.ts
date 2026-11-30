@@ -355,7 +355,9 @@ export async function publishPublisherManuscript(
           totalChapters: chapters.length,
           readingMinutes,
           pageCount,
-          hasPhysical: false,
+          ...(overrides?.hasPhysical !== undefined
+            ? { hasPhysical: overrides.hasPhysical }
+            : {}),
           updatedAt: new Date(),
         })
         .where(
@@ -441,7 +443,9 @@ export async function publishPublisherManuscript(
       .set({
         status: "published",
         publishedBookId: book.id,
-        isCatalogRevision: false,
+        isCatalogRevision: isCatalogRevisionUpdate
+          ? true
+          : manuscript.isCatalogRevision,
         updatedAt: new Date(),
       })
       .where(eq(manuscriptSubmissions.id, manuscript.id));

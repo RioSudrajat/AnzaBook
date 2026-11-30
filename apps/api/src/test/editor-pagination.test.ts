@@ -4,7 +4,10 @@ import {
   EDITOR_MAX_PAGE_HEIGHT_PX,
   EDITOR_MAX_PAGE_WORDS,
   computePageMetricsInSlice,
+  computePageNumberAfterBreakAtPos,
+  computeProseMirrorPageContext,
   shouldAutoInsertPageBreakOnEnter,
+  type ProseMirrorDocLike,
 } from "../../../web/src/features/reader/editor/page-limit";
 import {
   buildUnifiedDocFromChapters,
@@ -191,5 +194,112 @@ describe("Editor Auto-Pagination & Live Chapter Breaks", () => {
     expect(legacyMigrated.content?.[0]?.content?.[0]?.text).toBe(
       "Judul Lama Atom",
     );
+  });
+
+  it("computes sequential page numbers per break across multi-chapter docs and handles depth-0 boundaries accurately", () => {
+    const rawChildren = [
+      { type: { name: "chapterBreak" }, textContent: "Bab 1", nodeSize: 10 },
+      { type: { name: "paragraph" }, textContent: "Hal 1 bab 1", nodeSize: 20 },
+      { type: { name: "pageBreak" }, textContent: "", nodeSize: 1 }, // pos 30
+      { type: { name: "paragraph" }, textContent: "Hal 2 bab 1", nodeSize: 20 },
+      { type: { name: "pageBreak" }, textContent: "", nodeSize: 1 }, // pos 51
+      { type: { name: "chapterBreak" }, textContent: "Bab 2", nodeSize: 10 }, // pos 52
+      { type: { name: "paragraph" }, textContent: "Hal 1 bab 2", nodeSize: 20 },
+      { type: { name: "pageBreak" }, textContent: "", nodeSize: 1 }, // pos 82
+      { type: { name: "paragraph" }, textContent: "Hal 2 bab 2", nodeSize: 20 },
+      { type: { name: "chapterBreak" }, textContent: "Bab 3", nodeSize: 10 },
+      { type: { name: "paragraph" }, textContent: "Hal 1 bab 3", nodeSize: 20 },
+    ];
+
+    const starts: number[] = [];
+    let total = 0;
+    for (const child of rawChildren) {
+      starts.push(total);
+      total += child.nodeSize;
+    }
+
+    const doc: ProseMirrorDocLike = {
+      content: { size: total },
+      childCount: rawChildren.length,
+      child(index) {
+        return rawChildren[index]!;
+      },
+      resolve(pos) {
+        const clamped = Math.max(0, Math.min(pos, total));
+        for (let i = 0; i < rawChildren.length; i++) {
+          const start = starts[i]!;
+          const end = start + rawChildren[i]!.nodeSize;
+          if (clamped === start) {
+            return { depth: 0, index: () => i };
+          }
+          if (clamped > start && clamped < end) {
+            return { depth: 1, index: () => i };
+          }
+        }
+        return { depth: 0, index: () => rawChildren.length };
+      },
+    };
+
+    expect(computePageNumberAfterBreakAtPos(doc, 30)).toBe(2);
+    expect(computePageNumberAfterBreakAtPos(doc, 51)).toBe(3);
+    expect(computePageNumberAfterBreakAtPos(doc, 82)).toBe(2);
+
+    // Depth-0 positions right at or after pageBreak nodes must stay in their chapter
+    expect(computeProseMirrorPageContext(doc, 30).pageNumber).toBe(2);
+    expect(computeProseMirrorPageContext(doc, 31).pageNumber).toBe(2);
+    expect(computeProseMirrorPageContext(doc, 51).pageNumber).toBe(3);
+    expect(computeProseMirrorPageContext(doc, 83).pageNumber).toBe(2);
+    expect(computeProseMirrorPageContext(doc, 133).pageNumber).toBe(1);
+  });
+
+  it("prefers valid TipTap JSON in contentId over stale blueprintContent when rebuilding chapters", () => {
+    const savedChapterDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Halaman satu tersimpan." }],
+        },
+        { type: "pageBreak" },
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Halaman dua tersimpan." }],
+        },
+        { type: "pageBreak" },
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Halaman tiga tersimpan." }],
+        },
+      ],
+    };
+    const staleBlueprintDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Cetak biru lama yang basi." }],
+        },
+      ],
+    };
+
+    const rebuilt = buildUnifiedDocFromChapters([
+      {
+        chapterNumber: 1,
+        titleId: "Bab Multi Halaman",
+        contentId: JSON.stringify(savedChapterDoc),
+        blueprintContent: JSON.stringify(staleBlueprintDoc),
+      },
+    ]);
+
+    const reExtracted = extractChaptersFromJson(rebuilt);
+    expect(reExtracted).toHaveLength(1);
+    expect(reExtracted[0]!.plainTextParagraphs).toEqual([
+      "Halaman satu tersimpan.",
+      "Halaman dua tersimpan.",
+      "Halaman tiga tersimpan.",
+    ]);
+    expect(
+      reExtracted[0]!.doc.content?.filter((node) => node.type === "pageBreak"),
+    ).toHaveLength(2);
   });
 });

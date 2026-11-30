@@ -14,7 +14,7 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { CheckCircle2, Lock, Star, Unlock } from "lucide-react";
+import { AlertCircle, CheckCircle2, Lock, Star, Unlock, X } from "lucide-react";
 import { z } from "zod";
 import { ReaderSkeleton } from "@/components/ui/page-skeletons";
 import {
@@ -146,8 +146,11 @@ import { canReviewManuscripts } from "@/features/publisher/publisher-helpers";
 import {
   buildUnifiedDocFromChapters,
   extractChaptersFromJson,
+  hasManuscriptBodyContent,
+  sliceDocForLockedPreview,
   type ExtractedChapter,
 } from "@/features/reader/editor/manuscript-json";
+import { cleanPastedEditorialHtml } from "@/features/reader/editor/paste-sanitizer";
 import { computeProseMirrorPageContext } from "@/features/reader/editor/page-limit";
 import {
   useEditPublisherManuscript,
@@ -159,10 +162,6 @@ import {
   useTogglePostSession,
   useUpdateManuscript,
 } from "@/features/social/hooks";
-import {
-  hasManuscriptBodyContent,
-  sliceDocForLockedPreview,
-} from "@/features/reader/editor/manuscript-json";
 import { DEFAULT_DIGITAL_BOOK_PRICE_IDR } from "@starter/shared/validators/publisher";
 import { sanitizeReturnTo } from "@/lib/navigation-return";
 import type { JSONContent } from "@tiptap/core";
@@ -417,8 +416,10 @@ function ReaderBook() {
   const editPublisherManuscriptMutation = useEditPublisherManuscript();
   const submitDraftMutation = useSubmitManuscriptDraft();
   const reviewPublisherMutation = useReviewPublisherManuscript();
-  const { data: myManagedPublishers = [] } =
-    useMyManagedPublishers(isManuscript);
+  const {
+    data: myManagedPublishers = [],
+    isLoading: isManagedPublishersLoading,
+  } = useMyManagedPublishers(isManuscript);
   const { data: myProfile, isLoading: isMyProfileLoading } =
     useMySocialProfile(isManuscript);
 
@@ -465,7 +466,11 @@ function ReaderBook() {
         id: manuscript.id,
         slug: `manuscript-${manuscript.id}`,
         title: manuscript.title || "",
-        author: user.name || "Penulis",
+        author:
+          manuscript.authorPenName ||
+          manuscript.authorName ||
+          user.name ||
+          "Penulis",
         coverUrl: manuscript.coverUrl ?? null,
         coverColor: manuscript.coverColor || "#181614",
         synopsis: manuscript.synopsis || "",
@@ -513,9 +518,14 @@ function ReaderBook() {
     };
   }, [manuscript, user.name]);
 
+  const requestedPublisherSlug = search.publisherSlug?.trim() || "";
+  const isPublisherStudioContext = Boolean(
+    isManuscript && requestedPublisherSlug,
+  );
   const payload = isManuscript ? manuscriptPayload : resolvedBookPayload;
   const isLoading = isManuscript
-    ? isManuscriptLoading
+    ? isManuscriptLoading ||
+      (isPublisherStudioContext && isManagedPublishersLoading)
     : isBookLoading && !resolvedBookPayload;
   const isError = isManuscript ? false : isBookError;
   const error = isManuscript ? null : bookError;
@@ -523,10 +533,6 @@ function ReaderBook() {
 
   const isAuthorOwner = Boolean(
     isManuscript && manuscript?.authorUserId === user.id,
-  );
-  const requestedPublisherSlug = search.publisherSlug?.trim() || "";
-  const isPublisherStudioContext = Boolean(
-    isManuscript && requestedPublisherSlug,
   );
   const managedTargetPublisher = isPublisherStudioContext
     ? myManagedPublishers.find((pub) => pub.slug === requestedPublisherSlug)
@@ -572,18 +578,95 @@ function ReaderBook() {
   const [editorialNotes, setEditorialNotes] = useState("");
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [draftDirtyTick, setDraftDirtyTick] = useState(0);
+  const [draftSaveState, setDraftSaveState] = useState<{
+    status: "idle" | "saving" | "saved" | "error";
+    savedAt?: number;
+    errorMessage?: string;
+  }>({ status: "idle" });
+  const [showForceExitOption, setShowForceExitOption] = useState(false);
 
   const initializedManuscriptIdRef = useRef<string | null>(null);
+  const hasUnsavedChangesRef = useRef(false);
+  const isApplyingRemoteDocRef = useRef(false);
+  const saveDraftPromiseRef = useRef<Promise<boolean> | null>(null);
+  const draftSaveErrorRef = useRef<string | null>(null);
+  const latestEditorialMetaRef = useRef({
+    title: "",
+    synopsis: "",
+    coverUrl: undefined as string | null | undefined,
+    coverColor: "#181614",
+    notes: "",
+  });
+
+  const markDraftDirty = useCallback(() => {
+    hasUnsavedChangesRef.current = true;
+    setHasUnsavedChanges(true);
+    setDraftDirtyTick((t) => t + 1);
+    setShowForceExitOption(false);
+    setDraftSaveState((prev) =>
+      prev.status === "saving" ? prev : { status: "idle" },
+    );
+  }, []);
+
+  const handleEditorialTitleChange = useCallback(
+    (nextTitle: string) => {
+      latestEditorialMetaRef.current.title = nextTitle;
+      setEditorialTitle(nextTitle);
+      markDraftDirty();
+    },
+    [markDraftDirty],
+  );
+
+  const handleEditorialSynopsisChange = useCallback(
+    (nextSynopsis: string) => {
+      latestEditorialMetaRef.current.synopsis = nextSynopsis;
+      setEditorialSynopsis(nextSynopsis);
+      markDraftDirty();
+    },
+    [markDraftDirty],
+  );
+
+  const handleEditorialCoverUrlChange = useCallback(
+    (nextCoverUrl: string | null) => {
+      latestEditorialMetaRef.current.coverUrl = nextCoverUrl;
+      setEditorialCoverUrl(nextCoverUrl);
+      markDraftDirty();
+    },
+    [markDraftDirty],
+  );
+
+  const handleEditorialCoverColorChange = useCallback(
+    (nextCoverColor: string) => {
+      latestEditorialMetaRef.current.coverColor = nextCoverColor;
+      setEditorialCoverColor(nextCoverColor);
+      markDraftDirty();
+    },
+    [markDraftDirty],
+  );
 
   useEffect(() => {
     if (!isManuscript || !manuscript) return;
     if (initializedManuscriptIdRef.current === manuscript.id) return;
     initializedManuscriptIdRef.current = manuscript.id;
+    latestEditorialMetaRef.current = {
+      title: manuscript.title ?? "",
+      synopsis: manuscript.synopsis ?? "",
+      coverUrl: manuscript.coverUrl ?? null,
+      coverColor: manuscript.coverColor || "#181614",
+      notes: "",
+    };
+    hasUnsavedChangesRef.current = false;
+    draftSaveErrorRef.current = null;
     queueMicrotask(() => {
       setEditorialTitle(manuscript.title ?? "");
       setEditorialSynopsis(manuscript.synopsis ?? "");
       setEditorialCoverUrl(manuscript.coverUrl ?? null);
       setEditorialCoverColor(manuscript.coverColor || "#181614");
+      setHasUnsavedChanges(false);
+      setShowForceExitOption(false);
+      setDraftSaveState({ status: "idle" });
       if (!search.editorial && manuscript.status === "draft") {
         setEditMode("edit");
       }
@@ -654,9 +737,15 @@ function ReaderBook() {
     extensions: createEditorialExtensions(),
     content: initialEditorContent,
     editable: editMode === "edit",
-    onUpdate({ editor: currentEditor }) {
+    editorProps: {
+      transformPastedHTML: cleanPastedEditorialHtml,
+    },
+    onUpdate({ editor: currentEditor, transaction }) {
       if (isAuthorOrPublisher) {
         syncLiveChaptersFromEditor(currentEditor);
+        if (transaction?.docChanged && !isApplyingRemoteDocRef.current) {
+          markDraftDirty();
+        }
       }
     },
     onSelectionUpdate({ editor: currentEditor }) {
@@ -678,8 +767,15 @@ function ReaderBook() {
     manuscriptHydratedRef.current = manuscript.id;
     const doc = buildUnifiedDocFromChapters(manuscriptPayload?.chapters || []);
     queueMicrotask(() => {
-      editor.commands.setContent(doc);
-      syncLiveChaptersFromEditor(editor);
+      isApplyingRemoteDocRef.current = true;
+      try {
+        editor.commands.setContent(doc);
+        syncLiveChaptersFromEditor(editor);
+        hasUnsavedChangesRef.current = false;
+        setHasUnsavedChanges(false);
+      } finally {
+        isApplyingRemoteDocRef.current = false;
+      }
     });
   }, [
     editor,
@@ -750,11 +846,24 @@ function ReaderBook() {
   ]);
 
   useEffect(() => {
-    if (editor) {
-      editor.setEditable(editMode === "edit");
+    if (!editor || editor.isDestroyed) return;
+    editor.setEditable(editMode === "edit", false);
+    try {
+      const view = editor.view;
+      if (view) {
+        const tr = editor.state.tr
+          .setMeta("anzabookEditableSync", true)
+          .setMeta("addToHistory", false);
+        view.dispatch(tr);
+      }
+    } catch {
+      // Ignore if editor view has not mounted yet
     }
   }, [editor, editMode]);
 
+  const isCatalogRevision = Boolean(
+    isManuscript && manuscript?.isCatalogRevision,
+  );
   const isPublisherReview = Boolean(
     isPublisherStudioContext &&
     isPublisherCurator &&
@@ -780,9 +889,20 @@ function ReaderBook() {
       manuscript.status === "revision_requested"),
   );
 
-  const handleSaveDraft = async () => {
-    if (!isManuscript || !manuscriptId || !editor) return;
+  const performSingleDraftSave = useCallback(async (): Promise<boolean> => {
+    if (!isManuscript || !manuscriptId || !editor) return true;
+    if (manuscriptHydratedRef.current !== manuscriptId) {
+      const msg = "Naskah masih dimuat. Tunggu sebentar lalu coba simpan lagi.";
+      draftSaveErrorRef.current = msg;
+      setDraftSaveState({ status: "error", errorMessage: msg });
+      return false;
+    }
+
+    hasUnsavedChangesRef.current = false;
     setIsSavingDraft(true);
+    setDraftSaveState({ status: "saving" });
+    draftSaveErrorRef.current = null;
+
     try {
       const fullDocJson = editor.getJSON();
       const extracted = extractChaptersFromJson(fullDocJson);
@@ -790,46 +910,175 @@ function ReaderBook() {
         chapterNumber: chap.chapterNumber,
         titleId: chap.title,
         contentId: JSON.stringify(chap.doc),
-        blueprintContent: JSON.stringify(chap.doc),
+        blueprintContent: null,
         estimatedMinutes: Math.max(
           1,
           Math.ceil(
-            chap.plainTextParagraphs.join(" ").split(/\s+/).length / 200,
+            chap.plainTextParagraphs.join(" ").split(/\s+/).filter(Boolean)
+              .length / 200,
           ),
         ),
       }));
+      const meta = latestEditorialMetaRef.current;
       const baseFields = {
-        title: editorialTitle.trim(),
-        synopsis: editorialSynopsis.trim(),
-        coverUrl:
-          editorialCoverUrl === undefined ? undefined : editorialCoverUrl,
-        coverColor: editorialCoverColor || undefined,
+        title: meta.title.trim(),
+        synopsis: meta.synopsis.trim(),
+        coverUrl: meta.coverUrl === undefined ? undefined : meta.coverUrl,
+        coverColor: meta.coverColor || undefined,
         chapters: chapterPayload,
       };
 
-      if (isPublisherCurator && activePublisherSlug) {
+      if (isPublisherStudioContext) {
+        if (!isPublisherCurator || !activePublisherSlug) {
+          throw new Error(
+            "Anda tidak memiliki izin editor pada studio penerbit ini.",
+          );
+        }
         await editPublisherManuscriptMutation.mutateAsync({
           slug: activePublisherSlug,
           idOrSlug: manuscriptId,
           input: {
             ...baseFields,
-            editorialNotes: editorialNotes.trim() || undefined,
+            editorialNotes: meta.notes.trim() || undefined,
           },
         });
-      } else {
+      } else if (isAuthorEditorialMode) {
         await updateManuscriptMutation.mutateAsync({
           idOrSlug: manuscriptId,
           input: baseFields,
         });
+      } else {
+        throw new Error("Akses sunting naskah tidak tersedia untuk akun ini.");
       }
-      await refetchManuscript();
+
+      if (!hasUnsavedChangesRef.current) {
+        setHasUnsavedChanges(false);
+        setShowForceExitOption(false);
+        setDraftSaveState({ status: "saved", savedAt: Date.now() });
+      }
+      return true;
     } catch (err) {
-      console.error("Failed to save manuscript draft", err);
-      setSaveError(true);
+      let message = "Gagal menyimpan naskah. Periksa koneksi lalu coba lagi.";
+      if (err instanceof ApiError) {
+        if (err.status === 413 || err.code === "PAYLOAD_TOO_LARGE") {
+          message =
+            "Ukuran naskah melebihi batas kirim server (maksimal 4 MB). Kurangi gambar tertanam lalu coba simpan ulang.";
+        } else if (err.details?.[0]?.message) {
+          message = err.details[0].field
+            ? `${err.details[0].field}: ${err.details[0].message}`
+            : err.details[0].message;
+        } else {
+          message = err.message;
+        }
+      } else if (err instanceof Error && err.message) {
+        message = err.message;
+      }
+      hasUnsavedChangesRef.current = true;
+      setHasUnsavedChanges(true);
+      draftSaveErrorRef.current = message;
+      setDraftSaveState({ status: "error", errorMessage: message });
+      return false;
     } finally {
       setIsSavingDraft(false);
     }
-  };
+  }, [
+    activePublisherSlug,
+    editPublisherManuscriptMutation,
+    editor,
+    isAuthorEditorialMode,
+    isManuscript,
+    isPublisherCurator,
+    isPublisherStudioContext,
+    manuscriptId,
+    updateManuscriptMutation,
+  ]);
+
+  const handleSaveDraft = useCallback(async (): Promise<boolean> => {
+    if (!isManuscript || !manuscriptId || !editor) return true;
+    if (saveDraftPromiseRef.current) {
+      const inFlightOk = await saveDraftPromiseRef.current;
+      if (!inFlightOk) return false;
+      if (!hasUnsavedChangesRef.current) return true;
+    }
+
+    let finalResult = true;
+    const run = (async () => {
+      let attempts = 0;
+      do {
+        finalResult = await performSingleDraftSave();
+        attempts += 1;
+      } while (finalResult && hasUnsavedChangesRef.current && attempts < 3);
+      return finalResult;
+    })();
+
+    saveDraftPromiseRef.current = run;
+    try {
+      return await run;
+    } finally {
+      saveDraftPromiseRef.current = null;
+    }
+  }, [editor, isManuscript, manuscriptId, performSingleDraftSave]);
+
+  const handleOpenPublishDialog = useCallback(async () => {
+    setReviewError(null);
+    if (isAuthorOrPublisher && editor) {
+      const saved = await handleSaveDraft();
+      if (!saved) return;
+    }
+    setIsPublishDialogOpen(true);
+  }, [editor, handleSaveDraft, isAuthorOrPublisher]);
+
+  useEffect(() => {
+    if (!isManuscript || !isAuthorOrPublisher || editMode !== "edit") return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void handleSaveDraft();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [editMode, handleSaveDraft, isAuthorOrPublisher, isManuscript]);
+
+  useEffect(() => {
+    if (
+      !isManuscript ||
+      !isAuthorOrPublisher ||
+      editMode !== "edit" ||
+      !hasUnsavedChanges ||
+      isSavingDraft ||
+      isPublishDialogOpen ||
+      isConfigDialogOpen ||
+      draftSaveState.status === "error"
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void handleSaveDraft();
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [
+    draftDirtyTick,
+    draftSaveState.status,
+    editMode,
+    handleSaveDraft,
+    hasUnsavedChanges,
+    isAuthorOrPublisher,
+    isConfigDialogOpen,
+    isManuscript,
+    isPublishDialogOpen,
+    isSavingDraft,
+  ]);
+
+  useEffect(() => {
+    if (!isManuscript || !isAuthorOrPublisher || !hasUnsavedChanges) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasUnsavedChanges, isAuthorOrPublisher, isManuscript]);
 
   // Reader Settings State (falls back to saved device preferences from Pengaturan)
   const [theme, setTheme] = useState<ReaderTheme>("manila");
@@ -2115,7 +2364,11 @@ function ReaderBook() {
     try {
       if (isManuscript) {
         if (isAuthorOrPublisher && editor) {
-          await handleSaveDraft();
+          const saved = await handleSaveDraft();
+          if (!saved) {
+            setShowForceExitOption(true);
+            return;
+          }
         }
         await navigateBackFromReader("manuscript");
         return;
@@ -2751,21 +3004,24 @@ function ReaderBook() {
             previewLockState={previewLockState}
             onPreviewLockStateChange={setPreviewLockState}
             previewLockNote={previewLockNote}
-            onSaveDraft={handleSaveDraft}
+            onSaveDraft={() => void handleSaveDraft()}
             onSubmitDraft={
               canPublishInStudio
-                ? () => {
-                    void handleSaveDraft();
-                    setIsPublishDialogOpen(true);
-                  }
+                ? () => void handleOpenPublishDialog()
                 : canSubmitAsAuthor
                   ? () => setIsConfigDialogOpen(true)
                   : undefined
             }
             submitDraftLabel={
-              isPublisherStudioContext ? "Konfig & Terbitkan" : "Ajukan Naskah"
+              isCatalogRevision
+                ? "Perbarui Katalog"
+                : isPublisherStudioContext
+                  ? "Konfig & Terbitkan"
+                  : "Ajukan Naskah"
             }
             isSavingDraft={isSavingDraft}
+            draftSaveStatus={draftSaveState.status}
+            hasUnsavedChanges={hasUnsavedChanges}
             onMenuOpenChange={setIsToolbarMenuOpen}
           />
 
@@ -2777,6 +3033,66 @@ function ReaderBook() {
               <SubstackEditorToolbar editor={editor} />
             </div>
           )}
+
+          {/* Sticky Draft Save Error Alert (Always visible without scrolling) */}
+          {isManuscript &&
+            isAuthorOrPublisher &&
+            draftSaveState.status === "error" &&
+            draftSaveState.errorMessage && (
+              <div
+                role="alert"
+                className={`border-t border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-3 sm:px-6 py-2.5 text-xs text-[var(--color-ink)] ${
+                  readingLayout === "slide" ? "pointer-events-auto" : ""
+                }`}
+              >
+                <div className="mx-auto max-w-4xl flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <AlertCircle
+                      className="size-4 shrink-0 text-[var(--color-error)] mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span className="leading-relaxed">
+                      {draftSaveState.errorMessage}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isSavingDraft}
+                      onClick={() => void handleSaveDraft()}
+                      className="min-h-11 px-3.5 text-xs font-semibold bg-[var(--color-ink)] text-[var(--color-paper)] hover:opacity-90 cursor-pointer"
+                    >
+                      {isSavingDraft ? "Menyimpan..." : "Coba Simpan Lagi"}
+                    </Button>
+                    {showForceExitOption && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          void navigateBackFromReader("manuscript")
+                        }
+                        className="min-h-11 px-3.5 text-xs border-[var(--color-rule)] bg-[var(--color-paper)] cursor-pointer"
+                      >
+                        Keluar Tanpa Menyimpan
+                      </Button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Tutup peringatan gagal simpan"
+                      onClick={() => {
+                        setShowForceExitOption(false);
+                        setDraftSaveState({ status: "idle" });
+                      }}
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[var(--color-muted)] hover:text-[var(--color-ink)] hover:bg-[var(--color-paper)]/60 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]"
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
           {/* Floating Audio Player when Opened */}
           {isAudioOpen && currentChapter.audioUrl && (
@@ -2887,10 +3203,10 @@ function ReaderBook() {
                 genres={book.genres}
                 pageCount={book.pageCount}
                 isEditMode={isAuthorOrPublisher && editMode === "edit"}
-                onTitleChange={setEditorialTitle}
-                onSynopsisChange={setEditorialSynopsis}
-                onCoverUrlChange={setEditorialCoverUrl}
-                onCoverColorChange={setEditorialCoverColor}
+                onTitleChange={handleEditorialTitleChange}
+                onSynopsisChange={handleEditorialSynopsisChange}
+                onCoverUrlChange={handleEditorialCoverUrlChange}
+                onCoverColorChange={handleEditorialCoverColorChange}
                 onCoverModalClose={() => {
                   if (isAuthorOrPublisher && editMode === "edit") {
                     void handleSaveDraft();
@@ -3294,26 +3610,32 @@ function ReaderBook() {
           )}
         </main>
 
-        {/* Floating Glossy Glassmorphism Progress Bar at Bottom (Only in Scroll Mode) */}
-        {readingLayout === "scroll" && (
-          <GlossyProgressBar
-            currentChapter={activeChapterNum}
-            totalChapters={displayChapters.length}
-            currentPercent={progressBarState.overallPercent}
-            formattedPercent={progressBarState.formattedPercent}
-            segments={progressBarState.segments}
-            onOpenRating={() => setIsRatingOpen(true)}
-            hiddenOnMobile={
-              isMobileChromeHidden &&
-              !isToolbarMenuOpen &&
-              !isAudioOpen &&
-              !isHighlightsOpen &&
-              !isRatingOpen &&
-              !share &&
-              !(isAuthorOrPublisher && editMode === "edit")
-            }
-          />
-        )}
+        {/* Floating Glossy Glassmorphism Progress Bar at Bottom (Only in Scroll Mode, hidden under Studio bottom bar) */}
+        {readingLayout === "scroll" &&
+          !(
+            isPublisherReview &&
+            isManuscript &&
+            manuscript &&
+            activePublisherSlug
+          ) && (
+            <GlossyProgressBar
+              currentChapter={activeChapterNum}
+              totalChapters={displayChapters.length}
+              currentPercent={progressBarState.overallPercent}
+              formattedPercent={progressBarState.formattedPercent}
+              segments={progressBarState.segments}
+              onOpenRating={() => setIsRatingOpen(true)}
+              hiddenOnMobile={
+                isMobileChromeHidden &&
+                !isToolbarMenuOpen &&
+                !isAudioOpen &&
+                !isHighlightsOpen &&
+                !isRatingOpen &&
+                !share &&
+                !(isAuthorOrPublisher && editMode === "edit")
+              }
+            />
+          )}
 
         {/* Book Rating & Review Dialog */}
         <RatingDialog
@@ -3519,7 +3841,13 @@ function ReaderBook() {
                 DEFAULT_DIGITAL_BOOK_PRICE_IDR,
             }}
             onSaveConfig={async (config) => {
-              await handleSaveDraft();
+              const saved = await handleSaveDraft();
+              if (!saved) {
+                throw new Error(
+                  draftSaveErrorRef.current ||
+                    "Gagal menyimpan isi naskah sebelum menyimpan konfigurasi.",
+                );
+              }
               if (isManuscript && manuscriptId) {
                 await updateManuscriptMutation.mutateAsync({
                   idOrSlug: manuscriptId,
@@ -3540,7 +3868,13 @@ function ReaderBook() {
               }
             }}
             onSubmit={async (config) => {
-              await handleSaveDraft();
+              const saved = await handleSaveDraft();
+              if (!saved) {
+                throw new Error(
+                  draftSaveErrorRef.current ||
+                    "Gagal menyimpan isi naskah sebelum mengajukan naskah.",
+                );
+              }
               if (isManuscript && manuscriptId) {
                 await updateManuscriptMutation.mutateAsync({
                   idOrSlug: manuscriptId,
@@ -3594,14 +3928,65 @@ function ReaderBook() {
               initialCoverUrl={editorialCoverUrl}
               initialCoverColor={editorialCoverColor}
               initialHasBodyContent={hasManuscriptBodyContent(liveChapters)}
+              initialChapterCount={displayChapters.length}
+              isCatalogRevision={isCatalogRevision}
+              onPublished={() => {
+                hasUnsavedChangesRef.current = false;
+                setHasUnsavedChanges(false);
+                setDraftSaveState({ status: "saved", savedAt: Date.now() });
+                void refetchManuscript();
+              }}
             />
           )}
 
-        {/* Publisher Review & Revision Bar */}
+        {/* Publisher Review & Catalog Revision Bar */}
         {isPublisherReview &&
           isManuscript &&
           manuscript &&
-          activePublisherSlug && (
+          activePublisherSlug &&
+          (isCatalogRevision ? (
+            <div className="fixed bottom-0 inset-x-0 z-50 bg-[var(--color-paper-2)]/95 backdrop-blur-md border-t border-[var(--color-rule)] shadow-2xl p-3 sm:px-6 text-[var(--color-ink)]">
+              <div className="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="size-2 shrink-0 rounded-full bg-[var(--color-accent)]" />
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--color-muted)] font-semibold truncate">
+                      Revisi Katalog · {editorialTitle || "Naskah Tanpa Judul"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--color-ink-2)] truncate">
+                    {isSavingDraft
+                      ? "Menyimpan perubahan draf revisi..."
+                      : hasUnsavedChanges
+                        ? "Ada perubahan yang belum disimpan ke draf revisi."
+                        : draftSaveState.status === "saved"
+                          ? "Semua perubahan draf revisi tersimpan."
+                          : "Sunting bab atau metadata lalu perbarui ke katalog tayang."}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0 justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isSavingDraft}
+                    onClick={() => void handleSaveDraft()}
+                    className="min-h-11 px-4 text-xs font-semibold rounded-xl cursor-pointer"
+                  >
+                    {isSavingDraft ? "Menyimpan..." : "Simpan Draf"}
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={isSavingDraft || !canPublishInStudio}
+                    onClick={() => void handleOpenPublishDialog()}
+                    className="min-h-11 px-4 text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 rounded-xl cursor-pointer disabled:opacity-50"
+                  >
+                    Perbarui ke Katalog
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : (
             <div className="fixed bottom-0 inset-x-0 z-50 bg-[var(--color-paper-2)]/95 backdrop-blur-md border-t border-[var(--color-rule)] shadow-2xl p-3 sm:px-6 text-[var(--color-ink)]">
               <div className="max-w-5xl mx-auto space-y-2">
                 {reviewError && (
@@ -3630,6 +4015,7 @@ function ReaderBook() {
                       type="text"
                       value={editorialNotes}
                       onChange={(e) => {
+                        latestEditorialMetaRef.current.notes = e.target.value;
                         setEditorialNotes(e.target.value);
                         if (reviewError) setReviewError(null);
                       }}
@@ -3714,12 +4100,13 @@ function ReaderBook() {
                     <Button
                       type="button"
                       disabled={
-                        reviewPublisherMutation.isPending || !canPublishInStudio
+                        reviewPublisherMutation.isPending ||
+                        isSavingDraft ||
+                        !canPublishInStudio
                       }
                       onClick={() => {
                         if (!canPublishInStudio) return;
-                        setReviewError(null);
-                        setIsPublishDialogOpen(true);
+                        void handleOpenPublishDialog();
                       }}
                       title={
                         canPublishInStudio
@@ -3729,7 +4116,9 @@ function ReaderBook() {
                       className="min-h-11 px-4 text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 rounded-xl cursor-pointer disabled:opacity-50"
                     >
                       {canPublishInStudio
-                        ? "Setujui & Terbitkan"
+                        ? isSavingDraft
+                          ? "Menyimpan..."
+                          : "Setujui & Terbitkan"
                         : "Menunggu Revisi Penulis"}
                     </Button>
 
@@ -3776,7 +4165,7 @@ function ReaderBook() {
                 </div>
               </div>
             </div>
-          )}
+          ))}
       </div>
     </DrmShield>
   );

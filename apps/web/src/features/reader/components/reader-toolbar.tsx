@@ -77,6 +77,8 @@ type ReaderToolbarProps = {
   onSubmitDraft?: () => void;
   submitDraftLabel?: string;
   isSavingDraft?: boolean;
+  draftSaveStatus?: "idle" | "saving" | "saved" | "error";
+  hasUnsavedChanges?: boolean;
   onMenuOpenChange?: (isOpen: boolean) => void;
 };
 
@@ -117,6 +119,8 @@ export function ReaderToolbar({
   onSubmitDraft,
   submitDraftLabel = "Ajukan Naskah",
   isSavingDraft = false,
+  draftSaveStatus = "idle",
+  hasUnsavedChanges = false,
   onMenuOpenChange,
 }: ReaderToolbarProps) {
   const [activeMenu, setActiveMenu] = useState<
@@ -210,13 +214,36 @@ export function ReaderToolbar({
               type="button"
               onClick={onSaveDraft}
               disabled={isSavingDraft}
-              className="min-h-11 min-w-11 px-2.5 text-[11px] font-mono rounded-full border border-border/80 bg-background hover:bg-muted text-foreground transition-all inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-              aria-label={isSavingDraft ? "Menyimpan draf" : "Simpan draf"}
-              title="Simpan Draf Naskah"
+              className={`min-h-11 min-w-11 px-2.5 text-[11px] font-mono rounded-full border transition-all inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] ${
+                draftSaveStatus === "error"
+                  ? "border-[var(--color-error)]/70 bg-[var(--color-error-soft)] text-[var(--color-ink)]"
+                  : "border-border/80 bg-background hover:bg-muted text-foreground"
+              }`}
+              aria-label={
+                isSavingDraft || draftSaveStatus === "saving"
+                  ? "Menyimpan draf"
+                  : draftSaveStatus === "saved" && !hasUnsavedChanges
+                    ? "Draf tersimpan"
+                    : "Simpan draf"
+              }
+              title="Simpan Draf Naskah (Ctrl+S)"
             >
-              <Save className="size-3.5" aria-hidden="true" />
+              {draftSaveStatus === "saved" && !hasUnsavedChanges ? (
+                <Check
+                  className="size-3.5 text-[var(--color-green)]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Save className="size-3.5" aria-hidden="true" />
+              )}
               <span className="hidden min-[400px]:inline">
-                {isSavingDraft ? "..." : "Simpan"}
+                {isSavingDraft || draftSaveStatus === "saving"
+                  ? "..."
+                  : draftSaveStatus === "saved" && !hasUnsavedChanges
+                    ? "Tersimpan"
+                    : hasUnsavedChanges
+                      ? "Simpan*"
+                      : "Simpan"}
               </span>
             </button>
           )}
@@ -468,11 +495,34 @@ export function ReaderToolbar({
               type="button"
               onClick={onSaveDraft}
               disabled={isSavingDraft}
-              className="min-h-9 px-3 text-xs font-mono rounded-full border border-border/80 bg-background hover:bg-muted text-foreground transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              title="Simpan Draf Naskah"
+              className={`min-h-11 px-3.5 text-xs font-mono rounded-full border transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] ${
+                draftSaveStatus === "error"
+                  ? "border-[var(--color-error)]/70 bg-[var(--color-error-soft)] text-[var(--color-ink)]"
+                  : "border-border/80 bg-background hover:bg-muted text-foreground"
+              }`}
+              title={
+                hasUnsavedChanges
+                  ? "Ada perubahan belum disimpan (Ctrl+S)"
+                  : "Simpan Draf Naskah (Ctrl+S)"
+              }
             >
-              <Save className="size-3.5" />
-              <span>{isSavingDraft ? "Menyimpan…" : "Simpan"}</span>
+              {draftSaveStatus === "saved" && !hasUnsavedChanges ? (
+                <Check
+                  className="size-3.5 text-[var(--color-green)]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Save className="size-3.5" aria-hidden="true" />
+              )}
+              <span>
+                {isSavingDraft || draftSaveStatus === "saving"
+                  ? "Menyimpan..."
+                  : draftSaveStatus === "saved" && !hasUnsavedChanges
+                    ? "Tersimpan"
+                    : hasUnsavedChanges
+                      ? "Simpan*"
+                      : "Simpan"}
+              </span>
             </button>
           )}
 
@@ -480,10 +530,11 @@ export function ReaderToolbar({
             <button
               type="button"
               onClick={onSubmitDraft}
-              className="min-h-9 px-3.5 text-xs font-semibold rounded-full bg-[var(--color-accent)] hover:opacity-90 text-[var(--color-accent-ink)] shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+              disabled={isSavingDraft}
+              className="min-h-11 px-4 text-xs font-semibold rounded-full bg-[var(--color-accent)] hover:opacity-90 text-[var(--color-accent-ink)] shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]"
               title={submitDraftLabel}
             >
-              <Send className="size-3.5" />
+              <Send className="size-3.5" aria-hidden="true" />
               <span>{submitDraftLabel}</span>
             </button>
           )}
@@ -1214,20 +1265,36 @@ export function ReaderToolbar({
                         onSaveDraft();
                       }}
                       disabled={isSavingDraft}
-                      className="min-h-11 px-3 text-xs font-mono rounded-lg border border-border bg-background hover:bg-muted text-foreground flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="min-h-11 px-3 text-xs font-mono rounded-lg border border-border bg-background hover:bg-muted text-foreground flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]"
                     >
-                      <Save className="size-3.5" aria-hidden="true" />
-                      <span>{isSavingDraft ? "Menyimpan…" : "Simpan"}</span>
+                      {draftSaveStatus === "saved" && !hasUnsavedChanges ? (
+                        <Check
+                          className="size-3.5 text-[var(--color-green)]"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Save className="size-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {isSavingDraft || draftSaveStatus === "saving"
+                          ? "Menyimpan..."
+                          : draftSaveStatus === "saved" && !hasUnsavedChanges
+                            ? "Tersimpan"
+                            : hasUnsavedChanges
+                              ? "Simpan*"
+                              : "Simpan"}
+                      </span>
                     </button>
                   )}
                   {onSubmitDraft && (
                     <button
                       type="button"
+                      disabled={isSavingDraft}
                       onClick={() => {
                         setMenu(null);
                         onSubmitDraft();
                       }}
-                      className={`min-h-11 px-3 text-xs font-semibold rounded-lg bg-[var(--color-accent)] text-[var(--color-accent-ink)] flex items-center justify-center gap-1.5 cursor-pointer ${
+                      className={`min-h-11 px-3 text-xs font-semibold rounded-lg bg-[var(--color-accent)] text-[var(--color-accent-ink)] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-[var(--color-focus)] ${
                         editMode === "edit" && onSaveDraft ? "" : "col-span-2"
                       }`}
                     >

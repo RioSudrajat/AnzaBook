@@ -121,28 +121,68 @@ export function shouldAutoInsertPageBreakOnEnter(
 }
 
 /**
+ * Walks child blocks sequentially up to `breakPos` and returns the 1-based page
+ * number that starts right after that `pageBreak` node within its chapter.
+ */
+export function computePageNumberAfterBreakAtPos(
+  doc: ProseMirrorDocLike,
+  breakPos: number,
+): number {
+  let pageNumber = 1;
+  let offset = 0;
+
+  for (let i = 0; i < doc.childCount; i++) {
+    const child = doc.child(i);
+    const nextOffset = offset + child.nodeSize;
+    if (child.type.name === "chapterBreak") {
+      pageNumber = 1;
+    } else if (child.type.name === "pageBreak") {
+      pageNumber += 1;
+    }
+
+    if (breakPos >= offset && breakPos < nextOffset) {
+      return child.type.name === "pageBreak"
+        ? pageNumber
+        : Math.max(2, pageNumber);
+    }
+
+    offset = nextOffset;
+  }
+
+  return 2;
+}
+
+/**
  * Computes current page metrics and page-start top-level node position inside a ProseMirror document.
  */
 export function computeProseMirrorPageContext(
   doc: ProseMirrorDocLike,
   pos: number,
 ): PageSliceMetrics & { pageStartChildPos: number; currentChildIndex: number } {
-  const resolved = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
-  const currentChildIndex =
-    resolved.depth >= 1 ? resolved.index(0) : Math.max(0, doc.childCount - 1);
+  const clampedPos = Math.max(0, Math.min(pos, doc.content.size));
+  const resolved = doc.resolve(clampedPos);
 
   const flatNodes: PageSliceNode[] = [];
   const childStartPositions: number[] = [];
   let offset = 0;
+  let boundaryChildIndex = Math.max(0, doc.childCount - 1);
+
   for (let i = 0; i < doc.childCount; i++) {
     const child = doc.child(i);
+    const nextOffset = offset + child.nodeSize;
     childStartPositions.push(offset);
     flatNodes.push({
       type: child.type.name,
       textContent: child.textContent,
     });
-    offset += child.nodeSize;
+    if (clampedPos >= offset && clampedPos < nextOffset) {
+      boundaryChildIndex = i;
+    }
+    offset = nextOffset;
   }
+
+  const currentChildIndex =
+    resolved.depth >= 1 ? resolved.index(0) : boundaryChildIndex;
 
   const metrics = computePageMetricsInSlice(flatNodes, currentChildIndex);
   let pageStartIdx = 0;
