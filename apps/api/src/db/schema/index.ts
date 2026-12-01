@@ -3,7 +3,6 @@ export * from "./user";
 export * from "./session";
 export * from "./account";
 export * from "./verification";
-export * from "./notes";
 export * from "./anzabook";
 export * from "./membership";
 export * from "./events";

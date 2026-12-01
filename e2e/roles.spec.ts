@@ -7,8 +7,8 @@ test("admin endpoints answer 401 without a session and 403 for the default role"
   browser,
 }) => {
   for (const [method, url] of [
-    ["GET", "/api/admin/notes"],
-    ["DELETE", `/api/admin/notes/${randomUUID()}`],
+    ["GET", "/api/admin/overview"],
+    ["PATCH", `/api/admin/publishers/${randomUUID()}/verify`],
   ]) {
     const response = await request.fetch(`${API_URL}${url}`, {
       method,
@@ -18,7 +18,7 @@ test("admin endpoints answer 401 without a session and 403 for the default role"
   }
   const context = await browser.newContext();
   await signUp(context.request, "Default Role");
-  const response = await context.request.get(`${API_URL}/api/admin/notes`, {
+  const response = await context.request.get(`${API_URL}/api/admin/overview`, {
     headers,
   });
   expect(response.status()).toBe(403);
@@ -26,18 +26,9 @@ test("admin endpoints answer 401 without a session and 403 for the default role"
   await context.close();
 });
 
-test("the admin page renders only for a permitted role and can delete any note", async ({
+test("the admin CMS renders only for a permitted role and revokes immediately", async ({
   page,
-  browser,
 }) => {
-  const ownerContext = await browser.newContext();
-  await signUp(ownerContext.request, "Note Owner");
-  const created = await ownerContext.request.post(`${API_URL}/api/notes`, {
-    headers,
-    data: { title: `Owned elsewhere ${randomUUID().slice(0, 8)}` },
-  });
-  const note = (await created.json()).data;
-
   const email = await signUp(page.request, "Page Viewer");
   await page.goto("/app");
   await expect(page).toHaveURL(/\/app$/);
@@ -45,30 +36,25 @@ test("the admin page renders only for a permitted role and can delete any note",
     page.getByRole("link", { name: "CMS Internal (/admin)" }),
   ).toHaveCount(0);
 
-  await page.goto("/admin?tab=notes");
-  await expect(page.getByText("Utilitas & Catatan Sistem")).toHaveCount(0);
+  await page.goto("/admin");
+  await expect(
+    page.getByRole("heading", { name: /Komunitas & Acara/i }),
+  ).toHaveCount(0);
 
   await setRole(email, "admin");
-  await page.goto("/admin?tab=notes");
+  await page.goto("/admin");
   await expect(
-    page.getByRole("heading", { name: "Utilitas & Catatan Sistem" }),
+    page.getByRole("heading", { name: /Komunitas & Acara/i }),
   ).toBeVisible();
   await page.goto("/app");
   await expect(
     page.getByRole("link", { name: "CMS Internal (/admin)" }),
   ).toBeVisible();
-  await page.goto("/admin?tab=notes");
-  await page.getByRole("button", { name: `Hapus ${note.title}` }).click();
-  await expect(page.getByText(note.title)).toHaveCount(0);
-  expect(
-    (
-      await ownerContext.request.get(`${API_URL}/api/notes/${note.id}`)
-    ).status(),
-  ).toBe(404);
 
   // Revoking the role takes effect on the next request.
   await setRole(email, null);
-  await page.goto("/admin?tab=notes");
-  await expect(page.getByText("Utilitas & Catatan Sistem")).toHaveCount(0);
-  await ownerContext.close();
+  await page.goto("/admin");
+  await expect(
+    page.getByRole("heading", { name: /Komunitas & Acara/i }),
+  ).toHaveCount(0);
 });

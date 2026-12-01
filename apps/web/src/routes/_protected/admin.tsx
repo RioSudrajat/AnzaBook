@@ -6,7 +6,7 @@ import {
   AdminCmsDashboard,
   type TabId,
 } from "@/features/admin/components/admin-cms-dashboard";
-import { adminNotesQuery, adminOverviewQuery } from "@/features/admin/queries";
+import { adminOverviewQuery } from "@/features/admin/queries";
 
 const adminSearchSchema = z.object({
   tab: z
@@ -17,7 +17,6 @@ const adminSearchSchema = z.object({
       "claim-batches",
       "financials",
       "drm-security",
-      "notes",
     ])
     .optional()
     .catch(undefined),
@@ -35,16 +34,14 @@ export const Route = createFileRoute("/_protected/admin")({
     const canManageSpots = roleHasPermission(userRole, {
       spots: ["manage-any"],
     });
-    const canReadNotes = roleHasPermission(userRole, { notes: ["read-any"] });
 
-    if (!isAdmin && !canManageSpots && !canReadNotes) {
+    if (!isAdmin && !canManageSpots) {
       throw notFound();
     }
   },
   loader: async ({ context }) => {
     await Promise.allSettled([
       context.queryClient.ensureQueryData(adminOverviewQuery()),
-      context.queryClient.ensureQueryData(adminNotesQuery()),
     ]);
   },
   component: AdminPage,

@@ -51,7 +51,7 @@ function ProtectedLayout() {
   }
 
   // Presentation only; /admin guards itself and the API enforces the role.
-  const canAdmin = roleHasPermission(user.role, { notes: ["read-any"] });
+  const canAdmin = roleHasPermission(user.role, { books: ["manage-any"] });
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -62,9 +62,6 @@ function ProtectedLayout() {
             <nav aria-label="Main" className="flex gap-1">
               <Link to="/app" className={navLink}>
                 App
-              </Link>
-              <Link to="/notes" className={navLink}>
-                Notes
               </Link>
               {canAdmin && (
                 <Link to="/admin" className={navLink}>

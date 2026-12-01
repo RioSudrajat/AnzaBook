@@ -21,7 +21,6 @@ import { Route as AuthSignInRouteImport } from './routes/_auth/sign-in'
 import { Route as AuthSignUpRouteImport } from './routes/_auth/sign-up'
 import { Route as ProtectedAdminRouteImport } from './routes/_protected/admin'
 import { Route as ProtectedAppRouteImport } from './routes/_protected/app'
-import { Route as ProtectedNotesRouteImport } from './routes/_protected/notes'
 import { Route as ProtectedSpotsRouteImport } from './routes/_protected/spots'
 import { Route as BookPreviewSlugRouteImport } from './routes/book-preview.$slug'
 import { Route as BooksSlugRouteImport } from './routes/books.$slug'
@@ -97,11 +96,6 @@ const ProtectedAdminRoute = ProtectedAdminRouteImport.update({
 const ProtectedAppRoute = ProtectedAppRouteImport.update({
   id: '/app',
   path: '/app',
-  getParentRoute: () => ProtectedRoute,
-} as any)
-const ProtectedNotesRoute = ProtectedNotesRouteImport.update({
-  id: '/notes',
-  path: '/notes',
   getParentRoute: () => ProtectedRoute,
 } as any)
 const ProtectedSpotsRoute = ProtectedSpotsRouteImport.update({
@@ -208,7 +202,6 @@ export interface FileRoutesByFullPath {
   '/sign-up': typeof AuthSignUpRoute
   '/admin': typeof ProtectedAdminRoute
   '/app': typeof ProtectedAppRoute
-  '/notes': typeof ProtectedNotesRoute
   '/spots': typeof ProtectedSpotsRoute
   '/book-preview/$slug': typeof BookPreviewSlugRoute
   '/books/$slug': typeof BooksSlugRoute
@@ -239,7 +232,6 @@ export interface FileRoutesByTo {
   '/sign-up': typeof AuthSignUpRoute
   '/admin': typeof ProtectedAdminRoute
   '/app': typeof ProtectedAppRoute
-  '/notes': typeof ProtectedNotesRoute
   '/spots': typeof ProtectedSpotsRoute
   '/book-preview/$slug': typeof BookPreviewSlugRoute
   '/books/$slug': typeof BooksSlugRoute
@@ -273,7 +265,6 @@ export interface FileRoutesById {
   '/_auth/sign-up': typeof AuthSignUpRoute
   '/_protected/admin': typeof ProtectedAdminRoute
   '/_protected/app': typeof ProtectedAppRoute
-  '/_protected/notes': typeof ProtectedNotesRoute
   '/_protected/spots': typeof ProtectedSpotsRoute
   '/book-preview/$slug': typeof BookPreviewSlugRoute
   '/books/$slug': typeof BooksSlugRoute
@@ -306,7 +297,6 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/admin'
     | '/app'
-    | '/notes'
     | '/spots'
     | '/book-preview/$slug'
     | '/books/$slug'
@@ -337,7 +327,6 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/admin'
     | '/app'
-    | '/notes'
     | '/spots'
     | '/book-preview/$slug'
     | '/books/$slug'
@@ -370,7 +359,6 @@ export interface FileRouteTypes {
     | '/_auth/sign-up'
     | '/_protected/admin'
     | '/_protected/app'
-    | '/_protected/notes'
     | '/_protected/spots'
     | '/book-preview/$slug'
     | '/books/$slug'
@@ -493,13 +481,6 @@ declare module '@tanstack/react-router' {
       path: '/app'
       fullPath: '/app'
       preLoaderRoute: typeof ProtectedAppRouteImport
-      parentRoute: typeof ProtectedRoute
-    }
-    '/_protected/notes': {
-      id: '/_protected/notes'
-      path: '/notes'
-      fullPath: '/notes'
-      preLoaderRoute: typeof ProtectedNotesRouteImport
       parentRoute: typeof ProtectedRoute
     }
     '/_protected/spots': {
@@ -650,7 +631,6 @@ const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
 interface ProtectedRouteChildren {
   ProtectedAdminRoute: typeof ProtectedAdminRoute
   ProtectedAppRoute: typeof ProtectedAppRoute
-  ProtectedNotesRoute: typeof ProtectedNotesRoute
   ProtectedSpotsRoute: typeof ProtectedSpotsRoute
   ProtectedAuthorsNewRoute: typeof ProtectedAuthorsNewRoute
   ProtectedCommunitiesNewRoute: typeof ProtectedCommunitiesNewRoute
@@ -665,7 +645,6 @@ interface ProtectedRouteChildren {
 const ProtectedRouteChildren: ProtectedRouteChildren = {
   ProtectedAdminRoute: ProtectedAdminRoute,
   ProtectedAppRoute: ProtectedAppRoute,
-  ProtectedNotesRoute: ProtectedNotesRoute,
   ProtectedSpotsRoute: ProtectedSpotsRoute,
   ProtectedAuthorsNewRoute: ProtectedAuthorsNewRoute,
   ProtectedCommunitiesNewRoute: ProtectedCommunitiesNewRoute,

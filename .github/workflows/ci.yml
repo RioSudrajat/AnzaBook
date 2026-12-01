@@ -67,9 +67,13 @@ jobs:
       - name: Software Composition Analysis (SCA)
         run: pnpm audit --audit-level=critical
 
-  e2e:
-    name: e2e
+  e2e-shard:
+    name: e2e-shard (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -79,10 +83,24 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:e2e
+      - run: pnpm test:e2e --shard=${{ matrix.shard }}/2
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: browser-test-results
+          name: browser-test-results-shard-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
+
+  e2e:
+    name: e2e
+    needs: [e2e-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check all E2E shards passed
+        run: |
+          if [ "${{ needs.e2e-shard.result }}" != "success" ]; then
+            echo "One or more E2E shards failed (result: ${{ needs.e2e-shard.result }})."
+            exit 1
+          fi
+          echo "All E2E shards passed."

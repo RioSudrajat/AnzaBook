@@ -16,10 +16,6 @@ import {
   drmSuspensionIdParamSchema,
   watermarkCodeParamSchema,
 } from "@starter/shared/validators/drm";
-import {
-  listNotesSchema,
-  noteIdSchema,
-} from "@starter/shared/validators/notes";
 import { createClaimBatchSchema } from "@starter/shared/validators/publisher";
 import { HttpError } from "../lib/http-error";
 import { getAuth, requireAuth, requirePermission } from "../middleware/auth";
@@ -38,7 +34,6 @@ import {
   verifyAdminCalendar,
   verifyAdminPublisher,
 } from "../services/admin-cms.service";
-import { deleteAnyNote, listAnyNotes } from "../services/notes.service";
 import {
   listAdminDrmEvents,
   listAdminDrmSuspensions,
@@ -184,27 +179,5 @@ adminRouter.patch(
     const input = moderateSpotSchema.parse(req.body);
     const moderated = await moderateAdminSpot(req.params.id as string, input);
     res.json({ data: moderated });
-  },
-);
-
-// ---------------- Existing Notes Management ---------------- //
-
-adminRouter.get(
-  "/notes",
-  requirePermission({ notes: ["read-any"] }),
-  async (req, res) => {
-    const query = listNotesSchema.parse(req.query);
-    res.json(await listAnyNotes(query));
-  },
-);
-
-adminRouter.delete(
-  "/notes/:id",
-  requirePermission({ notes: ["delete-any"] }),
-  async (req, res) => {
-    const id = noteIdSchema.parse(req.params.id);
-    if (!(await deleteAnyNote(id)))
-      throw new HttpError(404, "NOT_FOUND", "Note not found.");
-    res.status(204).end();
   },
 );

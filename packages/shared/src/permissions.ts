@@ -11,7 +11,6 @@ import { adminAc, defaultStatements } from "better-auth/plugins/admin/access";
 // the extra reach. Add a resource here first, then give roles a subset below.
 export const statement = {
   ...defaultStatements,
-  notes: ["read-any", "delete-any"],
   books: ["manage-any"],
   stores: ["manage-any"],
   events: ["manage-any"],
@@ -24,7 +23,6 @@ export const ac = createAccessControl(statement);
 // signed-in default should be able to do nothing beyond its own records.
 export const roles = {
   user: ac.newRole({
-    notes: [],
     books: [],
     stores: [],
     events: [],
@@ -32,7 +30,6 @@ export const roles = {
   }),
   admin: ac.newRole({
     ...adminAc.statements,
-    notes: ["read-any", "delete-any"],
     books: ["manage-any"],
     stores: ["manage-any"],
     events: ["manage-any"],
@@ -47,7 +44,7 @@ export type AppRole = keyof typeof roles;
 export const DEFAULT_ROLE = "user" satisfies AppRole;
 export const ADMIN_ROLES = ["admin"] satisfies AppRole[];
 
-// The shape accepted by permission checks, e.g. { notes: ["read-any"] }.
+// The shape accepted by permission checks, e.g. { books: ["manage-any"] }.
 export type Permissions = Partial<{
   [Resource in keyof typeof statement]: (typeof statement)[Resource][number][];
 }>;

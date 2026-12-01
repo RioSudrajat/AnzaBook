@@ -6,7 +6,6 @@ import { eventsRouter } from "./events.routes";
 import { healthRouter } from "./health.routes";
 import { mediaRouter } from "./media.routes";
 import { membershipRouter } from "./membership.routes";
-import { notesRouter } from "./notes.routes";
 import { publisherRouter } from "./publisher.routes";
 import { readingRouter } from "./reading.routes";
 import { shelvesRouter } from "./shelves.routes";
@@ -18,7 +17,6 @@ export const apiRouter = Router();
 
 apiRouter.use(noStore);
 apiRouter.use("/health", healthRouter);
-apiRouter.use("/notes", notesRouter);
 apiRouter.use("/admin", adminRouter);
 apiRouter.use("/books", booksRouter);
 apiRouter.use("/events", eventsRouter);

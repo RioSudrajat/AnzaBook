@@ -4,7 +4,6 @@ import {
   Calendar,
   Coins,
   FileCode,
-  FileText,
   MapPin,
   ShieldAlert,
   UserCheck,
@@ -19,8 +18,7 @@ export type AdminTab =
   | "partners"
   | "claim-batches"
   | "financials"
-  | "drm-security"
-  | "notes";
+  | "drm-security";
 
 type AdminSidebarProps = {
   activeTab: AdminTab;
@@ -86,12 +84,6 @@ export function AdminSidebar({
       label: "Keamanan DRM",
       icon: ShieldAlert,
       badge: pendingCounts.drmHighRisk ?? 0,
-    },
-    {
-      id: "notes" as const,
-      label: "Catatan Sistem",
-      icon: FileText,
-      badge: 0,
     },
   ];
 

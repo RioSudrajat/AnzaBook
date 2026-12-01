@@ -122,13 +122,17 @@ describe("Manuscript Editor, Catalog Revision & TipTap Reader Fixes", () => {
       .send({ verificationStatus: "verified" });
     expect(verifyRes.status).toBe(200);
 
-    // Non-manuscript endpoints (e.g. /api/notes) remain capped at 100 KB
-    const oversizedNoteRes = await owner
-      .post("/api/notes")
+    // Non-manuscript endpoints remain capped at 100 KB
+    const oversizedPayloadRes = await owner
+      .post("/api/publisher/apply")
       .set(originHeader)
-      .send({ title: "Besar", content: "x".repeat(120 * 1024) });
-    expect(oversizedNoteRes.status).toBe(413);
-    expect(oversizedNoteRes.body.error.code).toBe("PAYLOAD_TOO_LARGE");
+      .send({
+        name: "Besar",
+        slug: `besar-${suffix}`,
+        bio: "x".repeat(120 * 1024),
+      });
+    expect(oversizedPayloadRes.status).toBe(413);
+    expect(oversizedPayloadRes.body.error.code).toBe("PAYLOAD_TOO_LARGE");
 
     // Author creates & saves a >150 KB manuscript draft
     const longSentence =
