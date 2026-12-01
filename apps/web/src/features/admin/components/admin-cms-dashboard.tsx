@@ -22,7 +22,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sun,
-  Trash2,
   UserCheck,
   Users,
   XCircle,
@@ -34,7 +33,6 @@ import type {
   BookClaimBatchDto,
   PublisherDto,
 } from "@starter/shared/types";
-import { roleHasPermission } from "@starter/shared/permissions";
 import { formatDigitalPolicy } from "@/lib/formatters";
 import { ApiError } from "@/lib/api/client";
 import { safeExternalHref } from "@/lib/safe-url";
@@ -51,12 +49,10 @@ import { DrmSecurityTab } from "./drm-security-tab";
 import {
   useAdminAuthorApplications,
   useAdminCalendars,
-  useAdminNotes,
   useAdminOverview,
   useAdminPublishers,
   useClaimBatchCodes,
   useCreateClaimBatch,
-  useDeleteAnyNote,
   useReviewAuthorApplication,
   useVerifyCalendar,
   useVerifyPublisher,
@@ -192,7 +188,6 @@ export function AdminCmsDashboard({
     "claim-batches": "Kode Klaim Phygital",
     financials: "Keuangan & Royalti",
     "drm-security": "Monitor Keamanan DRM",
-    notes: "Catatan Sistem",
   };
 
   return (
@@ -287,9 +282,6 @@ export function AdminCmsDashboard({
           {activeTab === "claim-batches" && <TabClaimBatches />}
           {activeTab === "financials" && <TabFinancials overview={overview} />}
           {activeTab === "drm-security" && <DrmSecurityTab />}
-          {activeTab === "notes" && (
-            <TabNotes userRole={currentUser.role ?? undefined} />
-          )}
         </main>
 
         <div className="pb-20 md:pb-0">
@@ -381,19 +373,6 @@ export function AdminCmsDashboard({
         >
           <ShieldAlert className="size-4" />
           <span>DRM</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("notes")}
-          className={`shrink-0 flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-1.5 py-1 pr-3 text-[10px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
-            activeTab === "notes"
-              ? "text-[var(--color-accent-text)] font-bold bg-muted/40"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <FileText className="size-4" />
-          <span>Catatan</span>
         </button>
       </nav>
     </div>
@@ -2177,84 +2156,6 @@ function TabFinancials({
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-// =========================================================================
-// TAB 6: Utilitas & Catatan Sistem (Starter Baseline Preserved)
-// =========================================================================
-
-function TabNotes({ userRole }: { userRole?: string }) {
-  const { data: page } = useAdminNotes();
-  const remove = useDeleteAnyNote();
-  const canDelete = roleHasPermission(userRole, { notes: ["delete-any"] });
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold tracking-tight text-foreground">
-          Utilitas &amp; Catatan Sistem
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Modul bawaan starter untuk memeriksa dan memelihara catatan lintas
-          akun (notes: read-any / delete-any).
-        </p>
-      </div>
-
-      {remove.error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {getErrorMessage(remove.error)}
-        </p>
-      ) : null}
-
-      {page.data.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-10 text-center text-muted-foreground">
-          Belum ada catatan sistem dari pengguna mana pun.
-        </div>
-      ) : (
-        <ul className="space-y-3">
-          {page.data.map((note) => (
-            <li
-              key={note.id}
-              className="flex items-start justify-between gap-4 rounded-xl border border-border bg-card px-5 py-4"
-            >
-              <div className="min-w-0">
-                <p className="font-medium break-words text-foreground">
-                  {note.title}
-                </p>
-                {note.content && (
-                  <p className="mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground">
-                    {note.content}
-                  </p>
-                )}
-                <p className="mt-2 break-all text-xs text-muted-foreground">
-                  {note.ownerName} · {note.ownerEmail} · Dibuat{" "}
-                  {formatDate(note.createdAt)}
-                </p>
-              </div>
-              {canDelete && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Hapus ${note.title}`}
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(note.id)}
-                  className="min-h-[44px] min-w-[44px]"
-                >
-                  <Trash2 className="size-4" aria-hidden="true" />
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {page.meta.hasMore && (
-        <p className="text-xs text-muted-foreground">
-          Menampilkan {page.meta.limit} catatan pertama.
-        </p>
-      )}
     </div>
   );
 }

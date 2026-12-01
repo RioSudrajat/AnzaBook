@@ -128,7 +128,11 @@ Read `CONTRIBUTING.md` for team roles, area ownership, and release rules. Every 
 - **Contract-First**: Define or update shared Zod schemas and DTOs in `packages/shared/` first before parallelizing `apps/api` and `apps/web` work.
 - **Drizzle Migrations**: Coordinate with `@SalmanMuhammadRidwan` before running `pnpm db:generate` from the repo root (writes migrations under `apps/api/drizzle/`), and rebase onto latest `origin/main` first so `apps/api/drizzle/meta/_journal.json` stays linear.
 - **Generated Route Tree**: Never hand-resolve merge conflicts in `apps/web/src/routeTree.gen.ts`; rebase onto `main` and regenerate via TanStack Router (`pnpm dev` or `pnpm build`).
-- **Pre-PR Verification**: Run `pnpm check && pnpm format:check && pnpm build` locally before opening a PR (plus `pnpm test:e2e` for auth, routing, session, CORS, or critical UI changes).
+- **Fast Dev Loop vs Pre-PR Verification** (see `.agents/skills/dev-verification-loop/SKILL.md`):
+  - **During WIP / iterative work**: Run only fast targeted checks (`pnpm typecheck`, targeted Vitest via `pnpm test <file>`, and live browser QA against `pnpm dev` via `agent-browser` / Brave). Do **NOT** run the full `pnpm test:e2e` suite during WIP iterations unless explicitly requested.
+  - **Live Browser QA ≠ Full E2E**: When the user asks to check UI/UX, latency, routing, or a flow directly in the browser, perform interactive live QA against `pnpm dev` (using `agent-browser` or Chrome DevTools MCP) rather than triggering `pnpm test:e2e`.
+  - **When debugging E2E failures**: Always run targeted specs (`pnpm test:e2e e2e/<spec>.spec.ts`), `--last-failed`, or `--skip-build` instead of restarting the full suite from #1.
+  - **Pre-PR & Mandatory CI Watch**: Right before opening a PR, run `pnpm check && pnpm format:check && pnpm build` locally. Full E2E runs on GitHub Actions CI (2 shards). After running `gh pr create`, the agent **MUST** watch CI to completion via `gh pr checks <pr> --watch` in the background, auto-fix any failing checks (verifying locally with targeted specs / `--last-failed`), and only hand off the PR as ready to merge once all checks are green (unless the user explicitly opts out).
 
 ---
 
@@ -165,13 +169,14 @@ Always write `pnpm run setup` and `pnpm run doctor`: `pnpm setup` and `pnpm doct
 
 Use the relevant skill below. Clients without skill discovery should open its file directly. `agent.md` is an alternate entrypoint to these canonical instructions.
 
-| Task                                                   | Project skill                             |
-| ------------------------------------------------------ | ----------------------------------------- |
-| First app prompt or setup problem                      | `.agents/skills/starter-setup/SKILL.md`   |
-| Start, inspect, stop, or troubleshoot the dev database | `.agents/skills/dev-database/SKILL.md`    |
-| Build a feature, change the UI, or add data            | `.agents/skills/build-feature/SKILL.md`   |
-| Create a dashboard/chatbot/other derivative            | `.agents/skills/create-variant/SKILL.md`  |
-| Delegate team tasks, manage Kanban #1, or release      | `.agents/skills/team-delegation/SKILL.md` |
+| Task                                                   | Project skill                                   |
+| ------------------------------------------------------ | ----------------------------------------------- |
+| First app prompt or setup problem                      | `.agents/skills/starter-setup/SKILL.md`         |
+| Start, inspect, stop, or troubleshoot the dev database | `.agents/skills/dev-database/SKILL.md`          |
+| Build a feature, change the UI, or add data            | `.agents/skills/build-feature/SKILL.md`         |
+| Choose checks, live QA vs E2E, and PR CI watch loop    | `.agents/skills/dev-verification-loop/SKILL.md` |
+| Create a dashboard/chatbot/other derivative            | `.agents/skills/create-variant/SKILL.md`        |
+| Delegate team tasks, manage Kanban #1, or release      | `.agents/skills/team-delegation/SKILL.md`       |
 
 ## Development database
 
@@ -242,7 +247,11 @@ Use PostgreSQL `pgTable`/boolean/timestamp-with-time-zone columns and asynchrono
 
 ## Verify and hand off
 
-Run `pnpm check` (lint, typecheck, API + root tests on disposable PostgreSQL) and `pnpm build` for substantive changes. For auth/routing/session/CORS changes also run `pnpm test:e2e` (production builds + Playwright). For setup or Compose changes run `pnpm test:setup`. Add tests for real behavior and data isolation. Review the UI at narrow and wide widths when changing layout. Once the app has a real first screen, the starter placeholder (`data-starter-placeholder` in `apps/web/src/routes/_protected/app.tsx`) and `e2e/starter.spec.ts` must be gone; `pnpm run doctor` reminds you while they remain.
+Follow `.agents/skills/dev-verification-loop/SKILL.md` to match verification depth to the stage of work:
+
+- **WIP / iteration**: Run `pnpm typecheck`, targeted Vitest (`pnpm test <file>`), and live browser QA (`agent-browser` / `pnpm dev`) for UI/UX/latency checks. Hold off on full `pnpm test:e2e` until PR time unless the user asks for a targeted spec (`pnpm test:e2e e2e/<file>.spec.ts`).
+- **Pre-PR gate**: Run `pnpm check && pnpm format:check && pnpm build` locally before opening a PR. Let GitHub Actions CI run the full sharded E2E suite on the PR, and **always** monitor with `gh pr checks <pr> --watch` until green (auto-fixing and verifying targeted failures locally if red).
+- **Testing pyramid**: Write Vitest unit/API tests (`apps/api/src/test/`) for business logic, validation, permissions, and bugfixes. Reserve `e2e/` strictly for critical end-to-end user journeys — do not bloat `e2e/` with brittle CSS/layout micro-assertions. For setup or Compose changes run `pnpm test:setup`.
 
 Report the result, how to use it, checks run, and any remaining limitation. Keep dashboard-specific, chatbot-specific, billing, and provider-specific features in derivatives unless the user asks to add them to this base. Do not deploy, purchase services, or choose an AI provider just because this is an AI-friendly starter.
 

@@ -1,9 +1,4 @@
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   AdminListQueryInput,
   AdminReviewAuthorApplicationInput,
@@ -15,18 +10,15 @@ import type {
   AdminDrmSuspensionsQueryInput,
   AdminReviewDrmAppealInput,
 } from "@starter/shared/validators/drm";
-import type { ListNotesInput } from "@starter/shared/validators/notes";
 import type { CreateClaimBatchInput } from "@starter/shared/validators/publisher";
 import type {
   ListAdminSpotsQueryInput,
   ModerateSpotInput,
 } from "@starter/shared/validators/spots";
 import { booksKeys } from "@/features/books/queries";
-import { notesKeys } from "@/features/notes/queries";
 import { spotKeys } from "@/features/spots/queries";
 import {
   createClaimBatch,
-  deleteAnyNote,
   moderateAdminSpot,
   reviewAdminDrmSuspension,
   reviewAuthorApplication,
@@ -41,7 +33,6 @@ import {
   adminDrmSuspensionsQuery,
   adminDrmTraceQuery,
   adminKeys,
-  adminNotesQuery,
   adminOverviewQuery,
   adminPublishersQuery,
   adminSpotsQuery,
@@ -181,24 +172,6 @@ export function useReviewAdminDrmSuspension() {
         queryClient.invalidateQueries({ queryKey: adminKeys.all }),
         queryClient.invalidateQueries({ queryKey: booksKeys.drmStatus() }),
         queryClient.invalidateQueries({ queryKey: booksKeys.readers() }),
-      ]),
-  });
-}
-
-// ---------------- Notes Utility (starter base) ---------------- //
-
-export function useAdminNotes(params?: ListNotesInput) {
-  return useSuspenseQuery(adminNotesQuery(params));
-}
-
-export function useDeleteAnyNote() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: deleteAnyNote,
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: adminKeys.all }),
-        queryClient.invalidateQueries({ queryKey: notesKeys.all }),
       ]),
   });
 }

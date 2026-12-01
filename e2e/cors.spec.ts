@@ -7,7 +7,7 @@ test("the web origin can call the API with cookies; other origins cannot read it
   await signUp(page.request, "Cors Check");
   await page.goto("/app");
   const fromWebApp = await page.evaluate(async (api) => {
-    const response = await fetch(`${api}/api/notes`, {
+    const response = await fetch(`${api}/api/social/me`, {
       credentials: "include",
     });
     return {
@@ -30,7 +30,7 @@ test("the web origin can call the API with cookies; other origins cannot read it
   await page.goto("http://untrusted.test/");
   const fromElsewhere = await page.evaluate(async (api) => {
     try {
-      await fetch(`${api}/api/notes`, { credentials: "include" });
+      await fetch(`${api}/api/social/me`, { credentials: "include" });
       return "readable";
     } catch {
       return "blocked";

@@ -8,8 +8,8 @@ const app = createApp();
 describe("Role-based access", () => {
   it("answers 401 without a session, not 403", async () => {
     for (const [method, url] of [
-      ["get", "/api/admin/notes"],
-      ["delete", `/api/admin/notes/${randomUUID()}`],
+      ["get", "/api/admin/overview"],
+      ["patch", `/api/admin/publishers/${randomUUID()}/verify`],
     ] as const) {
       const response = await agent(app)[method](url).set(originHeader);
       expect(response.status).toBe(401);
@@ -17,12 +17,12 @@ describe("Role-based access", () => {
     }
   });
 
-  it("keeps the default role inside its own rows", async () => {
+  it("keeps the default role out of admin endpoints", async () => {
     const client = agent(app);
     await signUp(client);
     for (const [method, url] of [
-      ["get", "/api/admin/notes"],
-      ["delete", `/api/admin/notes/${randomUUID()}`],
+      ["get", "/api/admin/overview"],
+      ["get", "/api/admin/spots"],
     ] as const) {
       const response = await client[method](url).set(originHeader);
       expect(response.status).toBe(403);
@@ -30,39 +30,26 @@ describe("Role-based access", () => {
     }
   });
 
-  it("lets an admin read and delete any account's notes until the role is revoked", async () => {
-    const owner = agent(app);
-    await signUp(owner, "Owner");
-    const note = (
-      await owner.post("/api/notes").set(originHeader).send({ title: "Theirs" })
-    ).body.data;
-
+  it("grants admin access until the role is revoked and still enforces trusted Origin", async () => {
     const admin = agent(app);
     const adminEmail = await signUp(admin, "Admin");
     await setRole(adminEmail, "admin");
 
-    const list = await admin.get("/api/admin/notes?limit=100");
-    expect(list.status).toBe(200);
-    const listed = list.body.data.find(
-      (item: { id: string }) => item.id === note.id,
-    );
-    expect(listed).toMatchObject({ title: "Theirs", ownerName: "Owner" });
+    const overview = await admin.get("/api/admin/overview");
+    expect(overview.status).toBe(200);
+    expect(overview.body.data).toBeTruthy();
 
-    // The Origin check still applies to a permitted role.
+    // The Origin check still applies to a permitted role on mutations.
     expect(
       (
         await admin
-          .delete(`/api/admin/notes/${note.id}`)
+          .patch(`/api/admin/publishers/${randomUUID()}/verify`)
           .set({ Origin: "https://untrusted.example" })
+          .send({ verificationStatus: "verified" })
       ).status,
     ).toBe(403);
-    expect(
-      (await admin.delete(`/api/admin/notes/${note.id}`).set(originHeader))
-        .status,
-    ).toBe(204);
-    expect((await owner.get(`/api/notes/${note.id}`)).status).toBe(404);
 
     await setRole(adminEmail, null);
-    expect((await admin.get("/api/admin/notes")).status).toBe(403);
+    expect((await admin.get("/api/admin/overview")).status).toBe(403);
   });
 });

@@ -38,10 +38,6 @@ describe("Public cache headers & live session checks", () => {
     expect(authedExplore.status).toBe(200);
     expect(authedExplore.headers["cache-control"]).toContain("no-store");
 
-    const authedNotes = await authedClient.get("/api/notes");
-    expect(authedNotes.status).toBe(200);
-    expect(authedNotes.headers["cache-control"]).toContain("no-store");
-
     const authedMe = await authedClient.get("/api/social/me");
     expect(authedMe.status).toBe(200);
     expect(authedMe.headers["cache-control"]).toContain("no-store");

@@ -4,7 +4,6 @@ import type {
   AdminDrmEventsQueryInput,
   AdminDrmSuspensionsQueryInput,
 } from "@starter/shared/validators/drm";
-import type { ListNotesInput } from "@starter/shared/validators/notes";
 import type { ListAdminSpotsQueryInput } from "@starter/shared/validators/spots";
 import {
   getAdminAuthorApplications,
@@ -15,7 +14,6 @@ import {
   getAdminPublishers,
   getAdminSpots,
   getClaimBatchCodes,
-  listAnyNotes,
   traceAdminDrmWatermark,
 } from "./api";
 
@@ -38,8 +36,6 @@ export const adminKeys = {
     [...adminKeys.all, "drm-suspensions", params ?? {}] as const,
   spots: (params?: ListAdminSpotsQueryInput) =>
     [...adminKeys.all, "spots", params ?? {}] as const,
-  notes: (params: ListNotesInput) =>
-    [...adminKeys.all, "notes", params] as const,
 };
 
 export function adminOverviewQuery() {
@@ -75,15 +71,6 @@ export function adminClaimBatchCodesQuery(batchId: string) {
     queryKey: adminKeys.claimBatchCodes(batchId),
     queryFn: ({ signal }) => getClaimBatchCodes(batchId, signal),
     enabled: Boolean(batchId),
-  });
-}
-
-export function adminNotesQuery(
-  params: ListNotesInput = { limit: 50, offset: 0 },
-) {
-  return queryOptions({
-    queryKey: adminKeys.notes(params),
-    queryFn: ({ signal }) => listAnyNotes(params, signal),
   });
 }
 

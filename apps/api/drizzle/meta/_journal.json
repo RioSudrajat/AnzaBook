@@ -155,6 +155,13 @@
       "when": 1795992103861,
       "tag": "0021_spotty_scarecrow",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796163275032,
+      "tag": "0022_drop_starter_notes_table",
+      "breakpoints": true
     }
   ]
 }

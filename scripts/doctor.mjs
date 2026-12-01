@@ -86,7 +86,7 @@ await check("PostgreSQL connection and tables", async () => {
   try {
     const result = await pool.query(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ANY($1::text[])",
-      [["user", "session", "account", "verification", "notes"]],
+      [["user", "session", "account", "verification", "books"]],
     );
     if (result.rowCount !== 5) throw new Error("MISSING_TABLES");
   } catch (error) {
@@ -104,6 +104,7 @@ await check("Project instructions and skills", () => {
     "compose.dev.yaml",
     ".agents/skills/dev-database/SKILL.md",
     ".agents/skills/build-feature/SKILL.md",
+    ".agents/skills/dev-verification-loop/SKILL.md",
     ".agents/skills/create-variant/SKILL.md",
     ".agents/skills/starter-setup/SKILL.md",
   ]) {
