@@ -20,5 +20,7 @@ allowBuilds:
   esbuild: true
 
 # drizzle-kit's legacy loader pins an old esbuild; use a patched release.
+# eslint pulls a vulnerable cross-spawn (<7.1.0, GHSA-ghv9-86vm-4v8m).
 overrides:
   "@esbuild-kit/core-utils>esbuild": 0.25.12
+  cross-spawn: ">=7.1.0"

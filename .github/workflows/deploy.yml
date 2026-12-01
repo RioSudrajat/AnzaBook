@@ -1,0 +1,119 @@
+name: Deploy Production (Vercel)
+
+on:
+  workflow_run:
+    workflows:
+      - AnzaBook CI
+    types:
+      - completed
+    branches:
+      - main
+      - production
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Vercel project(s) to deploy"
+        type: choice
+        default: all
+        options:
+          - all
+          - api
+          - web
+
+concurrency:
+  group: deploy-vercel-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-api:
+    name: Deploy API (api.anzabook.my.id)
+    runs-on: ubuntu-latest
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'api'))
+    steps:
+      - name: Checkout exact verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Deploy anzabook-api to Vercel Production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID_API }}
+          COMMIT_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          COMMIT_REF: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref_name }}
+        run: |
+          npx --yes vercel@latest deploy --prod --yes \
+            --token="$VERCEL_TOKEN" \
+            --meta "githubCommitSha=$COMMIT_SHA" \
+            --meta "githubCommitRef=$COMMIT_REF"
+
+      - name: Verify live API health
+        run: |
+          for i in 1 2 3 4 5; do
+            if curl -fsS https://api.anzabook.my.id/api/health/ready | grep -q '"status":"ok"'; then
+              echo "API health check passed."
+              exit 0
+            fi
+            echo "Waiting for API health (attempt $i)..."
+            sleep 5
+          done
+          echo "API health check failed after 5 attempts."
+          exit 1
+
+  deploy-web:
+    name: Deploy Web (anzabook.my.id)
+    needs: [deploy-api]
+    runs-on: ubuntu-latest
+    if: >-
+      !failure() && !cancelled() && (
+        (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
+        (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'web'))
+      )
+    steps:
+      - name: Checkout exact verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Deploy anzabook-web to Vercel Production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID_WEB }}
+          COMMIT_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          COMMIT_REF: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref_name }}
+        run: |
+          npx --yes vercel@latest deploy --prod --yes \
+            --token="$VERCEL_TOKEN" \
+            --meta "githubCommitSha=$COMMIT_SHA" \
+            --meta "githubCommitRef=$COMMIT_REF"
+
+      - name: Verify live Web availability
+        run: |
+          for i in 1 2 3 4 5; do
+            status=$(curl -s -o /dev/null -w "%{http_code}" https://anzabook.my.id)
+            if [ "$status" = "200" ]; then
+              echo "Web availability check passed (HTTP 200)."
+              exit 0
+            fi
+            echo "Waiting for Web HTTP 200 (attempt $i, got $status)..."
+            sleep 5
+          done
+          echo "Web availability check failed after 5 attempts."
+          exit 1

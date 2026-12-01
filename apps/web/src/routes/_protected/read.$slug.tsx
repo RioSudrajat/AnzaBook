@@ -3014,7 +3014,7 @@ function ReaderBook() {
             }
             submitDraftLabel={
               isCatalogRevision
-                ? "Perbarui Katalog"
+                ? "Perbarui"
                 : isPublisherStudioContext
                   ? "Konfig & Terbitkan"
                   : "Ajukan Naskah"
