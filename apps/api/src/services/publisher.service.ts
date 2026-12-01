@@ -1821,16 +1821,20 @@ export async function deletePublisherManuscript(
     );
   }
 
-  // Catalog revision drafts or publisher-authored drafts can always be discarded completely.
-  if (current.isCatalogRevision || current.authorUserId === userId) {
+  // Catalog revision drafts (including legacy rev-* rows) or publisher-authored drafts can always be discarded completely.
+  if (
+    current.isCatalogRevision ||
+    current.slug?.startsWith("rev-") ||
+    current.authorUserId === userId
+  ) {
     await db
       .delete(manuscriptSubmissions)
       .where(eq(manuscriptSubmissions.id, current.id));
     return { deleted: true };
   }
 
-  // External submissions can be dismissed from inbox cleanly when rejected without erasing author's copy.
-  if (current.status === "rejected") {
+  // External submissions can be dismissed from inbox cleanly when rejected or already published without erasing author's copy.
+  if (current.status === "rejected" || current.status === "published") {
     await db
       .update(manuscriptSubmissions)
       .set({ publisherId: null, updatedAt: new Date() })

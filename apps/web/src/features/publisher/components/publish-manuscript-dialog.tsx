@@ -611,10 +611,10 @@ function PublishDialogFormContent({
             >
               {publishMutation.isPending
                 ? isRevision
-                  ? "Memperbarui Katalog..."
+                  ? "Memperbarui..."
                   : "Menerbitkan Naskah..."
                 : isRevision
-                  ? "Perbarui Katalog"
+                  ? "Perbarui"
                   : "Terbitkan Sekarang"}
             </Button>
           </div>

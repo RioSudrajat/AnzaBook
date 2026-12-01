@@ -8,6 +8,10 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { databaseError, databaseUrl } from "./db/connection";
+import {
+  cleanupLegacyCatalogRevisions,
+  shouldRunSeedOnMigrate,
+} from "./db/migrate-policy";
 import * as schema from "./db/schema";
 import { seedCatalog } from "./db/seed-catalog";
 
@@ -32,7 +36,20 @@ try {
   const db = drizzle(pool, { schema });
   await migrate(db, { migrationsFolder });
   console.log("PostgreSQL migrations applied.");
-  await seedCatalog(db);
+  const cleanedLegacy = await cleanupLegacyCatalogRevisions(db);
+  if (cleanedLegacy > 0) {
+    console.log(
+      `Cleaned up ${cleanedLegacy} legacy published catalog-revision inbox row(s).`,
+    );
+  }
+  const forceSeed = process.argv.includes("--seed");
+  if (forceSeed || shouldRunSeedOnMigrate(process.env)) {
+    await seedCatalog(db);
+  } else {
+    console.log(
+      "Skipping catalog seed in production environment (set RUN_SEED_ON_MIGRATE=true or pass --seed to run manually).",
+    );
+  }
 } catch (error) {
   console.error(databaseError(error));
   process.exitCode = 1;
