@@ -162,6 +162,13 @@
       "when": 1796163275032,
       "tag": "0022_drop_starter_notes_table",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796181266444,
+      "tag": "0023_lonely_supernaut",
+      "breakpoints": true
     }
   ]
 }

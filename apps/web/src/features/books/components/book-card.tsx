@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Star } from "lucide-react";
+import { Star, Users } from "lucide-react";
 import type { BookSummaryDto } from "@starter/shared/types";
 import {
   formatBookRatingText,
@@ -7,6 +7,10 @@ import {
   resolveBookPrimaryCategory,
   resolveReadingProgressMeta,
 } from "@/features/books/book-card-helpers";
+import {
+  BOOK_READ_COUNT_THRESHOLD,
+  formatCompactMetric,
+} from "@/features/books/book-metrics";
 import { isUsableAssetUrl } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 import { BookAccessBadge } from "./book-access-badge";
@@ -61,6 +65,8 @@ export function BookCard({
     variant === "catalog"
       ? formatBookRatingText(book.ratingAvg, book.ratingCount)
       : null;
+  const showReadCount =
+    variant === "catalog" && (book.readCount ?? 0) >= BOOK_READ_COUNT_THRESHOLD;
 
   const hasAvatar = isUsableAssetUrl(book.authorAvatar);
   const authorInitial = (book.author?.trim() || "A").slice(0, 1).toUpperCase();
@@ -171,32 +177,49 @@ export function BookCard({
           </p>
         )}
 
-        {ratingText && (
-          <div
-            className="mt-1.5 flex min-w-0 items-center gap-1.5"
-            aria-label={`Rating ${ratingText}`}
-          >
-            <span
-              className="inline-flex shrink-0 items-center gap-0.5"
-              aria-hidden="true"
-            >
-              {[1, 2, 3, 4, 5].map((starIndex) => {
-                const isFilled = book.ratingAvg >= starIndex - 0.25;
-                return (
-                  <Star
-                    key={starIndex}
-                    className={
-                      isFilled
-                        ? "size-3.5 fill-amber-500 text-amber-500"
-                        : "size-3.5 text-[var(--color-rule)]"
-                    }
-                  />
-                );
-              })}
-            </span>
-            <span className="truncate font-sans text-xs tabular-nums text-[var(--color-muted)]">
-              {ratingText}
-            </span>
+        {(ratingText || showReadCount) && (
+          <div className="mt-1.5 flex min-w-0 items-center justify-between gap-2 text-xs text-[var(--color-muted)]">
+            {ratingText ? (
+              <div
+                className="flex min-w-0 items-center gap-1.5"
+                aria-label={`Rating ${ratingText}`}
+              >
+                <span
+                  className="inline-flex shrink-0 items-center gap-0.5"
+                  aria-hidden="true"
+                >
+                  {[1, 2, 3, 4, 5].map((starIndex) => {
+                    const isFilled = book.ratingAvg >= starIndex - 0.25;
+                    return (
+                      <Star
+                        key={starIndex}
+                        className={
+                          isFilled
+                            ? "size-3.5 fill-amber-500 text-amber-500"
+                            : "size-3.5 text-[var(--color-rule)]"
+                        }
+                      />
+                    );
+                  })}
+                </span>
+                <span className="truncate font-sans tabular-nums">
+                  {ratingText}
+                </span>
+              </div>
+            ) : (
+              <span />
+            )}
+
+            {showReadCount && (
+              <span
+                className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums"
+                aria-label={`Dibaca ${(book.readCount ?? 0).toLocaleString("id-ID")} kali`}
+                title={`${(book.readCount ?? 0).toLocaleString("id-ID")} kali dibaca`}
+              >
+                <Users className="size-3 shrink-0" aria-hidden="true" />
+                <span>{formatCompactMetric(book.readCount ?? 0)}</span>
+              </span>
+            )}
           </div>
         )}
       </div>

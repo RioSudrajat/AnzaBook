@@ -18,6 +18,7 @@ import {
   sanitizeShareFilename,
   shareCanvasNative,
 } from "../web-share";
+import { copyTextSilently } from "../native-share-helpers";
 
 type ComposerDialogShellProps = {
   isOpen: boolean;
@@ -100,13 +101,14 @@ export function ComposerDialogShell({
     <dialog
       ref={dialogRef}
       {...({ closedby: "any" } as Record<string, string>)}
+      data-lenis-prevent=""
       data-theme={theme}
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
       }}
-      className="m-auto w-[min(1040px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-y-auto overflow-x-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-[var(--color-ink)] shadow-2xl backdrop:bg-[rgb(19_17_15_/_0.58)] backdrop:backdrop-blur-xs open:flex open:flex-col"
+      className="m-auto w-[min(1040px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-[var(--color-ink)] shadow-2xl backdrop:bg-[rgb(19_17_15_/_0.58)] backdrop:backdrop-blur-xs open:flex open:flex-col"
     >
       <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 py-3 sm:px-6 sm:py-4">
         <div className="min-w-0">
@@ -197,6 +199,8 @@ type ComposerShareBarProps = {
   shareTitle: string;
   shareText: string;
   shareUrl: string;
+  onBeforeShare?: () => Promise<void> | void;
+  onShareComplete?: () => void;
 };
 
 export function ComposerShareBar({
@@ -207,6 +211,8 @@ export function ComposerShareBar({
   shareTitle,
   shareText,
   shareUrl,
+  onBeforeShare,
+  onShareComplete,
 }: ComposerShareBarProps) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [showInstagramGuide, setShowInstagramGuide] = useState(false);
@@ -214,6 +220,26 @@ export function ComposerShareBar({
   const [isExporting, setIsExporting] = useState(false);
   const supportsNativeFiles =
     typeof window !== "undefined" && canShareFilesNatively();
+  const shareInFlightRef = useRef(false);
+  const onShareCompleteRef = useRef(onShareComplete);
+
+  useEffect(() => {
+    onShareCompleteRef.current = onShareComplete;
+  }, [onShareComplete]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible" && shareInFlightRef.current) {
+        shareInFlightRef.current = false;
+        onShareCompleteRef.current?.();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, []);
 
   const showTempFeedback = (message: string) => {
     setFeedback(message);
@@ -248,7 +274,12 @@ export function ComposerShareBar({
     const canvas = canvasRef.current;
     if (!canvas || isExporting) return;
     setIsExporting(true);
+    setShowInstagramGuide(false);
+    shareInFlightRef.current = true;
     try {
+      await onBeforeShare?.();
+      // Auto-copy deep link upfront so author can Paste -> Link sticker in Instagram Story.
+      void copyTextSilently(shareUrl);
       const filename = sanitizeShareFilename(
         filenamePrefix,
         filenameTitle,
@@ -262,16 +293,26 @@ export function ComposerShareBar({
         url: shareUrl,
       });
       if (result === "shared") {
+        shareInFlightRef.current = false;
         setShowInstagramGuide(false);
-        showTempFeedback("Kartu berhasil dikirim ke lembar bagikan sistem.");
+        setCopied(true);
+        showTempFeedback(
+          "Link deep link disalin — tempel (Paste → stiker Tautan) di Instagram Story, atau scan QR pada kartu.",
+        );
+        onShareCompleteRef.current?.();
       } else if (result === "unsupported") {
+        shareInFlightRef.current = false;
         await downloadCanvasPng(canvas, filename);
+        setCopied(true);
         setShowInstagramGuide(true);
         showTempFeedback(
-          "PNG 1080p siap diunggah. Browser desktop tidak diizinkan Meta membuka editor IG Story secara langsung — klik Buka Instagram di bawah (atau buka di HP untuk kirim langsung ke IG Story).",
+          "PNG 1080p diunduh & deep link disalin — tempel stiker Tautan di Story Instagram, atau pakai QR di kartu.",
         );
+      } else {
+        shareInFlightRef.current = false;
       }
     } catch (err) {
+      shareInFlightRef.current = false;
       showTempFeedback(
         err instanceof Error ? err.message : "Gagal membuka bagikan sistem.",
       );

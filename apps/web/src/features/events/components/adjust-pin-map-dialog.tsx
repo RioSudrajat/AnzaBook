@@ -11,7 +11,10 @@ import {
 } from "lucide-react";
 import { haversineDistanceMeters } from "@starter/shared/validators/community";
 import { Button } from "@/components/ui/button";
-import { loadPositronMapStyle } from "@/features/spots/map-style";
+import {
+  configureMapLibreWorker,
+  loadPositronMapStyle,
+} from "@/features/spots/map-style";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
 
 interface AdjustPinMapDialogProps {
@@ -168,18 +171,17 @@ function AdjustPinMapBody({
       }
 
       try {
-        const [maplibregl, workerUrlModule, style] = await Promise.all([
+        const [maplibregl, style] = await Promise.all([
           import("maplibre-gl"),
-          import("maplibre-gl/dist/maplibre-gl-worker.mjs?url"),
           loadPositronMapStyle(),
           import("maplibre-gl/dist/maplibre-gl.css"),
         ]);
 
         if (cancelled || !containerRef.current) return;
 
-        if (workerUrlModule?.default) {
-          maplibregl.setWorkerUrl(workerUrlModule.default);
-        }
+        await configureMapLibreWorker(maplibregl);
+
+        if (cancelled || !containerRef.current) return;
 
         const map = new maplibregl.Map({
           container: containerRef.current,

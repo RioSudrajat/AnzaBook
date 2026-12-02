@@ -37,6 +37,8 @@ import { SpotCategoryIcon } from "./spot-category-icon";
 type SpotDetailPanelProps = {
   spot: ReadingSpotDetailDto | ReadingSpotSummaryDto;
   onClose: () => void;
+  isAuthenticated?: boolean;
+  onRequireAuth?: (title: string, description: string) => void;
   /** Reserved extension slot for Issue #23 community reviews UI. */
   reviewsSlot?: ReactNode;
   /** Reserved extension slot for Issue #23 spot report action. */
@@ -46,6 +48,8 @@ type SpotDetailPanelProps = {
 export function SpotDetailPanel({
   spot,
   onClose,
+  isAuthenticated = true,
+  onRequireAuth,
   reviewsSlot,
   reportActionSlot,
 }: SpotDetailPanelProps) {
@@ -75,6 +79,13 @@ export function SpotDetailPanel({
   const upcomingEvents = detailSpot.upcomingEvents ?? [];
 
   const handleToggleBookmark = () => {
+    if (!isAuthenticated) {
+      onRequireAuth?.(
+        "Masuk untuk menyimpan sudut baca",
+        `Simpan "${spot.name}" ke daftar sudut baca favoritmu setelah masuk ke AnzaBook.`,
+      );
+      return;
+    }
     setActionError(null);
     bookmarkMutation.mutate(spot.slug, {
       onError: (err) => {

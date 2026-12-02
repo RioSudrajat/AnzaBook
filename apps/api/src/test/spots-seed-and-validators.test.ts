@@ -70,18 +70,20 @@ describe("Reading Spots Shared Validators (Issue #19)", () => {
     });
     expect(valid.success).toBe(true);
 
-    // Coordinates outside INDONESIA_BBOX (e.g. Manila north, Tokyo, Sydney) must fail
+    // Global coordinates (e.g. Manila, Tokyo) are supported with countryCode/country; invalid WGS84 bounds must fail
     expect(
       createSpotSubmissionSchema.safeParse({
         name: "Manila Library",
         category: "library",
         city: "Manila",
         province: "Metro Manila",
+        countryCode: "PH",
+        country: "Filipina",
         address: "100 Rizal Park Ave",
         latitude: 14.5995,
         longitude: 120.9842,
       }).success,
-    ).toBe(false);
+    ).toBe(true);
 
     expect(
       createSpotSubmissionSchema.safeParse({
@@ -89,9 +91,23 @@ describe("Reading Spots Shared Validators (Issue #19)", () => {
         category: "indie_bookstore",
         city: "Tokyo",
         province: "Kanto",
+        countryCode: "JP",
+        country: "Jepang",
         address: "Jinbocho 1-1",
         latitude: 35.6762,
         longitude: 139.6503,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      createSpotSubmissionSchema.safeParse({
+        name: "Invalid Latitude Spot",
+        category: "library",
+        city: "Nowhere",
+        province: "Void",
+        address: "100 Invalid Rd",
+        latitude: 120,
+        longitude: 210,
       }).success,
     ).toBe(false);
 
@@ -281,7 +297,15 @@ describe("Reading Spots Shared Validators (Issue #19)", () => {
     expect(expandSpotCityFilterValues("Bali")).toEqual(
       expect.arrayContaining(["Bali", "Denpasar", "Ubud"]),
     );
-    expect(expandSpotCityFilterValues("Bandung")).toEqual(["Bandung"]);
+    expect(expandSpotCityFilterValues("Bandung")).toEqual([
+      "Bandung",
+      "Kota Bandung",
+      "Kabupaten Bandung",
+    ]);
+    expect(expandSpotCityFilterValues("Kota Bandung")).toEqual([
+      "Kota Bandung",
+      "Bandung",
+    ]);
   });
 
   it("ignores empty query strings instead of coercing to (0, 0) and exposes typed *Input interfaces", () => {
@@ -402,6 +426,8 @@ describe("Reading Spots RBAC & Shared DTO Contracts (Issue #19)", () => {
       district: "Cidadap",
       city: "Bandung",
       province: "Jawa Barat",
+      countryCode: "ID",
+      country: "Indonesia",
       latitude: -6.8832,
       longitude: 107.6054,
       googleMapsUrl: null,
@@ -464,6 +490,8 @@ describe("Reading Spots RBAC & Shared DTO Contracts (Issue #19)", () => {
     const citySummary: SpotCitySummaryDto = {
       city: "Jakarta",
       province: "DKI Jakarta",
+      countryCode: "ID",
+      country: "Indonesia",
       count: 24,
       latitude: -6.2088,
       longitude: 106.8456,
@@ -488,6 +516,8 @@ describe("Reading Spots RBAC & Shared DTO Contracts (Issue #19)", () => {
       district: "Cidadap",
       city: "Bandung",
       province: "Jawa Barat",
+      countryCode: "ID",
+      country: "Indonesia",
       latitude: -6.8832,
       longitude: 107.6054,
     };

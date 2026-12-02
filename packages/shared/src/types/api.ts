@@ -126,6 +126,8 @@ export type BookSummaryDto = {
   standardPriceIdr: number;
   ratingAvg: number;
   ratingCount: number;
+  readCount: number;
+  shareCount: number;
   availableLanguages: string[];
   categories: string[];
   collectionName: string | null;
@@ -533,6 +535,7 @@ export type SocialProfileDto = {
   isFollowing?: boolean;
   isSubscribedUpdates?: boolean;
   isApprovedWriter?: boolean;
+  canAccessAuthorStudio?: boolean;
   booksPublishedCount?: number;
   totalReadingMinutes?: number;
   isPublisher?: boolean;
@@ -1131,6 +1134,8 @@ export type ReadingSpotSummaryDto = {
   district: string | null;
   city: string;
   province: string | null;
+  countryCode: string;
+  country: string;
   latitude: number;
   longitude: number;
   googleMapsUrl: string | null;
@@ -1197,9 +1202,41 @@ export type ListSpotsResponseDto = {
 export type SpotCitySummaryDto = {
   city: string;
   province: string | null;
+  countryCode: string;
+  country: string;
   count: number;
   latitude: number;
   longitude: number;
+};
+
+export type SpotCountrySummaryDto = {
+  countryCode: string;
+  country: string;
+  count: number;
+  latitude: number;
+  longitude: number;
+};
+
+export type SpotPlaceSearchResultDto = {
+  city: string;
+  province: string | null;
+  countryCode: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  bbox?: readonly [number, number, number, number] | null;
+  spotCount: number;
+  source: "database" | "osm";
+};
+
+export type SpotViewerRegionDto = {
+  countryCode: string;
+  country: string;
+  city: string | null;
+  latitude: number;
+  longitude: number;
+  bbox: readonly [number, number, number, number];
+  source: "edge_ip" | "default";
 };
 
 export type SpotNearbyMatchDto = {
@@ -1221,6 +1258,8 @@ export type SpotGeocodeResultDto = {
   district: string | null;
   city: string;
   province: string | null;
+  countryCode: string;
+  country: string;
   latitude: number;
   longitude: number;
 };

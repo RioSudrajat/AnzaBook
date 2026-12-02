@@ -7,17 +7,41 @@ export type {
   ReadingSpotUpcomingEventDto,
   SpotCategory,
   SpotCitySummaryDto,
+  SpotCountrySummaryDto,
   SpotFacilitiesDto,
   SpotGeocodeResultDto,
   SpotNearbyMatchDto,
   SpotNoiseLevel,
+  SpotPlaceSearchResultDto,
   SpotPriceRange,
   SpotReportReason,
   SpotReviewTag,
   SpotSource,
   SpotStatus,
   SpotVerifiedBadge,
+  SpotViewerRegionDto,
 } from "@starter/shared/types";
+
+export type SpotGeoJsonAnyFeature = {
+  type: "Feature";
+  id?: string | number;
+  properties?: Record<string, unknown> | null;
+  geometry: {
+    type: string;
+    coordinates?: unknown;
+  };
+};
+
+export type SpotBoundaryGeoJson = {
+  type: "FeatureCollection";
+  features: SpotGeoJsonAnyFeature[];
+};
+
+export type SpotCityBoundaryDto = {
+  geojson: SpotBoundaryGeoJson;
+  bbox: [number, number, number, number] | null;
+  fallback: boolean;
+};
 
 export {
   INDONESIA_BBOX,
@@ -167,6 +191,8 @@ export const INDONESIA_CITY_PRESETS: readonly SpotCityPreset[] = [
 
 export type SavedSpotRegion = {
   city: string;
+  countryCode?: string;
+  country?: string;
   lat: number;
   lng: number;
   zoom: number;

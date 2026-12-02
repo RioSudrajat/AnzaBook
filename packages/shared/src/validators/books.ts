@@ -40,6 +40,7 @@ export const readBookQuerySchema = z
     chapter: z.coerce.number().int().min(1).default(1),
     continuous: z.enum(["true", "false"]).optional(),
     windowSize: z.coerce.number().int().min(1).max(2).optional().default(2),
+    trackRead: z.enum(["true", "false"]).optional(),
   })
   .strict();
 
@@ -84,6 +85,7 @@ export type ReadBookInput = {
   chapter?: number;
   continuous?: boolean;
   windowSize?: number;
+  trackRead?: boolean;
 };
 export type ReadBookQuery = z.infer<typeof readBookQuerySchema>;
 

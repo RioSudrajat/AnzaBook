@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Lock, LogIn, UserPlus } from "lucide-react";
 import { z } from "zod";
 import type {
   BookHighlightDto,
   ReadingSessionDto,
 } from "@starter/shared/types";
+import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/config/site";
 import {
   useAuthors,
@@ -79,7 +81,7 @@ const appSearchSchema = z.object({
     .catch(undefined),
 });
 
-export const Route = createFileRoute("/_protected/app")({
+export const Route = createFileRoute("/app")({
   validateSearch: appSearchSchema,
   loaderDeps: ({ search }) => ({
     tab: search.tab ?? "home",
@@ -87,10 +89,15 @@ export const Route = createFileRoute("/_protected/app")({
     collection: search.collection,
   }),
   loader: ({ context, deps }) => {
-    const work = prefetchAppTab(context.queryClient, deps.tab, {
-      category: deps.category,
-      collection: deps.collection,
-    });
+    const work = prefetchAppTab(
+      context.queryClient,
+      deps.tab,
+      {
+        category: deps.category,
+        collection: deps.collection,
+      },
+      Boolean(context.session?.user),
+    );
     if (typeof window === "undefined") {
       return work;
     }
@@ -110,8 +117,51 @@ const TAB_TITLES: Record<string, string> = {
   settings: "Settings",
 };
 
+const PRIVATE_APP_TABS = new Set<AppTab>([
+  "library",
+  "profile",
+  "settings",
+  "publisher",
+]);
+
+function GuestTabAuthPrompt({ tab }: { tab: AppTab }) {
+  const redirectTarget = `/app?tab=${encodeURIComponent(tab)}`;
+  return (
+    <section
+      aria-label="Akses memerlukan akun AnzaBook"
+      className="mx-auto my-8 max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-xs"
+    >
+      <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
+        <Lock className="size-5" aria-hidden="true" />
+      </div>
+      <h2 className="mt-4 font-serif text-xl font-bold text-foreground">
+        Masuk untuk Membuka Halaman Ini
+      </h2>
+      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+        Anda sedang menjelajah sebagai tamu. Masuk atau daftar akun gratis untuk
+        menyimpan rak buku, melihat profil, dan mengatur akunmu.
+      </p>
+      <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+        <Button asChild className="min-h-11 gap-2">
+          <Link to="/sign-in" search={{ redirect: redirectTarget }}>
+            <LogIn className="size-4" aria-hidden="true" />
+            <span>Masuk ke AnzaBook</span>
+          </Link>
+        </Button>
+        <Button asChild variant="outline" className="min-h-11 gap-2">
+          <Link to="/sign-up" search={{ redirect: redirectTarget }}>
+            <UserPlus className="size-4" aria-hidden="true" />
+            <span>Daftar Gratis</span>
+          </Link>
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 function AppPage() {
-  const { user } = Route.useRouteContext().session;
+  const sessionUser = Route.useRouteContext().session?.user ?? null;
+  const isSignedIn = Boolean(sessionUser);
   const search = Route.useSearch();
   const navigate = useNavigate();
 
@@ -144,8 +194,12 @@ function AppPage() {
 
   const needsHomeData = activeTab === "home";
   const needsShelvesData =
-    activeTab === "home" || activeTab === "library" || activeTab === "profile";
-  const needsSessionsData = activeTab === "library" || activeTab === "profile";
+    isSignedIn &&
+    (activeTab === "home" ||
+      activeTab === "library" ||
+      activeTab === "profile");
+  const needsSessionsData =
+    isSignedIn && (activeTab === "library" || activeTab === "profile");
   const needsCatalogForStories =
     needsHomeData ||
     flexStoryState.isOpen ||
@@ -163,7 +217,7 @@ function AppPage() {
     undefined,
     needsSessionsData,
   );
-  const { data: membership } = useMembershipSummary();
+  const { data: membership } = useMembershipSummary(isSignedIn);
 
   const recentSessions = sessionsData?.data ?? [];
   const streakDays = sessionsData?.summary?.currentStreakDays ?? null;
@@ -194,7 +248,7 @@ function AppPage() {
   );
 
   const handleTabChange = (tab: AppTab) => {
-    navigate({
+    void navigate({
       to: "/app",
       search: { tab },
     });
@@ -217,148 +271,162 @@ function AppPage() {
         : "Profil Saya"
       : (TAB_TITLES[activeTab] ?? "Settings");
 
+  const isGuestBlockedTab = !isSignedIn && PRIVATE_APP_TABS.has(activeTab);
+
   return (
-    <AppShell user={user} activeTab={sidebarTab} title={title} wide>
-      {activeTab === "home" && membership?.status === "expired" && (
-        <section
-          aria-label="Keanggotaan Nakama"
-          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4"
-        >
-          <p className="text-sm">
-            Masa aktif Nakama sudah berakhir. Perpanjang untuk melanjutkan buku
-            Premium dari posisi terakhir.
-          </p>
-          <button
-            type="button"
-            onClick={() => handleTabChange("settings")}
-            className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+    <AppShell user={sessionUser} activeTab={sidebarTab} title={title} wide>
+      {activeTab === "home" &&
+        isSignedIn &&
+        membership?.status === "expired" && (
+          <section
+            aria-label="Keanggotaan Nakama"
+            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4"
           >
-            Perpanjang Nakama
-          </button>
-        </section>
+            <p className="text-sm">
+              Masa aktif Nakama sudah berakhir. Perpanjang untuk melanjutkan
+              buku Premium dari posisi terakhir.
+            </p>
+            <button
+              type="button"
+              onClick={() => handleTabChange("settings")}
+              className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              Perpanjang Nakama
+            </button>
+          </section>
+        )}
+
+      {isGuestBlockedTab ? (
+        <GuestTabAuthPrompt tab={activeTab} />
+      ) : (
+        <>
+          {activeTab === "home" && (
+            <DashboardHome
+              books={books}
+              authors={authors}
+              bulletinBook={bulletinBook}
+              collections={collections}
+              currentlyReading={currentlyReading}
+              isSignedIn={isSignedIn}
+              isLoading={isBooksPending || (isSignedIn && isShelvesPending)}
+            />
+          )}
+
+          {activeTab === "explore" && (
+            <DashboardExplore
+              category={search.category}
+              collection={search.collection}
+              isSignedIn={isSignedIn}
+            />
+          )}
+
+          {activeTab === "events" && (
+            <DashboardEvents
+              key={search.view === "hosting" ? "hosting" : "default"}
+              initialView={search.view === "hosting" ? "hosting" : undefined}
+            />
+          )}
+
+          {activeTab === "community" &&
+            (search.slug ? (
+              <CommunityHubView
+                slug={search.slug}
+                isInsideApp
+                returnTo="/app?tab=events"
+              />
+            ) : (
+              <DashboardEvents
+                key={search.view === "hosting" ? "hosting" : "default"}
+                initialView={search.view === "hosting" ? "hosting" : undefined}
+              />
+            ))}
+
+          {activeTab === "publisher" && <PublisherHubView />}
+
+          {activeTab === "library" && (
+            <DashboardLibrary
+              shelves={shelves}
+              isLoading={isShelvesPending}
+              onOpenAllHighlights={() => setIsAllHighlightsOpen(true)}
+              onOpenFlexStory={(session, bookTitle) => {
+                setFlexStoryState({ isOpen: true, session, bookTitle });
+              }}
+            />
+          )}
+
+          {activeTab === "profile" && (
+            <DashboardProfile
+              isOwnProfile
+              isEditing={search.view === "edit"}
+              subtab={search.subtab}
+              onSubTabChange={(nextSubTab) => {
+                void navigate({
+                  to: "/app",
+                  search: (prev) => ({
+                    ...prev,
+                    tab: "profile",
+                    subtab: nextSubTab,
+                  }),
+                  replace: true,
+                  resetScroll: false,
+                });
+              }}
+              onStartEdit={() => {
+                navigate({
+                  to: "/app",
+                  search: {
+                    tab: "profile",
+                    view: "edit",
+                    subtab: search.subtab,
+                  },
+                });
+              }}
+              onFinishEdit={() => {
+                navigate({
+                  to: "/app",
+                  search: {
+                    tab: "profile",
+                    subtab: search.subtab,
+                  },
+                });
+              }}
+              onNavigateSettings={() => handleTabChange("settings")}
+              onOpenFlexStory={(session, bookTitle) => {
+                setFlexStoryState({ isOpen: true, session, bookTitle });
+              }}
+              onOpenQuoteStory={(hl) => {
+                setQuoteStoryState({ isOpen: true, highlight: hl });
+              }}
+            />
+          )}
+
+          {activeTab === "settings" && sessionUser && (
+            <DashboardSettings
+              userName={sessionUser.name}
+              userEmail={sessionUser.email}
+              userRole={sessionUser.role ?? undefined}
+              userImage={sessionUser.image}
+              emailVerified={sessionUser.emailVerified}
+              memberSince={
+                typeof sessionUser.createdAt === "string"
+                  ? sessionUser.createdAt
+                  : sessionUser.createdAt.toISOString()
+              }
+            />
+          )}
+        </>
       )}
 
-      {activeTab === "home" && (
-        <DashboardHome
-          books={books}
-          authors={authors}
-          bulletinBook={bulletinBook}
-          collections={collections}
-          currentlyReading={currentlyReading}
-          isLoading={isBooksPending || isShelvesPending}
-        />
-      )}
-
-      {activeTab === "explore" && (
-        <DashboardExplore
-          category={search.category}
-          collection={search.collection}
-        />
-      )}
-
-      {activeTab === "events" && (
-        <DashboardEvents
-          key={search.view === "hosting" ? "hosting" : "default"}
-          initialView={search.view === "hosting" ? "hosting" : undefined}
-        />
-      )}
-
-      {activeTab === "community" &&
-        (search.slug ? (
-          <CommunityHubView
-            slug={search.slug}
-            isInsideApp
-            returnTo="/app?tab=events"
-          />
-        ) : (
-          <DashboardEvents
-            key={search.view === "hosting" ? "hosting" : "default"}
-            initialView={search.view === "hosting" ? "hosting" : undefined}
-          />
-        ))}
-
-      {activeTab === "publisher" && <PublisherHubView />}
-
-      {activeTab === "library" && (
-        <DashboardLibrary
-          shelves={shelves}
-          isLoading={isShelvesPending}
-          onOpenAllHighlights={() => setIsAllHighlightsOpen(true)}
-          onOpenFlexStory={(session, bookTitle) => {
-            setFlexStoryState({ isOpen: true, session, bookTitle });
-          }}
-        />
-      )}
-
-      {activeTab === "profile" && (
-        <DashboardProfile
-          isOwnProfile
-          isEditing={search.view === "edit"}
-          subtab={search.subtab}
-          onSubTabChange={(nextSubTab) => {
-            void navigate({
-              to: "/app",
-              search: (prev) => ({
-                ...prev,
-                tab: "profile",
-                subtab: nextSubTab,
-              }),
-              replace: true,
-              resetScroll: false,
-            });
-          }}
-          onStartEdit={() => {
-            navigate({
-              to: "/app",
-              search: {
-                tab: "profile",
-                view: "edit",
-                subtab: search.subtab,
-              },
-            });
-          }}
-          onFinishEdit={() => {
-            navigate({
-              to: "/app",
-              search: {
-                tab: "profile",
-                subtab: search.subtab,
-              },
-            });
-          }}
-          onNavigateSettings={() => handleTabChange("settings")}
-          onOpenFlexStory={(session, bookTitle) => {
-            setFlexStoryState({ isOpen: true, session, bookTitle });
-          }}
-          onOpenQuoteStory={(hl) => {
+      {isSignedIn && (
+        <AllHighlightsDialog
+          isOpen={isAllHighlightsOpen}
+          onClose={() => setIsAllHighlightsOpen(false)}
+          onOpenStory={(hl) => {
+            setIsAllHighlightsOpen(false);
             setQuoteStoryState({ isOpen: true, highlight: hl });
           }}
         />
       )}
-
-      {activeTab === "settings" && (
-        <DashboardSettings
-          userName={user.name}
-          userEmail={user.email}
-          userRole={user.role ?? undefined}
-          userImage={user.image}
-          emailVerified={user.emailVerified}
-          memberSince={
-            typeof user.createdAt === "string"
-              ? user.createdAt
-              : user.createdAt.toISOString()
-          }
-        />
-      )}
-
-      <AllHighlightsDialog
-        isOpen={isAllHighlightsOpen}
-        onClose={() => setIsAllHighlightsOpen(false)}
-        onOpenStory={(hl) => {
-          setIsAllHighlightsOpen(false);
-          setQuoteStoryState({ isOpen: true, highlight: hl });
-        }}
-      />
 
       {(() => {
         const flexMeta = resolveBookMeta(
@@ -377,7 +445,7 @@ function AppPage() {
             bookCoverColor={flexMeta.coverColor}
             streakDays={streakDays}
             recentSessions={recentSessions}
-            userName={user.name}
+            userName={sessionUser?.name ?? "Pembaca"}
             onClose={() =>
               setFlexStoryState((prev) => ({ ...prev, isOpen: false }))
             }
@@ -413,7 +481,7 @@ function AppPage() {
               isPosted={hl.isPosted}
               postCaption={hl.postCaption}
               postConfig={hl.postConfig}
-              readerName={user.name}
+              readerName={sessionUser?.name ?? "Pembaca"}
             />
           );
         })()}

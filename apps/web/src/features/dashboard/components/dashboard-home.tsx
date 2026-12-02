@@ -29,6 +29,7 @@ type DashboardHomeProps = {
   collections: CollectionSummaryDto[];
   currentlyReading?: ShelfItemDto | ShelfItemDto[];
   currentlyReadingList?: ShelfItemDto[];
+  isSignedIn?: boolean;
   isLoading?: boolean;
 };
 
@@ -39,6 +40,7 @@ export function DashboardHome({
   collections,
   currentlyReading,
   currentlyReadingList,
+  isSignedIn = true,
   isLoading = false,
 }: DashboardHomeProps) {
   const { data: eventsData } = useEvents({ limit: 4 });
@@ -66,99 +68,107 @@ export function DashboardHome({
 
   return (
     <div className="space-y-12 pb-16">
+      <HomeSpotsBanner />
+
       {bulletinBook && (
         <section aria-labelledby="bulletin-heading" className="space-y-3">
           <h2 id="bulletin-heading" className="font-serif text-lg font-bold">
             Buletin Mingguan
           </h2>
-          <div className="flex flex-col items-start gap-5 rounded-xl border bg-card p-5 sm:flex-row sm:items-center sm:p-6">
+          <article className="grid grid-cols-[88px_1fr] items-start gap-x-4 gap-y-3.5 rounded-xl border bg-card p-4 sm:grid-cols-[112px_1fr] sm:items-center sm:gap-x-6 sm:gap-y-2.5 sm:p-6">
             <BookCover
               book={bulletinBook}
-              className="w-24 shrink-0 sm:w-28"
+              className="w-[88px] shrink-0 sm:row-span-2 sm:w-28"
               decorative
             />
-            <div className="min-w-0 flex-1 space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <BookAccessBadge book={bulletinBook} />
 
-                <p className="flex items-center gap-1 font-mono text-xs text-muted-foreground ml-auto">
-                  <Clock className="size-3.5" aria-hidden="true" />
-                  {bulletinBook.readingMinutes} menit baca
+                <p className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
+                  <Clock className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>{bulletinBook.readingMinutes} menit baca</span>
                 </p>
               </div>
 
-              <h3 className="font-serif text-xl font-bold sm:text-2xl">
+              <h3 className="font-serif text-lg font-bold leading-snug tracking-tight text-foreground sm:text-2xl">
                 {bulletinBook.title}
               </h3>
+            </div>
+            <div className="col-span-2 space-y-3 sm:col-span-1 sm:col-start-2">
               <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">
                 {bulletinBook.bulletinExcerpt || bulletinBook.synopsis}
               </p>
-              <Button asChild variant="outline" className="mt-2 min-h-11">
+              <Button
+                asChild
+                variant="outline"
+                className="min-h-11 w-full sm:w-auto"
+              >
                 <Link to="/books/$slug" params={{ slug: bulletinBook.slug }}>
                   Baca Buletin Lengkap <ArrowRight aria-hidden="true" />
                 </Link>
               </Button>
             </div>
-          </div>
+          </article>
         </section>
       )}
 
-      <section aria-labelledby="continue-heading" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2
-            id="continue-heading"
-            className="flex items-center gap-2 font-serif text-lg font-bold"
-          >
-            <BookOpen className="size-4 text-accent" aria-hidden="true" />
-            Lanjutkan Membaca
-            {readingList.length > 0 && (
-              <span className="text-xs font-mono font-normal text-muted-foreground">
-                ({readingList.length})
-              </span>
-            )}
-          </h2>
-          <Link
-            to="/app"
-            search={{ tab: "library" }}
-            className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            Rak Saya <ChevronRight className="size-4" aria-hidden="true" />
-          </Link>
-        </div>
-
-        {readingList.length > 0 ? (
-          <ul className="flex gap-4 sm:gap-5 overflow-x-auto pb-3 pt-1 scrollbar-none snap-x snap-mandatory">
-            {readingList.map((item) => (
-              <li
-                key={item.id}
-                className="w-[205px] sm:w-[225px] shrink-0 snap-start"
-              >
-                <BookCard
-                  book={item.book}
-                  variant="reading"
-                  hrefMode="read"
-                  progressPercent={item.progressPercent}
-                  previewProgressPercent={item.previewProgressPercent}
-                  previewBookPercent={item.previewBookPercent}
-                />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4">
-            <p className="text-sm text-muted-foreground">
-              Belum ada bacaan yang sedang kamu lanjutkan.
-            </p>
-            <Button asChild variant="outline" className="min-h-11">
-              <Link to="/app" search={{ tab: "explore" }}>
-                Jelajahi katalog
-              </Link>
-            </Button>
+      {isSignedIn && (
+        <section aria-labelledby="continue-heading" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              id="continue-heading"
+              className="flex items-center gap-2 font-serif text-lg font-bold"
+            >
+              <BookOpen className="size-4 text-accent" aria-hidden="true" />
+              Lanjutkan Membaca
+              {readingList.length > 0 && (
+                <span className="text-xs font-mono font-normal text-muted-foreground">
+                  ({readingList.length})
+                </span>
+              )}
+            </h2>
+            <Link
+              to="/app"
+              search={{ tab: "library" }}
+              className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              Rak Saya <ChevronRight className="size-4" aria-hidden="true" />
+            </Link>
           </div>
-        )}
-      </section>
 
-      <HomeSpotsBanner />
+          {readingList.length > 0 ? (
+            <ul className="flex gap-4 sm:gap-5 overflow-x-auto pb-3 pt-1 scrollbar-none snap-x snap-mandatory">
+              {readingList.map((item) => (
+                <li
+                  key={item.id}
+                  className="w-[205px] sm:w-[225px] shrink-0 snap-start"
+                >
+                  <BookCard
+                    book={item.book}
+                    variant="reading"
+                    hrefMode="read"
+                    progressPercent={item.progressPercent}
+                    previewProgressPercent={item.previewProgressPercent}
+                    previewBookPercent={item.previewBookPercent}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4">
+              <p className="text-sm text-muted-foreground">
+                Belum ada bacaan yang sedang kamu lanjutkan.
+              </p>
+              <Button asChild variant="outline" className="min-h-11">
+                <Link to="/app" search={{ tab: "explore" }}>
+                  Jelajahi katalog
+                </Link>
+              </Button>
+            </div>
+          )}
+        </section>
+      )}
 
       {upcomingEvents.length > 0 && (
         <section

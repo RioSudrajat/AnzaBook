@@ -123,7 +123,9 @@ function DashboardProfileContent({
   const isVerifiedAuthor = profile?.authorStatus === "verified";
   const isPendingAuthor = profile?.authorStatus === "pending";
   const canAccessAuthorStudio =
-    isVerifiedAuthor || Boolean(profile?.isApprovedWriter);
+    Boolean(profile?.canAccessAuthorStudio) ||
+    isVerifiedAuthor ||
+    Boolean(profile?.isApprovedWriter);
 
   const { data: shelves = [] } = useUserShelves();
   const { data: sessionsData } = useReadingSessions();

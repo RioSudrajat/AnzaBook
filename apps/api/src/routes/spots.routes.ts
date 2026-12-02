@@ -6,6 +6,9 @@ import {
   geocodeSpotsQuerySchema,
   listSpotsQuerySchema,
   nearbyCheckQuerySchema,
+  spotBoundaryQuerySchema,
+  spotCitiesQuerySchema,
+  spotPlacesSearchQuerySchema,
   upsertSpotReviewSchema,
 } from "@starter/shared/validators/spots";
 import { HttpError } from "../lib/http-error";
@@ -22,13 +25,17 @@ import {
 import {
   checkNearbyDuplicateSpots,
   deleteMySpotReview,
+  fetchCityBoundaryGeoJson,
   geocodeIndonesiaLocation,
   getSpotBySlug,
   listMySpotActivity,
   listPublishedSpots,
   listSpotCities,
+  listSpotCountries,
   listSpotReviews,
   reportSpotOrReview,
+  resolveViewerRegionFromHeaders,
+  searchGlobalCities,
   submitReadingSpot,
   toggleSpotBookmark,
   upsertMySpotReview,
@@ -57,11 +64,48 @@ spotsRouter.get("/", spotsPublicCache, optionalAuth, async (req, res) => {
   res.json(result);
 });
 
-// GET /api/spots/meta/cities - Public city summary & centroids
-spotsRouter.get("/meta/cities", spotsPublicCache, async (_req, res) => {
-  const cities = await listSpotCities();
+// GET /api/spots/viewer-region - Infer viewer's country/region from edge IP headers
+spotsRouter.get("/viewer-region", (req, res) => {
+  const region = resolveViewerRegionFromHeaders(req.headers);
+  res.json({ data: region });
+});
+
+// GET /api/spots/meta/countries - Public country summary & centroids
+spotsRouter.get("/meta/countries", spotsPublicCache, async (_req, res) => {
+  const countries = await listSpotCountries();
+  res.json({ data: countries });
+});
+
+// GET /api/spots/meta/cities - Public city summary & centroids (optionally scoped by countryCode)
+spotsRouter.get("/meta/cities", spotsPublicCache, async (req, res) => {
+  const query = spotCitiesQuerySchema.parse(req.query);
+  const cities = await listSpotCities(query.countryCode);
   res.json({ data: cities });
 });
+
+// GET /api/spots/places/search - Global city search (DB + OSM Nominatim)
+spotsRouter.get(
+  "/places/search",
+  spotsPublicCache,
+  getGeocodeRateLimit,
+  async (req, res) => {
+    const query = spotPlacesSearchQuerySchema.parse(req.query);
+    const results = await searchGlobalCities(query);
+    res.json({ data: results });
+  },
+);
+
+// GET /api/spots/places/boundary - Cached GeoJSON polygon boundary for a city
+spotsRouter.get(
+  "/places/boundary",
+  spotsPublicCache,
+  getGeocodeRateLimit,
+  async (req, res) => {
+    const query = spotBoundaryQuerySchema.parse(req.query);
+    const boundary = await fetchCityBoundaryGeoJson(query);
+    res.json({ data: boundary });
+  },
+);
 
 // GET /api/spots/nearby-check - Duplicate guard within radiusMeters (default 100m)
 spotsRouter.get("/nearby-check", requireAuth, async (req, res) => {

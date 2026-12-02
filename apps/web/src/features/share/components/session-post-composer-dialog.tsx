@@ -169,6 +169,7 @@ function SessionPostComposerInner({
   const titleInputId = useId();
   const noteInputId = useId();
   const photoInputId = useId();
+  const includeQrId = useId();
   const togglePostMutation = useTogglePostSession();
 
   const [config, setConfig] = useState<SessionPostConfig>(() => ({
@@ -179,6 +180,9 @@ function SessionPostComposerInner({
     showPages: initialConfig.showPages ?? true,
     stickerInk: initialConfig.stickerInk ?? "light",
   }));
+  const [includeQr, setIncludeQr] = useState(
+    () => (initialConfig.aspect ?? fallbackAspect) === "story",
+  );
 
   const [sessionTitle, setSessionTitle] = useState(() => {
     const existing = target.title?.trim();
@@ -206,9 +210,24 @@ function SessionPostComposerInner({
     };
   }, [localPhotoUrl]);
 
+  const origin =
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "https://anzabook.id";
+  const shareUrl = buildSharePostUrl({
+    origin,
+    postType: "session",
+    postId: target.sessionId,
+    isPosted: localIsPosted,
+    bookSlug: target.bookSlug,
+  });
+
   const updateConfig = (patch: Partial<SessionPostConfig>) => {
     const next = { ...config, ...patch };
     setConfig(next);
+    if (patch.aspect !== undefined) {
+      setIncludeQr(patch.aspect === "story");
+    }
     onConfigSnapshot(next);
   };
 
@@ -239,6 +258,8 @@ function SessionPostComposerInner({
         recentSessions,
         readerName,
         config,
+        includeQr,
+        qrUrl: shareUrl,
       },
       { isCancelled: () => cancelled },
     );
@@ -248,26 +269,17 @@ function SessionPostComposerInner({
     };
   }, [
     config,
+    includeQr,
     isOpen,
     localPhotoUrl,
     note,
     readerName,
     recentSessions,
     sessionTitle,
+    shareUrl,
     target,
   ]);
 
-  const origin =
-    typeof window !== "undefined"
-      ? window.location.origin
-      : "https://anzabook.id";
-  const shareUrl = buildSharePostUrl({
-    origin,
-    postType: "session",
-    postId: target.sessionId,
-    isPosted: localIsPosted,
-    bookSlug: target.bookSlug,
-  });
   const tempoText = config.showWpm ? shareTempoLabel(target.avgWpm) : null;
   const shareText = buildSessionShareCaption({
     title: sessionTitle.trim() || target.bookTitle,
@@ -576,6 +588,21 @@ function SessionPostComposerInner({
             </label>
           ))}
         </div>
+        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label
+            htmlFor={includeQrId}
+            className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-[var(--color-ink)] sm:col-span-2"
+          >
+            <input
+              id={includeQrId}
+              type="checkbox"
+              checked={includeQr}
+              onChange={(e) => setIncludeQr(e.target.checked)}
+              className="h-4 w-4 rounded border-[var(--color-rule)] accent-[var(--color-accent)]"
+            />
+            <span>Sertakan QR Tautan AnzaBook di Kartu</span>
+          </label>
+        </div>
       </div>
 
       {target.sessionId ? (
@@ -636,6 +663,7 @@ function SessionPostComposerInner({
         shareTitle={sessionTitle.trim() || target.bookTitle}
         shareText={shareText}
         shareUrl={shareUrl}
+        onShareComplete={onClose}
       />
     </>
   );

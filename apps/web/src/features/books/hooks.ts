@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   useMutation,
   useQuery,
@@ -24,6 +25,7 @@ import type {
 } from "@starter/shared/validators/drm";
 import type {
   BookHighlightDto,
+  BookSummaryDto,
   ReadingProgressDto,
   ReadingProgressScope,
 } from "@starter/shared/types";
@@ -39,11 +41,13 @@ import {
   refreshBookPurchaseOrder,
   restartBookReading,
   saveReadingProgress,
+  shareBook,
   startBookCheckout,
   submitReaderDrmAppeal,
 } from "./api";
 import type { PurchaseBookInput } from "@starter/shared/validators/publisher";
 import {
+  activeReaderVisitKeys,
   allHighlightsQuery,
   authorsQuery,
   bookDetailQuery,
@@ -84,11 +88,42 @@ export function useBookStock(slug: string, query?: StockInput) {
   });
 }
 
+let nextReaderMountSeq = 0;
+
 export function useBookReader(slug: string, query: ReadBookInput) {
-  return useQuery({
-    ...bookReaderQuery(slug, query),
+  const queryClient = useQueryClient();
+  const [mountId] = useState(() => {
+    nextReaderMountSeq += 1;
+    return String(nextReaderMountSeq);
+  });
+  const visitKey = slug ? `${slug}:${mountId}` : "";
+
+  const queryResult = useQuery({
+    ...bookReaderQuery(slug, query, visitKey || undefined),
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey?.[2] === slug ? previousData : undefined,
     enabled: Boolean(slug),
   });
+
+  useEffect(() => {
+    return () => {
+      if (visitKey) {
+        activeReaderVisitKeys.delete(visitKey);
+      }
+    };
+  }, [visitKey]);
+
+  useEffect(() => {
+    const freshBook = queryResult.data?.book;
+    if (!slug || !freshBook) return;
+    queryClient.setQueryData<BookSummaryDto>(booksKeys.detail(slug), (prev) =>
+      prev ? { ...prev, readCount: freshBook.readCount } : prev,
+    );
+    void queryClient.invalidateQueries({ queryKey: booksKeys.detail(slug) });
+    void queryClient.invalidateQueries({ queryKey: booksKeys.lists() });
+  }, [queryClient, queryResult.data?.book, slug]);
+
+  return queryResult;
 }
 
 export function useBookReviews(slug: string) {
@@ -164,10 +199,11 @@ export function useCategories(enabled = true) {
 export function useReadingProgress(
   bookId: string,
   scope: ReadingProgressScope = "full",
+  enabled = true,
 ) {
   return useQuery({
     ...readingProgressQuery(bookId, scope),
-    enabled: Boolean(bookId),
+    enabled: Boolean(bookId) && enabled,
   });
 }
 
@@ -179,6 +215,28 @@ export function useSaveReadingProgress(
   return useMutation({
     mutationFn: (input: SaveReadingProgressInput) =>
       saveReadingProgress(bookId, scope, input),
+    onMutate: (input) => {
+      if (!bookId) return;
+      const nowMs = input.capturedAt ?? Date.now();
+      const optimistic: ReadingProgressDto = {
+        bookId,
+        lastChapterId: input.lastChapterId ?? null,
+        lastChapterNumber: input.lastChapterNumber,
+        lastPageNumber: input.lastPageNumber,
+        lastScrollPercent: input.lastScrollPercent,
+        lastParagraphIndex: input.lastParagraphIndex ?? null,
+        layout: input.layout ?? null,
+        capturedAt: nowMs,
+        updatedAt: new Date(nowMs).toISOString(),
+      };
+      queryClient.setQueryData<ReadingProgressDto | null>(
+        booksKeys.progress(bookId, scope),
+        (current) =>
+          !current || current.capturedAt <= optimistic.capturedAt
+            ? optimistic
+            : current,
+      );
+    },
     onSuccess: async (saved) => {
       queryClient.setQueryData<ReadingProgressDto | null>(
         booksKeys.progress(bookId, scope),
@@ -215,10 +273,10 @@ export function useRestartBook(bookId: string) {
   });
 }
 
-export function useBookHighlights(bookId: string) {
+export function useBookHighlights(bookId: string, enabled = true) {
   return useQuery({
     ...bookHighlightsQuery(bookId),
-    enabled: Boolean(bookId),
+    enabled: Boolean(bookId) && enabled,
   });
 }
 
@@ -321,8 +379,11 @@ export function useRefreshBookPurchaseOrder(purchaseId: string, slug: string) {
   });
 }
 
-export function useReaderDrmStatus() {
-  return useQuery(readerDrmStatusQuery());
+export function useReaderDrmStatus(enabled = true) {
+  return useQuery({
+    ...readerDrmStatusQuery(),
+    enabled,
+  });
 }
 
 export function useSubmitReaderDrmAppeal() {
@@ -345,6 +406,21 @@ export function useRecordDrmEvent() {
       if (data.suspensionTriggered) {
         void queryClient.invalidateQueries({ queryKey: booksKeys.readers() });
       }
+    },
+  });
+}
+
+export function useShareBook(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => shareBook(slug),
+    onSuccess: (result) => {
+      queryClient.setQueryData(
+        booksKeys.detail(slug),
+        (prev: Record<string, unknown> | undefined) =>
+          prev ? { ...prev, shareCount: result.shareCount } : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: booksKeys.lists() });
     },
   });
 }

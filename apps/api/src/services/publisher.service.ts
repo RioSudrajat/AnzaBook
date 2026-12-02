@@ -355,6 +355,28 @@ async function assertCanWriteManuscript(
     return;
   }
 
+  // Publisher owners & editors can always write/manage manuscripts in Studio Penulis.
+  const [publisherEditorialMember] = await db
+    .select({
+      publisherId: publisherMembers.publisherId,
+      role: publisherMembers.role,
+    })
+    .from(publisherMembers)
+    .where(
+      and(
+        eq(publisherMembers.userId, userId),
+        inArray(publisherMembers.role, ["owner", "editor"]),
+        ...(targetPublisherId
+          ? [eq(publisherMembers.publisherId, targetPublisherId)]
+          : []),
+      ),
+    )
+    .limit(1);
+
+  if (publisherEditorialMember) {
+    return;
+  }
+
   const approvedSet = await resolveApprovedPublisherIdsForUser(userId);
   if (targetPublisherId) {
     if (approvedSet.has(targetPublisherId)) {

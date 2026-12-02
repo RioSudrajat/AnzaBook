@@ -311,9 +311,20 @@ function PublicPostPage() {
                 <Link
                   to="/read/$slug"
                   params={{ slug: post.book.slug }}
+                  search={{
+                    ...(typeof post.chapterNumber === "number" &&
+                    post.chapterNumber > 0
+                      ? { chapter: post.chapterNumber }
+                      : {}),
+                    ...(post.type === "quote" ? { highlight: post.id } : {}),
+                  }}
                   className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-4 text-sm font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-2)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
                 >
-                  <span>Buka Langsung di Reader</span>
+                  <span>
+                    {post.type === "quote"
+                      ? "Buka Kutipan di Reader"
+                      : "Buka Langsung di Reader"}
+                  </span>
                 </Link>
               </div>
 

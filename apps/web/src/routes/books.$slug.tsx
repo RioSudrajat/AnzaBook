@@ -19,6 +19,7 @@ import {
   MessageSquare,
   Share2,
   Star,
+  Users,
 } from "lucide-react";
 import { z } from "zod";
 import type {
@@ -27,6 +28,7 @@ import type {
   EditionTier,
 } from "@starter/shared/types";
 import { AnzaLogoMark } from "@/components/brand";
+import { AuthGateDialog } from "@/components/auth-gate-dialog";
 import { SiteFooter } from "@/components/site-footer";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { AppShell } from "@/features/dashboard/components/app-shell";
@@ -37,6 +39,10 @@ import { ApiError } from "@/lib/api/client";
 import { isUsableAssetUrl } from "@/lib/media-url";
 import { sanitizeReturnTo } from "@/lib/navigation-return";
 import { formatRupiah } from "@/features/membership/presentation";
+import {
+  BOOK_READ_COUNT_THRESHOLD,
+  formatCompactMetric,
+} from "@/features/books/book-metrics";
 import {
   bookPagePath,
   bookPreviewPath,
@@ -114,11 +120,13 @@ function B2B2CActionButtons({
   book,
   isLoggedIn,
   onStartReading,
+  onRequireAuth,
   returnTo,
 }: {
   book: BookDetailDto;
   isLoggedIn: boolean;
   onStartReading: () => void;
+  onRequireAuth: (title: string, description: string) => void;
   returnTo?: string | null;
 }) {
   const policy = book.digitalPolicy;
@@ -156,20 +164,41 @@ function B2B2CActionButtons({
             Mulai Membaca
           </Button>
 
-          <Button
-            asChild
-            variant="outline"
-            size="lg"
-            className="w-full min-h-11 border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] hover:brightness-95 text-[var(--color-ink)] font-medium text-xs gap-2 transition-colors"
-          >
-            <Link to="/membership">
+          {isLoggedIn ? (
+            <Button
+              asChild
+              variant="outline"
+              size="lg"
+              className="w-full min-h-11 border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] hover:brightness-95 text-[var(--color-ink)] font-medium text-xs gap-2 transition-colors"
+            >
+              <Link to="/membership">
+                <Crown
+                  className="size-4 text-[var(--color-accent)]"
+                  aria-hidden="true"
+                />
+                Buka Penuh dengan Nakama
+              </Link>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              onClick={() =>
+                onRequireAuth(
+                  "Masuk untuk berlangganan Nakama",
+                  `Masuk atau buat akun AnzaBook untuk berlangganan Nakama Club dan membuka penuh "${book.title}".`,
+                )
+              }
+              className="w-full min-h-11 border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] hover:brightness-95 text-[var(--color-ink)] font-medium text-xs gap-2 transition-colors cursor-pointer"
+            >
               <Crown
                 className="size-4 text-[var(--color-accent)]"
                 aria-hidden="true"
               />
               Buka Penuh dengan Nakama
-            </Link>
-          </Button>
+            </Button>
+          )}
 
           {isLoggedIn ? (
             <ClaimCodeDialog
@@ -181,18 +210,22 @@ function B2B2CActionButtons({
             />
           ) : (
             <Button
-              asChild
+              type="button"
               variant="outline"
               size="sm"
-              className="w-full min-h-11 border-[var(--color-rule)] text-xs gap-1.5"
+              onClick={() =>
+                onRequireAuth(
+                  "Masuk untuk klaim kode buku fisik",
+                  `Masuk ke akunmu terlebih dahulu agar kode akses digital "${book.title}" tersimpan ke pustakamu.`,
+                )
+              }
+              className="w-full min-h-11 border-[var(--color-rule)] text-xs gap-1.5 cursor-pointer"
             >
-              <Link to="/sign-in" search={{ redirect: `/books/${book.slug}` }}>
-                <KeyRound
-                  className="size-3.5 text-[var(--color-accent)]"
-                  aria-hidden="true"
-                />
-                Klaim Akses Digital Buku Fisik
-              </Link>
+              <KeyRound
+                className="size-3.5 text-[var(--color-accent)]"
+                aria-hidden="true"
+              />
+              Klaim Akses Digital Buku Fisik
             </Button>
           )}
         </>
@@ -204,6 +237,7 @@ function B2B2CActionButtons({
           book={book}
           isLoggedIn={isLoggedIn}
           onStartReading={onStartReading}
+          onRequireAuth={onRequireAuth}
           returnTo={returnTo}
         />
       )}
@@ -255,6 +289,13 @@ function BookDetailPage() {
   const [shareTrigger, setShareTrigger] = useState<HTMLButtonElement | null>(
     null,
   );
+  const [authGate, setAuthGate] = useState<{
+    title: string;
+    description: string;
+  } | null>(null);
+  const openAuthGate = (title: string, description: string) => {
+    setAuthGate({ title, description });
+  };
 
   const upsertShelfMutation = useUpsertShelf();
   const { data: userShelves } = useQuery({
@@ -293,10 +334,10 @@ function BookDetailPage() {
   // Simpan ke rak baca
   const handleSaveToLibrary = async () => {
     if (!isLoggedIn) {
-      navigate({
-        to: "/sign-in",
-        search: { redirect: `/books/${book.slug}` },
-      });
+      openAuthGate(
+        "Masuk untuk menyimpan ke rak baca",
+        `Simpan "${book.title}" ke daftar bacaan pribadimu setelah masuk ke AnzaBook.`,
+      );
       return;
     }
 
@@ -322,6 +363,13 @@ function BookDetailPage() {
   // Handle Review Submission
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isLoggedIn) {
+      openAuthGate(
+        "Masuk untuk mengirim ulasan",
+        `Tulis evaluasi dan bagikan refleksimu tentang "${book.title}" setelah masuk ke akun AnzaBook.`,
+      );
+      return;
+    }
     if (reviewContent.trim().length < 5) {
       setReviewError("Tulis minimal 5 karakter ulasan.");
       return;
@@ -382,17 +430,18 @@ function BookDetailPage() {
                 />
               ) : (
                 <Button
-                  asChild
+                  type="button"
                   variant="outline"
                   size="sm"
-                  className="min-h-11"
+                  onClick={() =>
+                    openAuthGate(
+                      "Masuk untuk klaim kode buku fisik",
+                      `Masuk ke akunmu terlebih dahulu agar kode akses digital "${book.title}" tersimpan ke pustakamu.`,
+                    )
+                  }
+                  className="min-h-11 cursor-pointer"
                 >
-                  <Link
-                    to="/sign-in"
-                    search={{ redirect: `/books/${book.slug}` }}
-                  >
-                    Klaim kode cetak
-                  </Link>
+                  Klaim kode cetak
                 </Button>
               ))}
           </div>
@@ -614,6 +663,28 @@ function BookDetailPage() {
                     </span>
                   </div>
                 </div>
+
+                <div className="flex items-center gap-1.5 text-foreground/80">
+                  <Users
+                    className="size-3.5 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {(book.readCount ?? 0) < BOOK_READ_COUNT_THRESHOLD
+                      ? "Baru terbit"
+                      : formatCompactMetric(book.readCount ?? 0)}
+                  </span>
+                </div>
+
+                {(book.shareCount ?? 0) > 0 && (
+                  <div className="flex items-center gap-1.5 text-foreground/80">
+                    <Share2
+                      className="size-3.5 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <span>{formatCompactMetric(book.shareCount ?? 0)}</span>
+                  </div>
+                )}
               </div>
 
               {/* Mobile Primary Action CTA directly below metadata */}
@@ -622,6 +693,7 @@ function BookDetailPage() {
                   book={book}
                   isLoggedIn={isLoggedIn}
                   onStartReading={handleStartReading}
+                  onRequireAuth={openAuthGate}
                   returnTo={safeReturnTo}
                 />
               </div>
@@ -963,6 +1035,7 @@ function BookDetailPage() {
               book={book}
               isLoggedIn={isLoggedIn}
               onStartReading={handleStartReading}
+              onRequireAuth={openAuthGate}
               returnTo={safeReturnTo}
             />
           </div>
@@ -1098,6 +1171,14 @@ function BookDetailPage() {
           onClose={() => setShareTrigger(null)}
         />
       )}
+
+      <AuthGateDialog
+        isOpen={Boolean(authGate)}
+        onClose={() => setAuthGate(null)}
+        title={authGate?.title}
+        description={authGate?.description}
+        returnTo={`/books/${book.slug}`}
+      />
     </>
   );
 

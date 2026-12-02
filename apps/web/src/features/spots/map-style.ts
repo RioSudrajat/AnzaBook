@@ -4,6 +4,42 @@ export const OPENFREEMAP_BASEMAP_STYLE_URL =
   "https://tiles.openfreemap.org/styles/positron";
 
 let cachedStylePromise: Promise<StyleSpecification | string> | null = null;
+let cachedWorkerUrlPromise: Promise<string | null> | null = null;
+
+/**
+ * Resolves a MapLibre worker URL safe across both Vite 8 dev mode and production bundles.
+ * Vite dev transforms `?url` worker scripts by injecting HMR `import` statements, which
+ * breaks MapLibre's classic `new Worker(url)` call; loading via `?raw` Blob avoids this.
+ */
+async function resolveMapLibreWorkerUrl(): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  if (!cachedWorkerUrlPromise) {
+    cachedWorkerUrlPromise = (async () => {
+      if (import.meta.env.DEV) {
+        const rawMod =
+          await import("maplibre-gl/dist/maplibre-gl-worker.mjs?raw");
+        const blob = new Blob([rawMod.default], { type: "text/javascript" });
+        return URL.createObjectURL(blob);
+      }
+      const urlMod =
+        await import("maplibre-gl/dist/maplibre-gl-worker.mjs?url");
+      return urlMod.default || null;
+    })().catch(() => null);
+  }
+  return cachedWorkerUrlPromise;
+}
+
+/**
+ * Configures MapLibre GL JS's WebWorker URL once before constructing a `Map`.
+ */
+export async function configureMapLibreWorker(maplibregl: {
+  setWorkerUrl: (url: string) => void;
+}): Promise<void> {
+  const workerUrl = await resolveMapLibreWorkerUrl();
+  if (workerUrl) {
+    maplibregl.setWorkerUrl(workerUrl);
+  }
+}
 
 function patchFilterNode(node: unknown): unknown {
   if (!Array.isArray(node)) return node;

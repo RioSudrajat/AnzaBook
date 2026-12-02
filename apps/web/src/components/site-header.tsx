@@ -87,8 +87,9 @@ export function SiteHeader({ session }: SiteHeaderProps) {
                 size="sm"
                 className="min-h-10 px-2.5 sm:px-3 text-xs sm:text-sm"
               >
-                <Link to="/sign-up">
-                  Daftar<span className="hidden sm:inline">&nbsp;Membaca</span>
+                <Link to="/app">
+                  <BookOpen className="size-3.5 sm:size-4 mr-1 sm:mr-1.5" />
+                  <span>Buka Aplikasi</span>
                 </Link>
               </Button>
             </>
@@ -117,6 +118,14 @@ export function SiteHeader({ session }: SiteHeaderProps) {
           aria-label="Navigasi Menu Mobile"
           className="md:hidden border-t border-border/70 bg-[var(--color-paper)] px-4 py-3 space-y-1 shadow-lg animate-in slide-in-from-top-2 duration-150"
         >
+          <Link
+            to="/app"
+            onClick={() => setMobileMenuOpen(false)}
+            className="flex items-center min-h-11 px-3 py-2 rounded-md text-sm font-semibold text-[var(--color-accent-text)] hover:bg-muted/60 transition-colors"
+          >
+            <BookOpen className="size-4 mr-2" />
+            Buka Aplikasi AnzaBook
+          </Link>
           <a
             href="/#katalog"
             onClick={() => setMobileMenuOpen(false)}

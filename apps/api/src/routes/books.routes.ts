@@ -25,8 +25,10 @@ import { jsonBody } from "../middleware/body";
 import { publicEdgeCache } from "../middleware/no-store";
 import { requireTrustedOrigin } from "../middleware/origin";
 import {
+  postBookShareRateLimit,
   postClaimCodeRateLimit,
   publicCatalogRateLimit,
+  publicReaderRateLimit,
 } from "../middleware/spot-rate-limit";
 import { createUserWindowLimiter } from "../middleware/user-rate-limit";
 import {
@@ -36,6 +38,7 @@ import {
   getBookReaderPayload,
   getReadableParagraphCount,
   getBookStock,
+  incrementBookShareCount,
   listAuthors,
   listCategories,
   listCollections,
@@ -149,24 +152,43 @@ booksRouter.get("/:slug/stock", async (req, res) => {
   res.json({ data: stocks });
 });
 
-// Protected: Reader payload with DRM watermark
-booksRouter.get("/:slug/read", requireAuth, async (req, res) => {
-  const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
-  const query = readBookQuerySchema.parse(req.query);
-  const auth = getAuth(req);
-  const payload = await getBookReaderPayload(
-    slug,
-    auth.user.id,
-    query,
-    auth.session.id,
-    {
-      userRole: auth.user.role,
-      userAgent: req.get("user-agent") ?? null,
-      ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
-    },
-  );
-  res.json({ data: payload });
-});
+// Public / Optional-Auth: Reader payload (full for free_open or entitled users, preview-only for Guests/non-entitled)
+booksRouter.get(
+  "/:slug/read",
+  optionalAuth,
+  publicReaderRateLimit,
+  async (req, res) => {
+    const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
+    const query = readBookQuerySchema.parse(req.query);
+    const auth = getOptionalAuth(req);
+    const payload = await getBookReaderPayload(
+      slug,
+      auth?.user?.id ?? null,
+      query,
+      auth?.session?.id ?? null,
+      {
+        userRole: auth?.user?.role ?? null,
+        userAgent: req.get("user-agent") ?? null,
+        ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
+        skipReadCount: query.trackRead === "false",
+      },
+    );
+    res.json({ data: payload });
+  },
+);
+
+// Public / Optional-Auth: Increment book share counter
+booksRouter.post(
+  "/:slug/share",
+  optionalAuth,
+  requireTrustedOrigin,
+  postBookShareRateLimit,
+  async (req, res) => {
+    const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
+    const result = await incrementBookShareCount(slug);
+    res.json({ data: result });
+  },
+);
 
 // Protected: Claim physical book code
 booksRouter.post(

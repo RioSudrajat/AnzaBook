@@ -1,22 +1,7 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type FormEvent,
-} from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  BookOpen,
-  Camera,
-  ExternalLink,
-  Link as LinkIcon,
-  Loader2,
-  LogOut,
-  QrCode,
-  Trash2,
-} from "lucide-react";
+import { BookOpen, ExternalLink, LogOut, QrCode } from "lucide-react";
 import { membershipUsernameSchema } from "@starter/shared/validators/membership";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,6 +20,7 @@ import {
 } from "@/features/membership/presentation";
 import { ApiError } from "@/lib/api/client";
 import { authClient } from "@/lib/auth-client";
+import { performSignOut } from "@/lib/sign-out";
 import { QrProfileDialog } from "./qr-profile-dialog";
 
 const membershipStatusLabel = {
@@ -43,48 +29,6 @@ const membershipStatusLabel = {
   expired: "Nakama berakhir",
   canceled: "Nakama dibatalkan",
 };
-
-async function resizeImageFile(
-  file: File,
-  maxDimension = 256,
-  quality = 0.85,
-): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Gagal membaca berkas gambar."));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () =>
-        reject(new Error("Format berkas gambar tidak valid."));
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > height) {
-          if (width > maxDimension) {
-            height = Math.round((height * maxDimension) / width);
-            width = maxDimension;
-          }
-        } else {
-          if (height > maxDimension) {
-            width = Math.round((width * maxDimension) / height);
-            height = maxDimension;
-          }
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          reject(new Error("Gagal memproses gambar pada peramban."));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL("image/jpeg", quality));
-      };
-      img.src = reader.result as string;
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 type DashboardSettingsProps = {
   userName: string;
@@ -110,16 +54,6 @@ export function DashboardSettings({
     | "dues_history"
     | "orders_history"
   >("account");
-
-  const [profileImage, setProfileImage] = useState<string | null>(
-    userImage ?? null,
-  );
-  const [isUpdatingImage, setIsUpdatingImage] = useState(false);
-  const [imageError, setImageError] = useState<string | null>(null);
-  const [imageSuccess, setImageSuccess] = useState<string | null>(null);
-  const [urlInput, setUrlInput] = useState("");
-  const [showUrlInput, setShowUrlInput] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [isQrOpen, setIsQrOpen] = useState(false);
   const [defaultLayout, setDefaultLayout] = useState<"scroll" | "slide">(
@@ -201,11 +135,12 @@ export function DashboardSettings({
     setLogoutPending(true);
     setLogoutError(false);
     try {
-      const { error } = await authClient.signOut();
-      if (error) throw error;
-      queryClient.clear();
-      await router.invalidate();
-      await navigate({ to: "/", replace: true });
+      await performSignOut({
+        queryClient,
+        router,
+        navigate,
+        redirectTo: "/",
+      });
     } catch {
       setLogoutError(true);
       setLogoutPending(false);
@@ -219,90 +154,6 @@ export function DashboardSettings({
       result.success ? undefined : result.error.issues[0]?.message,
     );
     if (result.success) saveUsername.mutate(result.data.username);
-  }
-
-  async function updateProfileImage(newImageUrl: string) {
-    setIsUpdatingImage(true);
-    setImageError(null);
-    setImageSuccess(null);
-    try {
-      const { error } = await authClient.updateUser({
-        image: newImageUrl,
-      });
-      if (error) {
-        setImageError(error.message || "Gagal memperbarui foto profil.");
-      } else {
-        setProfileImage(newImageUrl || null);
-        setImageSuccess(
-          newImageUrl
-            ? "Foto profil berhasil diperbarui."
-            : "Foto profil berhasil dihapus.",
-        );
-        await queryClient.invalidateQueries({ queryKey: ["auth", "session"] });
-        await router.invalidate();
-      }
-    } catch (err) {
-      setImageError(
-        err instanceof Error ? err.message : "Gagal memperbarui foto profil.",
-      );
-    } finally {
-      setIsUpdatingImage(false);
-    }
-  }
-
-  async function handleFileSelected(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      setImageError("Pilih berkas gambar yang valid (JPG, PNG, atau WEBP).");
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setImageError("Ukuran berkas gambar maksimal 5MB.");
-      return;
-    }
-
-    try {
-      setIsUpdatingImage(true);
-      setImageError(null);
-      const dataUrl = await resizeImageFile(file, 256, 0.85);
-      await updateProfileImage(dataUrl);
-    } catch (err) {
-      setImageError(
-        err instanceof Error ? err.message : "Gagal memproses gambar.",
-      );
-      setIsUpdatingImage(false);
-    } finally {
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
-    }
-  }
-
-  async function handleUrlSubmit(e: FormEvent) {
-    e.preventDefault();
-    const trimmed = urlInput.trim();
-    if (!trimmed) {
-      setImageError("Masukkan tautan gambar yang valid.");
-      return;
-    }
-    if (
-      !trimmed.startsWith("http://") &&
-      !trimmed.startsWith("https://") &&
-      !trimmed.startsWith("data:image/")
-    ) {
-      setImageError("URL gambar harus dimulai dengan http:// atau https://.");
-      return;
-    }
-    await updateProfileImage(trimmed);
-    setUrlInput("");
-    setShowUrlInput(false);
-  }
-
-  async function handleRemoveImage() {
-    await updateProfileImage("");
   }
 
   async function sendVerification() {
@@ -364,17 +215,15 @@ export function DashboardSettings({
       {activeSubTab === "account" && (
         <div className="space-y-8 max-w-2xl text-xs font-mono animate-in fade-in duration-100">
           <div className="space-y-6">
-            {/* Foto Profil */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 items-start pb-4 border-b border-border/60">
-              <span className="sm:col-span-3 text-muted-foreground pt-2">
-                Foto Profil
-              </span>
-              <div className="sm:col-span-9 space-y-3">
-                <div className="flex items-center gap-4">
-                  <div className="size-16 rounded-full overflow-hidden border border-border shrink-0 bg-muted flex items-center justify-center font-bold text-xl text-muted-foreground ring-2 ring-border/50">
-                    {profileImage ? (
+            {/* Nama */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 items-center">
+              <span className="sm:col-span-3 text-muted-foreground">Nama</span>
+              <div className="sm:col-span-9 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="size-9 rounded-full overflow-hidden border border-border shrink-0 bg-muted flex items-center justify-center font-bold text-xs text-muted-foreground">
+                    {userImage ? (
                       <img
-                        src={profileImage}
+                        src={userImage}
                         alt={userName}
                         className="size-full object-cover"
                       />
@@ -382,123 +231,16 @@ export function DashboardSettings({
                       <span>{userName.slice(0, 1).toUpperCase()}</span>
                     )}
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      id="settings-avatar-upload"
-                      name="avatarFile"
-                      aria-label="Unggah foto profil"
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={handleFileSelected}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={isUpdatingImage}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="min-h-9"
-                    >
-                      {isUpdatingImage ? (
-                        <Loader2 className="size-3.5 mr-1.5 animate-spin" />
-                      ) : (
-                        <Camera className="size-3.5 mr-1.5" />
-                      )}
-                      {isUpdatingImage ? "Menyimpan..." : "Unggah Gambar"}
-                    </Button>
-
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={isUpdatingImage}
-                      onClick={() => setShowUrlInput(!showUrlInput)}
-                      className="min-h-9 text-muted-foreground hover:text-foreground"
-                    >
-                      <LinkIcon className="size-3.5 mr-1.5" />
-                      Tautan URL
-                    </Button>
-
-                    {profileImage && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={isUpdatingImage}
-                        onClick={handleRemoveImage}
-                        className="min-h-9 text-destructive hover:text-destructive"
-                      >
-                        <Trash2 className="size-3.5 mr-1.5" />
-                        Hapus
-                      </Button>
-                    )}
-                  </div>
+                  <span className="font-semibold text-foreground text-sm font-sans">
+                    {userName}
+                  </span>
                 </div>
-
-                {showUrlInput && (
-                  <form
-                    onSubmit={handleUrlSubmit}
-                    className="flex flex-col sm:flex-row gap-2 max-w-md pt-1"
-                  >
-                    <Input
-                      type="url"
-                      placeholder="https://example.com/foto-profil.jpg"
-                      value={urlInput}
-                      onChange={(e) => setUrlInput(e.target.value)}
-                      disabled={isUpdatingImage}
-                      className="text-xs h-9"
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      disabled={isUpdatingImage || !urlInput.trim()}
-                      className="h-9 shrink-0"
-                    >
-                      Terapkan
-                    </Button>
-                  </form>
-                )}
-
-                <p className="text-[11px] text-muted-foreground font-sans">
-                  Pilih berkas dari perangkat (JPG, PNG, WEBP) atau masukkan URL
-                  foto. Gambar otomatis dikompres.
-                </p>
-
-                {imageError && (
-                  <p className="text-[11px] text-destructive font-sans font-medium">
-                    {imageError}
-                  </p>
-                )}
-
-                {imageSuccess && (
-                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-sans font-medium">
-                    {imageSuccess}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Nama */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 items-center">
-              <span className="sm:col-span-3 text-muted-foreground">Nama</span>
-              <div className="sm:col-span-9 flex items-center gap-3">
-                <div className="size-9 rounded-full overflow-hidden border border-border shrink-0 bg-muted flex items-center justify-center font-bold text-xs text-muted-foreground">
-                  {profileImage ? (
-                    <img
-                      src={profileImage}
-                      alt={userName}
-                      className="size-full object-cover"
-                    />
-                  ) : (
-                    <span>{userName.slice(0, 1).toUpperCase()}</span>
-                  )}
-                </div>
-                <span className="font-semibold text-foreground text-sm font-sans">
-                  {userName}
-                </span>
+                <Link
+                  to="/profile/edit"
+                  className="inline-flex min-h-9 items-center text-[11px] font-sans font-medium text-[var(--color-accent-text)] hover:underline"
+                >
+                  Sunting profil &amp; foto &rarr;
+                </Link>
               </div>
             </div>
 

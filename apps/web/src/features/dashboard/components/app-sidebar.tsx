@@ -1,22 +1,38 @@
-import { Link } from "@tanstack/react-router";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   Calendar,
+  Coins,
   Home,
   Library,
+  LogIn,
+  LogOut,
   Sailboat,
   Search,
+  Settings,
   Shield,
   User,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { AnzaLogoMark } from "@/components/brand";
 import { isUsableAssetUrl } from "@/lib/media-url";
+import { performSignOut } from "@/lib/sign-out";
 
 export type AppTab =
   "home" | "explore" | "events" | "library" | "profile" | "settings";
 
 type AppSidebarProps = {
   activeTab: AppTab | null;
+  isExpanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
   onTabChange: (tab: AppTab) => void;
   onTabPrefetch?: (tab: AppTab) => void;
   user: {
@@ -24,14 +40,25 @@ type AppSidebarProps = {
     email: string;
     role?: string | null;
     image?: string | null;
-  };
+  } | null;
+  redirectTarget?: string;
   membershipTier?: string;
-  isCollapsed: boolean;
-  onToggleCollapse: () => void;
   onOpenVoucher: () => void;
   onOpenAppDownload: (platform: "android" | "ios") => void;
   onOpenProfile: () => void;
+  onOpenSettings?: () => void;
 };
+
+function maskEmailAddress(email: string): string {
+  const trimmed = email.trim();
+  const atIndex = trimmed.indexOf("@");
+  if (atIndex <= 0) return trimmed;
+  const local = trimmed.slice(0, atIndex);
+  const domain = trimmed.slice(atIndex);
+  const visible = local.slice(0, Math.min(2, local.length));
+  const hiddenCount = Math.max(4, Math.min(10, local.length - visible.length));
+  return `${visible}${"•".repeat(hiddenCount)}${domain}`;
+}
 
 // Exact replica of the collapse/sidebar toggle icon from screenshot
 export function SidebarToggleIcon({
@@ -73,101 +100,311 @@ function GiftBoxIcon({ className = "size-4" }: { className?: string }) {
 
 export function AppSidebar({
   activeTab,
+  isExpanded: controlledExpanded,
+  onExpandedChange,
   onTabChange,
   onTabPrefetch,
   user,
+  redirectTarget = "/app",
   membershipTier = "Free User",
-  isCollapsed,
-  onToggleCollapse,
   onOpenVoucher,
   onOpenAppDownload,
   onOpenProfile,
+  onOpenSettings,
 }: AppSidebarProps) {
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(false);
+  const isExpanded = controlledExpanded ?? uncontrolledExpanded;
+  const setExpanded = (next: boolean) => {
+    if (onExpandedChange) {
+      onExpandedChange(next);
+    } else {
+      setUncontrolledExpanded(next);
+    }
+  };
+
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
+
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const navigate = useNavigate();
+
+  const asideRef = useRef<HTMLElement | null>(null);
+  const isPointerInsideRef = useRef(false);
+  const isProfileMenuOpenRef = useRef(false);
+  const collapseTimerRef = useRef<number | null>(null);
+  const profileTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const profilePopoverRef = useRef<HTMLDivElement | null>(null);
+  const profileMenuListRef = useRef<HTMLDivElement | null>(null);
+
+  const rawInstanceId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const profileTriggerId = `sidebar-profile-trigger-${rawInstanceId}`;
+  const profileMenuId = `sidebar-profile-menu-${rawInstanceId}`;
+  const profileAnchorName = `--sidebar-profile-anchor-${rawInstanceId}`;
+
+  const isCollapsed = !isExpanded;
+
+  useEffect(() => {
+    isProfileMenuOpenRef.current = isProfileMenuOpen;
+  }, [isProfileMenuOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (collapseTimerRef.current !== null) {
+        window.clearTimeout(collapseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const clearCollapseTimer = () => {
+    if (collapseTimerRef.current !== null) {
+      window.clearTimeout(collapseTimerRef.current);
+      collapseTimerRef.current = null;
+    }
+  };
+
+  const handleOpenSidebar = () => {
+    clearCollapseTimer();
+    setExpanded(true);
+  };
+
+  const handleScheduleClose = () => {
+    if (isProfileMenuOpenRef.current) return;
+    clearCollapseTimer();
+    collapseTimerRef.current = window.setTimeout(() => {
+      if (!isProfileMenuOpenRef.current && !isPointerInsideRef.current) {
+        setExpanded(false);
+      }
+      collapseTimerRef.current = null;
+    }, 120);
+  };
+
+  const positionFallbackPopover = () => {
+    const popoverEl = profilePopoverRef.current;
+    const triggerEl = profileTriggerRef.current;
+    if (!popoverEl || !triggerEl) return;
+    if (
+      typeof CSS !== "undefined" &&
+      typeof CSS.supports === "function" &&
+      CSS.supports("position-area: block-start")
+    ) {
+      return;
+    }
+    const rect = triggerEl.getBoundingClientRect();
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - 264));
+    const bottom = Math.max(12, window.innerHeight - rect.top + 8);
+    popoverEl.style.left = `${left}px`;
+    popoverEl.style.bottom = `${bottom}px`;
+    popoverEl.style.top = "auto";
+  };
+
+  useEffect(() => {
+    const popoverEl = profilePopoverRef.current;
+    if (!popoverEl) return;
+
+    const handleToggle = (event: Event) => {
+      const nextOpen =
+        (event as ToggleEvent).newState === "open" ||
+        popoverEl.matches(":popover-open");
+      isProfileMenuOpenRef.current = nextOpen;
+      setIsProfileMenuOpen(nextOpen);
+      if (nextOpen) {
+        clearCollapseTimer();
+        positionFallbackPopover();
+        if (onExpandedChange) {
+          onExpandedChange(true);
+        } else {
+          setUncontrolledExpanded(true);
+        }
+      } else {
+        setSignOutError(false);
+        if (!isPointerInsideRef.current) {
+          collapseTimerRef.current = window.setTimeout(() => {
+            if (!isProfileMenuOpenRef.current && !isPointerInsideRef.current) {
+              if (onExpandedChange) {
+                onExpandedChange(false);
+              } else {
+                setUncontrolledExpanded(false);
+              }
+            }
+            collapseTimerRef.current = null;
+          }, 120);
+        }
+      }
+    };
+
+    popoverEl.addEventListener("toggle", handleToggle);
+    return () => {
+      popoverEl.removeEventListener("toggle", handleToggle);
+    };
+  }, [onExpandedChange]);
+
+  const closeProfileMenu = () => {
+    const popoverEl = profilePopoverRef.current;
+    if (popoverEl && popoverEl.matches(":popover-open")) {
+      popoverEl.hidePopover();
+    }
+  };
+
+  const handleToggleProfileMenu = () => {
+    const popoverEl = profilePopoverRef.current;
+    if (!popoverEl) {
+      if (user) {
+        onOpenProfile();
+      } else {
+        void navigate({ to: "/sign-in", search: { redirect: safeRedirect } });
+      }
+      return;
+    }
+
+    if (popoverEl.matches(":popover-open")) {
+      popoverEl.hidePopover();
+      return;
+    }
+
+    handleOpenSidebar();
+    positionFallbackPopover();
+    popoverEl.showPopover();
+  };
+
+  const handleProfileTriggerKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+  ) => {
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      const popoverEl = profilePopoverRef.current;
+      if (popoverEl && !popoverEl.matches(":popover-open")) {
+        handleOpenSidebar();
+        positionFallbackPopover();
+        popoverEl.showPopover();
+      }
+      requestAnimationFrame(() => {
+        const items = profileMenuListRef.current?.querySelectorAll<HTMLElement>(
+          "a[href], button:not(:disabled)",
+        );
+        if (!items?.length) return;
+        const target =
+          event.key === "ArrowUp" ? items[items.length - 1] : items[0];
+        target?.focus();
+      });
+    }
+  };
+
+  const handleProfileMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeProfileMenu();
+      profileTriggerRef.current?.focus();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(
+      profileMenuListRef.current?.querySelectorAll<HTMLElement>(
+        "a[href], button:not(:disabled)",
+      ) ?? [],
+    );
+    if (items.length === 0) return;
+
+    event.preventDefault();
+    const currentIdx = items.indexOf(document.activeElement as HTMLElement);
+    let nextIdx = 0;
+    if (event.key === "Home") {
+      nextIdx = 0;
+    } else if (event.key === "End") {
+      nextIdx = items.length - 1;
+    } else if (event.key === "ArrowDown") {
+      nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % items.length;
+    } else {
+      nextIdx =
+        currentIdx <= 0
+          ? items.length - 1
+          : (currentIdx - 1 + items.length) % items.length;
+    }
+    items[nextIdx]?.focus();
+  };
+
+  const handleSignOut = async () => {
+    setIsSigningOut(true);
+    setSignOutError(false);
+    try {
+      closeProfileMenu();
+      await performSignOut({
+        queryClient,
+        router,
+        navigate: (opts) => navigate(opts),
+        redirectTo: "/",
+      });
+    } catch {
+      setSignOutError(true);
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
+
+  const safeRedirect =
+    redirectTarget.startsWith("/") && !redirectTarget.startsWith("//")
+      ? redirectTarget
+      : "/app";
+
   return (
-    <motion.aside
-      initial={false}
-      animate={{
-        width: isCollapsed ? 72 : 245,
+    <aside
+      ref={asideRef}
+      onMouseEnter={() => {
+        isPointerInsideRef.current = true;
+        handleOpenSidebar();
       }}
-      transition={{
-        duration: 0.28,
-        ease: [0.25, 1, 0.5, 1],
+      onMouseLeave={() => {
+        isPointerInsideRef.current = false;
+        handleScheduleClose();
       }}
-      className={`hidden md:flex shrink-0 border-r border-border/80 bg-card/95 backdrop-blur-md flex-col justify-between py-5 sticky top-0 h-screen z-40 select-none overflow-hidden ${
+      onFocusCapture={handleOpenSidebar}
+      onBlurCapture={(e) => {
+        const nextFocus = e.relatedTarget as Node | null;
+        if (
+          !e.currentTarget.contains(nextFocus) &&
+          !profilePopoverRef.current?.contains(nextFocus)
+        ) {
+          handleScheduleClose();
+        }
+      }}
+      className={`hidden md:flex sticky top-0 h-dvh w-full z-40 border-r border-border/80 bg-card/95 backdrop-blur-md flex-col justify-between py-5 select-none overflow-hidden ${
         isCollapsed ? "px-2.5 items-center" : "px-3.5"
       }`}
     >
       {/* Top Section: Logo & Nav */}
       <div className="flex flex-col gap-6 w-full">
-        {/* Header: AnzaBook Logo & Collapse Toggle */}
+        {/* Header: AnzaBook Logo */}
         <div className="min-h-10 flex items-center w-full">
-          <AnimatePresence initial={false} mode="wait">
-            {!isCollapsed ? (
-              <motion.div
-                key="expanded-header"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                className="flex items-center justify-between w-full"
-              >
-                {/* AnzaBook Official Brand Logo */}
-                <Link
-                  to="/app"
-                  search={{ tab: "home" }}
-                  onClick={() => onTabChange("home")}
-                  className="flex items-center gap-2.5 group cursor-pointer focus-visible:outline-2 focus-visible:outline-ring rounded-lg p-1 min-w-0"
-                  title="AnzaBook"
+          <Link
+            to="/app"
+            search={{ tab: "home" }}
+            onClick={() => onTabChange("home")}
+            className={`flex items-center gap-2.5 group cursor-pointer focus-visible:outline-2 focus-visible:outline-ring rounded-xl min-w-0 ${
+              isCollapsed ? "size-11 justify-center mx-auto" : "w-full p-1"
+            }`}
+            title="AnzaBook"
+          >
+            <AnzaLogoMark className="size-7 text-foreground shrink-0 transition-transform group-hover:scale-105" />
+            <AnimatePresence initial={false}>
+              {!isCollapsed && (
+                <motion.div
+                  initial={{ opacity: 0, x: -6 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -6 }}
+                  transition={{ duration: 0.14 }}
+                  className="flex flex-col items-start leading-tight min-w-0"
                 >
-                  <AnzaLogoMark className="size-7 text-foreground shrink-0 transition-transform group-hover:scale-105" />
-                  <div className="flex flex-col items-start leading-tight min-w-0">
-                    <span className="font-serif font-bold tracking-tight text-base text-foreground truncate">
-                      AnzaBook
-                    </span>
-                    <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground truncate">
-                      Pustaka Digital
-                    </span>
-                  </div>
-                </Link>
-
-                {/* Collapse Button */}
-                <button
-                  type="button"
-                  onClick={onToggleCollapse}
-                  className="p-2 rounded-xl bg-muted/60 dark:bg-zinc-800/80 hover:bg-muted text-foreground transition-colors cursor-pointer border border-border/40 shrink-0"
-                  title="Tutup Sidebar"
-                  aria-label="Tutup Sidebar"
-                >
-                  <SidebarToggleIcon className="size-5" />
-                </button>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="collapsed-header"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                className="flex justify-center w-full"
-              >
-                {/* Collapsed Top: Logo by default, Toggle Icon on hover */}
-                <button
-                  type="button"
-                  onClick={onToggleCollapse}
-                  className="size-11 rounded-xl bg-muted/50 dark:bg-zinc-800/80 hover:bg-muted text-foreground transition-all duration-200 cursor-pointer border border-border/50 relative flex items-center justify-center group"
-                  title="Buka Sidebar"
-                  aria-label="Buka Sidebar"
-                >
-                  {/* Default State: AnzaBook Logo */}
-                  <AnzaLogoMark className="size-6 text-foreground transition-all duration-200 group-hover:opacity-0 group-hover:scale-75 group-focus-visible:opacity-0 group-focus-visible:scale-75 absolute pointer-events-none" />
-                  {/* Hover State: Sidebar Toggle Icon */}
-                  <div className="opacity-0 scale-75 group-hover:opacity-100 group-hover:scale-100 group-focus-visible:opacity-100 group-focus-visible:scale-100 transition-all duration-200 flex items-center justify-center text-foreground">
-                    <SidebarToggleIcon className="size-5" />
-                  </div>
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                  <span className="font-serif font-bold tracking-tight text-base text-foreground truncate">
+                    AnzaBook
+                  </span>
+                  <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground truncate">
+                    Pustaka Digital
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </Link>
         </div>
 
         {/* Navigation Menu */}
@@ -489,7 +726,7 @@ export function AppSidebar({
         </AnimatePresence>
 
         {/* CMS Internal (/admin) Quick Link for Admin */}
-        {user.role === "admin" && (
+        {user?.role === "admin" && (
           <Link
             to="/admin"
             className={`flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 transition-[background-color,border-color,opacity] duration-150 cursor-pointer ${
@@ -519,26 +756,45 @@ export function AppSidebar({
         {/* Hairline Divider before profile in collapsed mode */}
         {isCollapsed && <div className="w-9 h-px bg-border/80 my-1 mx-auto" />}
 
-        {/* User Profile Card */}
+        {/* User Profile / Guest Trigger + Top-Layer Drop-Up Menu */}
         <button
+          id={profileTriggerId}
+          ref={profileTriggerRef}
           type="button"
-          onClick={onOpenProfile}
-          className={`flex items-center gap-3 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer hover:bg-muted/70 text-left ${
+          aria-haspopup="menu"
+          aria-expanded={isProfileMenuOpen}
+          aria-controls={profileMenuId}
+          onClick={handleToggleProfileMenu}
+          onKeyDown={handleProfileTriggerKeyDown}
+          style={{ anchorName: profileAnchorName } as CSSProperties}
+          className={`flex items-center gap-3 rounded-xl transition-[background-color,border-color,opacity] duration-150 cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-ring ${
+            isProfileMenuOpen
+              ? "bg-muted/80 ring-1 ring-border"
+              : user
+                ? "hover:bg-muted/70"
+                : "border border-border/70 bg-muted/30 hover:bg-muted/70"
+          } ${
             isCollapsed ? "size-11 justify-center mx-auto p-0" : "p-2 w-full"
           }`}
-          title={`Profil ${user.name}`}
+          title={user ? `Menu akun ${user.name}` : "Menu akun & masuk"}
         >
-          <div className="size-9 rounded-full bg-muted border border-border/80 flex items-center justify-center font-bold text-xs text-foreground shrink-0 overflow-hidden ring-1 ring-border/40">
-            {isUsableAssetUrl(user.image) ? (
-              <img
-                src={user.image}
-                alt={user.name}
-                className="size-full object-cover"
-              />
-            ) : (
-              <span>{user.name.slice(0, 1).toUpperCase()}</span>
-            )}
-          </div>
+          {user ? (
+            <div className="size-9 rounded-full bg-muted border border-border/80 flex items-center justify-center font-bold text-xs text-foreground shrink-0 overflow-hidden ring-1 ring-border/40">
+              {isUsableAssetUrl(user.image) ? (
+                <img
+                  src={user.image}
+                  alt={user.name}
+                  className="size-full object-cover"
+                />
+              ) : (
+                <span>{user.name.slice(0, 1).toUpperCase()}</span>
+              )}
+            </div>
+          ) : (
+            <div className="size-9 rounded-full bg-[var(--color-accent)]/15 border border-[var(--color-accent)]/30 flex items-center justify-center text-[var(--color-accent-text)] shrink-0">
+              <LogIn className="size-4" aria-hidden="true" />
+            </div>
+          )}
 
           <AnimatePresence initial={false}>
             {!isCollapsed && (
@@ -550,16 +806,177 @@ export function AppSidebar({
                 className="min-w-0 flex-1"
               >
                 <p className="text-xs font-semibold text-foreground truncate whitespace-nowrap">
-                  {user.name}
+                  {user ? user.name : "Masuk / Daftar"}
                 </p>
                 <p className="text-[11px] text-muted-foreground truncate whitespace-nowrap">
-                  {membershipTier}
+                  {user ? membershipTier : "Belum masuk · Mode Tamu"}
                 </p>
               </motion.div>
             )}
           </AnimatePresence>
         </button>
+
+        <div
+          id={profileMenuId}
+          ref={profilePopoverRef}
+          popover="auto"
+          style={{ positionAnchor: profileAnchorName } as CSSProperties}
+          className="sidebar-profile-popover"
+          onMouseEnter={() => {
+            isPointerInsideRef.current = true;
+            clearCollapseTimer();
+          }}
+          onMouseLeave={() => {
+            isPointerInsideRef.current = false;
+          }}
+        >
+          <div
+            ref={profileMenuListRef}
+            role="menu"
+            aria-labelledby={profileTriggerId}
+            onKeyDown={handleProfileMenuKeyDown}
+            className="flex flex-col"
+          >
+            {/* Top Profile Header Item */}
+            {user ? (
+              <Link
+                to="/app"
+                search={{ tab: "profile" }}
+                role="menuitem"
+                onClick={() => {
+                  closeProfileMenu();
+                  onOpenProfile();
+                }}
+                className="flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <div className="size-10 rounded-full bg-muted border border-border/80 flex items-center justify-center font-bold text-sm text-foreground shrink-0 overflow-hidden">
+                  {isUsableAssetUrl(user.image) ? (
+                    <img
+                      src={user.image}
+                      alt={user.name}
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    <span>{user.name.slice(0, 1).toUpperCase()}</span>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-foreground truncate">
+                    {user.name}
+                  </p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    Lihat profil
+                  </p>
+                </div>
+              </Link>
+            ) : (
+              <Link
+                to="/sign-in"
+                search={{ redirect: safeRedirect }}
+                role="menuitem"
+                onClick={closeProfileMenu}
+                className="flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <div className="size-10 rounded-full bg-[var(--color-accent)]/15 border border-[var(--color-accent)]/30 flex items-center justify-center text-[var(--color-accent-text)] shrink-0">
+                  <LogIn className="size-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-foreground truncate">
+                    Masuk ke AnzaBook
+                  </p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    Lihat profil &amp; simpan bacaan
+                  </p>
+                </div>
+              </Link>
+            )}
+
+            {/* Langganan Nakama */}
+            <Link
+              to="/membership"
+              search={{}}
+              role="menuitem"
+              onClick={closeProfileMenu}
+              className="flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <Sailboat
+                className="size-4 shrink-0 text-[var(--color-accent-text)]"
+                aria-hidden="true"
+              />
+              <span className="truncate">Langganan Nakama</span>
+            </Link>
+
+            <hr className="my-1.5 border-border/80" />
+
+            {/* Settings */}
+            <Link
+              to="/app"
+              search={{ tab: "settings" }}
+              role="menuitem"
+              onClick={() => {
+                closeProfileMenu();
+                onOpenSettings?.();
+              }}
+              className="flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground/90 transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <Settings
+                className="size-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span className="truncate">Settings</span>
+            </Link>
+
+            {/* Partner Program Application */}
+            <Link
+              to="/partner-program"
+              role="menuitem"
+              onClick={closeProfileMenu}
+              className="flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground/90 transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <Coins
+                className="size-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span className="truncate">Partner Program Application</span>
+            </Link>
+
+            {/* Sign Out (only when signed in) */}
+            {user && (
+              <>
+                <hr className="my-1.5 border-border/80" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={isSigningOut}
+                  onClick={() => void handleSignOut()}
+                  className="flex min-h-11 w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/70 cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <LogOut
+                    className="size-4 shrink-0 mt-0.5 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-foreground leading-tight">
+                      {isSigningOut ? "Keluar..." : "Sign out"}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[11px] text-muted-foreground truncate">
+                      {maskEmailAddress(user.email)}
+                    </p>
+                  </div>
+                </button>
+                {signOutError && (
+                  <p
+                    role="alert"
+                    className="px-2.5 pb-1 text-xs text-destructive"
+                  >
+                    Gagal keluar akun. Coba lagi.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        </div>
       </div>
-    </motion.aside>
+    </aside>
   );
 }

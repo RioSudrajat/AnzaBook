@@ -9,6 +9,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { siteConfig } from "@/config/site";
+import { GlobalPostReadingHost } from "@/components/global-post-reading-host";
 import { Providers } from "@/components/providers";
 import { SiteFooter } from "@/components/site-footer";
 import { Button } from "@/components/ui/button";
@@ -58,10 +59,19 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     ],
   }),
   shellComponent: RootDocument,
-  component: Outlet,
+  component: RootComponent,
   notFoundComponent: NotFound,
   errorComponent: ErrorPage,
 });
+
+function RootComponent() {
+  return (
+    <>
+      <Outlet />
+      <GlobalPostReadingHost />
+    </>
+  );
+}
 
 function RootDocument({ children }: { children: ReactNode }) {
   return (

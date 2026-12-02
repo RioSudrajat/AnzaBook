@@ -145,6 +145,7 @@ function QuotePostComposerInner({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const captionId = useId();
   const includeNoteId = useId();
+  const includeQrId = useId();
   const togglePostMutation = useTogglePostHighlight();
 
   const [config, setConfig] = useState<QuotePostConfig>(() => ({
@@ -153,6 +154,9 @@ function QuotePostComposerInner({
     alignment: initialConfig.alignment ?? "left",
     includeNote: initialConfig.includeNote ?? false,
   }));
+  const [includeQr, setIncludeQr] = useState(
+    () => (initialConfig.aspect ?? fallbackAspect) === "story",
+  );
   const [postCaption, setPostCaption] = useState(
     () => target.postCaption ?? "",
   );
@@ -164,9 +168,26 @@ function QuotePostComposerInner({
 
   const excerptCheck = getQuoteExcerptValidation(target.selectedText);
 
+  const origin =
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "https://anzabook.id";
+  const shareUrl = buildSharePostUrl({
+    origin,
+    postType: "quote",
+    postId: target.id,
+    isPosted: localIsPosted,
+    bookSlug: target.bookSlug,
+    chapterNumber: target.chapterNumber,
+    highlightId: target.id,
+  });
+
   const updateConfig = (patch: Partial<QuotePostConfig>) => {
     const next = { ...config, ...patch };
     setConfig(next);
+    if (patch.aspect !== undefined) {
+      setIncludeQr(patch.aspect === "story");
+    }
     onConfigSnapshot(next);
   };
 
@@ -191,6 +212,8 @@ function QuotePostComposerInner({
         surroundingContext: target.surroundingContext,
         readerName,
         config,
+        includeQr,
+        qrUrl: shareUrl,
       },
       { isCancelled: () => cancelled },
     );
@@ -198,19 +221,24 @@ function QuotePostComposerInner({
     return () => {
       cancelled = true;
     };
-  }, [config, isOpen, readerName, target]);
+  }, [
+    config,
+    includeQr,
+    isOpen,
+    readerName,
+    shareUrl,
+    target.bookAuthor,
+    target.bookCoverColor,
+    target.bookCoverUrl,
+    target.bookTitle,
+    target.chapterNumber,
+    target.color,
+    target.note,
+    target.pageNumber,
+    target.selectedText,
+    target.surroundingContext,
+  ]);
 
-  const origin =
-    typeof window !== "undefined"
-      ? window.location.origin
-      : "https://anzabook.id";
-  const shareUrl = buildSharePostUrl({
-    origin,
-    postType: "quote",
-    postId: target.id,
-    isPosted: localIsPosted,
-    bookSlug: target.bookSlug,
-  });
   const shareText = buildQuoteShareCaption({
     quote: target.selectedText,
     bookTitle: target.bookTitle,
@@ -409,6 +437,28 @@ function QuotePostComposerInner({
         />
       </div>
 
+      <label
+        htmlFor={includeQrId}
+        className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 py-2.5"
+      >
+        <input
+          id={includeQrId}
+          type="checkbox"
+          checked={includeQr}
+          onChange={(e) => setIncludeQr(e.target.checked)}
+          className="h-4 w-4 rounded border-[var(--color-rule)] accent-[var(--color-accent)]"
+        />
+        <div className="min-w-0">
+          <span className="block text-xs font-semibold text-[var(--color-ink)]">
+            Sertakan QR Tautan di Kartu
+          </span>
+          <span className="block truncate text-xs text-[var(--color-muted)]">
+            Memudahkan pembaca membuka halaman kutipan langsung dari gambar
+            Story.
+          </span>
+        </div>
+      </label>
+
       {target.note?.trim() ? (
         <label
           htmlFor={includeNoteId}
@@ -493,6 +543,7 @@ function QuotePostComposerInner({
         shareTitle={`Kutipan dari ${target.bookTitle}`}
         shareText={shareText}
         shareUrl={shareUrl}
+        onShareComplete={onClose}
       />
     </>
   );

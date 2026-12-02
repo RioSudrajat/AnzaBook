@@ -270,18 +270,31 @@ export function parseSavedSpotRegion(
       typeof parsed.city !== "string" ||
       !parsed.city.trim() ||
       typeof parsed.lat !== "number" ||
+      !Number.isFinite(parsed.lat) ||
+      parsed.lat < -90 ||
+      parsed.lat > 90 ||
       typeof parsed.lng !== "number" ||
+      !Number.isFinite(parsed.lng) ||
+      parsed.lng < -180 ||
+      parsed.lng > 180 ||
       typeof parsed.zoom !== "number" ||
-      (parsed.source !== "preset" && parsed.source !== "geolocation") ||
-      !isWithinIndonesiaBbox(parsed.lat, parsed.lng)
+      (parsed.source !== "preset" && parsed.source !== "geolocation")
     ) {
       return null;
     }
     return {
       city: parsed.city.trim(),
+      countryCode:
+        typeof parsed.countryCode === "string" && parsed.countryCode.trim()
+          ? parsed.countryCode.trim().toUpperCase()
+          : undefined,
+      country:
+        typeof parsed.country === "string" && parsed.country.trim()
+          ? parsed.country.trim()
+          : undefined,
       lat: parsed.lat,
       lng: parsed.lng,
-      zoom: Math.min(18, Math.max(4, parsed.zoom)),
+      zoom: Math.min(18, Math.max(2, parsed.zoom)),
       source: parsed.source,
     };
   } catch {
@@ -341,7 +354,10 @@ export function resolveCityCameraTarget(
     cityMatch &&
     typeof cityMatch.latitude === "number" &&
     typeof cityMatch.longitude === "number" &&
-    isWithinIndonesiaBbox(cityMatch.latitude, cityMatch.longitude)
+    Number.isFinite(cityMatch.latitude) &&
+    Number.isFinite(cityMatch.longitude) &&
+    Math.abs(cityMatch.latitude) <= 90 &&
+    Math.abs(cityMatch.longitude) <= 180
   ) {
     return {
       city: cityMatch.city,
