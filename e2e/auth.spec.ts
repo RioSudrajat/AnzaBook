@@ -2,12 +2,14 @@ import { setTimeout as delay } from "node:timers/promises";
 import { expect, test } from "@playwright/test";
 import { API_URL, fitsWidth, headers, PASSWORD } from "./helpers";
 
-test("anonymous visitors cannot access the protected app", async ({
+test("anonymous visitors can browse /app as guest but cannot access protected routes", async ({
   page,
   request,
 }) => {
   await page.goto("/app");
-  await expect(page).toHaveURL(/\/sign-in\?redirect=%2Fapp$/);
+  await expect(page).toHaveURL(/\/app$/);
+  await page.goto("/spots");
+  await expect(page).toHaveURL(/\/sign-in\?redirect=%2Fspots$/);
   await expect(
     page.getByRole("heading", { name: "Welcome back" }),
   ).toBeVisible();
@@ -73,8 +75,8 @@ test("signup, persisted session, signout, rejected password, and signin work acr
   await page.getByRole("button", { name: "Pengaturan" }).click();
   await page.getByRole("button", { name: "Keluar", exact: true }).click();
   await expect(page).toHaveURL("/");
-  await page.goto("/app");
-  await expect(page).toHaveURL(/\/sign-in\?redirect=%2Fapp$/);
+  await page.goto("/spots");
+  await expect(page).toHaveURL(/\/sign-in\?redirect=%2Fspots$/);
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill("incorrect-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -88,7 +90,7 @@ test("signup, persisted session, signout, rejected password, and signin work acr
   await page.getByRole("button", { name: "Sembunyikan kata sandi" }).click();
   await expect(passwordField).toHaveAttribute("type", "password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/app$/);
+  await expect(page).toHaveURL(/\/spots$/);
   expect(errors).toEqual([]);
 });
 

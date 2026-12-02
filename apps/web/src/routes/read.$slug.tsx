@@ -1437,6 +1437,8 @@ function ReaderBook() {
     savedProgress ?? (scope === "full" ? previewCheckpoint.data : null);
   const waitingForCheckpoint =
     !isGuest &&
+    !isManuscript &&
+    !hasRestoredState &&
     search.chapter === undefined &&
     (progressPending ||
       (!savedProgress && progressFetching) ||

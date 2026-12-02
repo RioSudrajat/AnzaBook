@@ -8,7 +8,7 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await expect(page).toHaveURL(/\/sign-up$/);
   });
 
-  test("signup preserves a premium reader destination and shows the preview limit", async ({
+  test("guest reader shows preview limit and signup from auth gate preserves premium reader destination", async ({
     page,
   }) => {
     const slug = "sains-logika-seni-hidup-bermutu";
@@ -24,8 +24,22 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
       .locator(":visible")
       .first()
       .click();
-    await expect(page).toHaveURL(/\/sign-in/);
-    await page.getByRole("link", { name: "Create an account" }).click();
+    await expect(page).toHaveURL(new RegExp(`/read/${slug}`));
+    await expect(
+      page.getByRole("heading", { name: "Akhir cuplikan" }),
+    ).toBeVisible();
+    await expect(page.locator("[data-preview-fade]")).toHaveCSS(
+      "mask-image",
+      /linear-gradient/,
+    );
+    await expect(page.locator("#chapter-sec-2")).toHaveCount(0);
+
+    // Guest clicking Nakama upgrade opens auth gate and preserves reader destination through sign-up
+    await page.getByRole("button", { name: "Langganan Nakama" }).click();
+    const authGateDialog = page.locator("dialog[open]");
+    await expect(authGateDialog).toBeVisible();
+    await authGateDialog.getByRole("link", { name: "Daftar Gratis" }).click();
+    await expect(page).toHaveURL(/\/sign-up\?redirect=/);
     await page.getByLabel("Name", { exact: true }).fill("Pembaca Cuplikan");
     await page
       .getByLabel("Email", { exact: true })
@@ -77,11 +91,15 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await expect(page.getByText(/^\d+(?:\.\d)?%$/)).toBeVisible();
 
     await page.getByRole("button", { name: "Kembali" }).click();
+    await expect(page).toHaveURL(/\/app/);
     const exitDialog = page.getByRole("dialog", {
       name: "Ringkasan Sesi Baca",
     });
     await expect(exitDialog).toBeVisible();
-    await exitDialog.getByRole("button", { name: "Lewati & Keluar" }).click();
+    await exitDialog
+      .getByRole("button", { name: "Tutup", exact: true })
+      .click();
+    await expect(exitDialog).not.toBeVisible();
     await expect(page).toHaveURL(/\/app/);
     await expect(
       page.getByRole("region", { name: "Lanjutkan Membaca" }),
@@ -268,7 +286,7 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
       }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("link", { name: /Klaim Akses Digital Buku Fisik/i }),
+      page.getByRole("button", { name: /Klaim Akses Digital Buku Fisik/i }),
     ).toBeVisible();
 
     // Action buttons

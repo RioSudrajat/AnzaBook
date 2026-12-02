@@ -9,13 +9,13 @@ test.describe("Issue #23 Reading Spots Reviews, Community Submissions & Admin Mo
     await page.setViewportSize({ width: 1280, height: 800 });
     await signUp(page.request, "Pembaca Sudut Baca");
 
-    // 1. Land on Home -> see seeded Sudut Baca banner -> expand to /spots inside AppShell
+    // 1. Land on Home -> see seeded Peta Sudut Baca banner -> expand to /spots inside AppShell
     await page.goto("/app?tab=home");
     await expect(
-      page.getByRole("heading", { name: /Sudut Baca di sekitar/i }),
+      page.getByRole("heading", { name: /Peta Sudut Baca/i }),
     ).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole("link", { name: /Buka Peta Sudut Baca/i }).click();
+    await page.getByRole("link", { name: /Buka Peta/i }).click();
     await expect(page).toHaveURL(/\/spots/);
     expect(await fitsWidth(page)).toBe(true);
 
@@ -235,7 +235,7 @@ test.describe("Issue #23 Reading Spots Reviews, Community Submissions & Admin Mo
     );
     await expect(sidebar).toBeVisible({ timeout: 15_000 });
 
-    await sidebar.getByRole("button", { name: /Usulkan Sudut Baca/i }).click();
+    await sidebar.getByRole("button", { name: /Usulkan Spot/i }).click();
     const submitDialog = userPage.locator("dialog[open]");
     await expect(submitDialog).toBeVisible();
 
@@ -388,9 +388,7 @@ test.describe("Issue #23 Reading Spots Reviews, Community Submissions & Admin Mo
     });
 
     // Open SubmitSpotDialog at the exact coordinates of the published spot -> verify 100m duplicate warning
-    await publicSidebar
-      .getByRole("button", { name: /Usulkan Sudut Baca/i })
-      .click();
+    await publicSidebar.getByRole("button", { name: /Usulkan Spot/i }).click();
     const dupDialog = userPage.locator("dialog[open]");
     await expect(dupDialog).toBeVisible();
     await dupDialog.getByLabel("Lintang (Latitude)").fill("-6.87123");
