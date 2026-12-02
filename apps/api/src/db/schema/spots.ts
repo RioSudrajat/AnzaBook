@@ -40,6 +40,8 @@ export const readingSpots = pgTable(
     district: varchar("district", { length: 120 }),
     city: varchar("city", { length: 100 }).notNull(),
     province: varchar("province", { length: 100 }).notNull(),
+    countryCode: varchar("country_code", { length: 2 }).notNull().default("ID"),
+    country: varchar("country", { length: 100 }).notNull().default("Indonesia"),
     latitude: doublePrecision("latitude").notNull(),
     longitude: doublePrecision("longitude").notNull(),
     googleMapsUrl: text("google_maps_url"),
@@ -103,6 +105,11 @@ export const readingSpots = pgTable(
       table.longitude,
     ),
     index("reading_spots_status_city_idx").on(table.status, table.city),
+    index("reading_spots_status_country_city_idx").on(
+      table.status,
+      table.countryCode,
+      table.city,
+    ),
     index("reading_spots_status_category_idx").on(table.status, table.category),
     index("reading_spots_branch_idx").on(table.linkedBranchId),
     uniqueIndex("reading_spots_source_ext_unique").on(

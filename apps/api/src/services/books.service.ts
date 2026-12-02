@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   and,
   desc,
@@ -20,6 +21,7 @@ import {
   bookPrintEditions,
   bookClaimCodes,
   bookPurchases,
+  bookReaders,
   communityCalendars,
   communityEvents,
   communityWalletLedgers,
@@ -999,6 +1001,8 @@ export function toBookSummary(
     standardPriceIdr: row.standardPriceIdr,
     ratingAvg: row.ratingAvg,
     ratingCount: row.ratingCount,
+    readCount: row.readCount,
+    shareCount: row.shareCount,
     availableLanguages: (row.availableLanguages as string[]) || ["id"],
     categories: (row.categories as string[]) || [],
     collectionName: row.collectionName,
@@ -1468,15 +1472,133 @@ export async function claimPrintCode(
   };
 }
 
+const BOOK_READ_COOLDOWN_MS = 3_000;
+const BOOK_READ_COOLDOWN_MAX_KEYS = 5000;
+const bookReadCooldownCache = new Map<string, number>();
+
+export function _resetBookReadCooldowns(): void {
+  bookReadCooldownCache.clear();
+}
+
+function createGuestWatermark(
+  bookId: string,
+  ipAddress?: string | null,
+): string {
+  const digest = createHash("sha256")
+    .update(`${bookId}:${ipAddress ?? "guest"}`)
+    .digest("hex")
+    .slice(0, 8)
+    .toUpperCase();
+  return `GUEST-${digest}`;
+}
+
+async function recordBookReadOpen(
+  bookId: string,
+  userId: string | null,
+  ipAddress?: string | null,
+): Promise<boolean> {
+  const now = Date.now();
+  const actorKey = userId
+    ? `u:${userId}:${bookId}`
+    : `g:${ipAddress || "anon"}:${bookId}`;
+  const lastRecordedAt = bookReadCooldownCache.get(actorKey);
+  let shouldIncrementReadCount =
+    lastRecordedAt === undefined ||
+    now - lastRecordedAt >= BOOK_READ_COOLDOWN_MS;
+
+  if (userId) {
+    const [existingReader] = await db
+      .select({
+        id: bookReaders.id,
+        lastOpenedAt: bookReaders.lastOpenedAt,
+      })
+      .from(bookReaders)
+      .where(
+        and(eq(bookReaders.bookId, bookId), eq(bookReaders.userId, userId)),
+      )
+      .limit(1);
+
+    if (
+      existingReader &&
+      now - existingReader.lastOpenedAt.getTime() < BOOK_READ_COOLDOWN_MS
+    ) {
+      shouldIncrementReadCount = false;
+    }
+
+    if (!shouldIncrementReadCount) {
+      return false;
+    }
+
+    await db
+      .insert(bookReaders)
+      .values({
+        bookId,
+        userId,
+        openCount: 1,
+        firstOpenedAt: new Date(now),
+        lastOpenedAt: new Date(now),
+      })
+      .onConflictDoUpdate({
+        target: [bookReaders.bookId, bookReaders.userId],
+        set: {
+          openCount: sql`${bookReaders.openCount} + 1`,
+          lastOpenedAt: new Date(now),
+        },
+      });
+  } else if (!shouldIncrementReadCount) {
+    return false;
+  }
+
+  if (
+    !bookReadCooldownCache.has(actorKey) &&
+    bookReadCooldownCache.size >= BOOK_READ_COOLDOWN_MAX_KEYS
+  ) {
+    const oldestKey = bookReadCooldownCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      bookReadCooldownCache.delete(oldestKey);
+    }
+  }
+  bookReadCooldownCache.delete(actorKey);
+  bookReadCooldownCache.set(actorKey, now);
+
+  await db
+    .update(books)
+    .set({
+      readCount: sql`${books.readCount} + 1`,
+    })
+    .where(eq(books.id, bookId));
+
+  return true;
+}
+
+export async function incrementBookShareCount(
+  slug: string,
+): Promise<{ shareCount: number }> {
+  const [updated] = await db
+    .update(books)
+    .set({
+      shareCount: sql`${books.shareCount} + 1`,
+    })
+    .where(and(eq(books.slug, slug), eq(books.isArchived, false)))
+    .returning({ shareCount: books.shareCount });
+
+  if (!updated) {
+    throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
+  }
+
+  return { shareCount: updated.shareCount };
+}
+
 export async function getBookReaderPayload(
   slug: string,
-  userId: string,
+  userId: string | null,
   query: ReadBookQuery,
   authSessionId?: string | null,
   requestContext?: {
     userRole?: string | null;
     userAgent?: string | null;
     ipAddress?: string | null;
+    skipReadCount?: boolean;
   },
 ): Promise<BookReaderPayloadDto & { watermark: string }> {
   const [book] = await db
@@ -1488,9 +1610,17 @@ export async function getBookReaderPayload(
   if (!book)
     throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
 
-  await assertReaderNotSuspended(userId, requestContext?.userRole);
+  if (userId) {
+    await assertReaderNotSuspended(userId, requestContext?.userRole);
+  }
 
-  const access = await getBookReadAccess(book, userId);
+  const access = userId
+    ? await getBookReadAccess(book, userId)
+    : {
+        hasFullAccess: book.digitalPolicy === "free_open",
+        accessExpiresAt: null,
+        hasEventSampleAccess: false,
+      };
 
   if (book.isArchived && !access.hasFullAccess) {
     throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
@@ -1570,28 +1700,40 @@ export async function getBookReaderPayload(
   }
 
   const [allChapters, watermarkCode] = await Promise.all([
-    listBookChapters(book.id, userId),
-    issueOrGetDrmWatermarkSession({
-      userId,
-      bookId: book.id,
-      authSessionId,
-    }),
+    listBookChapters(book.id, userId ?? undefined),
+    userId
+      ? issueOrGetDrmWatermarkSession({
+          userId,
+          bookId: book.id,
+          authSessionId,
+        })
+      : Promise.resolve(
+          createGuestWatermark(book.id, requestContext?.ipAddress),
+        ),
   ]);
 
-  await enforceChapterWindowRateLimit({
-    userId,
-    userRole: requestContext?.userRole ?? null,
-    bookId: book.id,
-    bookSlug: book.slug,
-    requestedChapterNum,
-    deliveredChapters: rows.map((row) => row.chapterNumber),
-    watermarkCode,
-    userAgent: requestContext?.userAgent ?? null,
-    ipAddress: requestContext?.ipAddress ?? null,
-  });
+  if (userId) {
+    await enforceChapterWindowRateLimit({
+      userId,
+      userRole: requestContext?.userRole ?? null,
+      bookId: book.id,
+      bookSlug: book.slug,
+      requestedChapterNum,
+      deliveredChapters: rows.map((row) => row.chapterNumber),
+      watermarkCode,
+      userAgent: requestContext?.userAgent ?? null,
+      ipAddress: requestContext?.ipAddress ?? null,
+    });
+  }
+
+  const didIncrementRead = !requestContext?.skipReadCount
+    ? await recordBookReadOpen(book.id, userId, requestContext?.ipAddress)
+    : false;
 
   return {
-    book: toBookSummary(book),
+    book: toBookSummary(
+      didIncrementRead ? { ...book, readCount: book.readCount + 1 } : book,
+    ),
     mode: query.mode,
     currentChapter,
     chapters,

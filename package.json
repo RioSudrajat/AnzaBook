@@ -31,6 +31,8 @@
     "role:set": "pnpm --filter @starter/api run role:set",
     "password:reset": "pnpm --filter @starter/api run password:reset",
     "publisher:assign-owner": "pnpm --filter @starter/api run publisher:assign-owner",
+    "publisher:set-owner": "pnpm --filter @starter/api run publisher:set-owner",
+    "author:verify": "pnpm --filter @starter/api run author:verify",
     "doctor": "node scripts/doctor.mjs",
     "test": "node scripts/test.mjs unit",
     "test:e2e": "node scripts/test.mjs e2e",

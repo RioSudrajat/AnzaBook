@@ -75,9 +75,16 @@ export async function getBookReader(
   query: ReadBookInput,
   signal?: AbortSignal,
 ) {
+  const { trackRead, ...rest } = query;
   const { data } = await apiFetch<
     DataResponse<BookReaderPayloadDto & { watermark: string }>
-  >(`/api/books/${encodeURIComponent(slug)}/read`, { query, signal });
+  >(`/api/books/${encodeURIComponent(slug)}/read`, {
+    query: {
+      ...rest,
+      trackRead: trackRead === false ? "false" : undefined,
+    },
+    signal,
+  });
   return data;
 }
 
@@ -181,6 +188,7 @@ export async function saveReadingProgress(
     {
       method: "PUT",
       body: input,
+      keepalive: true,
     },
   );
   return data;
@@ -318,6 +326,17 @@ export async function recordDrmEvent(input: RecordDrmEventInput) {
     {
       method: "POST",
       body: input,
+      keepalive: true,
+    },
+  );
+  return data;
+}
+
+export async function shareBook(slug: string): Promise<{ shareCount: number }> {
+  const { data } = await apiFetch<DataResponse<{ shareCount: number }>>(
+    `/api/books/${encodeURIComponent(slug)}/share`,
+    {
+      method: "POST",
       keepalive: true,
     },
   );

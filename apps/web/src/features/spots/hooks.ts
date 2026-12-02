@@ -5,6 +5,11 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
+  DEFAULT_COUNTRY_CODE,
+  findCountryByCode,
+  inferCountryCodeFromTimezone,
+} from "@starter/shared/geo/countries";
+import {
   deleteMySpotReview,
   geocodeSpotLocation,
   reportSpotOrReview,
@@ -16,10 +21,14 @@ import {
   mySpotsActivityQuery,
   nearbySpotCheckQuery,
   spotCitiesQuery,
+  spotCityBoundaryQuery,
+  spotCountriesQuery,
   spotDetailQuery,
   spotKeys,
+  spotPlaceSearchQuery,
   spotReviewsQuery,
   spotsListQuery,
+  viewerRegionQuery,
 } from "./queries";
 import type {
   CreateSpotReportInput,
@@ -38,8 +47,79 @@ export function useSpots(params: ListSpotsQueryInput = {}) {
   });
 }
 
-export function useSpotCities() {
-  return useQuery(spotCitiesQuery());
+export function useSpotCities(countryCode?: string) {
+  return useQuery(spotCitiesQuery(countryCode));
+}
+
+export function useSpotCountries() {
+  return useQuery(spotCountriesQuery());
+}
+
+export function useViewerRegion() {
+  const query = useQuery(viewerRegionQuery());
+
+  const tzCountryCode =
+    typeof window !== "undefined"
+      ? inferCountryCodeFromTimezone(
+          Intl.DateTimeFormat().resolvedOptions().timeZone,
+        )
+      : null;
+
+  const fallbackEntry =
+    findCountryByCode(tzCountryCode ?? DEFAULT_COUNTRY_CODE) ??
+    findCountryByCode(DEFAULT_COUNTRY_CODE)!;
+
+  const data = query.data
+    ? query.data.source === "default" && tzCountryCode
+      ? {
+          countryCode: fallbackEntry.code,
+          country: fallbackEntry.nameId,
+          city: null as string | null,
+          latitude: fallbackEntry.lat,
+          longitude: fallbackEntry.lng,
+          bbox: fallbackEntry.bbox,
+          zoom: fallbackEntry.code === "ID" ? 5 : 4,
+          source: "timezone" as const,
+        }
+      : {
+          ...query.data,
+          zoom: query.data.countryCode === "ID" ? 5 : 4,
+        }
+    : {
+        countryCode: fallbackEntry.code,
+        country: fallbackEntry.nameId,
+        city: null as string | null,
+        latitude: fallbackEntry.lat,
+        longitude: fallbackEntry.lng,
+        bbox: fallbackEntry.bbox,
+        zoom: fallbackEntry.code === "ID" ? 5 : 4,
+        source: tzCountryCode ? ("timezone" as const) : ("default" as const),
+      };
+
+  return {
+    ...query,
+    data,
+  };
+}
+
+export function useSpotPlaceSearch(params: {
+  q: string;
+  countryCode?: string;
+  kind?: "city" | "country" | "all";
+  limit?: number;
+}) {
+  return useQuery({
+    ...spotPlaceSearchQuery(params),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCityBoundary(params: {
+  city: string;
+  countryCode?: string;
+  bbox?: string;
+}) {
+  return useQuery(spotCityBoundaryQuery(params));
 }
 
 export function useSpotDetail(slug: string) {

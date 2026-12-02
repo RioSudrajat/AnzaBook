@@ -37,6 +37,7 @@ export async function prefetchAppTab(
   queryClient: QueryClient,
   tab: PrefetchableAppTab,
   options?: { category?: string; collection?: string },
+  isSignedIn = true,
 ) {
   const normalizedTab =
     tab === "shelves" || tab === "history" || tab === "share" ? "library" : tab;
@@ -45,7 +46,7 @@ export async function prefetchAppTab(
     case "home":
       await Promise.allSettled([
         queryClient.prefetchQuery(booksListQuery()),
-        queryClient.prefetchQuery(userShelvesQuery()),
+        ...(isSignedIn ? [queryClient.prefetchQuery(userShelvesQuery())] : []),
         queryClient.prefetchQuery(authorsQuery()),
         queryClient.prefetchQuery(collectionsQuery()),
         queryClient.prefetchQuery(eventsQuery({ limit: 4 })),
@@ -73,12 +74,14 @@ export async function prefetchAppTab(
       ]);
       return;
     case "library":
+      if (!isSignedIn) return;
       await Promise.allSettled([
         queryClient.prefetchQuery(userShelvesQuery()),
         queryClient.prefetchQuery(readingSessionsQuery()),
       ]);
       return;
     case "profile":
+      if (!isSignedIn) return;
       await Promise.allSettled([
         queryClient.prefetchQuery(mySocialProfileQuery()),
         queryClient.prefetchQuery(userShelvesQuery()),

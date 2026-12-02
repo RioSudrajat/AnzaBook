@@ -52,6 +52,7 @@ export async function createReadingSession(input: CreateReadingSessionInput) {
     {
       method: "POST",
       body: input,
+      keepalive: true,
     },
   );
   return data;

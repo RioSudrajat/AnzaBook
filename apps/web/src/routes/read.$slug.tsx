@@ -39,8 +39,8 @@ import type {
   ReadingSessionDto,
 } from "@starter/shared/types";
 import type { SaveReadingProgressInput } from "@starter/shared/validators/reading";
-import type { PublishSessionPostInput } from "@starter/shared/validators/social";
 import { Button } from "@/components/ui/button";
+import { AuthGateDialog } from "@/components/auth-gate-dialog";
 import { getBookReader } from "@/features/books/api";
 import {
   useBookHighlights,
@@ -83,9 +83,10 @@ import { FlexReadingDialog } from "@/features/share/components/flex-reading-dial
 import { extractSurroundingContext } from "@/features/share/card-helpers";
 import { MarginaliaDrawer } from "@/features/reader/components/marginalia-drawer";
 import {
-  PostReadingExitSheet,
-  type PostReadingSessionSummary,
-} from "@/features/reader/components/post-reading-exit-sheet";
+  enqueuePostReadingSummary,
+  updatePendingPostReadingState,
+} from "@/features/reader/post-reading-handoff";
+import type { PostReadingSessionSummary } from "@/features/reader/components/post-reading-exit-sheet";
 import { ReaderSidebarToc } from "@/features/reader/components/reader-sidebar-toc";
 import { RatingDialog } from "@/features/reader/components/rating-dialog";
 import { ReaderSlideView } from "@/features/reader/components/reader-slide-view";
@@ -159,7 +160,6 @@ import {
   useMySocialProfile,
   useReviewPublisherManuscript,
   useSubmitManuscriptDraft,
-  useTogglePostSession,
   useUpdateManuscript,
 } from "@/features/social/hooks";
 import { DEFAULT_DIGITAL_BOOK_PRICE_IDR } from "@starter/shared/validators/publisher";
@@ -171,6 +171,7 @@ const readSearchSchema = z.object({
   mode: z.enum(["full", "blueprint", "audio"]).optional(),
   chapter: z.coerce.number().int().min(1).optional().catch(undefined),
   page: z.coerce.number().int().min(1).optional(),
+  highlight: z.string().optional(),
   drm: z.coerce.boolean().optional(),
   editorial: z.enum(["preview", "edit"]).optional(),
   publisherSlug: z.string().optional(),
@@ -236,7 +237,7 @@ function LockedPreviewEditorContent({ doc }: { doc: JSONContent }) {
   return <EditorContent editor={previewEditor} />;
 }
 
-export const Route = createFileRoute("/_protected/read/$slug")({
+export const Route = createFileRoute("/read/$slug")({
   validateSearch: readSearchSchema,
   component: ReaderPage,
 });
@@ -376,7 +377,9 @@ function chapterSection(chapterNumber: number) {
 }
 
 function ReaderBook() {
-  const { user } = Route.useRouteContext().session;
+  const session = Route.useRouteContext().session;
+  const user = session?.user ?? null;
+  const isGuest = !user;
   const { slug } = Route.useParams();
   const search = Route.useSearch();
   const navigate = useNavigate();
@@ -387,9 +390,10 @@ function ReaderBook() {
   const [extraChapters, setExtraChapters] = useState<BookReaderChapterDto[]>(
     [],
   );
-  const stableBookPayloadRef = useRef<
-    (BookReaderPayloadDto & { watermark: string }) | null
-  >(null);
+  const [authGate, setAuthGate] = useState<{
+    title: string;
+    description: string;
+  } | null>(null);
   const prefetchingChaptersRef = useRef<Set<number>>(new Set());
   const failedPrefetchChaptersRef = useRef<Set<number>>(new Set());
   useEffect(() => {
@@ -410,7 +414,7 @@ function ReaderBook() {
     data: manuscript,
     isLoading: isManuscriptLoading,
     refetch: refetchManuscript,
-  } = useManuscript(manuscriptId);
+  } = useManuscript(isGuest ? "" : manuscriptId);
 
   const updateManuscriptMutation = useUpdateManuscript();
   const editPublisherManuscriptMutation = useEditPublisherManuscript();
@@ -419,9 +423,10 @@ function ReaderBook() {
   const {
     data: myManagedPublishers = [],
     isLoading: isManagedPublishersLoading,
-  } = useMyManagedPublishers(isManuscript);
-  const { data: myProfile, isLoading: isMyProfileLoading } =
-    useMySocialProfile(isManuscript);
+  } = useMyManagedPublishers(isManuscript && !isGuest);
+  const { data: myProfile, isLoading: isMyProfileLoading } = useMySocialProfile(
+    isManuscript && !isGuest,
+  );
 
   const {
     data: bookPayload,
@@ -435,10 +440,7 @@ function ReaderBook() {
     continuous: true,
     windowSize: 2,
   });
-  if (bookPayload) {
-    stableBookPayloadRef.current = bookPayload;
-  }
-  const resolvedBookPayload = bookPayload ?? stableBookPayloadRef.current;
+  const resolvedBookPayload = bookPayload;
 
   const manuscriptPayload:
     (BookReaderPayloadDto & { watermark: string }) | null = useMemo(() => {
@@ -469,7 +471,7 @@ function ReaderBook() {
         author:
           manuscript.authorPenName ||
           manuscript.authorName ||
-          user.name ||
+          user?.name ||
           "Penulis",
         coverUrl: manuscript.coverUrl ?? null,
         coverColor: manuscript.coverColor || "#181614",
@@ -516,7 +518,7 @@ function ReaderBook() {
       accessExpiresAt: null,
       watermark: "DRAF EDITORIAL ANZA",
     };
-  }, [manuscript, user.name]);
+  }, [manuscript, user?.name]);
 
   const requestedPublisherSlug = search.publisherSlug?.trim() || "";
   const isPublisherStudioContext = Boolean(
@@ -532,12 +534,13 @@ function ReaderBook() {
   const refetch = isManuscript ? refetchManuscript : refetchBook;
 
   const isAuthorOwner = Boolean(
-    isManuscript && manuscript?.authorUserId === user.id,
+    !isGuest && isManuscript && manuscript?.authorUserId === user?.id,
   );
   const managedTargetPublisher = isPublisherStudioContext
     ? myManagedPublishers.find((pub) => pub.slug === requestedPublisherSlug)
     : undefined;
   const isPublisherCurator = Boolean(
+    !isGuest &&
     isPublisherStudioContext &&
     managedTargetPublisher &&
     canReviewManuscripts(managedTargetPublisher.role) &&
@@ -547,7 +550,9 @@ function ReaderBook() {
   const activePublisherSlug =
     managedTargetPublisher?.slug || requestedPublisherSlug;
   const canAuthorWriteManuscript = Boolean(
-    myProfile?.authorStatus === "verified" || myProfile?.isApprovedWriter,
+    myProfile?.canAccessAuthorStudio ||
+    myProfile?.authorStatus === "verified" ||
+    myProfile?.isApprovedWriter,
   );
   const isAuthorEditorialMode = Boolean(
     isManuscript &&
@@ -676,24 +681,25 @@ function ReaderBook() {
   const bookId = payload?.book?.id || "";
   const scope = payload?.hasFullAccess ? "full" : "preview";
 
-  const { data: savedProgress, isPending: progressPending } =
-    useReadingProgress(bookId, scope);
+  const {
+    data: savedProgress,
+    isPending: progressPending,
+    isFetching: progressFetching,
+  } = useReadingProgress(bookId, scope, !isGuest);
   const previewCheckpoint = useReadingProgress(
-    scope === "full" && !savedProgress ? bookId : "",
+    scope === "full" && !savedProgress && !isGuest ? bookId : "",
     "preview",
+    !isGuest,
   );
   const saveProgressMutation = useSaveReadingProgress(bookId, scope);
-  const { data: bookHighlights = [] } = useBookHighlights(bookId);
+  const { data: bookHighlights = [] } = useBookHighlights(bookId, !isGuest);
   const createHighlightMutation = useCreateHighlight(bookId);
   const deleteHighlightMutation = useDeleteHighlight(bookId);
-  const togglePostSessionMutation = useTogglePostSession();
-  const { data: sessionsData } = useReadingSessions();
+  const { data: sessionsData } = useReadingSessions(undefined, !isGuest);
 
   const [createdSession, setCreatedSession] =
     useState<ReadingSessionDto | null>(null);
-  const createdSessionId = createdSession?.id ?? null;
   const [isSessionComposerOpen, setIsSessionComposerOpen] = useState(false);
-  const [isSessionPosted, setIsSessionPosted] = useState(false);
 
   // Local optimistic highlights to ensure immediate instant stabilo rendering
   const [optimisticHighlights, setOptimisticHighlights] = useState<
@@ -1129,7 +1135,7 @@ function ReaderBook() {
   });
   const { mutate: recordDrmEvent } = useRecordDrmEvent();
   const { data: readerDrmStatus, refetch: refetchDrmStatus } =
-    useReaderDrmStatus();
+    useReaderDrmStatus(!isGuest);
   const submitAppealMutation = useSubmitReaderDrmAppeal();
   const [appealMessageInput, setAppealMessageInput] = useState("");
   const [appealFeedback, setAppealFeedback] = useState<string | null>(null);
@@ -1164,13 +1170,9 @@ function ReaderBook() {
     null,
   );
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
-  const [isExitPromptOpen, setIsExitPromptOpen] = useState<boolean>(false);
   const [isToolbarMenuOpen, setIsToolbarMenuOpen] = useState(false);
   const [isMobileChromeHidden, setIsMobileChromeHidden] = useState(false);
   const lastChromeScrollYRef = useRef(0);
-  const [sessionSummary, setSessionSummary] =
-    useState<PostReadingSessionSummary | null>(null);
-  const [postSessionError, setPostSessionError] = useState<string | null>(null);
   const [hasRestoredSessionAnchor, setHasRestoredSessionAnchor] =
     useState(false);
 
@@ -1195,6 +1197,8 @@ function ReaderBook() {
   );
   const createSessionMutation = useCreateReadingSession();
   const hasRestoredRef = useRef(false);
+  const [hasRestoredState, setHasRestoredState] = useState(false);
+  const isRestoringScrollRef = useRef(false);
   const pendingLayoutRestoreRef = useRef<SaveReadingProgressInput | null>(null);
   const { mutate: saveProgress, mutateAsync: saveProgressAsync } =
     saveProgressMutation;
@@ -1217,7 +1221,6 @@ function ReaderBook() {
   const isTimerPaused =
     !hasRestoredSessionAnchor ||
     isSaving ||
-    isExitPromptOpen ||
     isSessionComposerOpen ||
     isRatingOpen ||
     Boolean(share) ||
@@ -1260,7 +1263,7 @@ function ReaderBook() {
     return Array.from(byChapter.values()).sort(
       (a, b) => a.chapterNumber - b.chapterNumber,
     );
-  }, [extraChapters, payload?.chapters, payload?.currentChapter]);
+  }, [extraChapters, payload]);
 
   const accessibleChapters = useMemo(() => {
     if (isAuthorOrPublisher && liveChapters.length > 0) {
@@ -1370,7 +1373,7 @@ function ReaderBook() {
 
   const handleDrmSecurityTrigger = useCallback(
     (event: DrmShieldTriggerEvent) => {
-      if (!drmPolicy.isEnabled || !payload?.watermark) return;
+      if (!drmPolicy.isEnabled || !payload?.watermark || isGuest) return;
       const now = Date.now();
       // Group PrintScreen keydown+keyup as one physical trigger while allowing distinct actions.
       const dedupKey =
@@ -1404,7 +1407,8 @@ function ReaderBook() {
     [
       activeChapterNum,
       drmPolicy.isEnabled,
-      payload?.watermark,
+      isGuest,
+      payload,
       recordDrmEvent,
       refetchDrmStatus,
       slug,
@@ -1432,10 +1436,18 @@ function ReaderBook() {
   const progress =
     savedProgress ?? (scope === "full" ? previewCheckpoint.data : null);
   const waitingForCheckpoint =
+    !isGuest &&
+    !isManuscript &&
+    !hasRestoredState &&
     search.chapter === undefined &&
     (progressPending ||
-      (scope === "full" && !savedProgress && previewCheckpoint.isPending));
+      (!savedProgress && progressFetching) ||
+      (scope === "full" &&
+        !savedProgress &&
+        (previewCheckpoint.isPending ||
+          (!previewCheckpoint.data && previewCheckpoint.isFetching))));
   const checkpointTargetOutOfWindow =
+    !isGuest &&
     search.chapter === undefined &&
     !isAuthorOrPublisher &&
     !isManuscript &&
@@ -1474,6 +1486,7 @@ function ReaderBook() {
     );
     const frame = requestAnimationFrame(() => {
       hasRestoredRef.current = true;
+      setHasRestoredState(true);
       const finalizeSessionRestore = (anchor: ReadingAnchor) => {
         sessionStartAnchorRef.current = anchor;
         sessionHighlightsCountRef.current = 0;
@@ -1613,7 +1626,23 @@ function ReaderBook() {
             sectionDocTop + (range * savedPercent) / 100,
           );
         }
-        window.scrollTo({ top: Math.max(0, targetTop) });
+        const resolvedTop = Math.max(0, targetTop);
+        isRestoringScrollRef.current = true;
+        window.scrollTo({
+          top: resolvedTop,
+          behavior: "instant" as ScrollBehavior,
+        });
+        requestAnimationFrame(() => {
+          if (resolvedTop > 20 && window.scrollY < 4) {
+            window.scrollTo({
+              top: resolvedTop,
+              behavior: "instant" as ScrollBehavior,
+            });
+          }
+          window.setTimeout(() => {
+            isRestoringScrollRef.current = false;
+          }, 200);
+        });
       } else if (
         target !== loadedChapters[0]?.chapterNumber ||
         window.scrollY < 80
@@ -1829,15 +1858,9 @@ function ReaderBook() {
     const targetChapter = pending.chapter;
     const targetLayout = pending.layout;
     pendingChapterNavRef.current = null;
-    hasRestoredRef.current = true;
-
-    if (targetLayout === "slide") {
-      window.scrollTo({ top: 0 });
-    } else {
-      chapterSection(targetChapter)?.scrollIntoView({ block: "start" });
-    }
-
     const frame = requestAnimationFrame(() => {
+      hasRestoredRef.current = true;
+      setHasRestoredState(true);
       if (targetLayout === "slide") {
         setSlidePosition({ chapter: targetChapter, paragraph: -1, offset: 0 });
         return;
@@ -1857,14 +1880,55 @@ function ReaderBook() {
 
   const queueCheckpoint = useCallback(
     (position: SaveReadingProgressInput) => {
+      if (isGuest) return;
       clearTimeout(pendingCheckpoint.current);
       pendingCheckpoint.current = setTimeout(
         () => saveProgress(position),
         1800,
       );
     },
-    [saveProgress],
+    [isGuest, saveProgress],
   );
+
+  // Deep-link jump: scroll smoothly to ?highlight=... (or requested chapter) on mount.
+  const deepJumpHighlightDoneRef = useRef<string | null>(null);
+  useEffect(() => {
+    const targetHighlight = search.highlight?.trim();
+    if (!targetHighlight || loadedChapters.length === 0) return;
+    if (deepJumpHighlightDoneRef.current === targetHighlight) return;
+
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`highlight-${targetHighlight}`);
+      const prefersReducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      if (el) {
+        deepJumpHighlightDoneRef.current = targetHighlight;
+        el.scrollIntoView({
+          behavior: prefersReducedMotion ? "auto" : "smooth",
+          block: "center",
+        });
+        el.classList.add("ring-4", "ring-amber-400", "ring-offset-2");
+        window.setTimeout(() => {
+          el.classList.remove("ring-4", "ring-amber-400", "ring-offset-2");
+        }, 2500);
+        return;
+      }
+
+      const chapterEl = document.getElementById(
+        `chapter-sec-${requestedChapter}`,
+      );
+      if (chapterEl) {
+        deepJumpHighlightDoneRef.current = targetHighlight;
+        chapterEl.scrollIntoView({
+          behavior: prefersReducedMotion ? "auto" : "smooth",
+          block: "start",
+        });
+      }
+    }, 180);
+
+    return () => window.clearTimeout(timer);
+  }, [loadedChapters.length, requestedChapter, search.highlight]);
 
   useEffect(() => {
     if (!chapter || readingLayout !== "scroll") return;
@@ -1920,6 +1984,7 @@ function ReaderBook() {
 
       if (
         !position ||
+        isRestoringScrollRef.current ||
         pendingLayoutRestoreRef.current ||
         savingRef.current ||
         (expiredAccess !== null && expiredAccess === payload?.accessExpiresAt)
@@ -2208,6 +2273,14 @@ function ReaderBook() {
     paragraphIndex?: number;
     openComposer?: boolean;
   }) => {
+    if (isGuest) {
+      setAuthGate({
+        title: "Masuk untuk menyimpan stabilo",
+        description:
+          "Masuk atau daftar akun AnzaBook untuk menandai paragraf, menambahkan catatan, dan membagikan kartu kutipan.",
+      });
+      return;
+    }
     const cleanSelectedText = stripZeroWidthCharacters(
       data.selectedText,
     ).trim();
@@ -2227,10 +2300,10 @@ function ReaderBook() {
             targetChapter,
             targetParagraph,
           );
-    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const tempId = `temp-${crypto.randomUUID()}`;
     const optHighlight: BookHighlightDto = {
       id: tempId,
-      userId: user.id,
+      userId: user?.id ?? "guest",
       bookId,
       chapterId: null,
       chapterNumber: targetChapter,
@@ -2357,12 +2430,12 @@ function ReaderBook() {
   ) {
     if (savingRef.current) return;
     savingRef.current = true;
-    setIsSaving(true);
-    setSaveError(false);
     clearTimeout(pendingCheckpoint.current);
 
-    try {
-      if (isManuscript) {
+    if (isManuscript) {
+      setIsSaving(true);
+      setSaveError(false);
+      try {
         if (isAuthorOrPublisher && editor) {
           const saved = await handleSaveDraft();
           if (!saved) {
@@ -2372,11 +2445,34 @@ function ReaderBook() {
         }
         await navigateBackFromReader("manuscript");
         return;
+      } catch {
+        setSaveError(true);
+        return;
+      } finally {
+        savingRef.current = false;
+        setIsSaving(false);
       }
+    }
 
+    if (isGuest) {
+      savingRef.current = false;
+      if (destination === "membership") {
+        setAuthGate({
+          title: "Masuk untuk melanjutkan akses",
+          description:
+            "Masuk atau daftar akun AnzaBook untuk berlangganan Nakama Club atau membeli buku ini.",
+        });
+        return;
+      }
+      await navigateBackFromReader("book");
+      return;
+    }
+
+    try {
+      clearTimeout(pendingCheckpoint.current);
       const position = capturePosition();
       const activeSeconds = Math.min(28_800, getActiveSeconds());
-      let openExitSheet = destination === "summary";
+      const openSummaryAfterExit = destination === "summary";
 
       if (bookId && position) {
         const finalChapter =
@@ -2443,21 +2539,60 @@ function ReaderBook() {
           activeSeconds: metrics.activeSeconds,
           hasForwardProgress: metrics.hasForwardProgress,
         });
-
-        if (destination === "exit") {
-          openExitSheet = hasMeaningfulSession;
-        }
-
+        const shouldOpenSheetAfterExit =
+          openSummaryAfterExit ||
+          (destination === "exit" && hasMeaningfulSession);
         const shouldRecordSession =
           destination === "summary" || hasMeaningfulSession;
 
-        let resolvedSessionId: string | null = null;
+        const baseSummary: PostReadingSessionSummary = {
+          sessionId: null,
+          bookTitle: payload?.book?.title || "Buku",
+          bookAuthor: payload?.book?.author || user.name || "Penulis",
+          activeSeconds: metrics.activeSeconds,
+          wordsRead: metrics.wordsRead,
+          pagesRead: metrics.pagesRead,
+          rawWpm: metrics.rawWpm,
+          tempo: metrics.tempo,
+          startProgressPercent: resolvedStartProgress,
+          endProgressPercent: resolvedEndProgress,
+          startChapterNumber: metrics.startChapterNumber,
+          endChapterNumber: metrics.endChapterNumber,
+          highlightsCount: sessionHighlightsCountRef.current,
+        };
+
+        const resolvedNextChapter = payload?.hasFullAccess
+          ? (payload?.allChapters.find(
+              (c) => c.chapterNumber === activeChapterNum + 1,
+            )?.chapterNumber ?? null)
+          : null;
+
+        const handoffId =
+          destination !== "membership" && shouldOpenSheetAfterExit
+            ? enqueuePostReadingSummary({
+                summary: baseSummary,
+                bookSlug: slug,
+                bookTitle: payload?.book?.title || "Buku",
+                bookAuthor: payload?.book?.author ?? null,
+                bookCoverUrl: payload?.book?.coverUrl ?? null,
+                bookCoverColor: payload?.book?.coverColor ?? null,
+                nextChapter: resolvedNextChapter,
+                theme,
+                readerName: user.name || "Pembaca AnzaBook",
+                createdSession: null,
+                isSaving: true,
+                saveError: null,
+              })
+            : null;
+
         if (shouldRecordSession) {
           sessionIdRef.current ??= crypto.randomUUID();
-          const [, persistedSession] = await Promise.all([
+          const currentSessionUuid = sessionIdRef.current;
+          sessionIdRef.current = null;
+          void Promise.all([
             saveProgressAsync(position),
             createSessionMutation.mutateAsync({
-              sessionId: sessionIdRef.current,
+              sessionId: currentSessionUuid,
               bookId,
               wordsRead: metrics.wordsRead,
               pagesRead: metrics.pagesRead,
@@ -2470,70 +2605,74 @@ function ReaderBook() {
               highlightsCount: sessionHighlightsCountRef.current,
               mode: isAudioPlaying ? "audio" : "full",
             }),
-          ]);
-
-          resolvedSessionId = persistedSession?.id ?? null;
-          if (persistedSession?.id) {
-            setCreatedSession({
-              ...persistedSession,
-              bookTitle:
-                persistedSession.bookTitle ||
-                editorialTitle ||
-                payload?.book?.title ||
-                book.title,
-              bookCoverUrl: persistedSession.bookCoverUrl ?? book.coverUrl,
-              startChapterNumber:
-                persistedSession.startChapterNumber ??
-                metrics.startChapterNumber,
-              endChapterNumber:
-                persistedSession.endChapterNumber ?? metrics.endChapterNumber,
-              startProgressPercent:
-                persistedSession.startProgressPercent ?? resolvedStartProgress,
-              endProgressPercent:
-                persistedSession.endProgressPercent ?? resolvedEndProgress,
+          ])
+            .then(([, persistedSession]) => {
+              if (!handoffId) return;
+              const hydratedSession = persistedSession?.id
+                ? {
+                    ...persistedSession,
+                    bookTitle:
+                      persistedSession.bookTitle ||
+                      payload?.book?.title ||
+                      book.title,
+                    bookCoverUrl:
+                      persistedSession.bookCoverUrl ?? book.coverUrl,
+                    startChapterNumber:
+                      persistedSession.startChapterNumber ??
+                      metrics.startChapterNumber,
+                    endChapterNumber:
+                      persistedSession.endChapterNumber ??
+                      metrics.endChapterNumber,
+                    startProgressPercent:
+                      persistedSession.startProgressPercent ??
+                      resolvedStartProgress,
+                    endProgressPercent:
+                      persistedSession.endProgressPercent ??
+                      resolvedEndProgress,
+                  }
+                : null;
+              updatePendingPostReadingState(handoffId, {
+                createdSession: hydratedSession,
+                summary: {
+                  ...baseSummary,
+                  sessionId: persistedSession?.id ?? null,
+                },
+                isSaving: false,
+                saveError: null,
+              });
+            })
+            .catch(() => {
+              if (!handoffId) return;
+              updatePendingPostReadingState(handoffId, {
+                isSaving: false,
+                saveError: "Sesi belum sempat tersimpan otomatis.",
+              });
             });
-            setIsSessionPosted(Boolean(persistedSession.isPosted));
-          }
-          sessionIdRef.current = null;
         } else {
-          await saveProgressAsync(position);
-          setCreatedSession(null);
+          void saveProgressAsync(position)
+            .then(() => {
+              if (handoffId) {
+                updatePendingPostReadingState(handoffId, { isSaving: false });
+              }
+            })
+            .catch(() => {
+              if (handoffId) {
+                updatePendingPostReadingState(handoffId, {
+                  isSaving: false,
+                  saveError: "Progres belum sempat tersimpan otomatis.",
+                });
+              }
+            });
         }
-
-        setPostSessionError(null);
-        setSessionSummary({
-          sessionId: resolvedSessionId,
-          bookTitle: isManuscript
-            ? editorialTitle
-            : payload?.book?.title || "Buku",
-          bookAuthor: payload?.book?.author || user.name || "Penulis",
-          activeSeconds: metrics.activeSeconds,
-          wordsRead: metrics.wordsRead,
-          pagesRead: metrics.pagesRead,
-          rawWpm: metrics.rawWpm,
-          tempo: metrics.tempo,
-          startProgressPercent: resolvedStartProgress,
-          endProgressPercent: resolvedEndProgress,
-          startChapterNumber: metrics.startChapterNumber,
-          endChapterNumber: metrics.endChapterNumber,
-          highlightsCount: sessionHighlightsCountRef.current,
-        });
       }
 
       if (destination === "membership") {
         await navigate({ to: "/membership", search: { book: slug } });
-      } else if (destination === "home") {
-        await navigateBackFromReader("book");
-      } else if (openExitSheet) {
-        setIsExitPromptOpen(true);
       } else {
         await navigateBackFromReader("book");
       }
-    } catch {
-      setSaveError(true);
     } finally {
       savingRef.current = false;
-      setIsSaving(false);
     }
   }
 
@@ -2551,8 +2690,6 @@ function ReaderBook() {
   }
 
   function handleResumeReading() {
-    setIsExitPromptOpen(false);
-    setPostSessionError(null);
     const pos = capturePosition();
     sessionStartAnchorRef.current = pos
       ? {
@@ -2567,41 +2704,12 @@ function ReaderBook() {
     resetActiveTimer();
   }
 
-  async function handlePublishSession(input: PublishSessionPostInput) {
-    if (!createdSessionId) return;
-    setPostSessionError(null);
-    try {
-      const updated = await togglePostSessionMutation.mutateAsync({
-        sessionId: createdSessionId,
-        ...input,
-      });
-      setIsSessionPosted(updated.isPosted);
-      setCreatedSession((prev) =>
-        prev && prev.id === updated.id
-          ? {
-              ...prev,
-              isPosted: updated.isPosted,
-              title: updated.title,
-              note: updated.note,
-              postConfig: updated.postConfig,
-            }
-          : prev,
-      );
-    } catch (err) {
-      setPostSessionError(
-        err instanceof Error
-          ? err.message
-          : "Gagal membagikan sesi ke linimasa. Coba lagi.",
-      );
-    }
-  }
-
   const hiddenFingerprint = useMemo(
     () =>
       drmPolicy.isEnabled && payload?.watermark
         ? encodeZeroWidthFingerprint(payload.watermark)
         : "",
-    [drmPolicy.isEnabled, payload?.watermark],
+    [drmPolicy.isEnabled, payload],
   );
 
   const lastLoadedChapterNum = loadedChapters.at(-1)?.chapterNumber ?? 0;
@@ -2614,13 +2722,25 @@ function ReaderBook() {
     lastLoadedChapterNum < bookLastChapterNum;
   const hasReachedBookEnd = Boolean(payload?.hasFullAccess) && !hasMoreChapters;
 
+  if (isGuest && isManuscript) {
+    return (
+      <AuthGateDialog
+        isOpen
+        onClose={() => void navigate({ to: "/" })}
+        title="Masuk untuk membuka Editor Naskah"
+        description="Halaman penyuntingan dan pratinjau naskah editorial hanya tersedia untuk akun penulis atau penerbit terverifikasi."
+        returnTo={`/read/${slug}`}
+      />
+    );
+  }
+
   if (
     isLoading ||
     (payload &&
       !isError &&
       !isExpired &&
       (waitingForCheckpoint ||
-        (!hasRestoredRef.current && checkpointTargetOutOfWindow)))
+        (!hasRestoredState && checkpointTargetOutOfWindow)))
   ) {
     return <ReaderSkeleton />;
   }
@@ -2903,12 +3023,6 @@ function ReaderBook() {
     loadedChapters.length > 0 ? loadedChapters : [currentChapter];
   const isPremiumPreview =
     !payload.hasFullAccess && book.accessTier === "premium";
-  const chapterIndex = allChapters.findIndex(
-    (item: BookChapterSummaryDto) => item.chapterNumber === activeChapterNum,
-  );
-  const nextChapter = payload.hasFullAccess
-    ? allChapters[chapterIndex + 1]?.chapterNumber
-    : undefined;
   const progressBarState = computeReaderProgressBarState({
     chapters: accessibleChapters,
     languageView,
@@ -2923,6 +3037,12 @@ function ReaderBook() {
       enabled={drmPolicy.isEnabled}
       theme={theme}
       onSecurityTrigger={handleDrmSecurityTrigger}
+      onShieldActivate={() => {
+        setStoryDialogData((prev) => ({ ...prev, isOpen: false }));
+        setIsSessionComposerOpen(false);
+        setIsRatingOpen(false);
+        setMarginaliaParagraph(null);
+      }}
     >
       <div
         data-theme={theme}
@@ -3181,7 +3301,7 @@ function ReaderBook() {
             <div className={isAuthorOrPublisher ? "space-y-6" : "space-y-16"}>
               {/* Header Buku (Author, Judul Besar Serif, Bab, Cover) - Sesuai SS 2 */}
               <ReaderBookHeader
-                authorOrPublisher={book.author || user.name || "Penulis"}
+                authorOrPublisher={book.author || user?.name || "Penulis"}
                 title={isManuscript ? editorialTitle : book.title}
                 synopsis={isManuscript ? editorialSynopsis : book.synopsis}
                 canEditSynopsis={isManuscript && isAuthorOrPublisher}
@@ -3517,22 +3637,34 @@ function ReaderBook() {
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => setIsRatingOpen(true)}
+                      onClick={() => {
+                        if (isGuest) {
+                          setAuthGate({
+                            title: "Masuk untuk memberi ulasan & rating",
+                            description:
+                              "Masuk ke AnzaBook untuk meninggalkan rating dan catatan membaca bagi buku ini.",
+                          });
+                          return;
+                        }
+                        setIsRatingOpen(true);
+                      }}
                       size="default"
                       className="gap-2 font-mono text-xs hover:bg-muted shadow-xs"
                     >
                       <Star className="size-4 text-amber-500" />
                       Beri Rating
                     </Button>
-                    <Button
-                      onClick={() => void saveSession("summary", true)}
-                      disabled={isSaving}
-                      size="default"
-                      className="gap-2 font-mono text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-110 shadow-md"
-                    >
-                      <CheckCircle2 className="size-4" />
-                      Simpan sesi baca
-                    </Button>
+                    {!isGuest && (
+                      <Button
+                        onClick={() => void saveSession("summary", true)}
+                        disabled={isSaving}
+                        size="default"
+                        className="gap-2 font-mono text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-110 shadow-md"
+                      >
+                        <CheckCircle2 className="size-4" />
+                        Selesaikan Buku
+                      </Button>
+                    )}
                   </div>
                 </div>
               )}
@@ -3545,7 +3677,17 @@ function ReaderBook() {
               onMeasure={setProbe}
               onTurn={turnPage}
               onFinishSession={() => void saveSession("summary")}
-              onOpenRating={() => setIsRatingOpen(true)}
+              onOpenRating={() => {
+                if (isGuest) {
+                  setAuthGate({
+                    title: "Masuk untuk memberi ulasan & rating",
+                    description:
+                      "Masuk ke AnzaBook untuk meninggalkan rating dan catatan membaca bagi buku ini.",
+                  });
+                  return;
+                }
+                setIsRatingOpen(true);
+              }}
               fontClass={fontClass}
               fontSize={fontSize}
               coverColor={book.coverColor}
@@ -3588,24 +3730,51 @@ function ReaderBook() {
                   ? "Beli buku digital ini untuk melanjutkan membaca seluruh chapter hingga tuntas."
                   : "Jadi Nakama untuk melanjutkan buku ini dan membuka koleksi Premium."}
               </p>
-              <Button asChild size="lg" className="min-h-11">
-                {book.digitalPolicy === "single_purchase" ? (
-                  <Link to="/books/$slug" params={{ slug }}>
-                    Beli Buku Digital — Rp
-                    {(
-                      book.digitalPriceIdr ?? DEFAULT_DIGITAL_BOOK_PRICE_IDR
-                    ).toLocaleString("id-ID")}
-                  </Link>
-                ) : (
-                  <Link
-                    to="/membership"
-                    search={{ book: slug }}
-                    onClick={handleUpgrade}
-                  >
-                    Langganan Nakama
-                  </Link>
-                )}
-              </Button>
+              {isGuest ? (
+                <Button
+                  type="button"
+                  size="lg"
+                  className="min-h-11"
+                  onClick={() =>
+                    setAuthGate(
+                      book.digitalPolicy === "single_purchase"
+                        ? {
+                            title: "Masuk untuk membeli buku digital",
+                            description: `Masuk atau daftar akun AnzaBook terlebih dahulu untuk membeli akses penuh "${book.title}".`,
+                          }
+                        : {
+                            title: "Masuk untuk berlangganan Nakama",
+                            description: `Masuk atau daftar akun AnzaBook terlebih dahulu untuk membuka "${book.title}" lewat langganan Nakama Club.`,
+                          },
+                    )
+                  }
+                >
+                  {book.digitalPolicy === "single_purchase"
+                    ? `Beli Buku Digital — Rp${(
+                        book.digitalPriceIdr ?? DEFAULT_DIGITAL_BOOK_PRICE_IDR
+                      ).toLocaleString("id-ID")}`
+                    : "Langganan Nakama"}
+                </Button>
+              ) : (
+                <Button asChild size="lg" className="min-h-11">
+                  {book.digitalPolicy === "single_purchase" ? (
+                    <Link to="/books/$slug" params={{ slug }}>
+                      Beli Buku Digital — Rp
+                      {(
+                        book.digitalPriceIdr ?? DEFAULT_DIGITAL_BOOK_PRICE_IDR
+                      ).toLocaleString("id-ID")}
+                    </Link>
+                  ) : (
+                    <Link
+                      to="/membership"
+                      search={{ book: slug }}
+                      onClick={handleUpgrade}
+                    >
+                      Langganan Nakama
+                    </Link>
+                  )}
+                </Button>
+              )}
             </section>
           )}
         </main>
@@ -3714,7 +3883,7 @@ function ReaderBook() {
               isPosted={hl?.isPosted}
               postCaption={hl?.postCaption}
               postConfig={hl?.postConfig}
-              readerName={user.name}
+              readerName={user?.name ?? "Pembaca AnzaBook"}
               onPublishedChange={(result) => {
                 setOptimisticHighlights((prev) =>
                   prev.map((item) =>
@@ -3763,9 +3932,8 @@ function ReaderBook() {
           recentSessions={
             sessionsData?.data ?? (createdSession ? [createdSession] : [])
           }
-          userName={user.name}
+          userName={user?.name ?? "Pembaca AnzaBook"}
           onPublishedChange={(result) => {
-            setIsSessionPosted(result.isPosted);
             setCreatedSession((prev) =>
               prev && prev.id === result.id
                 ? {
@@ -3789,27 +3957,14 @@ function ReaderBook() {
           onClose={() => setMarginaliaParagraph(null)}
         />
 
-        {/* Post-Reading Session Summary & Optional Share Sheet */}
-        <PostReadingExitSheet
-          isOpen={isExitPromptOpen}
-          theme={theme}
-          summary={sessionSummary}
-          isPosted={isSessionPosted}
-          isSubmittingPost={togglePostSessionMutation.isPending}
-          postError={postSessionError}
-          nextChapter={nextChapter}
-          onSkipAndExit={() => void navigateBackFromReader("book")}
-          onResumeReading={handleResumeReading}
-          onContinueNextChapter={(targetChapter) => {
-            handleResumeReading();
-            void handleSelectChapter(targetChapter);
-          }}
-          onPublishSession={handlePublishSession}
-          onOpenExternalComposer={() => {
-            setIsExitPromptOpen(false);
-            setIsSessionComposerOpen(true);
-          }}
+        <AuthGateDialog
+          isOpen={Boolean(authGate)}
+          onClose={() => setAuthGate(null)}
+          title={authGate?.title}
+          description={authGate?.description}
+          returnTo={`/read/${slug}?chapter=${activeChapterNum}${search.highlight ? `&highlight=${encodeURIComponent(search.highlight)}` : ""}`}
         />
+
         {/* Author Manuscript Submission & Configuration Dialog (Author Studio ONLY) */}
         {isAuthorEditorialMode && !isPublisherStudioContext && (
           <ManuscriptConfigDialog
@@ -3821,7 +3976,7 @@ function ReaderBook() {
               authorName:
                 manuscript?.authorPenName ||
                 manuscript?.authorName ||
-                user.name ||
+                user?.name ||
                 "Penulis AnzaBook",
               coverUrl: editorialCoverUrl ?? manuscript?.coverUrl ?? null,
               coverColor: editorialCoverColor || manuscript?.coverColor || null,

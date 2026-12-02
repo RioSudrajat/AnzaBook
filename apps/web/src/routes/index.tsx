@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { BookCover } from "@/features/books/components/book-cover";
 import { BookCatalogCard } from "@/features/books/components/book-catalog-card";
 import { booksListQuery } from "@/features/books/queries";
+import { HomeSpotsBanner } from "@/features/spots/components/home-spots-banner";
 
 export const Route = createFileRoute("/")({
   loader: async ({ context }) => {
@@ -91,21 +92,21 @@ function LandingPage() {
             </p>
 
             {/* Primary Action Buttons */}
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
               <Button asChild size="lg" className="shadow-sm">
-                <a href="#katalog">
+                <Link to="/app">
                   <SingleLetterRoll
-                    text="Buka Katalog Buku"
+                    text="Buka Aplikasi"
                     icon={
                       <BookOpen className="size-4 mr-1 text-[var(--color-ink)]" />
                     }
                   />
-                </a>
+                </Link>
               </Button>
 
               <Button asChild variant="outline" size="lg">
-                <a href="#revolusi-harga">
-                  Pelajari Pemotongan HPP
+                <a href="#katalog">
+                  Buka Katalog Buku
                   <ArrowRight className="size-4 ml-1.5" />
                 </a>
               </Button>
@@ -117,6 +118,10 @@ function LandingPage() {
             </div>
           </div>
         </section>
+
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 pb-2">
+          <HomeSpotsBanner />
+        </div>
 
         {/* SECTION 2: BULETIN MINGGUAN (WEEKLY BULLETIN) */}
         {bulletin && (

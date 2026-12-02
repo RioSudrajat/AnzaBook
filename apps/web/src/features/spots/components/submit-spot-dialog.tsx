@@ -27,14 +27,12 @@ import {
   SPOT_PRICE_RANGE_OPTIONS,
   applySpotPinLocation,
   buildSpotSubmissionPayload,
-  clampIndonesiaCoordinate,
   formatDistanceMeters,
   formatSpotApiError,
   formatSpotCategory,
   getUnrenderedFieldError,
 } from "../spots-helpers";
 import {
-  INDONESIA_DEFAULT_VIEW,
   spotCategoryValues,
   type ReadingSpotDetailDto,
   type SpotGeocodeResultDto,
@@ -42,6 +40,16 @@ import {
 } from "../types";
 import { SpotModalDialog } from "./spot-modal-dialog";
 import { SpotPinPickerMap } from "./spot-pin-picker-map";
+
+function clampWorldCoordinate(lat: number, lng: number) {
+  const safeLat = Number.isFinite(lat)
+    ? Math.max(-85, Math.min(85, lat))
+    : -6.2088;
+  const safeLng = Number.isFinite(lng)
+    ? Math.max(-180, Math.min(180, lng))
+    : 106.8456;
+  return { lat: safeLat, lng: safeLng };
+}
 
 type SubmitSpotDialogProps = {
   open: boolean;
@@ -95,24 +103,25 @@ export function SubmitSpotDialog({
       dismissMode={isDirty ? "closerequest" : "any"}
       maxWidthClass="max-w-2xl"
     >
-      <SubmitSpotWizard
-        key={open ? "open" : "closed"}
-        defaultCity={defaultCity}
-        defaultCenter={defaultCenter}
-        onDirtyChange={setIsDirty}
-        onClose={() => {
-          setIsDirty(false);
-          onClose();
-        }}
-        onOpenExistingSpot={(slug) => {
-          setIsDirty(false);
-          onOpenExistingSpot(slug);
-        }}
-        onOpenMyContributions={() => {
-          setIsDirty(false);
-          onOpenMyContributions();
-        }}
-      />
+      {open ? (
+        <SubmitSpotWizard
+          defaultCity={defaultCity}
+          defaultCenter={defaultCenter}
+          onDirtyChange={setIsDirty}
+          onClose={() => {
+            setIsDirty(false);
+            onClose();
+          }}
+          onOpenExistingSpot={(slug) => {
+            setIsDirty(false);
+            onOpenExistingSpot(slug);
+          }}
+          onOpenMyContributions={() => {
+            setIsDirty(false);
+            onOpenMyContributions();
+          }}
+        />
+      ) : null}
     </SpotModalDialog>
   );
 }
@@ -132,9 +141,9 @@ function SubmitSpotWizard({
   onOpenExistingSpot: (slug: string) => void;
   onOpenMyContributions: () => void;
 }) {
-  const initialCoords = clampIndonesiaCoordinate(
-    defaultCenter?.lat ?? INDONESIA_DEFAULT_VIEW.lat,
-    defaultCenter?.lng ?? INDONESIA_DEFAULT_VIEW.lng,
+  const initialCoords = clampWorldCoordinate(
+    defaultCenter?.lat ?? -6.2088,
+    defaultCenter?.lng ?? 106.8456,
   );
 
   const [step, setStep] = useState<WizardStep>(1);
@@ -244,7 +253,7 @@ function SubmitSpotWizard({
   };
 
   const handleApplyGeocodeResult = (item: SpotGeocodeResultDto) => {
-    const clamped = clampIndonesiaCoordinate(item.latitude, item.longitude);
+    const clamped = clampWorldCoordinate(item.latitude, item.longitude);
     onDirtyChange(true);
     setDraft((prev) => ({
       ...prev,
@@ -465,6 +474,7 @@ function SubmitSpotWizard({
           <SpotPinPickerMap
             lat={draft.latitude}
             lng={draft.longitude}
+            initialZoom={defaultCity ? 14 : 13}
             onChange={(nextLat, nextLng, meta) => {
               onDirtyChange(true);
               setDraft((prev) =>

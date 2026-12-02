@@ -11,6 +11,11 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import {
+  DEFAULT_COUNTRY_CODE,
+  findCountryByCode,
+  findCountryByNameOrCode,
+} from "@starter/shared/geo/countries";
 import type {
   ListSpotsResponseDto,
   ReadingSpotDetailDto,
@@ -19,12 +24,14 @@ import type {
   ReadingSpotSummaryDto,
   ReadingSpotUpcomingEventDto,
   SpotCitySummaryDto,
+  SpotCountrySummaryDto,
   SpotGeocodeResultDto,
   SpotNearbyMatchDto,
+  SpotPlaceSearchResultDto,
   SpotReviewTag,
+  SpotViewerRegionDto,
 } from "@starter/shared/types";
 import {
-  INDONESIA_BBOX,
   expandSpotCityFilterValues,
   haversineDistanceMeters,
   type CreateSpotReportInput,
@@ -32,6 +39,8 @@ import {
   type GeocodeSpotsQuery,
   type ListSpotsQuery,
   type NearbyCheckQuery,
+  type SpotBoundaryQuery,
+  type SpotPlacesSearchQuery,
   type UpsertSpotReview,
 } from "@starter/shared/validators/spots";
 import { db } from "../db";
@@ -121,6 +130,8 @@ export function toSpotSummary(
     district: row.district,
     city: row.city,
     province: row.province,
+    countryCode: row.countryCode,
+    country: row.country,
     latitude: row.latitude,
     longitude: row.longitude,
     googleMapsUrl: row.googleMapsUrl,
@@ -174,6 +185,18 @@ export async function listPublishedSpots(
     conditions.push(
       between(readingSpots.latitude, bbox.minLat, bbox.maxLat),
       between(readingSpots.longitude, bbox.minLng, bbox.maxLng),
+    );
+  }
+
+  const resolvedCountryCode =
+    query.countryCode?.trim().toUpperCase() ||
+    (query.country ? findCountryByNameOrCode(query.country)?.code : undefined);
+
+  if (resolvedCountryCode) {
+    conditions.push(eq(readingSpots.countryCode, resolvedCountryCode));
+  } else if (query.country) {
+    conditions.push(
+      eq(sql`lower(${readingSpots.country})`, query.country.toLowerCase()),
     );
   }
 
@@ -301,27 +324,99 @@ export async function listPublishedSpots(
   };
 }
 
-export async function listSpotCities(): Promise<SpotCitySummaryDto[]> {
+export async function listSpotCities(
+  countryCode?: string,
+): Promise<SpotCitySummaryDto[]> {
+  const normalizedCode = countryCode?.trim().toUpperCase();
   const rows = await db
     .select({
       city: readingSpots.city,
       province: readingSpots.province,
+      countryCode: readingSpots.countryCode,
+      country: readingSpots.country,
+      count: sql<number>`count(*)::int`,
+      latitude: sql<number>`avg(${readingSpots.latitude})::double precision`,
+      longitude: sql<number>`avg(${readingSpots.longitude})::double precision`,
+    })
+    .from(readingSpots)
+    .where(
+      normalizedCode
+        ? and(
+            eq(readingSpots.status, "published"),
+            eq(readingSpots.countryCode, normalizedCode),
+          )
+        : eq(readingSpots.status, "published"),
+    )
+    .groupBy(
+      readingSpots.city,
+      readingSpots.province,
+      readingSpots.countryCode,
+      readingSpots.country,
+    )
+    .orderBy(desc(sql`count(*)`), asc(readingSpots.city));
+
+  return rows.map((row) => ({
+    city: row.city,
+    province: row.province,
+    countryCode: row.countryCode,
+    country: row.country,
+    count: Number(row.count),
+    latitude: Number(row.latitude),
+    longitude: Number(row.longitude),
+  }));
+}
+
+export async function listSpotCountries(): Promise<SpotCountrySummaryDto[]> {
+  const rows = await db
+    .select({
+      countryCode: readingSpots.countryCode,
+      country: readingSpots.country,
       count: sql<number>`count(*)::int`,
       latitude: sql<number>`avg(${readingSpots.latitude})::double precision`,
       longitude: sql<number>`avg(${readingSpots.longitude})::double precision`,
     })
     .from(readingSpots)
     .where(eq(readingSpots.status, "published"))
-    .groupBy(readingSpots.city, readingSpots.province)
-    .orderBy(desc(sql`count(*)`), asc(readingSpots.city));
+    .groupBy(readingSpots.countryCode, readingSpots.country)
+    .orderBy(desc(sql`count(*)`), asc(readingSpots.country));
 
   return rows.map((row) => ({
-    city: row.city,
-    province: row.province,
+    countryCode: row.countryCode,
+    country: row.country,
     count: Number(row.count),
     latitude: Number(row.latitude),
     longitude: Number(row.longitude),
   }));
+}
+
+export function resolveViewerRegionFromHeaders(
+  headers: Record<string, string | string[] | undefined>,
+): SpotViewerRegionDto {
+  const readHeader = (name: string): string | null => {
+    const raw = headers[name.toLowerCase()];
+    if (Array.isArray(raw)) return raw[0]?.trim() || null;
+    return typeof raw === "string" ? raw.trim() || null : null;
+  };
+
+  const ipCountryRaw =
+    readHeader("x-vercel-ip-country") ?? readHeader("cf-ipcountry");
+  const matched =
+    findCountryByCode(ipCountryRaw) ?? findCountryByCode(DEFAULT_COUNTRY_CODE)!;
+
+  const ipCityRaw = readHeader("x-vercel-ip-city");
+  const ipLat = Number(readHeader("x-vercel-ip-latitude"));
+  const ipLng = Number(readHeader("x-vercel-ip-longitude"));
+  const hasIpCountry = Boolean(ipCountryRaw && findCountryByCode(ipCountryRaw));
+
+  return {
+    countryCode: matched.code,
+    country: matched.nameId,
+    city: ipCityRaw ? decodeURIComponent(ipCityRaw) : null,
+    latitude: Number.isFinite(ipLat) ? ipLat : matched.lat,
+    longitude: Number.isFinite(ipLng) ? ipLng : matched.lng,
+    bbox: matched.bbox,
+    source: hasIpCountry ? "edge_ip" : "default",
+  };
 }
 
 export async function getSpotBySlug(
@@ -923,21 +1018,15 @@ export async function submitReadingSpot(
   userRole: string | undefined,
   input: CreateSpotSubmission,
 ): Promise<ReadingSpotDetailDto> {
-  if (
-    input.latitude < INDONESIA_BBOX.minLat ||
-    input.latitude > INDONESIA_BBOX.maxLat ||
-    input.longitude < INDONESIA_BBOX.minLng ||
-    input.longitude > INDONESIA_BBOX.maxLng
-  ) {
-    throw new HttpError(
-      400,
-      "OUT_OF_INDONESIA_BOUNDS",
-      "Koordinat berada di luar wilayah Indonesia.",
-    );
-  }
-
   const autoPublish = await canAutoPublishSpot(userId, userRole);
   const slug = await generateUniqueSpotSlug(input.name, input.city);
+  const resolvedCountry =
+    findCountryByCode(input.countryCode) ??
+    findCountryByNameOrCode(input.country);
+  const countryCode =
+    resolvedCountry?.code ?? input.countryCode?.trim().toUpperCase() ?? "ID";
+  const country =
+    resolvedCountry?.nameId ?? input.country?.trim() ?? "Indonesia";
 
   const [inserted] = await db
     .insert(readingSpots)
@@ -950,6 +1039,8 @@ export async function submitReadingSpot(
       district: input.district ?? null,
       city: input.city,
       province: input.province,
+      countryCode,
+      country,
       latitude: input.latitude,
       longitude: input.longitude,
       googleMapsUrl:
@@ -1133,9 +1224,18 @@ export async function reportSpotOrReview(
 }
 
 type NominatimItem = {
+  osm_type?: string;
+  type?: string;
+  addresstype?: string;
+  name?: string;
   display_name?: string;
   lat?: string;
   lon?: string;
+  boundingbox?: [string, string, string, string];
+  geojson?: {
+    type: string;
+    coordinates: unknown;
+  };
   address?: {
     road?: string;
     suburb?: string;
@@ -1146,13 +1246,725 @@ type NominatimItem = {
     town?: string;
     county?: string;
     state?: string;
+    country?: string;
+    country_code?: string;
   };
 };
+
+type PhotonFeature = {
+  properties?: {
+    osm_type?: string;
+    osm_key?: string;
+    osm_value?: string;
+    type?: string;
+    name?: string;
+    city?: string;
+    county?: string;
+    state?: string;
+    country?: string;
+    countrycode?: string;
+    extent?: [number, number, number, number];
+  };
+  geometry?: {
+    type?: string;
+    coordinates?: [number, number];
+  };
+};
+
+type CityBoundaryCacheEntry = {
+  expiresAt: number;
+  data: {
+    geojson: {
+      type: "FeatureCollection";
+      features: Array<{
+        type: "Feature";
+        properties: Record<string, unknown>;
+        geometry: { type: string; coordinates: unknown };
+      }>;
+    };
+    bbox: readonly [number, number, number, number] | null;
+    fallback: boolean;
+  };
+};
+
+const PLACE_SEARCH_CACHE_TTL_MS = 15 * 60 * 1000;
+const BOUNDARY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const placeSearchCache = new Map<
+  string,
+  { expiresAt: number; results: SpotPlaceSearchResultDto[] }
+>();
+const cityBoundaryCache = new Map<string, CityBoundaryCacheEntry>();
+
+function parseNominatimBbox(
+  raw?: readonly string[],
+): readonly [number, number, number, number] | null {
+  if (!Array.isArray(raw) || raw.length !== 4) return null;
+  const s = Number(raw[0]);
+  const n = Number(raw[1]);
+  const w = Number(raw[2]);
+  const e = Number(raw[3]);
+  if (
+    !Number.isFinite(s) ||
+    !Number.isFinite(n) ||
+    !Number.isFinite(w) ||
+    !Number.isFinite(e) ||
+    w > e ||
+    s > n
+  ) {
+    return null;
+  }
+  return [w, s, e, n];
+}
+
+function parsePhotonExtent(
+  extent?: readonly number[],
+): readonly [number, number, number, number] | null {
+  if (!Array.isArray(extent) || extent.length !== 4) return null;
+  // Photon extent order is [minLon, maxLat, maxLon, minLat]
+  const minLng = Number(extent[0]);
+  const maxLat = Number(extent[1]);
+  const maxLng = Number(extent[2]);
+  const minLat = Number(extent[3]);
+  if (
+    !Number.isFinite(minLng) ||
+    !Number.isFinite(minLat) ||
+    !Number.isFinite(maxLng) ||
+    !Number.isFinite(maxLat) ||
+    minLng > maxLng ||
+    minLat > maxLat
+  ) {
+    return null;
+  }
+  return [minLng, minLat, maxLng, maxLat];
+}
+
+async function fetchPhotonCityMatches(
+  q: string,
+  countryCode: string | undefined,
+): Promise<SpotPlaceSearchResultDto[]> {
+  const url = new URL("https://photon.komoot.io/api/");
+  url.searchParams.set("q", q);
+  url.searchParams.set("lang", "en");
+  url.searchParams.set("limit", "15");
+  url.searchParams.append("layer", "city");
+  url.searchParams.append("layer", "county");
+  url.searchParams.append("layer", "district");
+  url.searchParams.append("layer", "locality");
+
+  const response = await fetch(url.toString(), {
+    headers: {
+      "User-Agent": "AnzaBook/1.0 (https://anzabook.id)",
+      Accept: "application/json",
+    },
+    signal: AbortSignal.timeout(4500),
+  });
+  if (!response.ok) return [];
+
+  const payload = (await response.json()) as { features?: PhotonFeature[] };
+  if (!Array.isArray(payload?.features)) return [];
+
+  const matches: SpotPlaceSearchResultDto[] = [];
+  for (const feature of payload.features) {
+    const coords = feature.geometry?.coordinates;
+    if (!Array.isArray(coords) || coords.length < 2) continue;
+    const longitude = Number(coords[0]);
+    const latitude = Number(coords[1]);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+
+    const props = feature.properties ?? {};
+    const itemCountryCode =
+      props.countrycode?.trim().toUpperCase() || countryCode || "";
+    if (!itemCountryCode) continue;
+    if (countryCode && itemCountryCode !== countryCode) {
+      continue;
+    }
+
+    const cityName =
+      props.name?.trim() || props.city?.trim() || props.county?.trim();
+    if (!cityName) continue;
+
+    const countryEntry = findCountryByCode(itemCountryCode);
+
+    matches.push({
+      city: cityName,
+      province: props.state?.trim() || null,
+      countryCode: itemCountryCode,
+      country: countryEntry?.nameId ?? props.country?.trim() ?? itemCountryCode,
+      latitude,
+      longitude,
+      bbox: parsePhotonExtent(props.extent),
+      spotCount: 0,
+      source: "osm",
+    });
+  }
+  return matches;
+}
+
+const VALID_SETTLEMENT_TYPES = new Set([
+  "city",
+  "town",
+  "municipality",
+  "county",
+  "district",
+  "administrative",
+  "village",
+  "suburb",
+  "borough",
+  "quarter",
+  "state",
+]);
+
+async function fetchNominatimCityMatches(
+  q: string,
+  countryCode: string | undefined,
+): Promise<SpotPlaceSearchResultDto[]> {
+  const url = new URL("https://nominatim.openstreetmap.org/search");
+  url.searchParams.set("format", "jsonv2");
+  url.searchParams.set("addressdetails", "1");
+  if (countryCode) {
+    url.searchParams.set("countrycodes", countryCode.toLowerCase());
+  }
+  url.searchParams.set("accept-language", "id,en");
+  url.searchParams.set("limit", "10");
+  url.searchParams.set("q", q);
+
+  const response = await scheduleNominatimRequest(() =>
+    fetch(url.toString(), {
+      headers: {
+        "User-Agent": "AnzaBook/1.0 (https://anzabook.id)",
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(4500),
+    }),
+  );
+  if (!response.ok) return [];
+
+  const payload = (await response.json()) as NominatimItem[];
+  if (!Array.isArray(payload)) return [];
+
+  const matches: SpotPlaceSearchResultDto[] = [];
+  for (const item of payload) {
+    const itemKind = (item.addresstype ?? item.type ?? "").toLowerCase();
+    if (itemKind && !VALID_SETTLEMENT_TYPES.has(itemKind)) {
+      continue;
+    }
+
+    const latitude = Number(item.lat);
+    const longitude = Number(item.lon);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+
+    const addr = item.address ?? {};
+    const cityName =
+      item.name?.trim() ||
+      addr.city ||
+      addr.town ||
+      addr.municipality ||
+      addr.county ||
+      addr.state ||
+      item.display_name?.split(",")[0]?.trim();
+    if (!cityName) continue;
+
+    const itemCode =
+      addr.country_code?.trim().toUpperCase() ?? countryCode ?? "";
+    if (!itemCode) continue;
+    const countryEntry = findCountryByCode(itemCode);
+
+    matches.push({
+      city: cityName,
+      province: addr.state ?? null,
+      countryCode: itemCode,
+      country: countryEntry?.nameId ?? addr.country ?? itemCode,
+      latitude,
+      longitude,
+      bbox: parseNominatimBbox(item.boundingbox),
+      spotCount: 0,
+      source: "osm",
+    });
+  }
+  return matches;
+}
+
+export async function searchGlobalCities(
+  query: SpotPlacesSearchQuery,
+): Promise<SpotPlaceSearchResultDto[]> {
+  const countryCode = query.countryCode?.trim().toUpperCase() || undefined;
+  const countryEntry = countryCode ? findCountryByCode(countryCode) : undefined;
+  const qTrimmed = query.q.trim();
+  const qLower = qTrimmed.toLowerCase();
+  const limit = query.limit ?? 12;
+
+  const dbCities = await listSpotCities(countryCode);
+  const dbMatches: SpotPlaceSearchResultDto[] = dbCities
+    .filter((item) => !qLower || item.city.toLowerCase().includes(qLower))
+    .slice(0, limit)
+    .map((item) => ({
+      city: item.city,
+      province: item.province,
+      countryCode: item.countryCode,
+      country: item.country,
+      latitude: item.latitude,
+      longitude: item.longitude,
+      bbox: null,
+      spotCount: item.count,
+      source: "database",
+    }));
+
+  if (qTrimmed.length < 2) {
+    return dbMatches;
+  }
+
+  const cacheKey = `${countryCode ?? "GLOBAL"}:${query.kind}:${qLower}`;
+  const now = Date.now();
+  const cached = placeSearchCache.get(cacheKey);
+  let osmMatches: SpotPlaceSearchResultDto[] = [];
+
+  if (cached && cached.expiresAt > now) {
+    osmMatches = cached.results;
+  } else if (process.env.NODE_ENV !== "test") {
+    try {
+      osmMatches = await fetchPhotonCityMatches(qTrimmed, countryCode);
+
+      // If filtering by country left fewer than 3 Photon hits (e.g. generic prefix),
+      // query once more qualified with the English country name.
+      if (countryCode && countryEntry && osmMatches.length < 3) {
+        const extra = await fetchPhotonCityMatches(
+          `${qTrimmed} ${countryEntry.nameEn}`,
+          countryCode,
+        );
+        const existingKeys = new Set(
+          osmMatches.map(
+            (m) => `${m.city.toLowerCase()}|${m.countryCode ?? ""}`,
+          ),
+        );
+        for (const item of extra) {
+          const k = `${item.city.toLowerCase()}|${item.countryCode ?? ""}`;
+          if (!existingKeys.has(k)) {
+            existingKeys.add(k);
+            osmMatches.push(item);
+          }
+        }
+      }
+
+      if (osmMatches.length === 0) {
+        osmMatches = await fetchNominatimCityMatches(qTrimmed, countryCode);
+      }
+
+      if (placeSearchCache.size >= GEOCODE_CACHE_MAX_ENTRIES) {
+        const oldestKey = placeSearchCache.keys().next().value;
+        if (oldestKey) placeSearchCache.delete(oldestKey);
+      }
+      placeSearchCache.set(cacheKey, {
+        expiresAt: now + PLACE_SEARCH_CACHE_TTL_MS,
+        results: osmMatches,
+      });
+    } catch {
+      osmMatches = [];
+    }
+  }
+
+  const seen = new Set(
+    dbMatches.map(
+      (m) => `${m.city.toLowerCase()}|${(m.countryCode ?? "").toUpperCase()}`,
+    ),
+  );
+  const merged = [...dbMatches];
+  for (const item of osmMatches) {
+    const key = `${item.city.toLowerCase()}|${(item.countryCode ?? "").toUpperCase()}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(item);
+    }
+  }
+  return merged.slice(0, limit);
+}
+
+const BOUNDARY_FAILURE_CACHE_TTL_MS = 20 * 1000;
+const NOMINATIM_MIN_INTERVAL_MS = 900;
+let nominatimQueueTail: Promise<void> = Promise.resolve();
+let lastNominatimRequestAt = 0;
+
+function scheduleNominatimRequest<T>(task: () => Promise<T>): Promise<T> {
+  const run = nominatimQueueTail.then(async () => {
+    const elapsed = Date.now() - lastNominatimRequestAt;
+    if (elapsed < NOMINATIM_MIN_INTERVAL_MS) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, NOMINATIM_MIN_INTERVAL_MS - elapsed),
+      );
+    }
+    lastNominatimRequestAt = Date.now();
+    return task();
+  });
+  nominatimQueueTail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+function computeRingBbox(rings: unknown): {
+  bbox: readonly [number, number, number, number];
+  area: number;
+  centerLng: number;
+  centerLat: number;
+} | null {
+  if (!Array.isArray(rings) || rings.length === 0) return null;
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+  const visit = (node: unknown) => {
+    if (!Array.isArray(node)) return;
+    if (
+      node.length >= 2 &&
+      typeof node[0] === "number" &&
+      typeof node[1] === "number"
+    ) {
+      if (node[0] < minLng) minLng = node[0];
+      if (node[0] > maxLng) maxLng = node[0];
+      if (node[1] < minLat) minLat = node[1];
+      if (node[1] > maxLat) maxLat = node[1];
+      return;
+    }
+    for (const child of node) visit(child);
+  };
+  visit(rings);
+  if (!Number.isFinite(minLng) || !Number.isFinite(minLat)) return null;
+  return {
+    bbox: [minLng, minLat, maxLng, maxLat],
+    area: Math.max(0, maxLng - minLng) * Math.max(0, maxLat - minLat),
+    centerLng: (minLng + maxLng) / 2,
+    centerLat: (minLat + maxLat) / 2,
+  };
+}
+
+function sanitizeCityGeometryAndBbox(
+  geometry: { type: "Polygon" | "MultiPolygon"; coordinates: unknown },
+  rawBbox: readonly [number, number, number, number] | null,
+): {
+  geometry: { type: "Polygon" | "MultiPolygon"; coordinates: unknown };
+  bbox: readonly [number, number, number, number] | null;
+} {
+  if (
+    geometry.type !== "MultiPolygon" ||
+    !Array.isArray(geometry.coordinates)
+  ) {
+    const polyStats = computeRingBbox(geometry.coordinates);
+    return {
+      geometry,
+      bbox: polyStats?.bbox ?? rawBbox,
+    };
+  }
+
+  const wholeStats = computeRingBbox(geometry.coordinates);
+  if (
+    !wholeStats ||
+    (wholeStats.bbox[2] - wholeStats.bbox[0] <= 2.5 &&
+      wholeStats.bbox[3] - wholeStats.bbox[1] <= 2.5)
+  ) {
+    return {
+      geometry,
+      bbox: wholeStats?.bbox ?? rawBbox,
+    };
+  }
+
+  // Drop tiny far-off island polygons (e.g. Ogasawara islands under Tokyo Metropolis)
+  // so both the highlight outline and fitBounds stay focused on the main urban area.
+  const parts = geometry.coordinates
+    .map((poly) => ({
+      poly,
+      stats: computeRingBbox(poly),
+    }))
+    .filter((entry) => entry.stats !== null);
+
+  if (parts.length === 0) {
+    return { geometry, bbox: rawBbox };
+  }
+
+  const mainPart = parts.reduce((best, cur) =>
+    cur.stats!.area > best.stats!.area ? cur : best,
+  );
+  const kept = parts
+    .filter(
+      (entry) =>
+        Math.abs(entry.stats!.centerLng - mainPart.stats!.centerLng) <= 1.2 &&
+        Math.abs(entry.stats!.centerLat - mainPart.stats!.centerLat) <= 1.2,
+    )
+    .map((entry) => entry.poly);
+
+  const nextCoords = kept.length > 0 ? kept : [mainPart.poly];
+  const nextGeometry = {
+    type: "MultiPolygon" as const,
+    coordinates: nextCoords,
+  };
+  const nextStats = computeRingBbox(nextCoords);
+  return {
+    geometry: nextGeometry,
+    bbox: nextStats?.bbox ?? mainPart.stats!.bbox,
+  };
+}
+
+function isPolygonGeometry(
+  geojson?: NominatimItem["geojson"],
+): geojson is { type: "Polygon" | "MultiPolygon"; coordinates: unknown } {
+  return (
+    Boolean(geojson) &&
+    (geojson?.type === "Polygon" || geojson?.type === "MultiPolygon")
+  );
+}
+
+function pickBestNominatimPolygonItem(
+  items: NominatimItem[],
+): NominatimItem | undefined {
+  const polygonItems = items.filter((item) => isPolygonGeometry(item.geojson));
+  if (polygonItems.length === 0) return items[0];
+
+  const priorityRank = (item: NominatimItem): number => {
+    const kind = (item.addresstype ?? item.type ?? "").toLowerCase();
+    const isRelation = item.osm_type === "relation" ? 0 : 10;
+    if (
+      kind === "city" ||
+      kind === "municipality" ||
+      kind === "county" ||
+      kind === "town"
+    ) {
+      return isRelation;
+    }
+    if (kind === "administrative" || kind === "district") {
+      return isRelation + 2;
+    }
+    return isRelation + 5;
+  };
+
+  return [...polygonItems].sort((a, b) => priorityRank(a) - priorityRank(b))[0];
+}
+
+async function queryNominatimPolygon(url: URL): Promise<{
+  item: NominatimItem | undefined;
+  bbox: readonly [number, number, number, number] | null;
+}> {
+  return scheduleNominatimRequest(async () => {
+    const response = await fetch(url.toString(), {
+      headers: {
+        "User-Agent": "AnzaBook/1.0 (https://anzabook.id)",
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return { item: undefined, bbox: null };
+    const payload = (await response.json()) as NominatimItem[];
+    if (!Array.isArray(payload) || payload.length === 0) {
+      return { item: undefined, bbox: null };
+    }
+    const best = pickBestNominatimPolygonItem(payload);
+    return {
+      item: best,
+      bbox: parseNominatimBbox(best?.boundingbox),
+    };
+  });
+}
+
+export async function fetchCityBoundaryGeoJson(
+  query: SpotBoundaryQuery,
+): Promise<CityBoundaryCacheEntry["data"]> {
+  const countryCode = query.countryCode.trim().toUpperCase();
+  const kind = query.kind ?? "city";
+  const city = query.city?.trim() ?? "";
+  const countryEntry = findCountryByCode(countryCode);
+  const cacheKey = `${kind}:${countryCode}:${city.toLowerCase()}`;
+  const now = Date.now();
+  const cached = cityBoundaryCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+
+  let data: CityBoundaryCacheEntry["data"] | null = null;
+
+  if (process.env.NODE_ENV !== "test") {
+    try {
+      if (kind === "country") {
+        const url = new URL("https://nominatim.openstreetmap.org/search");
+        url.searchParams.set("format", "jsonv2");
+        url.searchParams.set("polygon_geojson", "1");
+        url.searchParams.set("polygon_threshold", "0.008");
+        url.searchParams.set("countrycodes", countryCode.toLowerCase());
+        url.searchParams.set(
+          "country",
+          countryEntry?.nameEn ?? countryEntry?.nameId ?? countryCode,
+        );
+        url.searchParams.set("limit", "3");
+
+        const { item, bbox } = await queryNominatimPolygon(url);
+        if (item && isPolygonGeometry(item.geojson)) {
+          data = {
+            geojson: {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: { countryCode },
+                  geometry: item.geojson,
+                },
+              ],
+            },
+            bbox: bbox ?? countryEntry?.bbox ?? null,
+            fallback: false,
+          };
+        } else {
+          data = {
+            geojson: { type: "FeatureCollection", features: [] },
+            bbox: bbox ?? countryEntry?.bbox ?? null,
+            fallback: true,
+          };
+        }
+      } else {
+        const buildCityUrl = (searchTerm: string) => {
+          const url = new URL("https://nominatim.openstreetmap.org/search");
+          url.searchParams.set("format", "jsonv2");
+          url.searchParams.set("polygon_geojson", "1");
+          url.searchParams.set("polygon_threshold", "0.008");
+          url.searchParams.set("addressdetails", "1");
+          url.searchParams.set("countrycodes", countryCode.toLowerCase());
+          url.searchParams.set("q", searchTerm);
+          url.searchParams.set("limit", "3");
+          return url;
+        };
+
+        let { item, bbox } = await queryNominatimPolygon(buildCityUrl(city));
+        if (!item || !isPolygonGeometry(item.geojson)) {
+          const countryQualifier =
+            countryEntry?.nameEn ?? countryEntry?.nameId ?? countryCode;
+          const retry = await queryNominatimPolygon(
+            buildCityUrl(`${city}, ${countryQualifier}`),
+          );
+          if (retry.item && isPolygonGeometry(retry.item.geojson)) {
+            item = retry.item;
+            bbox = retry.bbox ?? bbox;
+          } else if (!bbox && retry.bbox) {
+            bbox = retry.bbox;
+          }
+        }
+
+        if (item && isPolygonGeometry(item.geojson)) {
+          const sanitized = sanitizeCityGeometryAndBbox(item.geojson, bbox);
+          data = {
+            geojson: {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: { city, countryCode },
+                  geometry: sanitized.geometry,
+                },
+              ],
+            },
+            bbox: sanitized.bbox,
+            fallback: false,
+          };
+        } else if (bbox) {
+          // Never render a synthetic rectangle fallback; preserve bbox for fitBounds only.
+          data = {
+            geojson: { type: "FeatureCollection", features: [] },
+            bbox,
+            fallback: true,
+          };
+        }
+      }
+    } catch {
+      data = null;
+    }
+  }
+
+  if (kind === "city" && city) {
+    const dataSpanLng = data?.bbox ? data.bbox[2] - data.bbox[0] : 0;
+    const dataSpanLat = data?.bbox ? data.bbox[3] - data.bbox[1] : 0;
+    const needsUrbanTightening =
+      !data || !data.bbox || dataSpanLng > 0.55 || dataSpanLat > 0.55;
+
+    if (needsUrbanTightening) {
+      const matchingSpots = await db
+        .select({
+          latitude: readingSpots.latitude,
+          longitude: readingSpots.longitude,
+        })
+        .from(readingSpots)
+        .where(
+          and(
+            eq(readingSpots.status, "published"),
+            eq(readingSpots.countryCode, countryCode),
+            inArray(
+              sql`lower(${readingSpots.city})`,
+              expandSpotCityFilterValues(city).map((c) => c.toLowerCase()),
+            ),
+          ),
+        )
+        .limit(50);
+
+      if (matchingSpots.length > 0) {
+        const lats = matchingSpots.map((s) => s.latitude);
+        const lngs = matchingSpots.map((s) => s.longitude);
+        const spotsSpanLng = Math.max(...lngs) - Math.min(...lngs);
+        const spotsSpanLat = Math.max(...lats) - Math.min(...lats);
+
+        if (!data) {
+          const pad = 0.08;
+          data = {
+            geojson: { type: "FeatureCollection", features: [] },
+            bbox: [
+              Math.min(...lngs) - pad,
+              Math.min(...lats) - pad,
+              Math.max(...lngs) + pad,
+              Math.max(...lats) + pad,
+            ],
+            fallback: true,
+          };
+        } else if (
+          matchingSpots.length >= 2 &&
+          spotsSpanLng <= 0.45 &&
+          spotsSpanLat <= 0.45
+        ) {
+          // Tighten sea-heavy administrative polygons (e.g. DKI Jakarta incl. Kepulauan Seribu)
+          // to the urban spot bounds so icons uncluster cleanly without panning into open water.
+          data = {
+            ...data,
+            bbox: [
+              Math.min(...lngs) - 0.05,
+              Math.min(...lats) - 0.04,
+              Math.max(...lngs) + 0.05,
+              Math.max(...lats) + 0.04,
+            ],
+          };
+        }
+      }
+    }
+  }
+
+  if (!data) {
+    data = {
+      geojson: { type: "FeatureCollection", features: [] },
+      bbox: kind === "country" ? (countryEntry?.bbox ?? null) : null,
+      fallback: true,
+    };
+  }
+
+  if (cityBoundaryCache.size >= GEOCODE_CACHE_MAX_ENTRIES) {
+    const oldestKey = cityBoundaryCache.keys().next().value;
+    if (oldestKey) cityBoundaryCache.delete(oldestKey);
+  }
+  cityBoundaryCache.set(cacheKey, {
+    expiresAt:
+      now +
+      (data.fallback ? BOUNDARY_FAILURE_CACHE_TTL_MS : BOUNDARY_CACHE_TTL_MS),
+    data,
+  });
+
+  return data;
+}
 
 export async function geocodeIndonesiaLocation(
   query: GeocodeSpotsQuery,
 ): Promise<SpotGeocodeResultDto[]> {
-  const cacheKey = query.q.toLowerCase();
+  const countryCode = query.countryCode?.trim().toLowerCase();
+  const cacheKey = `${countryCode ?? "global"}:${query.q.toLowerCase()}`;
   const now = Date.now();
   const cached = geocodeCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
@@ -1163,8 +1975,10 @@ export async function geocodeIndonesiaLocation(
     const url = new URL("https://nominatim.openstreetmap.org/search");
     url.searchParams.set("format", "jsonv2");
     url.searchParams.set("addressdetails", "1");
-    url.searchParams.set("countrycodes", "id");
-    url.searchParams.set("accept-language", "id");
+    if (countryCode) {
+      url.searchParams.set("countrycodes", countryCode);
+    }
+    url.searchParams.set("accept-language", "id,en");
     url.searchParams.set("limit", "5");
     url.searchParams.set("q", query.q);
 
@@ -1189,14 +2003,7 @@ export async function geocodeIndonesiaLocation(
     for (const item of payload) {
       const latitude = Number(item.lat);
       const longitude = Number(item.lon);
-      if (
-        !Number.isFinite(latitude) ||
-        !Number.isFinite(longitude) ||
-        latitude < INDONESIA_BBOX.minLat ||
-        latitude > INDONESIA_BBOX.maxLat ||
-        longitude < INDONESIA_BBOX.minLng ||
-        longitude > INDONESIA_BBOX.maxLng
-      ) {
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
         continue;
       }
 
@@ -1207,11 +2014,23 @@ export async function geocodeIndonesiaLocation(
         addr.county ||
         addr.municipality ||
         addr.state ||
-        "Indonesia";
+        addr.country ||
+        "Lokasi";
       const district =
         addr.city_district || addr.suburb || addr.village || null;
       const province = addr.state ?? null;
       const displayName = item.display_name?.trim() || city;
+
+      const matchedCountry =
+        findCountryByCode(addr.country_code) ??
+        findCountryByNameOrCode(addr.country);
+      const resolvedCode =
+        matchedCountry?.code ??
+        addr.country_code?.toUpperCase() ??
+        query.countryCode?.toUpperCase() ??
+        "ID";
+      const resolvedCountryName =
+        matchedCountry?.nameId ?? addr.country ?? "Indonesia";
 
       results.push({
         displayName,
@@ -1219,6 +2038,8 @@ export async function geocodeIndonesiaLocation(
         district,
         city,
         province,
+        countryCode: resolvedCode,
+        country: resolvedCountryName,
         latitude,
         longitude,
       });

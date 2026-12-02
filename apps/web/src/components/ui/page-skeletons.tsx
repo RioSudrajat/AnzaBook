@@ -106,6 +106,14 @@ export function DashboardHomeSkeleton() {
     <div role="status" aria-live="polite" className="space-y-12 pb-16">
       <span className="sr-only">Memuat beranda AnzaBook…</span>
 
+      <section className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+          <Skeleton className="h-5 w-44" />
+          <Skeleton className="h-5 w-24" />
+        </div>
+        <Skeleton className="h-[210px] sm:h-[300px] w-full rounded-none" />
+      </section>
+
       <section className="space-y-3">
         <Skeleton className="h-6 w-44" />
         <div className="flex flex-col items-start gap-5 rounded-xl border bg-card p-5 sm:flex-row sm:items-center sm:p-6">
@@ -358,6 +366,19 @@ export function AppShellSkeleton() {
         </div>
       </div>
       <DashboardHomeSkeleton />
+    </div>
+  );
+}
+
+export function RouteTransitionBar() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label="Memuat halaman"
+      className="fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-border/30 pointer-events-none"
+    >
+      <div className="h-full w-1/3 bg-[var(--color-accent)] animate-pulse motion-reduce:animate-none motion-reduce:w-full" />
     </div>
   );
 }

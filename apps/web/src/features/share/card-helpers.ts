@@ -244,6 +244,8 @@ export function buildSharePostUrl(params: {
   postId?: string | null;
   isPosted?: boolean;
   bookSlug?: string | null;
+  chapterNumber?: number | null;
+  highlightId?: string | null;
 }): string {
   const cleanOrigin = params.origin.replace(/\/+$/, "");
   const cleanPostId = params.postId?.trim();
@@ -253,6 +255,14 @@ export function buildSharePostUrl(params: {
 
   const cleanSlug = params.bookSlug?.trim();
   if (cleanSlug) {
+    const cleanHighlight = params.highlightId?.trim();
+    if (params.postType === "quote" && cleanHighlight) {
+      const chapter =
+        typeof params.chapterNumber === "number" && params.chapterNumber > 0
+          ? params.chapterNumber
+          : 1;
+      return `${cleanOrigin}/read/${encodeURIComponent(cleanSlug)}?chapter=${chapter}&highlight=${encodeURIComponent(cleanHighlight)}`;
+    }
     return `${cleanOrigin}/books/${encodeURIComponent(cleanSlug)}`;
   }
 

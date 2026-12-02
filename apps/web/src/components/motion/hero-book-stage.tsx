@@ -153,50 +153,56 @@ export function HeroBookStage({ books }: HeroBookStageProps) {
             </div>
           </div>
 
-          {/* Action CTAs with Catalog-Style Metrics */}
+          {/* Action CTAs with Real Catalog Metrics */}
           {(() => {
-            const readersCount = Math.max(
-              140,
-              activeBook.ratingCount * 12 + ((activeBook.pageCount * 3) % 180),
-            );
-            const sharesCount = Math.max(
-              35,
-              Math.floor(activeBook.ratingCount * 2.4) +
-                ((activeBook.readingMinutes * 4) % 95),
-            );
+            const readersCount = activeBook.readCount ?? 0;
+            const sharesCount = activeBook.shareCount ?? 0;
 
             return (
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-3 border-t border-border/60">
                 <div className="flex items-center gap-3 text-xs font-mono text-muted-foreground flex-wrap">
-                  <span
-                    className="flex items-center gap-1.5"
-                    title={`${readersCount.toLocaleString("id-ID")} pembaca`}
-                  >
-                    <Users className="size-3.5 text-muted-foreground/80" />
-                    <span className="font-semibold text-foreground">
-                      {readersCount >= 1000
-                        ? `${(readersCount / 1000).toFixed(1)}k`
-                        : readersCount}
+                  {readersCount >= 10 ? (
+                    <span
+                      className="flex items-center gap-1.5"
+                      aria-label={`Dibaca ${readersCount.toLocaleString("id-ID")} kali`}
+                      title={`${readersCount.toLocaleString("id-ID")} kali dibaca`}
+                    >
+                      <Users
+                        className="size-3.5 text-muted-foreground/80"
+                        aria-hidden="true"
+                      />
+                      <span className="font-semibold text-foreground tabular-nums">
+                        {readersCount >= 1000
+                          ? `${(readersCount / 1000).toFixed(1).replace(/\.0$/, "")}k`
+                          : readersCount}
+                      </span>
                     </span>
-                    <span className="text-muted-foreground/75 text-[11px]">
-                      dibaca
+                  ) : (
+                    <span className="text-[11px] font-medium text-muted-foreground">
+                      Baru terbit
                     </span>
-                  </span>
+                  )}
 
-                  <span className="text-border/80 text-[10px]">&bull;</span>
-
-                  <span
-                    className="flex items-center gap-1.5"
-                    title={`${sharesCount} kali dibagikan`}
-                  >
-                    <Share2 className="size-3.5 text-muted-foreground/80" />
-                    <span className="font-semibold text-foreground">
-                      {sharesCount}
-                    </span>
-                    <span className="text-muted-foreground/75 text-[11px]">
-                      share
-                    </span>
-                  </span>
+                  {sharesCount > 0 && (
+                    <>
+                      <span className="text-border/80 text-[10px]">&bull;</span>
+                      <span
+                        className="flex items-center gap-1.5"
+                        aria-label={`Dibagikan ${sharesCount.toLocaleString("id-ID")} kali`}
+                        title={`${sharesCount.toLocaleString("id-ID")} kali dibagikan`}
+                      >
+                        <Share2
+                          className="size-3.5 text-muted-foreground/80"
+                          aria-hidden="true"
+                        />
+                        <span className="font-semibold text-foreground tabular-nums">
+                          {sharesCount >= 1000
+                            ? `${(sharesCount / 1000).toFixed(1).replace(/\.0$/, "")}k`
+                            : sharesCount}
+                        </span>
+                      </span>
+                    </>
+                  )}
 
                   {activeBook.ratingCount > 0 && (
                     <>

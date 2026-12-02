@@ -23,6 +23,7 @@ type DrmShieldProps = {
   enabled?: boolean;
   theme?: ReaderTheme;
   onSecurityTrigger?: (event: DrmShieldTriggerEvent) => void;
+  onShieldActivate?: () => void;
   children: React.ReactNode;
 };
 
@@ -148,6 +149,7 @@ export function DrmShield({
   enabled = false,
   theme = "manila",
   onSecurityTrigger,
+  onShieldActivate,
   children,
 }: DrmShieldProps) {
   const [isShieldActive, setIsShieldActive] = useState(false);
@@ -163,6 +165,7 @@ export function DrmShield({
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const onTriggerRef = useRef(onSecurityTrigger);
+  const onShieldActivateRef = useRef(onShieldActivate);
   const enabledRef = useRef(enabled);
   const watermarkTextRef = useRef(watermarkText);
   const activeRef = useRef(false);
@@ -172,11 +175,18 @@ export function DrmShield({
 
   useLayoutEffect(() => {
     onTriggerRef.current = onSecurityTrigger;
+    onShieldActivateRef.current = onShieldActivate;
     enabledRef.current = enabled;
     watermarkTextRef.current = watermarkText;
     activeRef.current = isEffectiveShieldActive;
     renderedActiveRef.current = isEffectiveShieldActive;
-  }, [onSecurityTrigger, enabled, watermarkText, isEffectiveShieldActive]);
+  }, [
+    onSecurityTrigger,
+    onShieldActivate,
+    enabled,
+    watermarkText,
+    isEffectiveShieldActive,
+  ]);
 
   const applySynchronousCurtain = useCallback((locked: boolean) => {
     const curtain = curtainRef.current;
@@ -201,7 +211,8 @@ export function DrmShield({
       ) {
         previousFocusRef.current = document.activeElement;
       }
-      // Lock prose synchronously before React schedules state updates so the earliest frame is already blanked.
+      // Close nested modal dialogs first, then lock prose synchronously before React state updates.
+      onShieldActivateRef.current?.();
       applySynchronousCurtain(true);
       setShieldReason(reason);
       setIsShieldActive(true);

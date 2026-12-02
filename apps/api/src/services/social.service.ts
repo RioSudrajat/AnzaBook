@@ -645,6 +645,13 @@ export async function getSocialProfile(
   ).length;
 
   const isApprovedWriter = Boolean(approvedRow);
+  const isPublisherEditorial = managedPubRows.some(
+    (p) => p.role === "owner" || p.role === "editor",
+  );
+  const canAccessAuthorStudio =
+    targetUser.authorStatus === "verified" ||
+    isApprovedWriter ||
+    isPublisherEditorial;
 
   return {
     id: targetUser.id,
@@ -661,7 +668,7 @@ export async function getSocialProfile(
     followingCount: totalFollowingCount,
     isFollowing,
     isSubscribedUpdates,
-    ...(isSelf ? { isApprovedWriter } : {}),
+    ...(isSelf ? { isApprovedWriter, canAccessAuthorStudio } : {}),
     booksPublishedCount: Number(booksPublishedRow?.count || 0),
     totalReadingMinutes,
     isPublisher: !!pubMember,

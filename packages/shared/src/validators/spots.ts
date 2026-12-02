@@ -116,22 +116,45 @@ export const SPOT_CITY_FILTER_ALIASES: Record<string, readonly string[]> = {
   tangerang: ["Tangerang", "Tangerang Selatan", "BSD", "Serpong"],
 };
 
+function stripAdminCityAffixes(value: string): string {
+  return value
+    .trim()
+    .replace(/^(?:kota|kabupaten|kab\.?)\s+/i, "")
+    .replace(/\s+(?:city|regency|municipality)$/i, "")
+    .trim();
+}
+
 /**
  * Expands preset region names (such as "Jakarta" and "Bali" from HomeSpotsBanner)
- * into matching Indonesian city/regency names without breaking exact city filters.
+ * and strips common administrative prefixes/suffixes ("Kota Bandung" <-> "Bandung")
+ * so global geocoder names always match database city rows.
  */
 export function expandSpotCityFilterValues(city: string): string[] {
   const trimmed = city.trim();
   if (!trimmed) {
     return [];
   }
-  const aliases = SPOT_CITY_FILTER_ALIASES[trimmed.toLowerCase()];
-  if (!aliases) {
-    return [trimmed];
-  }
+  const normalized = stripAdminCityAffixes(trimmed);
+  const aliases =
+    SPOT_CITY_FILTER_ALIASES[trimmed.toLowerCase()] ??
+    (normalized
+      ? SPOT_CITY_FILTER_ALIASES[normalized.toLowerCase()]
+      : undefined);
+
+  const rawCandidates = [
+    trimmed,
+    ...(normalized && normalized.toLowerCase() !== trimmed.toLowerCase()
+      ? [normalized]
+      : []),
+    ...(normalized && normalized.toLowerCase() === trimmed.toLowerCase()
+      ? [`Kota ${normalized}`, `Kabupaten ${normalized}`]
+      : []),
+    ...(aliases ?? []),
+  ];
+
   const seen = new Set<string>();
   const merged: string[] = [];
-  for (const candidate of [trimmed, ...aliases]) {
+  for (const candidate of rawCandidates) {
     const key = candidate.toLowerCase();
     if (!seen.has(key)) {
       seen.add(key);
@@ -267,6 +290,10 @@ export const listSpotsQuerySchema = z
     lat: optionalQueryNumber(z.coerce.number().min(-90).max(90)),
     lng: optionalQueryNumber(z.coerce.number().min(-180).max(180)),
     radiusKm: optionalQueryNumber(z.coerce.number().min(0.5).max(500)),
+    countryCode: optionalTrimmedText(2, "Kode negara").transform((val) =>
+      val ? val.toUpperCase() : undefined,
+    ),
+    country: optionalTrimmedText(100, "Nama negara"),
     city: optionalTrimmedText(100, "Nama kota"),
     province: optionalTrimmedText(100, "Nama provinsi"),
     category: z.enum(spotCategoryValues).optional(),
@@ -327,8 +354,56 @@ export const geocodeSpotsQuerySchema = z
       .trim()
       .min(2, "Kata kunci pencarian lokasi minimal 2 karakter")
       .max(120, "Kata kunci pencarian lokasi maksimal 120 karakter"),
+    countryCode: optionalTrimmedText(2, "Kode negara").transform((val) =>
+      val ? val.toUpperCase() : undefined,
+    ),
   })
   .strict();
+
+export const spotCitiesQuerySchema = z
+  .object({
+    countryCode: optionalTrimmedText(2, "Kode negara").transform((val) =>
+      val ? val.toUpperCase() : undefined,
+    ),
+  })
+  .strict();
+
+export const spotPlacesSearchQuerySchema = z
+  .object({
+    q: z
+      .string()
+      .trim()
+      .max(100, "Kata kunci pencarian tempat maksimal 100 karakter")
+      .default(""),
+    countryCode: optionalTrimmedText(2, "Kode negara").transform((val) =>
+      val ? val.toUpperCase() : undefined,
+    ),
+    kind: z.enum(["city", "country", "all"]).default("city"),
+    limit: defaultedQueryNumber(z.coerce.number().int().min(1).max(20), 10),
+  })
+  .strict();
+
+export const spotBoundaryQuerySchema = z
+  .object({
+    countryCode: z
+      .string()
+      .trim()
+      .length(2, "Kode negara harus 2 huruf ISO")
+      .transform((val) => val.toUpperCase()),
+    city: optionalTrimmedText(100, "Nama kota"),
+    kind: z.enum(["city", "country"]).default("city"),
+    bbox: optionalTrimmedText(120, "Bounding box"),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.kind === "city" && !data.city) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["city"],
+        message: "Nama kota wajib diisi",
+      });
+    }
+  });
 
 export const createSpotSubmissionSchema = z
   .object({
@@ -353,28 +428,28 @@ export const createSpotSubmissionSchema = z
     province: z
       .string()
       .trim()
-      .min(2, "Nama provinsi minimal 2 karakter")
-      .max(100, "Nama provinsi maksimal 100 karakter"),
+      .min(2, "Nama provinsi/wilayah minimal 2 karakter")
+      .max(100, "Nama provinsi/wilayah maksimal 100 karakter"),
+    countryCode: z
+      .string()
+      .trim()
+      .length(2, "Kode negara harus 2 huruf ISO")
+      .transform((val) => val.toUpperCase())
+      .default("ID"),
+    country: z
+      .string()
+      .trim()
+      .min(2, "Nama negara minimal 2 karakter")
+      .max(100, "Nama negara maksimal 100 karakter")
+      .default("Indonesia"),
     latitude: z
       .number()
-      .min(
-        INDONESIA_BBOX.minLat,
-        "Koordinat lintang berada di luar wilayah Indonesia",
-      )
-      .max(
-        INDONESIA_BBOX.maxLat,
-        "Koordinat lintang berada di luar wilayah Indonesia",
-      ),
+      .min(-90, "Koordinat lintang tidak valid")
+      .max(90, "Koordinat lintang tidak valid"),
     longitude: z
       .number()
-      .min(
-        INDONESIA_BBOX.minLng,
-        "Koordinat bujur berada di luar wilayah Indonesia",
-      )
-      .max(
-        INDONESIA_BBOX.maxLng,
-        "Koordinat bujur berada di luar wilayah Indonesia",
-      ),
+      .min(-180, "Koordinat bujur tidak valid")
+      .max(180, "Koordinat bujur tidak valid"),
     googleMapsUrl: googleMapsUrlSchema.optional().or(z.literal("")),
     googlePlaceId: optionalTrimmedText(128, "Google Place ID"),
     instagramHandle: optionalTrimmedText(80, "Username Instagram"),
@@ -497,6 +572,8 @@ export type ListSpotsQueryInput = {
   lat?: number;
   lng?: number;
   radiusKm?: number;
+  countryCode?: string;
+  country?: string;
   city?: string;
   province?: string;
   category?: SpotCategory;
@@ -515,6 +592,9 @@ export type NearbyCheckQueryInput = {
 };
 export type NearbyCheckQuery = z.infer<typeof nearbyCheckQuerySchema>;
 export type GeocodeSpotsQuery = z.infer<typeof geocodeSpotsQuerySchema>;
+export type SpotCitiesQuery = z.infer<typeof spotCitiesQuerySchema>;
+export type SpotPlacesSearchQuery = z.infer<typeof spotPlacesSearchQuerySchema>;
+export type SpotBoundaryQuery = z.infer<typeof spotBoundaryQuerySchema>;
 export type CreateSpotSubmissionInput = z.input<
   typeof createSpotSubmissionSchema
 >;

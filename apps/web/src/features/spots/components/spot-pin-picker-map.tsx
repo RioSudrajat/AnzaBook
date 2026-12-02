@@ -1,23 +1,32 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Map as MapLibreMap, Marker as MapLibreMarker } from "maplibre-gl";
-import { Compass, MapPin } from "lucide-react";
-import { loadPositronMapStyle } from "../map-style";
-import {
-  PARTNER_SPOT_COLOR_HEX,
-  clampIndonesiaCoordinate,
-  parseCoordinateDraft,
-} from "../spots-helpers";
-import { INDONESIA_BBOX, INDONESIA_CITY_PRESETS } from "../types";
+import { Compass, MapPin, Minus, Plus } from "lucide-react";
+import { configureMapLibreWorker, loadPositronMapStyle } from "../map-style";
+import { PARTNER_SPOT_COLOR_HEX, parseCoordinateDraft } from "../spots-helpers";
+import { INDONESIA_CITY_PRESETS } from "../types";
 
 type SpotPinPickerMapProps = {
   lat: number;
   lng: number;
+  initialZoom?: number;
   onChange: (
     lat: number,
     lng: number,
     meta?: { city?: string; province?: string },
   ) => void;
 };
+
+function clampWorldCoordinate(rawLat: number, rawLng: number) {
+  const latOk = Number.isFinite(rawLat);
+  const lngOk = Number.isFinite(rawLng);
+  const nextLat = latOk ? Math.max(-85, Math.min(85, rawLat)) : -6.2088;
+  const nextLng = lngOk ? Math.max(-180, Math.min(180, rawLng)) : 106.8456;
+  return {
+    lat: nextLat,
+    lng: nextLng,
+    wasClamped: !latOk || !lngOk || nextLat !== rawLat || nextLng !== rawLng,
+  };
+}
 
 function prefersReducedMotion(): boolean {
   if (
@@ -32,13 +41,14 @@ function prefersReducedMotion(): boolean {
 export function SpotPinPickerMap({
   lat,
   lng,
+  initialZoom = 14,
   onChange,
 }: SpotPinPickerMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markerRef = useRef<MapLibreMarker | null>(null);
   const onChangeRef = useRef(onChange);
-  const initialCoordsRef = useRef({ lat, lng });
+  const initialCoordsRef = useRef({ lat, lng, zoom: initialZoom });
 
   const [mapState, setMapState] = useState<"loading" | "ready" | "fallback">(
     "loading",
@@ -70,6 +80,8 @@ export function SpotPinPickerMap({
     if (!container) return;
 
     let cancelled = false;
+    let resizeRaf: number | null = null;
+    let resizeObserver: ResizeObserver | null = null;
 
     async function initPickerMap() {
       const testCanvas = document.createElement("canvas");
@@ -86,20 +98,19 @@ export function SpotPinPickerMap({
       }
 
       try {
-        const [maplibregl, workerUrlModule, style] = await Promise.all([
+        const [maplibregl, style] = await Promise.all([
           import("maplibre-gl"),
-          import("maplibre-gl/dist/maplibre-gl-worker.mjs?url"),
           loadPositronMapStyle(),
           import("maplibre-gl/dist/maplibre-gl.css"),
         ]);
 
         if (cancelled || !containerRef.current) return;
 
-        if (workerUrlModule?.default) {
-          maplibregl.setWorkerUrl(workerUrlModule.default);
-        }
+        await configureMapLibreWorker(maplibregl);
 
-        const startCoords = clampIndonesiaCoordinate(
+        if (cancelled || !containerRef.current) return;
+
+        const startCoords = clampWorldCoordinate(
           initialCoordsRef.current.lat,
           initialCoordsRef.current.lng,
         );
@@ -108,14 +119,10 @@ export function SpotPinPickerMap({
           container: containerRef.current,
           style,
           center: [startCoords.lng, startCoords.lat],
-          zoom: 15,
-          minZoom: 4,
+          zoom: initialCoordsRef.current.zoom,
+          minZoom: 1,
           maxZoom: 18,
-          maxBounds: [
-            [INDONESIA_BBOX.minLng, INDONESIA_BBOX.minLat],
-            [INDONESIA_BBOX.maxLng, INDONESIA_BBOX.maxLat],
-          ],
-          attributionControl: { compact: true },
+          attributionControl: false,
         });
 
         const marker = new maplibregl.Marker({
@@ -127,32 +134,25 @@ export function SpotPinPickerMap({
 
         marker.on("dragend", () => {
           const pos = marker.getLngLat();
-          const clamped = clampIndonesiaCoordinate(pos.lat, pos.lng);
+          const clamped = clampWorldCoordinate(pos.lat, pos.lng);
           marker.setLngLat([clamped.lng, clamped.lat]);
-          setClampedNotice(
-            clamped.wasClamped
-              ? "Pin dibatasi ke dalam wilayah Indonesia."
-              : null,
-          );
+          setClampedNotice(null);
           onChangeRef.current(clamped.lat, clamped.lng);
         });
 
         map.on("click", (event) => {
-          const clamped = clampIndonesiaCoordinate(
+          const clamped = clampWorldCoordinate(
             event.lngLat.lat,
             event.lngLat.lng,
           );
           marker.setLngLat([clamped.lng, clamped.lat]);
-          setClampedNotice(
-            clamped.wasClamped
-              ? "Pin dibatasi ke dalam wilayah Indonesia."
-              : null,
-          );
+          setClampedNotice(null);
           onChangeRef.current(clamped.lat, clamped.lng);
         });
 
         map.on("load", () => {
           if (!cancelled) {
+            map.resize();
             setMapState("ready");
           }
         });
@@ -165,6 +165,18 @@ export function SpotPinPickerMap({
 
         mapRef.current = map;
         markerRef.current = marker;
+
+        // Top-layer <dialog> geometry often settles one frame after showModal().
+        resizeRaf = window.requestAnimationFrame(() => {
+          if (!cancelled) map.resize();
+        });
+
+        if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+          resizeObserver = new ResizeObserver(() => {
+            if (!cancelled) map.resize();
+          });
+          resizeObserver.observe(containerRef.current);
+        }
       } catch {
         if (!cancelled) {
           setMapState("fallback");
@@ -176,6 +188,8 @@ export function SpotPinPickerMap({
 
     return () => {
       cancelled = true;
+      if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+      resizeObserver?.disconnect();
       markerRef.current?.remove();
       markerRef.current = null;
       mapRef.current?.remove();
@@ -188,7 +202,7 @@ export function SpotPinPickerMap({
     const marker = markerRef.current;
     if (!map || !marker) return;
 
-    const clamped = clampIndonesiaCoordinate(lat, lng);
+    const clamped = clampWorldCoordinate(lat, lng);
     const current = marker.getLngLat();
     if (
       Math.abs(current.lat - clamped.lat) < 1e-6 &&
@@ -218,10 +232,10 @@ export function SpotPinPickerMap({
 
     const nextLat = axis === "lat" ? parsed.value : lat;
     const nextLng = axis === "lng" ? parsed.value : lng;
-    const clamped = clampIndonesiaCoordinate(nextLat, nextLng);
+    const clamped = clampWorldCoordinate(nextLat, nextLng);
     setClampedNotice(
       clamped.wasClamped
-        ? "Koordinat otomatis dibatasi ke wilayah Indonesia."
+        ? "Koordinat otomatis disesuaikan ke rentang peta valid."
         : null,
     );
     setLatDraftState({ source: clamped.lat, text: String(clamped.lat) });
@@ -255,6 +269,26 @@ export function SpotPinPickerMap({
             />
             <span>Klik peta atau geser pin ke lokasi tepat</span>
           </div>
+
+          <div className="absolute bottom-2.5 right-2.5 flex flex-col overflow-hidden rounded-lg border border-foreground/15 bg-card/95 text-foreground shadow-md backdrop-blur-xs">
+            <button
+              type="button"
+              onClick={() => mapRef.current?.zoomIn({ duration: 200 })}
+              aria-label="Perbesar peta pin"
+              className="size-10 flex items-center justify-center hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+            </button>
+            <div className="h-px bg-border" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => mapRef.current?.zoomOut({ duration: 200 })}
+              aria-label="Perkecil peta pin"
+              className="size-10 flex items-center justify-center hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <Minus className="size-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       ) : (
         <div className="rounded-xl border border-dashed border-border bg-[var(--color-paper-2)] p-3.5 text-xs text-muted-foreground flex items-start gap-2.5">
@@ -264,8 +298,7 @@ export function SpotPinPickerMap({
           />
           <p className="leading-relaxed">
             Pratinjau peta WebGL tidak aktif di peramban ini. Pilih kota preset
-            atau masukkan koordinat lintang &amp; bujur wilayah Indonesia di
-            bawah.
+            atau masukkan koordinat lintang &amp; bujur lokasi di bawah.
           </p>
         </div>
       )}
@@ -314,8 +347,8 @@ export function SpotPinPickerMap({
               const parsed = parseCoordinateDraft(raw);
               if (
                 parsed.kind === "valid" &&
-                parsed.value >= INDONESIA_BBOX.minLat &&
-                parsed.value <= INDONESIA_BBOX.maxLat
+                parsed.value >= -85 &&
+                parsed.value <= 85
               ) {
                 setClampedNotice(null);
                 setLatDraftState({ source: parsed.value, text: raw });
@@ -354,8 +387,8 @@ export function SpotPinPickerMap({
               const parsed = parseCoordinateDraft(raw);
               if (
                 parsed.kind === "valid" &&
-                parsed.value >= INDONESIA_BBOX.minLng &&
-                parsed.value <= INDONESIA_BBOX.maxLng
+                parsed.value >= -180 &&
+                parsed.value <= 180
               ) {
                 setClampedNotice(null);
                 setLngDraftState({ source: parsed.value, text: raw });

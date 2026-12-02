@@ -67,6 +67,8 @@ export const books = pgTable(
     standardPriceIdr: integer("standard_price_idr").notNull().default(75000),
     ratingAvg: real("rating_avg").notNull().default(0),
     ratingCount: integer("rating_count").notNull().default(0),
+    readCount: integer("read_count").notNull().default(0),
+    shareCount: integer("share_count").notNull().default(0),
     availableLanguages: jsonb("available_languages")
       .$type<string[]>()
       .notNull()
@@ -446,5 +448,30 @@ export const readingProgress = pgTable(
       table.scope,
     ),
     index("reading_progress_user_idx").on(table.userId),
+  ],
+);
+
+export const bookReaders = pgTable(
+  "book_readers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    bookId: uuid("book_id")
+      .notNull()
+      .references(() => books.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    openCount: integer("open_count").notNull().default(1),
+    firstOpenedAt: timestamp("first_opened_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    lastOpenedAt: timestamp("last_opened_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("book_readers_book_user_unique").on(table.bookId, table.userId),
+    index("book_readers_book_idx").on(table.bookId),
+    index("book_readers_user_idx").on(table.userId),
   ],
 );

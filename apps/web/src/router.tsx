@@ -4,10 +4,10 @@ import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query
 import { ApiError } from "@/lib/api/client";
 import { routeTree } from "./routeTree.gen";
 
-import { AppShellSkeleton } from "./components/ui/page-skeletons";
+import { RouteTransitionBar } from "./components/ui/page-skeletons";
 
 function Pending() {
-  return <AppShellSkeleton />;
+  return <RouteTransitionBar />;
 }
 
 export function getRouter() {
@@ -37,6 +37,8 @@ export function getRouter() {
     defaultPreload: "intent",
     // Let TanStack Query decide freshness for preloaded data.
     defaultPreloadStaleTime: 0,
+    defaultPendingMs: 250,
+    defaultPendingMinMs: 150,
     defaultPendingComponent: Pending,
   });
 

@@ -30,7 +30,8 @@ import {
 type SpotReviewsSectionProps = {
   spotSlug: string;
   spotName: string;
-  currentUserId: string;
+  currentUserId: string | null;
+  onRequireAuth?: (title: string, description: string) => void;
   initialMyReview?: ReadingSpotReviewDto | null;
   onReportReview: (review: { id: string; authorName: string }) => void;
 };
@@ -53,6 +54,7 @@ export function SpotReviewsSection({
   spotSlug,
   spotName,
   currentUserId,
+  onRequireAuth,
   initialMyReview = null,
   onReportReview,
 }: SpotReviewsSectionProps) {
@@ -245,7 +247,32 @@ export function SpotReviewsSection({
       )}
 
       {/* Own Review Card or Inline Composer / Editor */}
-      {myReview && !isEditing ? (
+      {!currentUserId ? (
+        <div className="rounded-xl border border-dashed border-border bg-[var(--color-paper-2)] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-foreground">
+              Pernah membaca di sini?
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Masuk untuk menulis ulasan dan berbagi suasana sudut baca.
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              onRequireAuth?.(
+                "Masuk untuk menulis ulasan",
+                `Bagikan ulasanmu tentang "${spotName}" setelah masuk ke akun AnzaBook.`,
+              )
+            }
+            className="min-h-11 shrink-0 text-xs font-semibold"
+          >
+            Tulis Ulasan
+          </Button>
+        </div>
+      ) : myReview && !isEditing ? (
         <div className="rounded-xl border border-[var(--color-accent)]/45 bg-[var(--color-accent-soft)]/30 p-4 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div>

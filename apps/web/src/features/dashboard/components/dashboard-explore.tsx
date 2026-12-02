@@ -17,6 +17,7 @@ import type {
   ManagedCommunitySummaryDto,
   ManagedPublisherSummaryDto,
 } from "@starter/shared/types";
+import { AuthGateDialog } from "@/components/auth-gate-dialog";
 import { EntityDirectoryCard } from "@/components/profile/entity-directory-card";
 import { VerifiedBadge } from "@/components/profile/verified-badge";
 import { Button } from "@/components/ui/button";
@@ -40,7 +41,9 @@ import {
 } from "@/features/social/hooks";
 import { unifiedExploreQuery } from "@/features/social/queries";
 
-type ExploreFilters = Pick<ListBooksInput, "category" | "collection">;
+type ExploreFilters = Pick<ListBooksInput, "category" | "collection"> & {
+  isSignedIn?: boolean;
+};
 type UnifiedSubTab =
   "teratas" | "terbaru" | "postingan" | "buku" | "orang" | "komunitas";
 
@@ -48,8 +51,13 @@ const pageSize = 12;
 const selectClassName =
   "min-h-10 w-full rounded-md border border-input bg-background px-3 text-xs focus-visible:outline-2 focus-visible:outline-ring";
 
-export function DashboardExplore({ category, collection }: ExploreFilters) {
+export function DashboardExplore({
+  category,
+  collection,
+  isSignedIn = true,
+}: ExploreFilters) {
   const navigate = useNavigate();
+  const [isAuthGateOpen, setIsAuthGateOpen] = useState(false);
 
   // Search Engine input state
   const [searchInput, setSearchInput] = useState("");
@@ -81,7 +89,7 @@ export function DashboardExplore({ category, collection }: ExploreFilters) {
   const queryClient = useQueryClient();
   const categories = useCategories();
   const publishers = useVerifiedPublishers(activeTab === "buku");
-  const { data: myProfile } = useMySocialProfile();
+  const { data: myProfile } = useMySocialProfile(isSignedIn);
   const currentUserId = myProfile?.id;
 
   // Unified Explore Hook (paused on dedicated "buku" catalog tab to avoid duplicate work)
@@ -158,6 +166,10 @@ export function DashboardExplore({ category, collection }: ExploreFilters) {
   }
 
   function handleFollowToggle(user: ExploreUserItemDto) {
+    if (!isSignedIn) {
+      setIsAuthGateOpen(true);
+      return;
+    }
     if (user.isFollowing) {
       unfollowUserMutation.mutate(user.id);
     } else {
@@ -723,6 +735,13 @@ export function DashboardExplore({ category, collection }: ExploreFilters) {
           )}
         </div>
       )}
+      <AuthGateDialog
+        isOpen={isAuthGateOpen}
+        onClose={() => setIsAuthGateOpen(false)}
+        title="Masuk untuk mengikuti pengguna"
+        description="Masuk atau daftar akun AnzaBook agar Anda dapat mengikuti penulis, penerbit, dan pembaca lain."
+        returnTo="/app?tab=explore"
+      />
     </div>
   );
 }

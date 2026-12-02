@@ -1,338 +1,202 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { ArrowRight, Globe2, MapPin, Star, X } from "lucide-react";
 import {
-  Crosshair,
-  ExternalLink,
-  Loader2,
-  MapPin,
-  Navigation,
-  X,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { useSpotCities, useSpots } from "../hooks";
-import {
-  buildGoogleMapsPlaceUrl,
-  formatDistanceMeters,
-  formatSpotCategory,
-  isWithinIndonesiaBbox,
-  resolveCityCameraTarget,
-} from "../spots-helpers";
-import { INDONESIA_CITY_PRESETS, INDONESIA_DEFAULT_VIEW } from "../types";
-import { useSpotRegion } from "../use-spot-region";
-import {
-  ReadingSpotsMap,
-  type MapCameraRequest,
-  type MapCoordinates,
-} from "./reading-spots-map";
-import { SpotCategoryIcon } from "./spot-category-icon";
+  DEFAULT_COUNTRY_CODE,
+  findCountryByCode,
+} from "@starter/shared/geo/countries";
+import { SPOT_CATEGORY_LABELS, formatDistanceMeters } from "../spots-helpers";
+import { useSpots, useViewerRegion } from "../hooks";
+import { ReadingSpotsMap, type MapBoundsRequest } from "./reading-spots-map";
 
+/**
+ * Compact, uncluttered Home & Landing map card positioned above Buletin Mingguan.
+ * Auto-detects viewer country, shows real spot count + "Buka Peta" CTA in header,
+ * omits any persistent footer or mobile city pills, and reveals a floating pin
+ * preview only when a marker is actively selected.
+ */
 export function HomeSpotsBanner() {
-  const [savedRegion, setSavedRegion] = useSpotRegion();
-  const [isLocating, setIsLocating] = useState(false);
-  const [geoError, setGeoError] = useState<string | null>(null);
-  const [selectedSlug, setSelectedSlug] = useState<string>("");
-  const [userLocation, setUserLocation] = useState<MapCoordinates | null>(() =>
-    savedRegion.source === "geolocation"
-      ? { lat: savedRegion.lat, lng: savedRegion.lng }
-      : null,
-  );
-  const [cameraRequest, setCameraRequest] = useState<MapCameraRequest | null>(
-    null,
-  );
-  const cameraSeqRef = useRef(0);
+  const { data: viewerRegion } = useViewerRegion();
+  const [selectedSlug, setSelectedSlug] = useState("");
 
-  const activeCity = savedRegion.city || "Jakarta";
-  const isGeolocationRegion = savedRegion.source === "geolocation";
+  const activeCountryCode =
+    viewerRegion?.countryCode?.trim().toUpperCase() || DEFAULT_COUNTRY_CODE;
+  const countryEntry = findCountryByCode(activeCountryCode);
+  const countryLabel =
+    viewerRegion?.country || countryEntry?.nameId || "Indonesia";
+  const countryBounds = countryEntry?.bbox ?? null;
 
-  const { data: spotsResponse, isFetching } = useSpots({
-    city: isGeolocationRegion ? undefined : activeCity,
-    lat: savedRegion.lat,
-    lng: savedRegion.lng,
-    sort: isGeolocationRegion ? "nearest" : "popular",
-    limit: 60,
-  });
+  const mountedCountryRef = useRef(activeCountryCode);
+  const boundsSeqRef = useRef(0);
+  const [regionBoundsRequest, setRegionBoundsRequest] =
+    useState<MapBoundsRequest | null>(null);
 
-  const { data: citiesData } = useSpotCities();
-
-  const spots = useMemo(() => spotsResponse?.data ?? [], [spotsResponse?.data]);
-  const totalMatches = spotsResponse?.meta?.total ?? spots.length;
-
-  const selectedSpot = useMemo(
-    () => spots.find((item) => item.slug === selectedSlug) ?? null,
-    [selectedSlug, spots],
-  );
-
-  const cityCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const row of citiesData ?? []) {
-      map.set(row.city.toLowerCase(), row.count);
-    }
-    return map;
-  }, [citiesData]);
-
-  const requestCameraMove = (lat: number, lng: number, zoom: number) => {
-    cameraSeqRef.current += 1;
-    setCameraRequest({ lat, lng, zoom, seq: cameraSeqRef.current });
-  };
-
-  const handleSelectCity = (cityName: string) => {
-    setGeoError(null);
-    setSelectedSlug("");
-    const target = resolveCityCameraTarget(cityName);
-    if (!target) return;
-    setSavedRegion({
-      city: target.city,
-      lat: target.lat,
-      lng: target.lng,
-      zoom: target.zoom,
-      source: "preset",
-    });
-    requestCameraMove(target.lat, target.lng, target.zoom);
-  };
-
-  const handleUseMyLocation = () => {
-    if (
-      typeof navigator === "undefined" ||
-      !("geolocation" in navigator) ||
-      typeof navigator.geolocation.getCurrentPosition !== "function"
-    ) {
-      setGeoError("Peramban tidak mendukung geolokasi.");
+  useEffect(() => {
+    if (activeCountryCode === mountedCountryRef.current || !countryBounds) {
       return;
     }
+    mountedCountryRef.current = activeCountryCode;
+    boundsSeqRef.current += 1;
+    setRegionBoundsRequest({
+      bounds: [
+        countryBounds[0],
+        countryBounds[1],
+        countryBounds[2],
+        countryBounds[3],
+      ],
+      maxZoom: 12,
+      seq: boundsSeqRef.current,
+    });
+  }, [activeCountryCode, countryBounds]);
 
-    setIsLocating(true);
-    setGeoError(null);
+  const {
+    data: spotsResponse,
+    isPending,
+    isFetching,
+  } = useSpots({
+    countryCode: activeCountryCode,
+    lat: viewerRegion.latitude,
+    lng: viewerRegion.longitude,
+    sort: "nearest",
+    limit: 80,
+  });
 
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setIsLocating(false);
-        const lat = Number(position.coords.latitude.toFixed(5));
-        const lng = Number(position.coords.longitude.toFixed(5));
-        if (!isWithinIndonesiaBbox(lat, lng)) {
-          const fallback = INDONESIA_DEFAULT_VIEW;
-          setGeoError("Posisi di luar wilayah Indonesia. Menampilkan Jakarta.");
-          setSavedRegion({
-            city: fallback.city,
-            lat: fallback.lat,
-            lng: fallback.lng,
-            zoom: fallback.zoom,
-            source: "preset",
-          });
-          requestCameraMove(fallback.lat, fallback.lng, fallback.zoom);
-          return;
-        }
-        setUserLocation({ lat, lng });
-        setSelectedSlug("");
-        setSavedRegion({
-          city: "Lokasiku",
-          lat,
-          lng,
-          zoom: 13,
-          source: "geolocation",
-        });
-        requestCameraMove(lat, lng, 13);
-      },
-      () => {
-        setIsLocating(false);
-        setGeoError("Izin lokasi ditolak. Pilih kota di peta atau menu kota.");
-      },
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60_000 },
-    );
+  const spots = spotsResponse?.data ?? [];
+  const totalMatches = spotsResponse?.meta?.total ?? spots.length;
+  const selectedSpot = spots.find((item) => item.slug === selectedSlug) ?? null;
+
+  const initialCenter = {
+    lat: viewerRegion.latitude,
+    lng: viewerRegion.longitude,
+    zoom: activeCountryCode === "ID" ? 4 : viewerRegion.zoom || 4,
   };
-
-  const overlaySurface =
-    "border border-border/80 bg-background/90 text-foreground shadow-[0_8px_24px_-6px_rgba(24,20,16,0.22)] backdrop-blur-md";
 
   return (
     <section
       aria-labelledby="home-spots-heading"
-      className="relative w-full h-[380px] sm:h-[420px] rounded-2xl border border-border overflow-hidden bg-muted/30"
+      className="relative overflow-hidden rounded-2xl border border-border/80 bg-card shadow-xs"
     >
-      <ReadingSpotsMap
-        spots={spots}
-        selectedSpotSlug={selectedSlug}
-        userLocation={userLocation}
-        initialCenter={{
-          lat: savedRegion.lat,
-          lng: savedRegion.lng,
-          zoom: savedRegion.zoom,
-        }}
-        cameraRequest={cameraRequest}
-        onSelectSpot={(slug) =>
-          setSelectedSlug((prev) => (prev === slug ? "" : slug))
-        }
-        isLocating={isLocating}
-        isFetching={isFetching}
-        showLegend={false}
-        scrollZoom={false}
-        bottomControlsOffsetClass="bottom-4"
-      />
+      <div className="relative h-[175px] w-full sm:h-[300px]">
+        <ReadingSpotsMap
+          spots={spots}
+          selectedSpotSlug={selectedSpot?.slug ?? ""}
+          initialCenter={initialCenter}
+          initialBounds={countryBounds}
+          boundsPadding={(w) =>
+            w < 640
+              ? { top: 44, right: 10, bottom: 10, left: 10 }
+              : { top: 56, right: 24, bottom: 18, left: 24 }
+          }
+          boundsRequest={regionBoundsRequest}
+          onSelectSpot={(slug) => setSelectedSlug(slug)}
+          isFetching={isFetching}
+          showLegend={false}
+          scrollZoom={false}
+          compactControls
+          bottomControlsOffsetClass="bottom-2.5 sm:bottom-3"
+        />
 
-      {/* Top Overlay: Title, Count, and City Switcher */}
-      <div className="pointer-events-none absolute top-3.5 inset-x-3.5 z-10 flex flex-col items-start gap-2 pr-14 sm:pr-0">
-        <div
-          className={`pointer-events-auto inline-flex flex-wrap items-center gap-2 rounded-xl px-3.5 py-2 max-w-full ${overlaySurface}`}
-        >
-          <h2
-            id="home-spots-heading"
-            className="font-serif text-base sm:text-lg font-bold tracking-tight text-foreground leading-tight"
-          >
-            Sudut Baca di sekitar {activeCity}
-          </h2>
-          <span className="rounded-md border border-border bg-[var(--color-paper-2)] px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
-            {totalMatches} titik
-          </span>
-        </div>
-
-        <div
-          role="group"
-          aria-label="Pilih kota sudut baca"
-          className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none"
-        >
-          {INDONESIA_CITY_PRESETS.map((preset) => {
-            const count = cityCounts.get(preset.city.toLowerCase());
-            const isSelected =
-              !isGeolocationRegion &&
-              activeCity.toLowerCase() === preset.city.toLowerCase();
-            return (
-              <button
-                key={preset.city}
-                type="button"
-                aria-pressed={isSelected}
-                onClick={() => handleSelectCity(preset.city)}
-                className={`min-h-9 shrink-0 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer backdrop-blur-md shadow-xs focus-visible:outline-2 focus-visible:outline-ring ${
-                  isSelected
-                    ? "border-foreground bg-foreground text-background font-semibold"
-                    : "border-border/80 bg-background/90 text-foreground hover:bg-background"
-                }`}
+        <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-10 flex items-start justify-between gap-2 sm:inset-x-4 sm:top-4">
+          <div className="pointer-events-auto min-w-0 max-w-[66%] sm:max-w-sm rounded-lg sm:rounded-xl border border-foreground/10 bg-card/90 px-2 py-1.5 sm:px-3 sm:py-2 shadow-md backdrop-blur-md">
+            <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+              <h2
+                id="home-spots-heading"
+                className="font-serif text-xs sm:text-lg font-bold leading-tight tracking-tight text-foreground"
               >
-                <span>{preset.city}</span>
-                {typeof count === "number" && (
-                  <span className="ml-1 font-mono text-[10px] opacity-75">
-                    ({count})
-                  </span>
-                )}
-              </button>
-            );
-          })}
+                Peta Sudut Baca
+              </h2>
+              <span className="inline-flex items-center gap-0.5 sm:gap-1 rounded-full border border-border bg-background/80 px-1.5 py-0.5 sm:px-2 font-mono text-[9px] sm:text-[11px] text-muted-foreground">
+                <Globe2
+                  className="size-2.5 sm:size-3 shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="truncate max-w-[78px] sm:max-w-none">
+                  {countryLabel}
+                </span>
+              </span>
+            </div>
+            <p className="mt-0.5 truncate font-mono text-[9.5px] sm:text-xs text-muted-foreground">
+              {isPending && totalMatches === 0
+                ? "Memuat titik sudut baca..."
+                : totalMatches > 0
+                  ? `${totalMatches} titik sudut baca di ${countryLabel}`
+                  : `Jelajahi kafe buku, perpus & TBM di ${countryLabel}`}
+            </p>
+          </div>
+
+          <Link
+            to="/spots"
+            search={{ countryCode: activeCountryCode }}
+            className="pointer-events-auto inline-flex h-8 sm:h-auto sm:min-h-10 shrink-0 items-center gap-1 sm:gap-1.5 rounded-lg sm:rounded-xl bg-[var(--color-accent)] px-2.5 sm:px-3.5 text-[10.5px] sm:text-xs font-semibold text-[var(--color-accent-ink)] shadow-md transition-[filter] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span>Buka Peta</span>
+            <ArrowRight className="size-3 sm:size-3.5" aria-hidden="true" />
+          </Link>
         </div>
 
-        {geoError && (
-          <p
-            role="status"
-            className={`pointer-events-auto rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--color-error)] ${overlaySurface}`}
-          >
-            {geoError}
-          </p>
-        )}
-      </div>
-
-      {/* Bottom-Left Overlay: Primary Map Actions */}
-      <div className="pointer-events-none absolute bottom-4 left-3.5 right-16 z-10 flex flex-col items-start gap-2.5">
         {selectedSpot && (
           <div
-            className={`pointer-events-auto w-full max-w-sm rounded-xl p-3 flex items-start justify-between gap-3 ${overlaySurface}`}
+            role="region"
+            aria-label={`Pratinjau ${selectedSpot.name}`}
+            className="pointer-events-auto absolute bottom-3 left-3 right-16 z-10 max-w-sm rounded-xl border border-foreground/15 bg-card/95 p-3 text-card-foreground shadow-lg backdrop-blur-md"
           >
-            <div className="min-w-0 space-y-1">
-              <p className="inline-flex items-center gap-1.5 text-[11px] font-mono text-muted-foreground">
-                <SpotCategoryIcon
-                  category={selectedSpot.category}
-                  className="size-3 shrink-0"
-                />
-                <span>
-                  {formatSpotCategory(selectedSpot.category)} ·{" "}
-                  {selectedSpot.city}
-                  {selectedSpot.distanceMeters
-                    ? ` · ${formatDistanceMeters(selectedSpot.distanceMeters)}`
-                    : ""}
-                </span>
-              </p>
-              <h3 className="font-serif text-sm font-bold text-foreground truncate">
-                {selectedSpot.name}
-              </h3>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <Link
-                  to="/spots"
-                  search={{
-                    spot: selectedSpot.slug,
-                    lat: selectedSpot.latitude,
-                    lng: selectedSpot.longitude,
-                    z: 15,
-                  }}
-                  className="text-xs font-semibold text-[var(--color-accent-text)] hover:underline"
-                >
-                  Lihat Detail
-                </Link>
-                <span className="text-muted-foreground text-xs" aria-hidden>
-                  ·
-                </span>
-                <a
-                  href={buildGoogleMapsPlaceUrl(selectedSpot)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-foreground hover:underline"
-                >
-                  <span>Profil Maps</span>
-                  <ExternalLink className="size-3" aria-hidden="true" />
-                </a>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+                  <span>{SPOT_CATEGORY_LABELS[selectedSpot.category]}</span>
+                  <span>·</span>
+                  <span>{selectedSpot.city}</span>
+                  {typeof selectedSpot.distanceMeters === "number" && (
+                    <>
+                      <span>·</span>
+                      <span>
+                        {formatDistanceMeters(selectedSpot.distanceMeters)}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <p className="mt-0.5 truncate font-serif text-sm font-bold text-foreground">
+                  {selectedSpot.name}
+                </p>
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 font-mono text-[11px] text-amber-600 dark:text-amber-400">
+                    <Star className="size-3 fill-current" aria-hidden="true" />
+                    <span>
+                      {selectedSpot.ratingCount > 0
+                        ? selectedSpot.ratingAvg.toFixed(1)
+                        : "Baru"}
+                    </span>
+                  </span>
+                  <Link
+                    to="/spots"
+                    search={{
+                      spot: selectedSpot.slug,
+                      countryCode:
+                        selectedSpot.countryCode ?? activeCountryCode,
+                      city: selectedSpot.city,
+                      lat: selectedSpot.latitude,
+                      lng: selectedSpot.longitude,
+                      z: 14,
+                    }}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-foreground px-2.5 py-1 text-[11px] font-semibold text-background hover:opacity-90"
+                  >
+                    <MapPin className="size-3" aria-hidden="true" />
+                    <span>Detail Spot</span>
+                  </Link>
+                </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedSlug("")}
+                aria-label="Tutup pratinjau spot"
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setSelectedSlug("")}
-              aria-label="Tutup pratinjau titik sudut baca"
-              className="size-8 shrink-0 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-            >
-              <X className="size-4" aria-hidden="true" />
-            </button>
           </div>
         )}
-
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
-          <Button
-            asChild
-            className="min-h-11 bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 font-semibold text-xs shadow-lg"
-          >
-            <Link
-              to="/spots"
-              search={{
-                city: isGeolocationRegion ? undefined : activeCity,
-                lat: savedRegion.lat,
-                lng: savedRegion.lng,
-                z: isGeolocationRegion ? 13 : savedRegion.zoom,
-              }}
-            >
-              <MapPin className="size-4" aria-hidden="true" />
-              <span>Buka Peta Sudut Baca</span>
-            </Link>
-          </Button>
-
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleUseMyLocation}
-            disabled={isLocating}
-            className={`min-h-11 text-xs cursor-pointer ${overlaySurface}`}
-          >
-            {isLocating ? (
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Crosshair className="size-4" aria-hidden="true" />
-            )}
-            <span>
-              {isLocating ? "Mencari Lokasi..." : "Gunakan Lokasi Saya"}
-            </span>
-          </Button>
-
-          {userLocation && (
-            <span
-              className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-mono ${overlaySurface}`}
-            >
-              <Navigation className="size-3 text-blue-600" aria-hidden="true" />
-              <span>Pin lokasimu aktif</span>
-            </span>
-          )}
-        </div>
       </div>
     </section>
   );

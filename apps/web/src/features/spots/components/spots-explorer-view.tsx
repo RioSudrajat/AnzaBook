@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bookmark,
   ChevronDown,
@@ -6,6 +6,8 @@ import {
   Flag,
   MapPin,
   Navigation,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RotateCcw,
   Search,
@@ -13,8 +15,12 @@ import {
   Star,
   X,
 } from "lucide-react";
+import { findCountryByCode } from "@starter/shared/geo/countries";
+import { AuthGateDialog } from "@/components/auth-gate-dialog";
 import { Button } from "@/components/ui/button";
-import { useSpotCities, useSpotDetail, useSpots } from "../hooks";
+import { getCityBoundary } from "../api";
+import { getCountryBoundaryFeature } from "../country-boundaries";
+import { useSpotDetail, useSpots, useViewerRegion } from "../hooks";
 import {
   FACILITY_CHIP_ORDER,
   SPOT_CATEGORY_LABELS,
@@ -23,12 +29,8 @@ import {
   formatVerifiedBadge,
   getActiveFacilityChips,
   hasViewportShiftedSignificantly,
-  isWithinIndonesiaBbox,
-  resolveCityCameraTarget,
 } from "../spots-helpers";
 import {
-  INDONESIA_CITY_PRESETS,
-  INDONESIA_DEFAULT_VIEW,
   spotCategoryValues,
   type ListSpotsQueryInput,
   type ReadingSpotSummaryDto,
@@ -36,10 +38,17 @@ import {
   type SpotFacilitiesDto,
 } from "../types";
 import { useSpotRegion } from "../use-spot-region";
+import {
+  GlobalCityCombobox,
+  GlobalCountryCombobox,
+  type SelectedCityOption,
+} from "./global-region-combobox";
 import { MySpotsDrawer } from "./my-spots-drawer";
 import {
   ReadingSpotsMap,
+  type MapBoundaryFocus,
   type MapBoundsPayload,
+  type MapBoundsRequest,
   type MapCameraRequest,
 } from "./reading-spots-map";
 import { ReportSpotDialog } from "./report-spot-dialog";
@@ -48,19 +57,46 @@ import { SpotDetailPanel } from "./spot-detail-panel";
 import { SpotReviewsSection } from "./spot-reviews-section";
 import { SubmitSpotDialog } from "./submit-spot-dialog";
 
+function isSaneCityBbox(
+  bbox: readonly [number, number, number, number] | null | undefined,
+): bbox is [number, number, number, number] {
+  if (!bbox || bbox.length !== 4) return false;
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  if (
+    !Number.isFinite(minLng) ||
+    !Number.isFinite(minLat) ||
+    !Number.isFinite(maxLng) ||
+    !Number.isFinite(maxLat)
+  ) {
+    return false;
+  }
+  const spanLng = maxLng - minLng;
+  const spanLat = maxLat - minLat;
+  return spanLng > 0 && spanLat > 0 && spanLng <= 2.5 && spanLat <= 2.5;
+}
+
+function metroBboxAroundPoint(
+  lat: number,
+  lng: number,
+): [number, number, number, number] {
+  return [lng - 0.12, lat - 0.09, lng + 0.12, lat + 0.09];
+}
+
 export type SpotsSearchParams = {
   lat?: number;
   lng?: number;
   z?: number;
   spot?: string;
   category?: SpotCategory;
+  countryCode?: string;
+  country?: string;
   city?: string;
   facility?: keyof SpotFacilitiesDto;
   q?: string;
 };
 
 type SpotsExplorerViewProps = {
-  currentUserId: string;
+  currentUserId: string | null;
   search: SpotsSearchParams;
   onUpdateSearch: (
     patch: Partial<SpotsSearchParams>,
@@ -75,7 +111,10 @@ export function SpotsExplorerView({
   search,
   onUpdateSearch,
 }: SpotsExplorerViewProps) {
+  const isAuthenticated = Boolean(currentUserId);
   const [savedRegion, setSavedRegion] = useSpotRegion();
+  const { data: viewerRegion } = useViewerRegion();
+
   const [searchDraftState, setSearchDraftState] = useState<{
     sourceQ: string | undefined;
     value: string;
@@ -93,6 +132,11 @@ export function SpotsExplorerView({
     },
     [search.q],
   );
+
+  const [authGate, setAuthGate] = useState<{
+    title: string;
+    description: string;
+  } | null>(null);
   const [isSubmitOpen, setIsSubmitOpen] = useState(false);
   const [isMySpotsOpen, setIsMySpotsOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<{
@@ -100,6 +144,7 @@ export function SpotsExplorerView({
     spotName: string;
     reviewTarget: { id: string; authorName: string } | null;
   } | null>(null);
+
   const [appliedBbox, setAppliedBbox] = useState<{
     minLat: number;
     maxLat: number;
@@ -111,11 +156,21 @@ export function SpotsExplorerView({
   const [cameraRequest, setCameraRequest] = useState<MapCameraRequest | null>(
     null,
   );
+  const [boundsRequest, setBoundsRequest] = useState<MapBoundsRequest | null>(
+    null,
+  );
+  const [boundaryFocus, setBoundaryFocus] = useState<MapBoundaryFocus | null>(
+    null,
+  );
+
+  const [isListCollapsed, setIsListCollapsed] = useState(false);
   const [sheetState, setSheetState] = useState<MobileSheetState>(
     search.spot ? "half" : "collapsed",
   );
   const [showDesktopFacilities, setShowDesktopFacilities] = useState(false);
-  const [showMobileFacilities, setShowMobileFacilities] = useState(false);
+  const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
+  const mobileFilterDialogRef = useRef<HTMLDialogElement>(null);
+
   const [isLocating, setIsLocating] = useState(false);
   const [userLocation, setUserLocation] = useState<{
     lat: number;
@@ -130,20 +185,46 @@ export function SpotsExplorerView({
     text: string;
   } | null>(null);
 
+  // Touch drag tracking for mobile bottom sheet grab handle
+  const sheetDragStartYRef = useRef<number | null>(null);
+  const [sheetDragDeltaY, setSheetDragDeltaY] = useState(0);
+  const didDragSheetRef = useRef(false);
+
+  const boundarySeqRef = useRef(0);
+
+  const effectiveCountryCode = useMemo(() => {
+    if (search.countryCode?.trim()) {
+      return search.countryCode.trim().toUpperCase();
+    }
+    if (!search.city && search.lat === undefined && search.lng === undefined) {
+      return viewerRegion.countryCode;
+    }
+    return undefined;
+  }, [
+    search.city,
+    search.countryCode,
+    search.lat,
+    search.lng,
+    viewerRegion.countryCode,
+  ]);
+
+  const effectiveLat =
+    typeof search.lat === "number" && Number.isFinite(search.lat)
+      ? search.lat
+      : (viewerRegion.latitude ?? savedRegion.lat);
+  const effectiveLng =
+    typeof search.lng === "number" && Number.isFinite(search.lng)
+      ? search.lng
+      : (viewerRegion.longitude ?? savedRegion.lng);
+
   const initialCenter = useMemo(
     () => ({
-      lat:
-        typeof search.lat === "number" && Number.isFinite(search.lat)
-          ? search.lat
-          : savedRegion.lat,
-      lng:
-        typeof search.lng === "number" && Number.isFinite(search.lng)
-          ? search.lng
-          : savedRegion.lng,
+      lat: effectiveLat,
+      lng: effectiveLng,
       zoom:
         typeof search.z === "number" && Number.isFinite(search.z)
           ? search.z
-          : savedRegion.zoom,
+          : (viewerRegion.zoom ?? savedRegion.zoom),
     }),
     // Intentional mount-only baseline for uncontrolled MapLibre viewport initialization.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -152,14 +233,40 @@ export function SpotsExplorerView({
 
   const [lastQueriedCenter, setLastQueriedCenter] = useState(initialCenter);
 
+  const initialCountryBounds = useMemo(() => {
+    if (
+      search.lat !== undefined ||
+      search.lng !== undefined ||
+      search.city ||
+      search.spot ||
+      !effectiveCountryCode
+    ) {
+      return null;
+    }
+    return findCountryByCode(effectiveCountryCode)?.bbox ?? null;
+    // Intentional mount-only baseline for initial country framing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const dialog = mobileFilterDialogRef.current;
+    if (!dialog) return;
+    if (isMobileFilterOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!isMobileFilterOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [isMobileFilterOpen]);
+
   const queryParams: ListSpotsQueryInput = useMemo(
     () => ({
-      lat: search.lat ?? savedRegion.lat,
-      lng: search.lng ?? savedRegion.lng,
+      lat: effectiveLat,
+      lng: effectiveLng,
       minLat: appliedBbox?.minLat,
       maxLat: appliedBbox?.maxLat,
       minLng: appliedBbox?.minLng,
       maxLng: appliedBbox?.maxLng,
+      countryCode: effectiveCountryCode,
       city: search.city,
       category: search.category,
       facility: search.facility,
@@ -169,13 +276,12 @@ export function SpotsExplorerView({
     }),
     [
       appliedBbox,
-      savedRegion.lat,
-      savedRegion.lng,
+      effectiveCountryCode,
+      effectiveLat,
+      effectiveLng,
       search.category,
       search.city,
       search.facility,
-      search.lat,
-      search.lng,
       search.q,
     ],
   );
@@ -187,7 +293,6 @@ export function SpotsExplorerView({
     isError: isSpotsError,
     refetch: refetchSpots,
   } = useSpots(queryParams);
-  const { data: citiesData } = useSpotCities();
   const { data: detailSpot, isLoading: isDetailLoading } = useSpotDetail(
     search.spot ?? "",
   );
@@ -211,13 +316,20 @@ export function SpotsExplorerView({
     }),
   );
 
-  const hasActiveFilters = Boolean(
-    search.q ||
-    search.category ||
-    search.city ||
-    search.facility ||
-    appliedBbox,
-  );
+  const activeFilterCount = [
+    search.countryCode,
+    search.city,
+    search.category,
+    search.facility,
+    search.q,
+    appliedBbox ? "bbox" : undefined,
+  ].filter(Boolean).length;
+
+  const hasActiveFilters = activeFilterCount > 0;
+
+  const requestAuthGate = (title: string, description: string) => {
+    setAuthGate({ title, description });
+  };
 
   const requestCameraMove = (lat: number, lng: number, zoom: number) => {
     setCameraRequest((prev) => ({
@@ -228,51 +340,185 @@ export function SpotsExplorerView({
     }));
   };
 
+  const requestBoundsFit = (
+    bounds: [number, number, number, number],
+    maxZoom = 12,
+    options?: { skipIfUserInteracted?: boolean },
+  ) => {
+    setBoundsRequest((prev) => ({
+      bounds,
+      maxZoom,
+      skipIfUserInteracted: options?.skipIfUserInteracted,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+  };
+
   const handleSearchSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     const trimmed = searchDraft.trim();
     onUpdateSearch({ q: trimmed || undefined }, { replace: true });
   };
 
-  const handleSelectCity = (cityName: string | undefined) => {
+  const handleSelectCountry = (
+    nextCountryCode: string | undefined,
+    countryName?: string,
+  ) => {
     setGpsStatus(null);
     setAppliedBbox(null);
     setPendingViewport(null);
+    setBoundaryFocus(null);
 
-    if (!cityName) {
-      onUpdateSearch({ city: undefined, spot: undefined }, { replace: true });
-      return;
-    }
-
-    const target = resolveCityCameraTarget(cityName, citiesData);
-    if (target) {
-      setSavedRegion({
-        city: target.city,
-        lat: target.lat,
-        lng: target.lng,
-        zoom: target.zoom,
-        source: "preset",
-      });
-      setLastQueriedCenter({
-        lat: target.lat,
-        lng: target.lng,
-        zoom: target.zoom,
-      });
-      requestCameraMove(target.lat, target.lng, target.zoom);
+    if (!nextCountryCode) {
+      requestCameraMove(viewerRegion.latitude, viewerRegion.longitude, 3);
       onUpdateSearch(
         {
-          city: target.city,
-          lat: target.lat,
-          lng: target.lng,
-          z: target.zoom,
+          countryCode: undefined,
+          country: undefined,
+          city: undefined,
           spot: undefined,
+          lat: undefined,
+          lng: undefined,
+          z: undefined,
         },
         { replace: true },
       );
       return;
     }
 
-    onUpdateSearch({ city: cityName, spot: undefined }, { replace: true });
+    const upper = nextCountryCode.toUpperCase();
+    const entry = findCountryByCode(upper);
+    if (entry) {
+      setSavedRegion({
+        city: entry.nameId,
+        countryCode: entry.code,
+        country: entry.nameId,
+        lat: entry.lat,
+        lng: entry.lng,
+        zoom: entry.code === "ID" ? 5 : 4,
+        source: "preset",
+      });
+      setLastQueriedCenter({
+        lat: entry.lat,
+        lng: entry.lng,
+        zoom: entry.code === "ID" ? 5 : 4,
+      });
+      requestBoundsFit(
+        [entry.bbox[0], entry.bbox[1], entry.bbox[2], entry.bbox[3]],
+        12,
+      );
+    }
+
+    onUpdateSearch(
+      {
+        countryCode: upper,
+        country: countryName ?? entry?.nameId,
+        city: undefined,
+        spot: undefined,
+        lat: entry?.lat,
+        lng: entry?.lng,
+        z: entry ? (entry.code === "ID" ? 5 : 4) : undefined,
+      },
+      { replace: true },
+    );
+
+    const requestSeq = (boundarySeqRef.current += 1);
+    void getCountryBoundaryFeature(upper).then((res) => {
+      if (!res || boundarySeqRef.current !== requestSeq) return;
+      if (!entry) {
+        requestBoundsFit(res.bbox, 12, { skipIfUserInteracted: true });
+      }
+      setBoundaryFocus(
+        res.geojson && res.geojson.features.length > 0
+          ? {
+              id: `country-${upper}-${requestSeq}`,
+              geojson: res.geojson,
+            }
+          : null,
+      );
+    });
+  };
+
+  const handleSelectCityOption = (option: SelectedCityOption) => {
+    setGpsStatus(null);
+    setAppliedBbox(null);
+    setPendingViewport(null);
+    setBoundaryFocus(null);
+
+    const nextCountryCode =
+      option.countryCode?.toUpperCase() ?? effectiveCountryCode;
+    const targetLat = option.lat ?? effectiveLat;
+    const targetLng = option.lng ?? effectiveLng;
+
+    setSavedRegion({
+      city: option.city,
+      countryCode: nextCountryCode,
+      country: option.countryName,
+      lat: targetLat,
+      lng: targetLng,
+      zoom: 12,
+      source: "preset",
+    });
+    setLastQueriedCenter({ lat: targetLat, lng: targetLng, zoom: 12 });
+
+    const hasKnownCityBbox = isSaneCityBbox(option.bbox);
+    if (hasKnownCityBbox) {
+      requestBoundsFit(option.bbox!, 13);
+    } else if (option.lat !== null && option.lng !== null) {
+      requestBoundsFit(metroBboxAroundPoint(option.lat, option.lng), 13);
+    } else {
+      requestCameraMove(targetLat, targetLng, 12);
+    }
+
+    onUpdateSearch(
+      {
+        city: option.city,
+        countryCode: nextCountryCode,
+        country: option.countryName ?? search.country,
+        lat: targetLat,
+        lng: targetLng,
+        z: 12,
+        spot: undefined,
+      },
+      { replace: true },
+    );
+
+    const requestSeq = (boundarySeqRef.current += 1);
+    void getCityBoundary({
+      city: option.city,
+      countryCode: nextCountryCode,
+      bbox: hasKnownCityBbox ? option.bbox!.join(",") : undefined,
+    })
+      .then((res) => {
+        if (!res || boundarySeqRef.current !== requestSeq) return;
+        if (!hasKnownCityBbox && !res.fallback && isSaneCityBbox(res.bbox)) {
+          requestBoundsFit(res.bbox, 13, { skipIfUserInteracted: true });
+        }
+        setBoundaryFocus(
+          res.geojson?.features?.length
+            ? {
+                id: `city-${option.city}-${requestSeq}`,
+                geojson: res.geojson,
+              }
+            : null,
+        );
+      })
+      .catch(() => {
+        // Fallback smoothly if nominatim/boundary lookup is offline.
+      });
+  };
+
+  const handleClearCity = () => {
+    setBoundaryFocus(null);
+    onUpdateSearch({ city: undefined, spot: undefined }, { replace: true });
+    if (effectiveCountryCode) {
+      const entry = findCountryByCode(effectiveCountryCode);
+      if (entry) {
+        requestBoundsFit(
+          [entry.bbox[0], entry.bbox[1], entry.bbox[2], entry.bbox[3]],
+          12,
+        );
+      }
+    }
   };
 
   const handleSelectSpot = (slug: string) => {
@@ -280,6 +526,7 @@ export function SpotsExplorerView({
     if (matched) {
       requestCameraMove(matched.latitude, matched.longitude, 15);
     }
+    setIsListCollapsed(false);
     setSheetState("half");
     onUpdateSearch({ spot: slug });
   };
@@ -330,23 +577,43 @@ export function SpotsExplorerView({
     setSearchDraft("");
     setAppliedBbox(null);
     setPendingViewport(null);
+    setBoundaryFocus(null);
     setGpsStatus(null);
-    setLastQueriedCenter(INDONESIA_DEFAULT_VIEW);
-    requestCameraMove(
-      INDONESIA_DEFAULT_VIEW.lat,
-      INDONESIA_DEFAULT_VIEW.lng,
-      INDONESIA_DEFAULT_VIEW.zoom,
-    );
+    setLastQueriedCenter({
+      lat: viewerRegion.latitude,
+      lng: viewerRegion.longitude,
+      zoom: viewerRegion.zoom,
+    });
+    const resetCountry = findCountryByCode(viewerRegion.countryCode);
+    if (resetCountry) {
+      requestBoundsFit(
+        [
+          resetCountry.bbox[0],
+          resetCountry.bbox[1],
+          resetCountry.bbox[2],
+          resetCountry.bbox[3],
+        ],
+        12,
+      );
+    } else {
+      requestCameraMove(
+        viewerRegion.latitude,
+        viewerRegion.longitude,
+        viewerRegion.zoom,
+      );
+    }
     onUpdateSearch(
       {
         q: undefined,
         category: undefined,
+        countryCode: undefined,
+        country: undefined,
         city: undefined,
         facility: undefined,
         spot: undefined,
-        lat: INDONESIA_DEFAULT_VIEW.lat,
-        lng: INDONESIA_DEFAULT_VIEW.lng,
-        z: INDONESIA_DEFAULT_VIEW.zoom,
+        lat: undefined,
+        lng: undefined,
+        z: undefined,
       },
       { replace: true },
     );
@@ -373,19 +640,15 @@ export function SpotsExplorerView({
         setIsLocating(false);
         const lat = Number(position.coords.latitude.toFixed(5));
         const lng = Number(position.coords.longitude.toFixed(5));
-        if (!isWithinIndonesiaBbox(lat, lng)) {
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
           setGpsStatus({
-            tone: "info",
-            text: "Lokasi di luar wilayah Indonesia. Menampilkan Jakarta.",
+            tone: "error",
+            text: "Koordinat lokasi tidak valid.",
           });
-          requestCameraMove(
-            INDONESIA_DEFAULT_VIEW.lat,
-            INDONESIA_DEFAULT_VIEW.lng,
-            INDONESIA_DEFAULT_VIEW.zoom,
-          );
           return;
         }
         setAppliedBbox(null);
+        setBoundaryFocus(null);
         setUserLocation({ lat, lng });
         setSavedRegion({
           city: "Lokasiku",
@@ -397,7 +660,14 @@ export function SpotsExplorerView({
         setLastQueriedCenter({ lat, lng, zoom: 14 });
         requestCameraMove(lat, lng, 14);
         onUpdateSearch(
-          { lat, lng, z: 14, city: undefined, spot: undefined },
+          {
+            lat,
+            lng,
+            z: 14,
+            city: undefined,
+            countryCode: undefined,
+            spot: undefined,
+          },
           { replace: true },
         );
         setGpsStatus({
@@ -409,7 +679,7 @@ export function SpotsExplorerView({
         setIsLocating(false);
         setGpsStatus({
           tone: "error",
-          text: "Izin lokasi ditolak atau timeout. Pilih kota secara manual.",
+          text: "Izin lokasi ditolak atau timeout. Pilih negara atau kota secara manual.",
         });
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 60_000 },
@@ -417,6 +687,10 @@ export function SpotsExplorerView({
   };
 
   const cycleSheetState = () => {
+    if (didDragSheetRef.current) {
+      didDragSheetRef.current = false;
+      return;
+    }
     setSheetState((prev) =>
       prev === "collapsed"
         ? "half"
@@ -426,15 +700,71 @@ export function SpotsExplorerView({
     );
   };
 
-  const cityChoices = useMemo(() => {
-    const presetNames = new Set(
-      INDONESIA_CITY_PRESETS.map((preset) => preset.city.toLowerCase()),
-    );
-    const extras = (citiesData ?? [])
-      .filter((item) => !presetNames.has(item.city.toLowerCase()))
-      .map((item) => item.city);
-    return [...INDONESIA_CITY_PRESETS.map((p) => p.city), ...extras];
-  }, [citiesData]);
+  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    sheetDragStartYRef.current = e.clientY;
+    didDragSheetRef.current = false;
+    setSheetDragDeltaY(0);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (sheetDragStartYRef.current === null) return;
+    const delta = e.clientY - sheetDragStartYRef.current;
+    if (Math.abs(delta) > 6) {
+      didDragSheetRef.current = true;
+    }
+    setSheetDragDeltaY(Math.max(-160, Math.min(160, delta)));
+  };
+
+  const handleSheetPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (sheetDragStartYRef.current === null) return;
+    const delta = e.clientY - sheetDragStartYRef.current;
+    sheetDragStartYRef.current = null;
+    setSheetDragDeltaY(0);
+
+    if (delta < -42) {
+      setSheetState((prev) => (prev === "collapsed" ? "half" : "expanded"));
+    } else if (delta > 42) {
+      setSheetState((prev) => (prev === "expanded" ? "half" : "collapsed"));
+    }
+  };
+
+  const handleOpenSubmit = () => {
+    if (!isAuthenticated) {
+      requestAuthGate(
+        "Masuk untuk mengusulkan sudut baca",
+        "Masuk atau daftar akun AnzaBook untuk mendaftarkan kafe buku, perpustakaan, atau ruang baca baru.",
+      );
+      return;
+    }
+    setIsSubmitOpen(true);
+  };
+
+  const handleOpenContributions = () => {
+    if (!isAuthenticated) {
+      requestAuthGate(
+        "Masuk untuk melihat kontribusi & simpanan",
+        "Masuk ke akun AnzaBook untuk melihat sudut baca yang kamu simpan dan usulkan.",
+      );
+      return;
+    }
+    setIsMySpotsOpen(true);
+  };
+
+  const handleReportSpot = (
+    spotSlug: string,
+    spotName: string,
+    reviewTarget: { id: string; authorName: string } | null,
+  ) => {
+    if (!isAuthenticated) {
+      requestAuthGate(
+        "Masuk untuk mengirim laporan",
+        "Masuk ke AnzaBook agar laporan koreksi atau moderasi dapat kami tindak lanjuti.",
+      );
+      return;
+    }
+    setReportTarget({ spotSlug, spotName, reviewTarget });
+  };
 
   const activeFacilityLabel = useMemo(
     () =>
@@ -444,23 +774,41 @@ export function SpotsExplorerView({
   );
   const desktopFacilitiesOpen =
     showDesktopFacilities || Boolean(search.facility);
-  const mobileFacilitiesOpen = showMobileFacilities || Boolean(search.facility);
+
+  const activeCountryName = effectiveCountryCode
+    ? (findCountryByCode(effectiveCountryCode)?.nameId ?? effectiveCountryCode)
+    : undefined;
+
+  const locationSummaryLabel = search.city
+    ? `di ${search.city}`
+    : activeCountryName
+      ? `di ${activeCountryName}`
+      : "";
 
   const sheetTranslateClass =
     sheetState === "expanded"
       ? "translate-y-0"
       : sheetState === "half"
         ? "translate-y-[38dvh]"
-        : "translate-y-[calc(78dvh-64px)]";
+        : "translate-y-[calc(78dvh-72px)]";
 
   return (
     <div
       data-lenis-prevent
-      className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[420px_minmax(0,1fr)] xl:grid-cols-[440px_minmax(0,1fr)] relative overflow-hidden"
+      className={`flex-1 min-h-0 flex flex-col relative overflow-hidden ${
+        isListCollapsed
+          ? "lg:grid lg:grid-cols-1"
+          : "lg:grid lg:grid-cols-[420px_minmax(0,1fr)] xl:grid-cols-[440px_minmax(0,1fr)]"
+      }`}
     >
+      {/* Desktop Collapsible List Sidebar */}
       <aside
         aria-label="Daftar dan penyaring sudut baca"
-        className="hidden lg:flex lg:flex-col min-h-0 border-r border-border bg-background"
+        className={
+          isListCollapsed
+            ? "hidden"
+            : "hidden lg:flex lg:flex-col min-h-0 border-r border-border bg-background"
+        }
       >
         {!selectedSlug ? (
           <>
@@ -468,22 +816,32 @@ export function SpotsExplorerView({
               <div className="flex items-center gap-2">
                 <Button
                   type="button"
-                  onClick={() => setIsSubmitOpen(true)}
+                  onClick={handleOpenSubmit}
                   className="flex-1 min-h-11 bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 font-semibold text-xs px-3"
                 >
                   <Plus className="size-4" aria-hidden="true" />
-                  <span>Usulkan Sudut Baca</span>
+                  <span>Usulkan Spot</span>
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setIsMySpotsOpen(true)}
+                  onClick={handleOpenContributions}
                   className="min-h-11 text-xs px-3 shrink-0"
                 >
                   <Bookmark className="size-3.5" aria-hidden="true" />
-                  <span>Kontribusi Saya</span>
+                  <span>Kontribusi</span>
                 </Button>
+                <button
+                  type="button"
+                  onClick={() => setIsListCollapsed(true)}
+                  aria-label="Sembunyikan daftar sudut baca"
+                  title="Sembunyikan daftar"
+                  className="size-11 shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <PanelLeftClose className="size-4" aria-hidden="true" />
+                </button>
               </div>
+
               <form
                 onSubmit={handleSearchSubmit}
                 role="search"
@@ -509,8 +867,8 @@ export function SpotsExplorerView({
                         onUpdateSearch({ q: undefined }, { replace: true });
                       }
                     }}
-                    placeholder="Cari kafe buku, perpus, kota..."
-                    className="w-full min-h-11 rounded-lg border border-border bg-card pl-9 pr-10 text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                    placeholder="Cari kafe buku, perpus, nama jalan..."
+                    className="w-full min-h-11 rounded-lg border border-border bg-card pl-9 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
                   />
                   {searchDraft && (
                     <button
@@ -535,41 +893,25 @@ export function SpotsExplorerView({
                 </Button>
               </form>
 
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1 min-w-0">
-                  <label htmlFor="spots-city-select" className="sr-only">
-                    Pilih kota Indonesia
-                  </label>
-                  <MapPin
-                    className="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <select
-                    id="spots-city-select"
-                    value={search.city ?? ""}
-                    onChange={(event) =>
-                      handleSelectCity(event.target.value || undefined)
-                    }
-                    className="spots-city-select h-11 w-full rounded-lg border border-border bg-card pl-8 pr-8 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                  >
-                    <option value="">Sekitar tampilan peta</option>
-                    {cityChoices.map((city) => (
-                      <option key={city} value={city}>
-                        {city}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    className="size-4 text-muted-foreground absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                </div>
+              <div className="grid grid-cols-2 gap-2">
+                <GlobalCountryCombobox
+                  value={effectiveCountryCode}
+                  onSelectCountry={handleSelectCountry}
+                />
+                <GlobalCityCombobox
+                  countryCode={effectiveCountryCode}
+                  cityValue={search.city}
+                  onSelectCity={handleSelectCityOption}
+                  onClearCity={handleClearCity}
+                />
+              </div>
 
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowDesktopFacilities((prev) => !prev)}
                   aria-expanded={desktopFacilitiesOpen}
-                  className={`min-h-11 shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-3 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+                  className={`min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
                     search.facility
                       ? "border-foreground bg-foreground text-background font-semibold"
                       : desktopFacilitiesOpen
@@ -578,7 +920,7 @@ export function SpotsExplorerView({
                   }`}
                 >
                   <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-                  <span>{activeFacilityLabel ?? "Fasilitas"}</span>
+                  <span>{activeFacilityLabel ?? "Filter Fasilitas"}</span>
                 </button>
 
                 {hasActiveFilters && (
@@ -691,8 +1033,8 @@ export function SpotsExplorerView({
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
               <div className="px-5 pt-3.5 pb-2.5 flex items-baseline justify-between gap-2">
                 <h2 className="font-serif text-base font-bold text-foreground">
-                  {search.city
-                    ? `Sudut Baca di ${search.city}`
+                  {locationSummaryLabel
+                    ? `Sudut Baca ${locationSummaryLabel}`
                     : "Daftar Sudut Baca"}
                 </h2>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
@@ -707,89 +1049,129 @@ export function SpotsExplorerView({
                 onRetry={() => void refetchSpots()}
                 selectedSlug={selectedSlug}
                 hasActiveFilters={hasActiveFilters}
-                activeCity={search.city}
+                activeCity={search.city ?? activeCountryName}
                 onSelectSpot={handleSelectSpot}
                 onResetFilters={handleResetFilters}
-                onOpenSubmitDialog={() => setIsSubmitOpen(true)}
+                onOpenSubmitDialog={handleOpenSubmit}
               />
             </div>
           </>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4">
-            {activeSpot ? (
-              <SpotDetailPanel
-                spot={activeSpot}
-                onClose={handleCloseDetail}
-                reportActionSlot={
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setReportTarget({
-                        spotSlug: activeSpot.slug,
-                        spotName: activeSpot.name,
-                        reviewTarget: null,
-                      })
-                    }
-                    className="min-h-11 inline-flex items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-                  >
-                    <Flag className="size-3.5" aria-hidden="true" />
-                    <span>Laporkan / Koreksi</span>
-                  </button>
-                }
-                reviewsSlot={
-                  <SpotReviewsSection
-                    spotSlug={activeSpot.slug}
-                    spotName={activeSpot.name}
-                    currentUserId={currentUserId}
-                    initialMyReview={detailSpot?.myReview}
-                    onReportReview={(review) =>
-                      setReportTarget({
-                        spotSlug: activeSpot.slug,
-                        spotName: activeSpot.name,
-                        reviewTarget: review,
-                      })
-                    }
-                  />
-                }
-              />
-            ) : isDetailLoading ? (
-              <div
-                className="space-y-3 py-4"
-                aria-label="Memuat detail sudut baca"
+          <div className="flex flex-col flex-1 min-h-0">
+            <div className="px-5 py-2.5 border-b border-border flex items-center justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsListCollapsed(true)}
+                aria-label="Sembunyikan panel sudut baca"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
               >
-                <div className="h-11 w-36 rounded-lg bg-muted animate-pulse" />
-                <div className="h-44 rounded-xl bg-muted animate-pulse" />
-                <div className="h-24 rounded-xl bg-muted animate-pulse" />
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-border p-5 space-y-3 text-center">
-                <p className="text-sm font-medium text-foreground">
-                  Detail sudut baca belum tersedia atau sudah dipindahkan.
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleCloseDetail}
-                  className="min-h-11"
+                <PanelLeftClose className="size-3.5" aria-hidden="true" />
+                <span>Tutup Panel</span>
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4">
+              {activeSpot ? (
+                <SpotDetailPanel
+                  spot={activeSpot}
+                  onClose={handleCloseDetail}
+                  isAuthenticated={isAuthenticated}
+                  onRequireAuth={requestAuthGate}
+                  reportActionSlot={
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleReportSpot(activeSpot.slug, activeSpot.name, null)
+                      }
+                      className="min-h-11 inline-flex items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <Flag className="size-3.5" aria-hidden="true" />
+                      <span>Laporkan / Koreksi</span>
+                    </button>
+                  }
+                  reviewsSlot={
+                    <SpotReviewsSection
+                      spotSlug={activeSpot.slug}
+                      spotName={activeSpot.name}
+                      currentUserId={currentUserId}
+                      onRequireAuth={requestAuthGate}
+                      initialMyReview={detailSpot?.myReview}
+                      onReportReview={(review) =>
+                        handleReportSpot(
+                          activeSpot.slug,
+                          activeSpot.name,
+                          review,
+                        )
+                      }
+                    />
+                  }
+                />
+              ) : isDetailLoading ? (
+                <div
+                  className="space-y-3 py-4"
+                  aria-label="Memuat detail sudut baca"
                 >
-                  Kembali ke daftar
-                </Button>
-              </div>
-            )}
+                  <div className="h-11 w-36 rounded-lg bg-muted animate-pulse" />
+                  <div className="h-44 rounded-xl bg-muted animate-pulse" />
+                  <div className="h-24 rounded-xl bg-muted animate-pulse" />
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-border p-5 space-y-3 text-center">
+                  <p className="text-sm font-medium text-foreground">
+                    Detail sudut baca belum tersedia atau sudah dipindahkan.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleCloseDetail}
+                    className="min-h-11"
+                  >
+                    Kembali ke daftar
+                  </Button>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </aside>
 
+      {/* Main Map Area */}
       <div className="relative flex-1 min-h-0 h-full">
-        <div className="lg:hidden absolute top-3 inset-x-3 z-20 flex flex-col gap-2 pointer-events-none">
-          <div className="pointer-events-auto rounded-xl border border-foreground/15 dark:border-white/15 bg-card/95 p-2.5 shadow-lg backdrop-blur-md space-y-2">
-            <form
-              onSubmit={handleSearchSubmit}
-              role="search"
-              aria-label="Cari sudut baca di ponsel"
-              className="flex items-center gap-1.5"
+        {/* Desktop Floating Re-open Sidebar Pill when List is Collapsed */}
+        {isListCollapsed && (
+          <div className="hidden lg:flex items-center gap-2 absolute top-4 left-4 z-20">
+            <button
+              type="button"
+              onClick={() => setIsListCollapsed(false)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-foreground/15 bg-card/95 px-3.5 text-xs font-semibold text-foreground shadow-lg backdrop-blur-md transition-colors hover:bg-card cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
             >
-              <div className="relative flex-1 min-w-0">
+              <PanelLeftOpen
+                className="size-4 text-[var(--color-accent)]"
+                aria-hidden="true"
+              />
+              <span>Tampilkan Daftar ({totalSpots})</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenSubmit}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-3.5 text-xs font-semibold text-[var(--color-accent-ink)] shadow-lg hover:brightness-95 cursor-pointer"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              <span>Usulkan Spot</span>
+            </button>
+          </div>
+        )}
+
+        {/* Mobile Compact Search + Filter Trigger + Category Strip */}
+        <div className="lg:hidden absolute top-3 inset-x-3 z-20 flex flex-col gap-2 pointer-events-none">
+          <div className="pointer-events-auto rounded-2xl border border-foreground/15 dark:border-white/15 bg-card/95 p-2 shadow-lg backdrop-blur-md space-y-2">
+            <div className="flex items-center gap-1.5">
+              <form
+                onSubmit={handleSearchSubmit}
+                role="search"
+                aria-label="Cari sudut baca di ponsel"
+                className="relative flex-1 min-w-0"
+              >
                 <label htmlFor="spots-search-mobile" className="sr-only">
                   Cari sudut baca atau kota
                 </label>
@@ -808,8 +1190,14 @@ export function SpotsExplorerView({
                       onUpdateSearch({ q: undefined }, { replace: true });
                     }
                   }}
-                  placeholder="Cari sudut baca, kota..."
-                  className="w-full min-h-11 rounded-lg border border-border bg-background pl-9 pr-10 text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                  placeholder={
+                    search.city
+                      ? `Cari di ${search.city}...`
+                      : activeCountryName
+                        ? `Cari di ${activeCountryName}...`
+                        : "Cari tempat atau kota..."
+                  }
+                  className="w-full min-h-11 rounded-xl border border-border bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
                 />
                 {searchDraft && (
                   <button
@@ -819,16 +1207,37 @@ export function SpotsExplorerView({
                       onUpdateSearch({ q: undefined }, { replace: true });
                     }}
                     aria-label="Bersihkan kata kunci"
-                    className="size-11 absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="size-10 absolute right-0.5 top-1/2 -translate-y-1/2 flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
                   >
                     <X className="size-4" aria-hidden="true" />
                   </button>
                 )}
-              </div>
-              <Button type="submit" size="sm" className="min-h-11 px-3.5">
-                Cari
-              </Button>
-            </form>
+              </form>
+
+              <button
+                type="button"
+                onClick={() => setIsMobileFilterOpen(true)}
+                aria-label="Buka filter wilayah & fasilitas"
+                className="relative inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
+              >
+                <SlidersHorizontal className="size-4" aria-hidden="true" />
+                <span>Filter</span>
+                {activeFilterCount > 0 && (
+                  <span className="inline-flex size-4 items-center justify-center rounded-full bg-[var(--color-accent)] font-mono text-[10px] font-bold text-[var(--color-accent-ink)]">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenSubmit}
+                aria-label="Usulkan sudut baca"
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 cursor-pointer"
+              >
+                <Plus className="size-4" aria-hidden="true" />
+              </button>
+            </div>
 
             <div
               className="flex gap-1.5 overflow-x-auto pb-0.5 pr-4 scrollbar-none [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]"
@@ -841,7 +1250,7 @@ export function SpotsExplorerView({
                   onUpdateSearch({ category: undefined }, { replace: true })
                 }
                 aria-pressed={!search.category}
-                className={`min-h-11 shrink-0 rounded-lg border px-3 text-xs font-medium cursor-pointer ${
+                className={`min-h-10 shrink-0 rounded-lg border px-3 text-xs font-medium cursor-pointer ${
                   !search.category
                     ? "border-foreground bg-foreground text-background font-semibold"
                     : "border-border bg-background text-muted-foreground"
@@ -862,7 +1271,7 @@ export function SpotsExplorerView({
                       )
                     }
                     aria-pressed={active}
-                    className={`min-h-11 shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-3 text-xs font-medium cursor-pointer ${
+                    className={`min-h-10 shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-3 text-xs font-medium cursor-pointer ${
                       active
                         ? "border-foreground bg-foreground text-background font-semibold"
                         : "border-border bg-background text-muted-foreground"
@@ -914,7 +1323,15 @@ export function SpotsExplorerView({
           selectedSpotSlug={selectedSlug}
           userLocation={userLocation}
           initialCenter={initialCenter}
+          initialBounds={initialCountryBounds}
+          boundsPadding={(w) =>
+            w < 1024
+              ? { top: 122, right: 14, bottom: 88, left: 14 }
+              : { top: 44, right: 36, bottom: 44, left: 36 }
+          }
           cameraRequest={cameraRequest}
+          boundsRequest={boundsRequest}
+          boundaryFocus={boundaryFocus}
           onSelectSpot={handleSelectSpot}
           onViewportChange={setPendingViewport}
           showSearchAreaButton={showSearchAreaButton}
@@ -929,11 +1346,26 @@ export function SpotsExplorerView({
           }
         />
 
+        {/* Mobile Touch-Draggable Bottom Sheet */}
         <section
           aria-label="Panel daftar dan detail sudut baca"
-          className={`lg:hidden absolute inset-x-0 bottom-0 z-30 h-[78dvh] flex flex-col rounded-t-2xl border-t border-border bg-background shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.22)] pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] transition-transform duration-200 ease-out ${sheetTranslateClass}`}
+          style={
+            sheetDragDeltaY !== 0
+              ? { transform: `translateY(${sheetDragDeltaY}px)` }
+              : undefined
+          }
+          className={`lg:hidden absolute inset-x-0 bottom-0 z-30 h-[78dvh] flex flex-col rounded-t-2xl border-t border-border bg-background shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.22)] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] transition-transform duration-200 ease-out motion-reduce:transition-none ${sheetTranslateClass}`}
         >
-          <div className="h-16 shrink-0 px-4 flex items-center justify-between gap-2 border-b border-border">
+          <div
+            onPointerDown={handleSheetPointerDown}
+            onPointerMove={handleSheetPointerMove}
+            onPointerUp={handleSheetPointerUp}
+            onPointerCancel={() => {
+              sheetDragStartYRef.current = null;
+              setSheetDragDeltaY(0);
+            }}
+            className="h-[72px] shrink-0 px-4 flex items-center justify-between gap-2 border-b border-border touch-none select-none"
+          >
             <button
               type="button"
               onClick={cycleSheetState}
@@ -947,8 +1379,17 @@ export function SpotsExplorerView({
               <span className="font-serif text-sm font-bold text-foreground truncate">
                 {activeSpot
                   ? activeSpot.name
-                  : `${totalSpots} sudut baca${search.city ? ` di ${search.city}` : ""}`}
+                  : `${totalSpots} sudut baca${locationSummaryLabel ? ` ${locationSummaryLabel}` : ""}`}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenContributions}
+              aria-label="Kontribusi dan simpanan saya"
+              className="size-11 shrink-0 rounded-lg border border-border bg-card flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <Bookmark className="size-4" aria-hidden="true" />
             </button>
 
             <button
@@ -975,7 +1416,7 @@ export function SpotsExplorerView({
 
           <div
             inert={sheetState === "collapsed"}
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y"
           >
             {selectedSlug ? (
               <div className="px-4 py-3">
@@ -983,15 +1424,17 @@ export function SpotsExplorerView({
                   <SpotDetailPanel
                     spot={activeSpot}
                     onClose={handleCloseDetail}
+                    isAuthenticated={isAuthenticated}
+                    onRequireAuth={requestAuthGate}
                     reportActionSlot={
                       <button
                         type="button"
                         onClick={() =>
-                          setReportTarget({
-                            spotSlug: activeSpot.slug,
-                            spotName: activeSpot.name,
-                            reviewTarget: null,
-                          })
+                          handleReportSpot(
+                            activeSpot.slug,
+                            activeSpot.name,
+                            null,
+                          )
                         }
                         className="min-h-11 inline-flex items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
                       >
@@ -1004,13 +1447,14 @@ export function SpotsExplorerView({
                         spotSlug={activeSpot.slug}
                         spotName={activeSpot.name}
                         currentUserId={currentUserId}
+                        onRequireAuth={requestAuthGate}
                         initialMyReview={detailSpot?.myReview}
                         onReportReview={(review) =>
-                          setReportTarget({
-                            spotSlug: activeSpot.slug,
-                            spotName: activeSpot.name,
-                            reviewTarget: review,
-                          })
+                          handleReportSpot(
+                            activeSpot.slug,
+                            activeSpot.name,
+                            review,
+                          )
                         }
                       />
                     }
@@ -1041,170 +1485,166 @@ export function SpotsExplorerView({
                 )}
               </div>
             ) : (
-              <div>
-                <div className="px-4 py-3 space-y-2.5 border-b border-border">
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      onClick={() => setIsSubmitOpen(true)}
-                      className="flex-1 min-h-11 bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 font-semibold text-xs px-3"
-                    >
-                      <Plus className="size-4" aria-hidden="true" />
-                      <span>Usulkan Sudut Baca</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setIsMySpotsOpen(true)}
-                      className="min-h-11 text-xs px-3 shrink-0"
-                    >
-                      <Bookmark className="size-3.5" aria-hidden="true" />
-                      <span>Kontribusi</span>
-                    </Button>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <div className="relative flex-1 min-w-0">
-                      <label
-                        htmlFor="spots-city-select-mobile"
-                        className="sr-only"
-                      >
-                        Pilih kota Indonesia
-                      </label>
-                      <MapPin
-                        className="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                        aria-hidden="true"
-                      />
-                      <select
-                        id="spots-city-select-mobile"
-                        value={search.city ?? ""}
-                        onChange={(event) =>
-                          handleSelectCity(event.target.value || undefined)
-                        }
-                        className="spots-city-select h-11 w-full rounded-lg border border-border bg-card pl-8 pr-8 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                      >
-                        <option value="">Sekitar tampilan peta</option>
-                        {cityChoices.map((city) => (
-                          <option key={city} value={city}>
-                            {city}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        className="size-4 text-muted-foreground absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                        aria-hidden="true"
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowMobileFacilities((prev) => !prev)}
-                      aria-expanded={mobileFacilitiesOpen}
-                      className={`min-h-11 shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-3 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
-                        search.facility
-                          ? "border-foreground bg-foreground text-background font-semibold"
-                          : mobileFacilitiesOpen
-                            ? "border-foreground/40 bg-card text-foreground"
-                            : "border-border bg-card text-muted-foreground"
-                      }`}
-                    >
-                      <SlidersHorizontal
-                        className="size-3.5"
-                        aria-hidden="true"
-                      />
-                      <span>{activeFacilityLabel ?? "Fasilitas"}</span>
-                    </button>
-
-                    {hasActiveFilters && (
-                      <button
-                        type="button"
-                        onClick={handleResetFilters}
-                        aria-label="Reset semua filter"
-                        title="Reset filter"
-                        className="size-11 shrink-0 inline-flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-                      >
-                        <RotateCcw className="size-3.5" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-
-                  {mobileFacilitiesOpen && (
-                    <div
-                      className="flex flex-wrap gap-1.5 pt-0.5"
-                      role="group"
-                      aria-label="Filter fasilitas kenyamanan di ponsel"
-                    >
-                      {FACILITY_CHIP_ORDER.map(({ key, label }) => {
-                        const active = search.facility === key;
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() =>
-                              onUpdateSearch(
-                                { facility: active ? undefined : key },
-                                { replace: true },
-                              )
-                            }
-                            aria-pressed={active}
-                            className={`min-h-11 rounded-md border px-2.5 text-xs cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
-                              active
-                                ? "border-foreground bg-foreground text-background font-semibold"
-                                : "border-border bg-card text-muted-foreground hover:text-foreground"
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <SpotListBody
-                  spots={spots}
-                  isLoading={isLoading}
-                  isError={isSpotsError}
-                  onRetry={() => void refetchSpots()}
-                  selectedSlug={selectedSlug}
-                  hasActiveFilters={hasActiveFilters}
-                  activeCity={search.city}
-                  onSelectSpot={handleSelectSpot}
-                  onResetFilters={handleResetFilters}
-                  onOpenSubmitDialog={() => setIsSubmitOpen(true)}
-                />
-              </div>
+              <SpotListBody
+                spots={spots}
+                isLoading={isLoading}
+                isError={isSpotsError}
+                onRetry={() => void refetchSpots()}
+                selectedSlug={selectedSlug}
+                hasActiveFilters={hasActiveFilters}
+                activeCity={search.city ?? activeCountryName}
+                onSelectSpot={handleSelectSpot}
+                onResetFilters={handleResetFilters}
+                onOpenSubmitDialog={handleOpenSubmit}
+              />
             )}
           </div>
         </section>
       </div>
 
-      <SubmitSpotDialog
-        open={isSubmitOpen}
-        onClose={() => setIsSubmitOpen(false)}
-        defaultCity={search.city}
-        defaultCenter={{
-          lat: search.lat ?? savedRegion.lat,
-          lng: search.lng ?? savedRegion.lng,
-        }}
-        onOpenExistingSpot={(slug) => {
-          setIsSubmitOpen(false);
-          handleSelectSpot(slug);
-        }}
-        onOpenMyContributions={() => {
-          setIsSubmitOpen(false);
-          setIsMySpotsOpen(true);
-        }}
-      />
+      {/* Mobile Filter Drawer Dialog (Country, City, Facilities, Reset) */}
+      <dialog
+        ref={mobileFilterDialogRef}
+        {...({ closedby: "any" } as Record<string, string>)}
+        data-lenis-prevent=""
+        aria-labelledby="mobile-spots-filter-title"
+        onClose={() => setIsMobileFilterOpen(false)}
+        className="m-auto w-[min(460px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-2xl backdrop:bg-black/60"
+      >
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-border">
+          <h2
+            id="mobile-spots-filter-title"
+            className="font-serif text-lg font-bold text-foreground"
+          >
+            Filter Peta Sudut Baca
+          </h2>
+          <button
+            type="button"
+            onClick={() => setIsMobileFilterOpen(false)}
+            aria-label="Tutup filter"
+            className="size-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-4">
+          <div className="space-y-1.5">
+            <span className="block font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+              Negara
+            </span>
+            <GlobalCountryCombobox
+              value={effectiveCountryCode}
+              onSelectCountry={handleSelectCountry}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="block font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+              Kota (Pencarian Global)
+            </span>
+            <GlobalCityCombobox
+              countryCode={effectiveCountryCode}
+              cityValue={search.city}
+              onSelectCity={handleSelectCityOption}
+              onClearCity={handleClearCity}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <span className="block font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+              Fasilitas Kenyamanan
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {FACILITY_CHIP_ORDER.map(({ key, label }) => {
+                const active = search.facility === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() =>
+                      onUpdateSearch(
+                        { facility: active ? undefined : key },
+                        { replace: true },
+                      )
+                    }
+                    aria-pressed={active}
+                    className={`min-h-11 rounded-lg border px-3 text-xs cursor-pointer transition-colors ${
+                      active
+                        ? "border-foreground bg-foreground text-background font-semibold"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-6 flex items-center gap-2 pt-3 border-t border-border">
+          {hasActiveFilters && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                handleResetFilters();
+                setIsMobileFilterOpen(false);
+              }}
+              className="min-h-11 text-xs"
+            >
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              <span>Reset</span>
+            </Button>
+          )}
+          <Button
+            type="button"
+            onClick={() => setIsMobileFilterOpen(false)}
+            className="flex-1 min-h-11 bg-[var(--color-accent)] text-[var(--color-accent-ink)] text-xs font-semibold"
+          >
+            Lihat {totalSpots} Hasil
+          </Button>
+        </div>
+      </dialog>
+
+      {isAuthenticated && (
+        <SubmitSpotDialog
+          open={isSubmitOpen}
+          onClose={() => setIsSubmitOpen(false)}
+          defaultCity={search.city}
+          defaultCenter={
+            activeSpot
+              ? { lat: activeSpot.latitude, lng: activeSpot.longitude }
+              : userLocation
+                ? userLocation
+                : search.city &&
+                    typeof search.lat === "number" &&
+                    typeof search.lng === "number"
+                  ? { lat: search.lat, lng: search.lng }
+                  : spots[0]
+                    ? { lat: spots[0].latitude, lng: spots[0].longitude }
+                    : { lat: -6.2088, lng: 106.8456 }
+          }
+          onOpenExistingSpot={(slug) => {
+            setIsSubmitOpen(false);
+            handleSelectSpot(slug);
+          }}
+          onOpenMyContributions={() => {
+            setIsSubmitOpen(false);
+            setIsMySpotsOpen(true);
+          }}
+        />
+      )}
 
       <MySpotsDrawer
-        open={isMySpotsOpen}
+        open={isMySpotsOpen && isAuthenticated}
         onClose={() => setIsMySpotsOpen(false)}
         onSelectSpot={handleSelectSpot}
-        onOpenSubmitDialog={() => setIsSubmitOpen(true)}
+        onOpenSubmitDialog={handleOpenSubmit}
       />
 
-      {reportTarget && (
+      {reportTarget && isAuthenticated && (
         <ReportSpotDialog
           open={Boolean(reportTarget)}
           onClose={() => setReportTarget(null)}
@@ -1213,6 +1653,13 @@ export function SpotsExplorerView({
           reviewTarget={reportTarget.reviewTarget}
         />
       )}
+
+      <AuthGateDialog
+        isOpen={Boolean(authGate)}
+        onClose={() => setAuthGate(null)}
+        title={authGate?.title}
+        description={authGate?.description}
+      />
     </div>
   );
 }
@@ -1300,8 +1747,8 @@ function SpotListBody({
                 : "Belum ada sudut baca pada filter ini"}
             </p>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Usulkan tempat pertamamu, atau coba ganti kota, hapus kata kunci,
-              dan geser peta ke area lain.
+              Usulkan tempat pertamamu, atau coba ganti negara/kota, hapus kata
+              kunci, dan geser peta ke area lain.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">
@@ -1393,6 +1840,9 @@ function SpotListBody({
 
                 <p className="text-xs text-muted-foreground truncate mt-0.5">
                   {spot.address} · {spot.city}
+                  {spot.countryCode && spot.countryCode !== "ID"
+                    ? `, ${spot.country || spot.countryCode}`
+                    : ""}
                 </p>
 
                 {(facilities.length > 0 ||

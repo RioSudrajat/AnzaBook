@@ -99,8 +99,10 @@ jobs:
           COMMIT_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           COMMIT_REF: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref_name }}
         run: |
+          DRM_TOGGLE=$([ "$COMMIT_REF" = "main" ] && echo "true" || echo "false")
           npx --yes vercel@latest deploy --prod --yes \
             --token="$VERCEL_TOKEN" \
+            --build-env "VITE_ENABLE_DRM_TOGGLE=$DRM_TOGGLE" \
             --meta "githubCommitSha=$COMMIT_SHA" \
             --meta "githubCommitRef=$COMMIT_REF"
 

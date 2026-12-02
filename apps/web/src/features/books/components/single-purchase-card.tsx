@@ -40,6 +40,7 @@ type SinglePurchaseCardProps = {
   book: BookDetailDto;
   isLoggedIn: boolean;
   onStartReading: () => void;
+  onRequireAuth?: (title: string, description: string) => void;
   returnTo?: string | null;
 };
 
@@ -47,6 +48,7 @@ export function SinglePurchaseCard({
   book,
   isLoggedIn,
   onStartReading,
+  onRequireAuth,
   returnTo,
 }: SinglePurchaseCardProps) {
   const navigate = useNavigate();
@@ -225,6 +227,25 @@ export function SinglePurchaseCard({
               </>
             )}
           </Button>
+        ) : onRequireAuth ? (
+          <Button
+            type="button"
+            onClick={() =>
+              onRequireAuth(
+                "Masuk untuk membeli buku digital",
+                `Masuk atau buat akun AnzaBook untuk membeli akses penuh "${book.title}".`,
+              )
+            }
+            size="lg"
+            className="w-full min-h-11 bg-[var(--color-accent)] hover:brightness-95 text-[var(--color-accent-ink)] font-semibold text-xs gap-2 cursor-pointer"
+          >
+            <ShoppingBag className="size-4" aria-hidden="true" />
+            <span>
+              {formattedPrice
+                ? `Beli Buku Digital — ${formattedPrice}`
+                : "Beli Buku Digital"}
+            </span>
+          </Button>
         ) : (
           <Button
             asChild
@@ -272,6 +293,25 @@ export function SinglePurchaseCard({
             returnTo={returnTo}
             className="w-full"
           />
+        ) : onRequireAuth ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              onRequireAuth(
+                "Masuk untuk klaim kode buku fisik",
+                `Masuk ke akunmu terlebih dahulu agar kode akses digital "${book.title}" tersimpan ke pustakamu.`,
+              )
+            }
+            className="w-full min-h-11 font-mono text-xs gap-1.5 border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] cursor-pointer"
+          >
+            <KeyRound
+              className="size-3.5 text-[var(--color-accent)]"
+              aria-hidden="true"
+            />
+            <span>Klaim Akses Digital Buku Fisik</span>
+          </Button>
         ) : (
           <Button
             asChild

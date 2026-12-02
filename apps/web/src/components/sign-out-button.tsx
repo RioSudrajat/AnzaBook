@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
-import { authClient } from "@/lib/auth-client";
+import { performSignOut } from "@/lib/sign-out";
 import { Button } from "@/components/ui/button";
 
 export function SignOutButton() {
@@ -15,11 +15,12 @@ export function SignOutButton() {
     setPending(true);
     setError(false);
     try {
-      const result = await authClient.signOut();
-      if (result.error) throw new Error("Sign out failed");
-      queryClient.clear();
-      await router.invalidate();
-      await navigate({ to: "/sign-in", replace: true });
+      await performSignOut({
+        queryClient,
+        router,
+        navigate,
+        redirectTo: "/sign-in",
+      });
     } catch {
       setError(true);
     } finally {

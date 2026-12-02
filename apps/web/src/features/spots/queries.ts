@@ -1,11 +1,15 @@
 import { queryOptions } from "@tanstack/react-query";
 import {
   checkNearbyDuplicateSpots,
+  getCityBoundary,
   getSpotBySlug,
+  getViewerRegion,
   listMySpotActivity,
   listSpotCities,
+  listSpotCountries,
   listSpotReviews,
   listSpots,
+  searchSpotPlaces,
 } from "./api";
 import type { ListSpotsQueryInput, NearbyCheckQueryInput } from "./types";
 
@@ -13,7 +17,23 @@ export const spotKeys = {
   all: ["spots"] as const,
   lists: () => [...spotKeys.all, "list"] as const,
   list: (params: ListSpotsQueryInput) => [...spotKeys.lists(), params] as const,
-  cities: () => [...spotKeys.all, "cities"] as const,
+  cities: (countryCode?: string) =>
+    [...spotKeys.all, "cities", countryCode ?? "ALL"] as const,
+  countries: () => [...spotKeys.all, "countries"] as const,
+  viewerRegion: () => [...spotKeys.all, "viewer-region"] as const,
+  placeSearch: (params: {
+    q: string;
+    countryCode?: string;
+    kind?: "city" | "country" | "all";
+  }) => [...spotKeys.all, "place-search", params] as const,
+  cityBoundary: (city: string, countryCode?: string, bbox?: string) =>
+    [
+      ...spotKeys.all,
+      "city-boundary",
+      city,
+      countryCode ?? "",
+      bbox ?? "",
+    ] as const,
   details: () => [...spotKeys.all, "detail"] as const,
   detail: (slug: string) => [...spotKeys.details(), slug] as const,
   reviewsAll: (slug: string) => [...spotKeys.all, "reviews", slug] as const,
@@ -32,11 +52,58 @@ export function spotsListQuery(params: ListSpotsQueryInput = {}) {
   });
 }
 
-export function spotCitiesQuery() {
+export function spotCitiesQuery(countryCode?: string) {
   return queryOptions({
-    queryKey: spotKeys.cities(),
-    queryFn: ({ signal }) => listSpotCities(signal),
+    queryKey: spotKeys.cities(countryCode),
+    queryFn: ({ signal }) => listSpotCities(countryCode, signal),
     staleTime: 5 * 60_000,
+  });
+}
+
+export function spotCountriesQuery() {
+  return queryOptions({
+    queryKey: spotKeys.countries(),
+    queryFn: ({ signal }) => listSpotCountries(signal),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function viewerRegionQuery() {
+  return queryOptions({
+    queryKey: spotKeys.viewerRegion(),
+    queryFn: ({ signal }) => getViewerRegion(signal),
+    staleTime: 30 * 60_000,
+  });
+}
+
+export function spotPlaceSearchQuery(params: {
+  q: string;
+  countryCode?: string;
+  kind?: "city" | "country" | "all";
+  limit?: number;
+}) {
+  return queryOptions({
+    queryKey: spotKeys.placeSearch(params),
+    queryFn: ({ signal }) => searchSpotPlaces(params, signal),
+    enabled: params.q.trim().length >= 2,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function spotCityBoundaryQuery(params: {
+  city: string;
+  countryCode?: string;
+  bbox?: string;
+}) {
+  return queryOptions({
+    queryKey: spotKeys.cityBoundary(
+      params.city,
+      params.countryCode,
+      params.bbox,
+    ),
+    queryFn: ({ signal }) => getCityBoundary(params, signal),
+    enabled: Boolean(params.city.trim()),
+    staleTime: 30 * 60_000,
   });
 }
 
