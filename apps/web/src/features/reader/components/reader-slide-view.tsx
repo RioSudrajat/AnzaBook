@@ -49,6 +49,7 @@ type ReaderSlideViewProps = {
   isPremiumPreview: boolean;
   allChapterNumbers?: readonly number[];
   hasFullAccess?: boolean;
+  previewEndBanner?: ReactNode;
   renderFragment: (fragment: SlideFragment, chapterNumber: number) => ReactNode;
 };
 
@@ -148,6 +149,7 @@ export function ReaderSlideView({
   isPremiumPreview,
   allChapterNumbers,
   hasFullAccess,
+  previewEndBanner,
   renderFragment,
 }: ReaderSlideViewProps) {
   const book = useRef<HTMLDivElement>(null);
@@ -537,6 +539,11 @@ export function ReaderSlideView({
           <p className="absolute inset-0 grid place-items-center text-sm">
             Menata halaman…
           </p>
+        )}
+        {previewEndBanner && isPremiumPreview && !canNext && visible && (
+          <div className="pointer-events-auto absolute inset-x-4 bottom-16 z-30 mx-auto max-w-lg sm:inset-x-8">
+            {previewEndBanner}
+          </div>
         )}
       </div>
 

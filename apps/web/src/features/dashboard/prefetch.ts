@@ -1,14 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
-import {
-  authorsQuery,
-  booksListQuery,
-  categoriesQuery,
-  collectionsQuery,
-} from "@/features/books/queries";
+import { booksListQuery, categoriesQuery } from "@/features/books/queries";
 import {
   readingSessionsQuery,
   userShelvesQuery,
 } from "@/features/community/queries";
+import {
+  homeFeedInfiniteQuery,
+  homeRecommendationsQuery,
+} from "@/features/creator/queries";
 import { calendarsQuery, eventsQuery } from "@/features/events/queries";
 import {
   mySocialProfileQuery,
@@ -45,11 +44,10 @@ export async function prefetchAppTab(
   switch (normalizedTab) {
     case "home":
       await Promise.allSettled([
+        queryClient.prefetchInfiniteQuery(homeFeedInfiniteQuery(12)),
+        queryClient.prefetchQuery(homeRecommendationsQuery()),
         queryClient.prefetchQuery(booksListQuery()),
         ...(isSignedIn ? [queryClient.prefetchQuery(userShelvesQuery())] : []),
-        queryClient.prefetchQuery(authorsQuery()),
-        queryClient.prefetchQuery(collectionsQuery()),
-        queryClient.prefetchQuery(eventsQuery({ limit: 4 })),
       ]);
       return;
     case "explore":

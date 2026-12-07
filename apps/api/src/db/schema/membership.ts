@@ -82,16 +82,25 @@ export const membershipOrders = pgTable(
     ),
     index("membership_orders_affiliate_cal_idx").on(table.affiliateCalendarId),
     index("membership_orders_affiliate_event_idx").on(table.affiliateEventId),
+    index("membership_orders_status_paid_idx").on(table.status, table.paidAt),
   ],
 );
 
-export const memberships = pgTable("memberships", {
-  userId: text("user_id")
-    .primaryKey()
-    .references(() => user.id, { onDelete: "cascade" }),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  canceledAt: timestamp("canceled_at", { withTimezone: true }),
-});
+export const memberships = pgTable(
+  "memberships",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    canceledAt: timestamp("canceled_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("memberships_active_expires_idx")
+      .on(table.expiresAt)
+      .where(sql`${table.canceledAt} IS NULL`),
+  ],
+);
 
 export const membershipPaymentEvents = pgTable(
   "membership_payment_events",

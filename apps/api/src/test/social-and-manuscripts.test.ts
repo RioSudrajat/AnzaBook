@@ -140,10 +140,10 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
     expect(appRes.body.data.penName).toBe("Aksara Senja");
     expect(appRes.body.data.status).toBe("pending");
 
-    // Profile authorStatus should now be pending
+    // Profile authorStatus should now be pending (penName stays staged until approved)
     const profileRes = await authorClient.get("/api/social/me");
     expect(profileRes.body.data.authorStatus).toBe("pending");
-    expect(profileRes.body.data.authorPenName).toBe("Aksara Senja");
+    expect(profileRes.body.data.authorPenName).toBeNull();
 
     // Resubmitting while pending should be rejected
     const dupRes = await authorClient
@@ -480,7 +480,7 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
     expect(myManuscriptsRes.body.data[0].publisherName).toBe(
       "Penerbit Nusantara Kreatif",
     );
-    expect(myManuscriptsRes.body.data[0].chapters).toHaveLength(2);
+    expect(myManuscriptsRes.body.data[0].totalChapters).toBe(2);
   });
 
   it("validates highlight & session post publishing, enforces DRM-05 400-char cap, and guards private notes", async () => {

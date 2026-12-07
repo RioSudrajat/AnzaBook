@@ -159,7 +159,13 @@ export function useFollowUser() {
       isSubscribedUpdates?: boolean;
     }) => followUser(targetUserId, isSubscribedUpdates),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      void queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      void queryClient.invalidateQueries({
+        queryKey: ["creator", "recommendations"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["creator", "discussion"],
+      });
     },
   });
 }
@@ -169,7 +175,13 @@ export function useUnfollowUser() {
   return useMutation({
     mutationFn: (targetUserId: string) => unfollowUser(targetUserId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      void queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      void queryClient.invalidateQueries({
+        queryKey: ["creator", "recommendations"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["creator", "discussion"],
+      });
     },
   });
 }
@@ -189,7 +201,8 @@ export function useApplyPublisher() {
   return useMutation({
     mutationFn: (input: ApplyPublisherInput) => applyPublisher(input),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: publisherKeys.all });
+      void queryClient.invalidateQueries({ queryKey: publisherKeys.all });
+      void queryClient.invalidateQueries({ queryKey: socialKeys.me() });
     },
   });
 }

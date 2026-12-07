@@ -258,9 +258,21 @@ export const eventReports = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     reason: text("reason").notNull(),
+    status: varchar("status", { length: 24 })
+      .$type<"open" | "resolved" | "dismissed">()
+      .notNull()
+      .default("open"),
+    resolvedByUserId: text("resolved_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    resolutionNote: text("resolution_note"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
-  (table) => [index("event_reports_event_idx").on(table.eventId)],
+  (table) => [
+    index("event_reports_event_idx").on(table.eventId),
+    index("event_reports_status_idx").on(table.status),
+  ],
 );

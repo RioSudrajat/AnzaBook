@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -15,6 +16,7 @@ import type {
   ManuscriptSubmissionStatus,
   PublisherApprovedWriterStatus,
   PublisherMemberRole,
+  PublisherRegistrationType,
   PublisherVerificationStatus,
 } from "@starter/shared/types";
 import type { MembershipOrderStatus } from "@starter/shared/validators/membership";
@@ -28,6 +30,11 @@ export const publishers = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     slug: varchar("slug", { length: 120 }).notNull().unique(),
     name: varchar("name", { length: 255 }).notNull(),
+    countryCode: varchar("country_code", { length: 2 }).notNull().default("ID"),
+    registrationType: varchar("registration_type", {
+      length: 32,
+    }).$type<PublisherRegistrationType>(),
+    registrationNumber: varchar("registration_number", { length: 120 }),
     ikapiNumber: varchar("ikapi_number", { length: 80 }),
     description: text("description"),
     logoUrl: text("logo_url"),
@@ -207,6 +214,9 @@ export const manuscriptSubmissions = pgTable(
       .notNull(),
   },
   (table) => [
+    uniqueIndex("manuscript_submissions_slug_unique")
+      .on(table.slug)
+      .where(sql`${table.slug} IS NOT NULL`),
     index("manuscript_submissions_author_idx").on(table.authorUserId),
     index("manuscript_submissions_publisher_idx").on(table.publisherId),
     index("manuscript_submissions_status_idx").on(table.status),

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { isSuperAdminRole } from "@starter/shared/permissions";
 import * as schema from "./schema";
 import { seedSpots } from "./seed-spots";
 import { allBooksData } from "./seeds/books-data";
@@ -841,10 +842,10 @@ export async function seedCatalog(
       userId: adminId,
       password: passwordHash,
     });
-  } else if (existingAdmin.role !== "admin") {
+  } else if (!isSuperAdminRole(existingAdmin.role)) {
     await db
       .update(schema.user)
-      .set({ role: "admin" })
+      .set({ role: "super_admin" })
       .where(eq(schema.user.id, existingAdmin.id));
   }
 

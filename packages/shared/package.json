@@ -17,6 +17,7 @@
     "./validators/admin": "./src/validators/admin.ts",
     "./validators/drm": "./src/validators/drm.ts",
     "./validators/spots": "./src/validators/spots.ts",
+    "./validators/creator": "./src/validators/creator.ts",
     "./geo/countries": "./src/geo/countries.ts",
     "./drm-steganography": "./src/drm-steganography.ts",
     "./print-economics": "./src/print-economics.ts",

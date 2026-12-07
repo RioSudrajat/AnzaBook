@@ -24,7 +24,7 @@ test.describe("Latency & Skeleton Loading System", () => {
       await route.continue();
     });
 
-    await page.getByRole("button", { name: "Explore" }).click();
+    await page.getByRole("button", { name: "Jelajahi" }).click();
     await expect(
       page.getByRole("status").filter({ hasText: "Memuat halaman jelajah" }),
     ).toBeVisible();

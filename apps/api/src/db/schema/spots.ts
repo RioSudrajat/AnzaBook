@@ -206,5 +206,9 @@ export const readingSpotReports = pgTable(
       table.spotId,
       table.status,
     ),
+    index("reading_spot_reports_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
   ],
 );

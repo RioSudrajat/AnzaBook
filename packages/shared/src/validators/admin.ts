@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const uuidParamSchema = z.string().uuid("Format ID tidak valid");
+
 export const adminVerifyCalendarSchema = z
   .object({
     verificationStatus: z
@@ -8,6 +10,7 @@ export const adminVerifyCalendarSchema = z
     status: z.enum(["pending", "verified", "trusted", "rejected"]).optional(),
     rejectionReason: z.string().max(1000).optional().nullable(),
   })
+  .strict()
   .refine(
     (data) =>
       data.verificationStatus !== undefined || data.status !== undefined,
@@ -30,6 +33,7 @@ export const adminVerifyPublisherSchema = z
     status: z.enum(["pending", "verified", "rejected"]).optional(),
     rejectionReason: z.string().max(1000).optional().nullable(),
   })
+  .strict()
   .refine(
     (data) =>
       data.verificationStatus !== undefined || data.status !== undefined,
@@ -42,9 +46,496 @@ export const adminListQuerySchema = z
   .object({
     status: z.string().optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
-    offset: z.coerce.number().int().min(0).default(0),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
   })
   .strict();
+
+export const adminDashboardPeriodSchema = z.enum([
+  "today",
+  "7d",
+  "30d",
+  "month",
+  "quarter",
+]);
+
+export const adminDashboardQuerySchema = z
+  .object({
+    period: adminDashboardPeriodSchema.default("30d"),
+  })
+  .strict();
+
+export const staffRoleValueSchema = z.enum([
+  "super_admin",
+  "finance_ops",
+  "editorial_lead",
+  "community_curator",
+  "trust_safety",
+  "support_viewer",
+]);
+
+export const adminUpdateStaffRolesSchema = z
+  .object({
+    roles: z.array(staffRoleValueSchema).max(6),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan perubahan peran minimal 5 karakter")
+      .max(500, "Alasan maksimal 500 karakter"),
+  })
+  .strict();
+
+export const adminStaffSearchQuerySchema = z
+  .object({
+    q: z.string().trim().max(120).optional(),
+    limit: z.coerce.number().int().min(1).max(25).default(10),
+  })
+  .strict();
+
+export const adminAuditLogQuerySchema = z
+  .object({
+    actorUserId: z.string().trim().max(120).optional(),
+    action: z.string().trim().max(80).optional(),
+    targetType: z.string().trim().max(40).optional(),
+    search: z.string().trim().max(120).optional(),
+    from: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal awal harus YYYY-MM-DD")
+      .optional(),
+    to: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal akhir harus YYYY-MM-DD")
+      .optional(),
+    limit: z.coerce.number().int().min(1).max(500).default(30),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminUsersFilterSchema = z.enum([
+  "all",
+  "nakama_active",
+  "verified_author",
+  "partner_manager",
+  "drm_suspended",
+  "banned",
+  "email_unverified",
+]);
+
+export const adminUsersListQuerySchema = z
+  .object({
+    search: z.string().trim().max(120).optional(),
+    filter: adminUsersFilterSchema.default("all"),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminUserNakamaMutationSchema = z
+  .object({
+    action: z.enum(["grant_extend", "revoke"]),
+    days: z.coerce.number().int().min(1).max(730).optional(),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan minimal 5 karakter")
+      .max(500, "Alasan maksimal 500 karakter"),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      data.action === "revoke" || (data.days !== undefined && data.days >= 1),
+    {
+      message: "Jumlah hari wajib diisi untuk memberikan/memperpanjang Nakama",
+      path: ["days"],
+    },
+  );
+
+export const adminUserBanSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan ban minimal 5 karakter")
+      .max(500, "Alasan maksimal 500 karakter"),
+    expiresInDays: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(3650)
+      .optional()
+      .nullable(),
+  })
+  .strict();
+
+export const adminUserActionReasonSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan minimal 5 karakter")
+      .max(500, "Alasan maksimal 500 karakter"),
+  })
+  .strict();
+
+// ---------------- Phase 3: Economics, Affiliates, Transactions & Escrow/WD ---------------- //
+
+export const adminUpdateEconomicConfigSchema = z
+  .object({
+    nakamaPlatformFeeBps: z.coerce.number().int().min(0).max(9000),
+    singlePurchasePlatformFeeBps: z.coerce.number().int().min(0).max(9000),
+    paidEventPlatformFeeBps: z.coerce.number().int().min(0).max(5000),
+    defaultPhygitalCodeFeeIdr: z.coerce.number().int().min(0).max(100000),
+    escrowClearanceDaysBook: z.coerce.number().int().min(0).max(30),
+    minPayoutAmountIdr: z.coerce.number().int().min(10000).max(5000000),
+    makerCheckerThresholdIdr: z.coerce
+      .number()
+      .int()
+      .min(100000)
+      .max(500000000),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan perubahan minimal 5 karakter")
+      .max(500),
+  })
+  .strict();
+
+export const adminAffiliateCampaignScopeSchema = z.enum(["book", "nakama"]);
+export const adminAffiliateCampaignStatusSchema = z.enum([
+  "active",
+  "paused",
+  "exhausted",
+  "expired",
+]);
+
+export const adminAffiliateCampaignsQuerySchema = z
+  .object({
+    scope: adminAffiliateCampaignScopeSchema.optional(),
+    status: adminAffiliateCampaignStatusSchema.optional(),
+    search: z.string().trim().max(120).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminCreateAffiliateCampaignSchema = z
+  .object({
+    name: z.string().trim().min(3).max(160),
+    scope: adminAffiliateCampaignScopeSchema,
+    bookId: z.string().uuid().optional().nullable(),
+    publisherId: z.string().uuid().optional().nullable(),
+    targetCommunityId: z.string().uuid().optional().nullable(),
+    code: z
+      .string()
+      .trim()
+      .min(3)
+      .max(48)
+      .regex(/^[A-Za-z0-9_-]+$/, "Kode hanya boleh huruf, angka, - atau _"),
+    commissionBps: z.coerce.number().int().min(50).max(5000),
+    maxConversions: z.coerce.number().int().min(1).max(100000),
+    expiresAt: z.string().datetime().optional().nullable(),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
+
+export const adminUpdateAffiliateCampaignSchema = z
+  .object({
+    status: z.enum(["active", "paused", "expired"]).optional(),
+    maxConversions: z.coerce.number().int().min(1).max(100000).optional(),
+    expiresAt: z.string().datetime().optional().nullable(),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
+
+export const adminTransactionsQuerySchema = z
+  .object({
+    status: z.string().trim().max(32).optional(),
+    search: z.string().trim().max(120).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminRefundTransactionSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan refund minimal 5 karakter")
+      .max(500),
+  })
+  .strict();
+
+export const adminRoyaltyPeriodQuerySchema = z
+  .object({
+    periodMonth: z
+      .string()
+      .regex(/^\d{4}-\d{2}$/, "Format bulan harus YYYY-MM")
+      .optional(),
+  })
+  .strict();
+
+export const adminLockRoyaltyPeriodSchema = z
+  .object({
+    periodMonth: z
+      .string()
+      .regex(/^\d{4}-\d{2}$/, "Format bulan harus YYYY-MM"),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
+
+export const adminWalletAccountsQuerySchema = z
+  .object({
+    ownerType: z
+      .enum([
+        "platform",
+        "nakama_pool",
+        "publisher",
+        "author",
+        "community_calendar",
+      ])
+      .optional(),
+    search: z.string().trim().max(120).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminVerifyBankAccountSchema = z
+  .object({
+    status: z.enum(["verified", "rejected"]),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
+
+export const adminPayoutsQuerySchema = z
+  .object({
+    status: z
+      .enum(["pending", "approved", "processing", "completed", "rejected"])
+      .optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminProcessPayoutSchema = z
+  .object({
+    action: z.enum(["approve", "complete", "reject"]),
+    referenceNumber: z.string().trim().max(120).optional().nullable(),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
+
+// ---------------- Phase 4: Catalog & 3-Pillar Partners ---------------- //
+
+export const adminCatalogQuerySchema = z
+  .object({
+    search: z.string().trim().max(120).optional(),
+    policy: z
+      .enum(["all", "free_open", "nakama_subscription", "single_purchase"])
+      .default("all"),
+    status: z
+      .enum(["all", "active", "archived", "bulletin", "orphan"])
+      .default("all"),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminUpdateBookSchema = z
+  .object({
+    digitalPolicy: z
+      .enum(["free_open", "nakama_subscription", "single_purchase"])
+      .optional(),
+    digitalPriceIdr: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(5000000)
+      .optional()
+      .nullable(),
+    authorRoyaltyShareBps: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(10000)
+      .optional()
+      .nullable(),
+    securityLevel: z
+      .enum(["standard_blur", "strict_blur", "watermark_only"])
+      .optional(),
+    isWeeklyBulletin: z.boolean().optional(),
+    bulletinExcerpt: z.string().trim().max(500).optional().nullable(),
+    isArchived: z.boolean().optional(),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan perubahan minimal 5 karakter")
+      .max(500),
+  })
+  .strict();
+
+export const adminPartnersQuerySchema = z
+  .object({
+    search: z.string().trim().max(120).optional(),
+    status: z.string().trim().max(32).optional(),
+    countryCode: z.string().trim().max(2).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminAddPublisherMemberSchema = z
+  .object({
+    email: z.string().trim().email("Email tidak valid"),
+    role: z.enum(["owner", "editor", "finance"]),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
+
+export const adminAddCommunityMemberSchema = z
+  .object({
+    email: z.string().trim().email("Email tidak valid"),
+    role: z.enum(["owner", "admin", "checkin_staff", "member"]),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
+
+// ---------------- Phase 5: Events, UGC Moderation & DRM Manual Freeze ---------------- //
+
+export const adminEventsQuerySchema = z
+  .object({
+    status: z.string().trim().max(32).optional(),
+    search: z.string().trim().max(120).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminModerateEventSchema = z
+  .object({
+    status: z.enum(["published", "canceled"]),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
+
+export const adminEventReportsQuerySchema = z
+  .object({
+    status: z.enum(["all", "open", "resolved", "dismissed"]).default("open"),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminResolveEventReportSchema = z
+  .object({
+    status: z.enum(["resolved", "dismissed"]),
+    cancelEvent: z.boolean().optional().default(false),
+    resolutionNote: z.string().trim().min(5).max(500),
+  })
+  .strict();
+
+export const adminModerationQuerySchema = z
+  .object({
+    search: z.string().trim().max(120).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminModerationReasonSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan moderasi minimal 5 karakter")
+      .max(500),
+  })
+  .strict();
+
+export const adminDrmManualFreezeSchema = z
+  .object({
+    userId: z.string().trim().min(1),
+    bookSlug: z.string().trim().max(120).optional().nullable(),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan pembekuan minimal 5 karakter")
+      .max(500),
+  })
+  .strict();
+
+export type AdminDashboardPeriod = z.infer<typeof adminDashboardPeriodSchema>;
+export type AdminDashboardQuery = z.infer<typeof adminDashboardQuerySchema>;
+export type StaffRoleValue = z.infer<typeof staffRoleValueSchema>;
+export type AdminUpdateStaffRolesInput = z.infer<
+  typeof adminUpdateStaffRolesSchema
+>;
+export type AdminAuditLogQuery = z.infer<typeof adminAuditLogQuerySchema>;
+export type AdminUsersFilter = z.infer<typeof adminUsersFilterSchema>;
+export type AdminUsersListQuery = z.infer<typeof adminUsersListQuerySchema>;
+export type AdminUserNakamaMutationInput = z.infer<
+  typeof adminUserNakamaMutationSchema
+>;
+export type AdminUserBanInput = z.infer<typeof adminUserBanSchema>;
+export type AdminUserActionReasonInput = z.infer<
+  typeof adminUserActionReasonSchema
+>;
+export type AdminUpdateEconomicConfigInput = z.infer<
+  typeof adminUpdateEconomicConfigSchema
+>;
+export type AdminAffiliateCampaignsQuery = z.infer<
+  typeof adminAffiliateCampaignsQuerySchema
+>;
+export type AdminCreateAffiliateCampaignInput = z.infer<
+  typeof adminCreateAffiliateCampaignSchema
+>;
+export type AdminUpdateAffiliateCampaignInput = z.infer<
+  typeof adminUpdateAffiliateCampaignSchema
+>;
+export type AdminTransactionsQuery = z.infer<
+  typeof adminTransactionsQuerySchema
+>;
+export type AdminRefundTransactionInput = z.infer<
+  typeof adminRefundTransactionSchema
+>;
+export type AdminRoyaltyPeriodQuery = z.infer<
+  typeof adminRoyaltyPeriodQuerySchema
+>;
+export type AdminLockRoyaltyPeriodInput = z.infer<
+  typeof adminLockRoyaltyPeriodSchema
+>;
+export type AdminWalletAccountsQuery = z.infer<
+  typeof adminWalletAccountsQuerySchema
+>;
+export type AdminVerifyBankAccountInput = z.infer<
+  typeof adminVerifyBankAccountSchema
+>;
+export type AdminPayoutsQuery = z.infer<typeof adminPayoutsQuerySchema>;
+export type AdminProcessPayoutInput = z.infer<typeof adminProcessPayoutSchema>;
+export type AdminCatalogQuery = z.infer<typeof adminCatalogQuerySchema>;
+export type AdminUpdateBookInput = z.infer<typeof adminUpdateBookSchema>;
+export type AdminPartnersQuery = z.infer<typeof adminPartnersQuerySchema>;
+export type AdminAddPublisherMemberInput = z.infer<
+  typeof adminAddPublisherMemberSchema
+>;
+export type AdminAddCommunityMemberInput = z.infer<
+  typeof adminAddCommunityMemberSchema
+>;
+export type AdminEventsQuery = z.infer<typeof adminEventsQuerySchema>;
+export type AdminModerateEventInput = z.infer<typeof adminModerateEventSchema>;
+export type AdminEventReportsQuery = z.infer<
+  typeof adminEventReportsQuerySchema
+>;
+export type AdminResolveEventReportInput = z.infer<
+  typeof adminResolveEventReportSchema
+>;
+export type AdminModerationQuery = z.infer<typeof adminModerationQuerySchema>;
+export type AdminModerationReasonInput = z.infer<
+  typeof adminModerationReasonSchema
+>;
+export type AdminDrmManualFreezeInput = z.infer<
+  typeof adminDrmManualFreezeSchema
+>;
 
 export type AdminVerifyCalendarInput = z.infer<
   typeof adminVerifyCalendarSchema

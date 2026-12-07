@@ -119,7 +119,7 @@ function EditProfileForm({
   const [cropSourceUrl, setCropSourceUrl] = useState("");
   const [cropTarget, setCropTarget] = useState<"avatar" | "banner">("avatar");
 
-  // Handle Edit Substack Modal State
+  // Handle Edit Modal State
   const [isHandleModalOpen, setIsHandleModalOpen] = useState(false);
   const [handleChoice, setHandleChoice] = useState<
     "current" | "suggested" | "custom"
@@ -127,7 +127,7 @@ function EditProfileForm({
   const [customHandleInput, setCustomHandleInput] = useState("");
   const [handleError, setHandleError] = useState<string | null>(null);
 
-  // Suggested Handle (Substack Style: e.g. "tuanlangit1")
+  // Suggested handle based on current display name
   const suggestedHandle =
     (name || profile?.name || "nakama")
       .toLowerCase()
@@ -200,7 +200,7 @@ function EditProfileForm({
     setCropModalOpen(false);
   };
 
-  // Save Handle from Substack Modal
+  // Save Handle from modal
   const handleSaveHandle = () => {
     setHandleError(null);
     let chosen = "";
@@ -457,7 +457,7 @@ function EditProfileForm({
             aria-label="Unggah foto profil"
             ref={avatarFileInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
+            accept="image/jpeg,image/png,image/webp"
             onChange={handleAvatarFileSelected}
             className="hidden"
           />
@@ -467,7 +467,7 @@ function EditProfileForm({
             aria-label="Unggah banner profil"
             ref={bannerFileInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
+            accept="image/jpeg,image/png,image/webp"
             onChange={handleBannerFileSelected}
             className="hidden"
           />
@@ -502,7 +502,7 @@ function EditProfileForm({
             </p>
           </div>
 
-          {/* Handle Field (Substack Aesthetic) */}
+          {/* Handle Field */}
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold text-foreground">
               Handle
@@ -720,7 +720,7 @@ function EditProfileForm({
         onConfirm={handleCropComplete}
       />
 
-      {/* Substack-Style Handle Selection Modal */}
+      {/* Handle Selection Modal */}
       {isHandleModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-card border border-border rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl animate-in fade-in-50 zoom-in-95">

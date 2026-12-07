@@ -715,10 +715,16 @@ export type UploadedMediaDto = {
   bytes: number;
 };
 
+export type PublisherRegistrationType =
+  "isbn_prefix" | "association_member" | "business_entity" | "indie_imprint";
+
 export type PublisherDto = {
   id: string;
   slug: string;
   name: string;
+  countryCode: string;
+  registrationType: PublisherRegistrationType | null;
+  registrationNumber: string | null;
   ikapiNumber: string | null;
   description: string | null;
   logoUrl: string | null;
@@ -828,6 +834,7 @@ export type PublisherCatalogBookDto = BookSummaryDto & {
 export type BookClaimBatchDto = {
   id: string;
   bookId: string;
+  bookSlug?: string;
   bookTitle?: string;
   publisherId: string;
   publisherName?: string;
@@ -1284,6 +1291,774 @@ export type AdminSpotModerationItemDto = ReadingSpotDetailDto & {
   recentReports: ReadingSpotReportDto[];
   createdAt: string;
   updatedAt: string;
+};
+
+export type CreatorPostType = "note" | "article";
+export type CreatorPostStatus = "draft" | "published" | "unpublished";
+export type CreatorPostAccessTier = "free" | "paid";
+export type AnalyticsEntityType = "user" | "author" | "publisher" | "community";
+
+export type CreatorPostAuthorDto = {
+  id: string;
+  name: string;
+  username: string | null;
+  image: string | null;
+  authorStatus: AuthorStatus;
+};
+
+export type CreatorPostQuotedBookDto = {
+  id: string;
+  slug: string;
+  title: string;
+  author: string;
+  coverUrl: string | null;
+  coverColor: string;
+};
+
+export type CreatorPostSpotDto = {
+  id: string;
+  slug: string;
+  name: string;
+  city: string;
+};
+
+export type CreatorPostDto = {
+  id: string;
+  authorUserId: string;
+  postType: CreatorPostType;
+  status: CreatorPostStatus;
+  accessTier: CreatorPostAccessTier;
+  isPaywalled?: boolean;
+  title: string | null;
+  excerpt: string | null;
+  coverUrl: string | null;
+  mediaUrls: string[];
+  bodyText: string;
+  bodyJson: Record<string, unknown> | null;
+  topicTag: string | null;
+  quoteText: string | null;
+  quotedBookId: string | null;
+  quotedBook: CreatorPostQuotedBookDto | null;
+  spotId: string | null;
+  spot: CreatorPostSpotDto | null;
+  hasSpoiler: boolean;
+  likeCount: number;
+  commentCount: number;
+  repostCount: number;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  author: CreatorPostAuthorDto;
+};
+
+export type CreatorPostReplyDto = {
+  id: string;
+  postId: string;
+  parentReplyId: string | null;
+  bodyText: string;
+  likeCount: number;
+  likedByMe: boolean;
+  createdAt: string;
+  author: CreatorPostAuthorDto;
+  children: CreatorPostReplyDto[];
+};
+
+export type CreatorPostAuthorSidebarDto = {
+  id: string;
+  name: string;
+  username: string | null;
+  image: string | null;
+  bio: string | null;
+  authorStatus: AuthorStatus;
+  followersCount: number;
+  isFollowing: boolean;
+};
+
+export type DiscussionTargetType = "note" | "article" | "quote" | "session";
+
+export type CreatorPostDetailDto = {
+  post: CreatorPostDto;
+  likedByMe: boolean;
+  authorProfile: CreatorPostAuthorSidebarDto;
+  replies: CreatorPostReplyDto[];
+};
+
+export type DiscussionDetailDto = {
+  targetType: DiscussionTargetType;
+  targetId: string;
+  creatorPost: CreatorPostDto | null;
+  socialPost: ExplorePostItemDto | null;
+  likeCount: number;
+  commentCount: number;
+  repostCount: number;
+  likedByMe: boolean;
+  authorProfile: CreatorPostAuthorSidebarDto;
+  replies: CreatorPostReplyDto[];
+  hasMoreReplies?: boolean;
+  totalTopLevelReplies?: number;
+};
+
+export type HomeFeedItemDto =
+  | {
+      kind: "quote";
+      id: string;
+      publishedAt: string;
+      post: ExplorePostItemDto;
+      likeCount?: number;
+      commentCount?: number;
+      likedByMe?: boolean;
+    }
+  | {
+      kind: "session";
+      id: string;
+      publishedAt: string;
+      post: ExplorePostItemDto;
+      likeCount?: number;
+      commentCount?: number;
+      likedByMe?: boolean;
+    }
+  | {
+      kind: "note";
+      id: string;
+      publishedAt: string;
+      creatorPost: CreatorPostDto;
+      likedByMe?: boolean;
+    }
+  | {
+      kind: "article";
+      id: string;
+      publishedAt: string;
+      creatorPost: CreatorPostDto;
+      likedByMe?: boolean;
+    };
+
+export type HomeFeedResponseDto = {
+  items: HomeFeedItemDto[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+  nextCursor?: string | null;
+};
+
+export type BlockedUserItemDto = {
+  userId: string;
+  name: string;
+  username: string | null;
+  image: string | null;
+  blockedAt: string;
+};
+
+export type HomeRecommendationItemDto = {
+  entityType: "user" | "publisher" | "community";
+  id: string;
+  name: string;
+  handleOrSlug: string;
+  subtitle: string;
+  avatarUrl: string | null;
+  isVerified: boolean;
+  isFollowing: boolean;
+};
+
+export type HomeRecommendationsDto = {
+  users: HomeRecommendationItemDto[];
+  publishers: HomeRecommendationItemDto[];
+  communities: HomeRecommendationItemDto[];
+};
+
+export type StudioAnalyticsDailyPointDto = {
+  date: string;
+  views: number;
+  validReadMinutes: number;
+  followersDelta: number;
+  rsvps: number;
+  checkins: number;
+  revenueNetIdr: number;
+};
+
+export type StudioAnalyticsSummaryDto = {
+  entityType: AnalyticsEntityType;
+  entityId: string;
+  entityName: string;
+  days: number;
+  totals: {
+    views: number;
+    followers: number;
+    publishedPosts: number;
+    publishedBooks: number;
+    validReadMinutes: number;
+    uniqueReaders: number;
+    rsvps: number;
+    checkins: number;
+    revenueNetIdr: number;
+  };
+  series: StudioAnalyticsDailyPointDto[];
+};
+
+export type AdminPageMeta = {
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+};
+
+export type AdminPaginatedResponse<T> = {
+  data: T[];
+  meta: AdminPageMeta;
+};
+
+export type AdminAuditLogDto = {
+  id: string;
+  actorUserId: string | null;
+  actorName: string;
+  actorEmail: string;
+  actorRole: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  reason: string | null;
+  metadataJson: Record<string, unknown> | null;
+  reqId: string | null;
+  ipAddress: string | null;
+  createdAt: string;
+};
+
+export type AdminAuditDailyVolumePointDto = {
+  date: string;
+  total: number;
+  users: number;
+  partners: number;
+  finance: number;
+  moderation: number;
+  system: number;
+};
+
+export type AdminAuditLogsResponseDto =
+  AdminPaginatedResponse<AdminAuditLogDto> & {
+    dailyVolume: AdminAuditDailyVolumePointDto[];
+  };
+
+export type AdminStaffMemberDto = {
+  id: string;
+  name: string;
+  email: string;
+  username: string | null;
+  image: string | null;
+  role: string;
+  roles: string[];
+  updatedAt: string;
+  createdAt: string;
+};
+
+export type AdminSlaQueueItemDto = {
+  key: string;
+  label: string;
+  pendingCount: number;
+  oldestCreatedAt: string | null;
+  ageBuckets: {
+    under24h: number;
+    h24To72h: number;
+    over72h: number;
+  };
+  targetPath: string;
+  requiredPermission: "partners" | "spots" | "events" | "moderation" | "drm";
+};
+
+export type AdminServiceHealthItemDto = {
+  key: "database" | "payment" | "email" | "storage";
+  label: string;
+  status: "healthy" | "dev_fallback" | "unconfigured" | "degraded";
+  detail: string;
+};
+
+export type AdminDashboardReadingPointDto = {
+  date: string;
+  newUsers: number;
+  activeReaders: number;
+  validSessions: number;
+  prevActiveReaders: number;
+};
+
+export type AdminDashboardRevenuePointDto = {
+  date: string;
+  nakamaNetIdr: number;
+  creatorPoolIdr: number;
+  singlePurchaseNetIdr: number;
+  communityLedgerIdr: number;
+};
+
+export type AdminDashboardFunnelStepDto = {
+  step:
+    "registered" | "verified" | "started_reading" | "valid_read" | "converted";
+  label: string;
+  count: number;
+  conversionPercent: number;
+};
+
+export type AdminDashboardCatalogBreakdownDto = {
+  policy: "free_open" | "nakama_subscription" | "single_purchase";
+  label: string;
+  bookCount: number;
+  validReadMinutes: number;
+};
+
+export type AdminDashboardDto = {
+  period: "today" | "7d" | "30d" | "month" | "quarter";
+  generatedAt: string;
+  northStar: {
+    totalUsers: number;
+    newUsersInPeriod: number;
+    activeReadersInPeriod: number;
+    validFirstReadRatePercent: number;
+    activeNakamaMembers: number;
+    publishedBooksCount: number;
+  };
+  previousPeriod: {
+    newUsersInPeriod: number;
+    activeReadersInPeriod: number;
+    validFirstReadRatePercent: number;
+    netNakamaRevenueIdr: number | null;
+    singlePurchaseNetRevenueIdr: number | null;
+    paidOrdersCount: number | null;
+  };
+  finance: {
+    netNakamaRevenueIdr: number;
+    creatorPoolIdr: number;
+    creatorPoolRatePercent: number;
+    singlePurchaseNetRevenueIdr: number;
+    unpaidCommunityLedgerIdr: number;
+    paidOrdersCount: number;
+  } | null;
+  series: {
+    readingGrowth: AdminDashboardReadingPointDto[];
+    revenue: AdminDashboardRevenuePointDto[] | null;
+  };
+  funnel: AdminDashboardFunnelStepDto[];
+  catalogBreakdown: AdminDashboardCatalogBreakdownDto[];
+  slaQueues: AdminSlaQueueItemDto[];
+  recentAuditLogs: AdminAuditLogDto[];
+  serviceHealth: AdminServiceHealthItemDto[];
+};
+
+export type AdminUserListItemDto = {
+  id: string;
+  name: string;
+  email: string;
+  username: string | null;
+  image: string | null;
+  emailVerified: boolean;
+  role: string;
+  authorStatus: AuthorStatus;
+  isPartnerManager: boolean;
+  nakamaExpiresAt: string | null;
+  isNakamaActive: boolean;
+  isDrmSuspended: boolean;
+  banned: boolean;
+  banReason: string | null;
+  banExpires: string | null;
+  createdAt: string;
+};
+
+export type AdminUserDossierDto = {
+  profile: AdminUserListItemDto & {
+    bio: string;
+    locationCity: string | null;
+    managedPublishers: Array<{
+      id: string;
+      name: string;
+      slug: string;
+      role: string;
+    }>;
+    managedCommunities: Array<{
+      id: string;
+      name: string;
+      slug: string;
+      role: string;
+    }>;
+  };
+  orders: {
+    membershipOrders: Array<{
+      id: string;
+      planName: string;
+      status: string;
+      priceIdr: number;
+      subtotalIdr: number | null;
+      isGift: boolean;
+      paidAt: string | null;
+      createdAt: string;
+    }>;
+    bookPurchases: Array<{
+      id: string;
+      bookTitle: string;
+      bookSlug: string;
+      priceIdr: number;
+      status: string;
+      createdAt: string;
+    }>;
+  };
+  reading: {
+    shelfCount: number;
+    highlightCount: number;
+    reviewCount: number;
+    creatorPostCount: number;
+    recentSessions: Array<{
+      id: string;
+      bookTitle: string;
+      durationSeconds: number;
+      pagesRead: number;
+      createdAt: string;
+    }>;
+  };
+  sessions: Array<{
+    id: string;
+    ipAddress: string | null;
+    userAgent: string | null;
+    impersonatedBy: string | null;
+    createdAt: string;
+    expiresAt: string;
+  }>;
+  security: {
+    activeDrmSuspension: {
+      id: string;
+      status: string;
+      reason: string;
+      triggerCount: number;
+      suspendedAt: string;
+    } | null;
+    recentDrmEvents: Array<{
+      id: string;
+      eventType: string;
+      severity: string;
+      createdAt: string;
+    }>;
+    auditLogs: AdminAuditLogDto[];
+  };
+};
+
+// ---------------- Phase 3: Economics, Transactions & Escrow/WD DTOs ---------------- //
+
+export type PlatformEconomicConfigDto = {
+  id: string;
+  nakamaPlatformFeeBps: number;
+  nakamaCreatorPoolBps: number;
+  singlePurchasePlatformFeeBps: number;
+  paidEventPlatformFeeBps: number;
+  defaultPhygitalCodeFeeIdr: number;
+  escrowClearanceDaysBook: number;
+  minPayoutAmountIdr: number;
+  makerCheckerThresholdIdr: number;
+  updatedByUserId: string | null;
+  createdAt: string;
+};
+
+export type AffiliateCampaignDto = {
+  id: string;
+  name: string;
+  scope: "book" | "nakama";
+  bookId: string | null;
+  bookTitle: string | null;
+  publisherId: string | null;
+  publisherName: string | null;
+  targetCommunityId: string | null;
+  targetCommunityName: string | null;
+  code: string;
+  commissionBps: number;
+  maxConversions: number;
+  claimedConversions: number;
+  status: "active" | "paused" | "exhausted" | "expired";
+  startsAt: string;
+  expiresAt: string | null;
+  createdAt: string;
+};
+
+export type AdminTransactionsSummaryDto = {
+  grossIdr: number;
+  taxIdr: number;
+  netIdr: number;
+  paidCount: number;
+  pendingCount: number;
+  refundedCount: number;
+};
+
+export type AdminMembershipOrderRowDto = {
+  id: string;
+  buyerId: string;
+  buyerName: string;
+  buyerEmail: string;
+  beneficiaryId: string;
+  isGift: boolean;
+  planId: string;
+  priceIdr: number;
+  subtotalIdr: number | null;
+  taxIdr: number | null;
+  status: string;
+  paidTransactionId: string | null;
+  affiliateCalendarId: string | null;
+  paidAt: string | null;
+  accessRevokedAt: string | null;
+  createdAt: string;
+};
+
+export type AdminBookPurchaseRowDto = {
+  id: string;
+  userId: string;
+  buyerName: string;
+  buyerEmail: string;
+  bookId: string;
+  bookTitle: string;
+  bookSlug: string;
+  priceIdr: number;
+  platformFeeIdr: number;
+  affiliateFeeIdr: number;
+  netPublisherIdr: number;
+  status: string;
+  paymentMethod: string | null;
+  paidAt: string | null;
+  createdAt: string;
+};
+
+export type AdminRoyaltyAllocationRowDto = {
+  recipientKey: string;
+  recipientType: "publisher" | "author";
+  recipientLabel: string;
+  publisherId: string | null;
+  authorUserId: string | null;
+  validMinutesRecipient: number;
+  sharePercent: number;
+  nakamaShareIdr: number;
+  status: "draft" | "locked" | "paid";
+  lockedAt: string | null;
+};
+
+export type AdminRoyaltyPreviewDto = {
+  periodMonth: string;
+  isLocked: boolean;
+  netNakamaRevenueIdr: number;
+  nakamaPlatformFeeBps: number;
+  creatorPoolIdr: number;
+  validMinutesPlatform: number;
+  allocations: AdminRoyaltyAllocationRowDto[];
+};
+
+export type AdminWalletAccountDto = {
+  id: string;
+  ownerType:
+    "platform" | "nakama_pool" | "publisher" | "author" | "community_calendar";
+  ownerId: string;
+  ownerLabel: string | null;
+  pendingEscrowIdr: number;
+  availableBalanceIdr: number;
+  heldForPayoutIdr: number;
+  updatedAt: string;
+};
+
+export type AdminWalletLedgerEntryDto = {
+  id: string;
+  walletAccountId: string;
+  bucket: "pending_escrow" | "available_balance" | "held_for_payout";
+  entryType: string;
+  amountIdr: number;
+  referenceType: string;
+  referenceId: string;
+  note: string | null;
+  releaseEligibleAt: string | null;
+  releasedAt: string | null;
+  createdAt: string;
+};
+
+export type AdminPayoutBankAccountDto = {
+  id: string;
+  ownerType: "publisher" | "author" | "community_calendar";
+  ownerId: string;
+  ownerLabel: string | null;
+  bankCode: string;
+  bankName: string;
+  accountNumberLast4: string;
+  accountHolderName: string;
+  verificationStatus: "pending" | "verified" | "rejected";
+  rejectionReason: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+};
+
+export type AdminPayoutDisbursementDto = {
+  id: string;
+  walletAccountId: string;
+  walletOwnerLabel: string | null;
+  walletOwnerType: string;
+  bankAccountId: string;
+  bankName: string;
+  accountNumberLast4: string;
+  accountHolderName: string;
+  amountIdr: number;
+  transferFeeIdr: number;
+  status: "pending" | "approved" | "processing" | "completed" | "rejected";
+  executionMode: "manual_ref" | "midtrans_iris" | "xendit_disbursement";
+  referenceNumber: string | null;
+  rejectionReason: string | null;
+  approvedByUserId: string | null;
+  processedByUserId: string | null;
+  processedAt: string | null;
+  createdAt: string;
+};
+
+export type AdminCashReconciliationDto = {
+  platformRevenueIdr: number;
+  nakamaPoolReserveIdr: number;
+  partnerPendingEscrowIdr: number;
+  partnerAvailableBalanceIdr: number;
+  partnerHeldForPayoutIdr: number;
+  totalCustodyIdr: number;
+};
+
+// ---------------- Phase 4: Catalog & 3-Pillar Partners DTOs ---------------- //
+
+export type AdminCatalogSummaryDto = {
+  totalBooks: number;
+  freeOpenCount: number;
+  nakamaCount: number;
+  singlePurchaseCount: number;
+  weeklyBulletinCount: number;
+  archivedCount: number;
+  orphanCount: number;
+};
+
+export type AdminCatalogBookRowDto = {
+  id: string;
+  slug: string;
+  title: string;
+  author: string;
+  authorUserId: string | null;
+  coverUrl: string;
+  publisherId: string | null;
+  publisherName: string | null;
+  digitalPolicy: BookDistributionModel;
+  digitalPriceIdr: number | null;
+  authorRoyaltyShareBps: number | null;
+  securityLevel: string;
+  isWeeklyBulletin: boolean;
+  bulletinExcerpt: string | null;
+  isArchived: boolean;
+  readCount: number;
+  ratingAvg: number;
+  ratingCount: number;
+  createdAt: string;
+};
+
+export type AdminPartnerMemberDto = {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  username: string | null;
+  role: string;
+  createdAt: string;
+};
+
+export type AdminPartnerPublisherRowDto = {
+  id: string;
+  slug: string;
+  name: string;
+  countryCode: string;
+  registrationType: string | null;
+  registrationNumber: string | null;
+  ikapiNumber: string | null;
+  city: string | null;
+  logoUrl: string | null;
+  contactEmail: string | null;
+  verificationStatus: PublisherVerificationStatus;
+  rejectionReason: string | null;
+  booksCount: number;
+  membersCount: number;
+  createdAt: string;
+};
+
+export type AdminPartnerCommunityRowDto = {
+  id: string;
+  slug: string;
+  name: string;
+  type: string;
+  city: string | null;
+  avatarUrl: string | null;
+  contactEmail: string | null;
+  verificationStatus: "pending" | "verified" | "trusted" | "rejected";
+  rejectionReason: string | null;
+  eventsCount: number;
+  membersCount: number;
+  createdAt: string;
+};
+
+// ---------------- Phase 5: Events, UGC Moderation & DRM DTOs ---------------- //
+
+export type AdminEventRowDto = {
+  id: string;
+  slug: string;
+  title: string;
+  calendarId: string;
+  calendarName: string;
+  calendarSlug: string;
+  status: string;
+  format: string;
+  locationCity: string | null;
+  startAt: string;
+  rsvpCount: number;
+  checkinCount: number;
+  openReportsCount: number;
+  createdAt: string;
+};
+
+export type AdminEventReportRowDto = {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  eventSlug: string;
+  eventStatus: string;
+  reporterUserId: string;
+  reporterName: string;
+  reporterEmail: string;
+  reason: string;
+  status: "open" | "resolved" | "dismissed";
+  resolutionNote: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+};
+
+export type AdminBookReviewModerationRowDto = {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  bookSlug: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  ratingHalfSteps: number;
+  content: string;
+  createdAt: string;
+};
+
+export type AdminParagraphCommentModerationRowDto = {
+  id: string;
+  chapterId: string;
+  chapterTitle: string;
+  bookTitle: string;
+  paragraphIndex: number;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  content: string;
+  createdAt: string;
+};
+
+export type AdminCreatorPostModerationRowDto = {
+  id: string;
+  postType: "note" | "article";
+  status: "draft" | "published" | "unpublished";
+  title: string | null;
+  excerpt: string | null;
+  authorUserId: string;
+  authorName: string;
+  authorUsername: string | null;
+  createdAt: string;
 };
 
 export type {

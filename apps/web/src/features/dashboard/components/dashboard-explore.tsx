@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
-  ArrowRight,
   BookOpen,
+  Building2,
   ExternalLink,
   Search,
   Share2,
   Star,
+  Users,
   X,
 } from "lucide-react";
 import type { ListBooksInput } from "@starter/shared/validators/books";
@@ -18,7 +19,6 @@ import type {
   ManagedPublisherSummaryDto,
 } from "@starter/shared/types";
 import { AuthGateDialog } from "@/components/auth-gate-dialog";
-import { EntityDirectoryCard } from "@/components/profile/entity-directory-card";
 import { VerifiedBadge } from "@/components/profile/verified-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,8 +30,7 @@ import { isUsableAssetUrl } from "@/lib/media-url";
 import { BookCatalogCard } from "@/features/books/components/book-catalog-card";
 import { useCatalogBooks, useCategories } from "@/features/books/hooks";
 import { PostShareDialog } from "@/features/share/components/post-share-dialog";
-import { QuotePostCard } from "@/features/share/components/quote-post-card";
-import { SessionPostCard } from "@/features/share/components/session-post-card";
+import { SocialPostFeedCard } from "@/features/creator/components/feed-cards";
 import {
   useFollowUser,
   useMySocialProfile,
@@ -42,10 +41,29 @@ import {
 import { unifiedExploreQuery } from "@/features/social/queries";
 
 type ExploreFilters = Pick<ListBooksInput, "category" | "collection"> & {
+  q?: string;
+  scope?: "top" | "latest" | "posts" | "books" | "people" | "groups";
   isSignedIn?: boolean;
 };
-type UnifiedSubTab =
-  "teratas" | "terbaru" | "postingan" | "buku" | "orang" | "komunitas";
+type UnifiedSubTab = "teratas" | "terbaru" | "postingan" | "buku" | "orang";
+
+function resolveScopeToSubTab(scope?: ExploreFilters["scope"]): UnifiedSubTab {
+  if (scope === "people" || scope === "groups") return "orang";
+  if (scope === "books") return "buku";
+  if (scope === "posts") return "postingan";
+  if (scope === "latest") return "terbaru";
+  return "teratas";
+}
+
+function resolveSubTabToScope(
+  tab: UnifiedSubTab,
+): Exclude<ExploreFilters["scope"], undefined | "groups"> {
+  if (tab === "orang") return "people";
+  if (tab === "buku") return "books";
+  if (tab === "postingan") return "posts";
+  if (tab === "terbaru") return "latest";
+  return "top";
+}
 
 const pageSize = 12;
 const selectClassName =
@@ -54,15 +72,39 @@ const selectClassName =
 export function DashboardExplore({
   category,
   collection,
+  q,
+  scope,
   isSignedIn = true,
 }: ExploreFilters) {
   const navigate = useNavigate();
   const [isAuthGateOpen, setIsAuthGateOpen] = useState(false);
 
-  // Search Engine input state
-  const [searchInput, setSearchInput] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [activeTab, setActiveTab] = useState<UnifiedSubTab>("teratas");
+  // Search Engine input state synced with URL `q`
+  const [searchInput, setSearchInput] = useState(q ?? "");
+  const [debouncedQuery, setDebouncedQuery] = useState((q ?? "").trim());
+  const [tabOverride, setTabOverride] = useState<{
+    scope: ExploreFilters["scope"];
+    tab: UnifiedSubTab;
+  } | null>(null);
+  const activeTab: UnifiedSubTab =
+    tabOverride && tabOverride.scope === scope
+      ? tabOverride.tab
+      : resolveScopeToSubTab(scope);
+  const setActiveTab = (tab: UnifiedSubTab) => {
+    setTabOverride({ scope, tab });
+    void navigate({
+      to: "/app",
+      search: {
+        tab: "explore",
+        category: selectedCategory,
+        collection,
+        q: debouncedQuery.trim() || undefined,
+        scope: resolveSubTabToScope(tab),
+      },
+      replace: true,
+      resetScroll: false,
+    });
+  };
   const [selectedCategory, setSelectedCategory] = useState<string | undefined>(
     category,
   );
@@ -76,15 +118,37 @@ export function DashboardExplore({
   const [selectedPublisher, setSelectedPublisher] = useState("");
   const [bookPageOffset, setBookPageOffset] = useState(0);
 
+  const [prevPropQ, setPrevPropQ] = useState(q ?? "");
+  if ((q ?? "") !== prevPropQ) {
+    const incoming = q ?? "";
+    setPrevPropQ(incoming);
+    setSearchInput(incoming);
+    setDebouncedQuery(incoming.trim());
+  }
+
   useEffect(() => {
     const trimmed = searchInput.trim();
     const delayMs = trimmed ? 250 : 0;
     const timer = window.setTimeout(() => {
       setDebouncedQuery(trimmed);
       setBookPageOffset(0);
+      if (trimmed !== (q ?? "").trim()) {
+        void navigate({
+          to: "/app",
+          search: {
+            tab: "explore",
+            category: selectedCategory,
+            collection,
+            q: trimmed || undefined,
+            scope: resolveSubTabToScope(activeTab),
+          },
+          replace: true,
+          resetScroll: false,
+        });
+      }
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [searchInput]);
+  }, [activeTab, collection, navigate, q, searchInput, selectedCategory]);
 
   const queryClient = useQueryClient();
   const categories = useCategories();
@@ -161,7 +225,13 @@ export function DashboardExplore({
     setBookPageOffset(0);
     void navigate({
       to: "/app",
-      search: { tab: "explore", category: next, collection },
+      search: {
+        tab: "explore",
+        category: next,
+        collection,
+        q: debouncedQuery.trim() || undefined,
+        scope: resolveSubTabToScope(activeTab),
+      },
     });
   }
 
@@ -182,7 +252,7 @@ export function DashboardExplore({
 
   return (
     <div className="space-y-6 pb-20 max-w-5xl mx-auto">
-      {/* 1. Global Search Engine Input Bar (Substack / Instagram Search style) */}
+      {/* 1. Global Search Engine Input Bar */}
       <div className="relative">
         <div className="relative flex items-center">
           <Search className="absolute left-4 size-5 text-muted-foreground pointer-events-none" />
@@ -283,23 +353,8 @@ export function DashboardExplore({
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          Orang
+          Orang, Penerbit &amp; Komunitas
           {activeTab === "orang" && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--color-accent)] rounded-full" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("komunitas")}
-          className={`relative px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-colors ${
-            activeTab === "komunitas"
-              ? "text-foreground font-semibold"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Komunitas &amp; Penerbit
-          {activeTab === "komunitas" && (
             <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--color-accent)] rounded-full" />
           )}
         </button>
@@ -335,9 +390,9 @@ export function DashboardExplore({
       </div>
 
       {/* 4. Tab Content Rendering */}
-      {exploreQuery.isPending && !result ? (
+      {activeTab !== "buku" && exploreQuery.isPending && !result ? (
         <ExploreSkeleton />
-      ) : exploreQuery.isError ? (
+      ) : activeTab !== "buku" && exploreQuery.isError ? (
         <div className="py-12 text-center space-y-3">
           <p className="text-sm text-muted-foreground">
             Gagal memuat hasil pencarian.
@@ -355,41 +410,55 @@ export function DashboardExplore({
           {/* TAB: TERATAS (TOP RESULTS) */}
           {activeTab === "teratas" && (
             <div className="space-y-8">
-              {/* Account matches preview (if any) */}
-              {result && result.users.length > 0 && (
-                <section aria-label="Akun Terkait" className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-muted-foreground">
-                      Orang & Penulis
-                    </h2>
-                    {result.users.length > 3 && (
+              {/* Unified People, Authors, Publishers & Communities preview */}
+              {result &&
+                (result.users.length > 0 ||
+                  result.publishers.length > 0 ||
+                  result.communities.length > 0) && (
+                  <section
+                    aria-label="Orang, Penulis, Penerbit dan Komunitas"
+                    className="space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-muted-foreground">
+                        Orang, Penulis, Penerbit &amp; Komunitas
+                      </h2>
                       <button
                         type="button"
                         onClick={() => setActiveTab("orang")}
-                        className="text-xs text-orange-600 dark:text-orange-400 hover:underline font-medium"
+                        className="text-xs text-orange-600 dark:text-orange-400 hover:underline font-medium cursor-pointer"
                       >
-                        Lihat semua ({result.users.length})
+                        Lihat semua (
+                        {result.users.length +
+                          result.publishers.length +
+                          result.communities.length}
+                        )
                       </button>
-                    )}
-                  </div>
-                  <div className="divide-y divide-border/60 rounded-xl border border-border/80 bg-card/60 backdrop-blur-xs overflow-hidden">
-                    {result.users.slice(0, 3).map((user) => (
-                      <UserSearchRow
-                        key={user.id}
-                        user={user}
-                        isSelf={Boolean(
-                          currentUserId && currentUserId === user.id,
-                        )}
-                        onFollowToggle={() => handleFollowToggle(user)}
-                        isMutationPending={
-                          followUserMutation.isPending ||
-                          unfollowUserMutation.isPending
-                        }
-                      />
-                    ))}
-                  </div>
-                </section>
-              )}
+                    </div>
+                    <div className="divide-y divide-border/60 rounded-xl border border-border/80 bg-card/60 backdrop-blur-xs overflow-hidden">
+                      {result.users.slice(0, 3).map((user) => (
+                        <UserSearchRow
+                          key={`u-${user.id}`}
+                          user={user}
+                          isSelf={Boolean(
+                            currentUserId && currentUserId === user.id,
+                          )}
+                          onFollowToggle={() => handleFollowToggle(user)}
+                          isMutationPending={
+                            followUserMutation.isPending ||
+                            unfollowUserMutation.isPending
+                          }
+                        />
+                      ))}
+                      {result.publishers.slice(0, 2).map((p) => (
+                        <PublisherSearchRow key={`p-${p.id}`} publisher={p} />
+                      ))}
+                      {result.communities.slice(0, 2).map((c) => (
+                        <CommunitySearchRow key={`c-${c.id}`} community={c} />
+                      ))}
+                    </div>
+                  </section>
+                )}
 
               {/* Books preview */}
               {result && result.books.length > 0 && (
@@ -435,33 +504,17 @@ export function DashboardExplore({
                   </div>
                   <div className="space-y-4 max-w-2xl">
                     {result.posts.slice(0, 5).map((post) => (
-                      <PostFeedItem key={post.id} post={post} />
+                      <PostFeedItem
+                        key={post.id}
+                        post={post}
+                        isSignedIn={isSignedIn}
+                      />
                     ))}
                   </div>
                 </section>
               )}
 
-              {/* Communities & Publishers Preview */}
-              {result &&
-                (result.communities.length > 0 ||
-                  result.publishers.length > 0) && (
-                  <section
-                    aria-label="Lingkaran Komunitas & Penerbit"
-                    className="space-y-3"
-                  >
-                    <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-muted-foreground">
-                      Komunitas & Penerbit
-                    </h2>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      {result.communities.slice(0, 2).map((c) => (
-                        <CommunityCard key={c.id} community={c} />
-                      ))}
-                      {result.publishers.slice(0, 2).map((p) => (
-                        <PublisherCard key={p.id} publisher={p} />
-                      ))}
-                    </div>
-                  </section>
-                )}
+              {/* Communities & Publishers are unified inside the top section above */}
 
               {/* Empty state for search */}
               {isSearching &&
@@ -494,7 +547,11 @@ export function DashboardExplore({
               ) : (
                 <div className="space-y-4">
                   {result?.posts.map((post) => (
-                    <PostFeedItem key={post.id} post={post} />
+                    <PostFeedItem
+                      key={post.id}
+                      post={post}
+                      isSignedIn={isSignedIn}
+                    />
                   ))}
                 </div>
               )}
@@ -511,7 +568,11 @@ export function DashboardExplore({
               ) : (
                 <div className="space-y-4">
                   {result?.posts.map((post) => (
-                    <PostFeedItem key={post.id} post={post} />
+                    <PostFeedItem
+                      key={post.id}
+                      post={post}
+                      isSignedIn={isSignedIn}
+                    />
                   ))}
                 </div>
               )}
@@ -665,18 +726,22 @@ export function DashboardExplore({
             </div>
           )}
 
-          {/* TAB: ORANG (USERS & AUTHORS) */}
+          {/* TAB: ORANG, PENULIS, PENERBIT & KOMUNITAS (UNIFIED DIRECTORY) */}
           {activeTab === "orang" && (
             <div className="space-y-4 max-w-3xl">
-              {result?.users.length === 0 ? (
+              {result &&
+              result.users.length === 0 &&
+              result.publishers.length === 0 &&
+              result.communities.length === 0 ? (
                 <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-                  Tidak ada akun pembaca atau penulis yang cocok.
+                  Tidak ada pembaca, penulis, penerbit, atau komunitas yang
+                  cocok.
                 </div>
               ) : (
                 <div className="divide-y divide-border/60 rounded-xl border border-border/80 bg-card overflow-hidden">
                   {result?.users.map((user) => (
                     <UserSearchRow
-                      key={user.id}
+                      key={`u-${user.id}`}
                       user={user}
                       isSelf={Boolean(
                         currentUserId && currentUserId === user.id,
@@ -688,49 +753,14 @@ export function DashboardExplore({
                       }
                     />
                   ))}
+                  {result?.publishers.map((p) => (
+                    <PublisherSearchRow key={`p-${p.id}`} publisher={p} />
+                  ))}
+                  {result?.communities.map((c) => (
+                    <CommunitySearchRow key={`c-${c.id}`} community={c} />
+                  ))}
                 </div>
               )}
-            </div>
-          )}
-
-          {/* TAB: KOMUNITAS & PENERBIT */}
-          {activeTab === "komunitas" && (
-            <div className="space-y-8">
-              {/* Communities */}
-              <div className="space-y-3">
-                <h2 className="font-serif text-lg font-bold">
-                  Komunitas Pembaca Terverifikasi
-                </h2>
-                {result?.communities.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    Belum ada komunitas terdaftar.
-                  </p>
-                ) : (
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {result?.communities.map((c) => (
-                      <CommunityCard key={c.id} community={c} />
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Publishers */}
-              <div className="space-y-3 pt-6 border-t border-border/80">
-                <h2 className="font-serif text-lg font-bold">
-                  Mitra Penerbit Berlisensi
-                </h2>
-                {result?.publishers.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    Belum ada penerbit terdaftar.
-                  </p>
-                ) : (
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {result?.publishers.map((p) => (
-                      <PublisherCard key={p.id} publisher={p} />
-                    ))}
-                  </div>
-                )}
-              </div>
             </div>
           )}
         </div>
@@ -746,7 +776,7 @@ export function DashboardExplore({
   );
 }
 
-// Sub-component: UserSearchRow (Instagram-style user item with orange button)
+// Sub-component: UserSearchRow
 function UserSearchRow({
   user,
   isSelf = false,
@@ -834,15 +864,31 @@ function UserSearchRow({
   );
 }
 
-function PostFeedItem({ post }: { post: ExplorePostItemDto }) {
+function PostFeedItem({
+  post,
+  isSignedIn = false,
+}: {
+  post: ExplorePostItemDto;
+  isSignedIn?: boolean;
+}) {
   const [isShareOpen, setIsShareOpen] = useState(false);
+
+  if (post.type === "quote" || post.type === "session") {
+    return (
+      <SocialPostFeedCard
+        kind={post.type}
+        post={post}
+        isSignedIn={isSignedIn}
+      />
+    );
+  }
 
   const formattedDate = new Date(post.createdAt).toLocaleDateString("id-ID", {
     day: "numeric",
     month: "short",
   });
 
-  const isShareablePost = post.type === "quote" || post.type === "session";
+  const isShareablePost = false;
 
   return (
     <article className="rounded-xl border border-border/80 bg-card p-4 space-y-3 shadow-xs hover:border-foreground/30 transition-colors">
@@ -890,32 +936,26 @@ function PostFeedItem({ post }: { post: ExplorePostItemDto }) {
         )}
       </div>
 
-      {/* Content: Styled Quote Card, Session Card, or Review Paragraph */}
-      {post.type === "quote" ? (
-        <QuotePostCard post={post} as="div" />
-      ) : post.type === "session" ? (
-        <SessionPostCard post={post} as="div" />
-      ) : (
-        <div className="space-y-3">
-          <p className="text-xs sm:text-sm leading-relaxed text-foreground/90 whitespace-pre-line">
-            {post.content}
-          </p>
+      {/* Content: Review Paragraph */}
+      <div className="space-y-3">
+        <p className="text-xs sm:text-sm leading-relaxed text-foreground/90 whitespace-pre-line">
+          {post.content}
+        </p>
 
-          <Link
-            to="/books/$slug"
-            params={{ slug: post.book.slug }}
-            className="flex items-center gap-2.5 p-2 rounded-lg bg-muted/50 hover:bg-muted border border-border/60 transition-colors w-fit max-w-full"
-          >
-            <BookOpen className="size-3.5 text-muted-foreground shrink-0" />
-            <span className="text-xs font-medium text-foreground truncate">
-              {post.book.title}
-            </span>
-            <span className="text-[11px] text-muted-foreground truncate">
-              oleh {post.book.author}
-            </span>
-          </Link>
-        </div>
-      )}
+        <Link
+          to="/books/$slug"
+          params={{ slug: post.book.slug }}
+          className="flex items-center gap-2.5 p-2 rounded-lg bg-muted/50 hover:bg-muted border border-border/60 transition-colors w-fit max-w-full"
+        >
+          <BookOpen className="size-3.5 text-muted-foreground shrink-0" />
+          <span className="text-xs font-medium text-foreground truncate">
+            {post.book.title}
+          </span>
+          <span className="text-[11px] text-muted-foreground truncate">
+            oleh {post.book.author}
+          </span>
+        </Link>
+      </div>
 
       {/* Social interaction footer */}
       <div className="flex flex-wrap items-center gap-2 pt-1 text-muted-foreground text-xs">
@@ -935,13 +975,7 @@ function PostFeedItem({ post }: { post: ExplorePostItemDto }) {
             type="button"
             onClick={() => setIsShareOpen(true)}
             className="inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-md px-2.5 hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] cursor-pointer"
-            aria-label={
-              post.type === "session"
-                ? "Bagikan sesi membaca"
-                : post.type === "quote"
-                  ? "Bagikan kutipan"
-                  : "Bagikan ulasan"
-            }
+            aria-label="Bagikan ulasan"
           >
             <Share2 className="size-4" aria-hidden="true" />
             <span className="hidden sm:inline">Bagikan</span>
@@ -957,67 +991,141 @@ function PostFeedItem({ post }: { post: ExplorePostItemDto }) {
   );
 }
 
-// Sub-component: CommunityCard linking to /c/$slug (unified EntityDirectoryCard)
-function CommunityCard({
-  community,
-}: {
-  community: ManagedCommunitySummaryDto;
-}) {
-  return (
-    <EntityDirectoryCard
-      kind="community"
-      name={community.name}
-      to="/c/$slug"
-      params={{ slug: community.slug }}
-      avatarUrl={community.avatarUrl}
-      bannerUrl={community.coverUrl}
-      city={community.city}
-      description={community.description}
-      verificationStatus={community.verificationStatus}
-      footerMeta={`${community.followerCount ?? 0} pengikut · Komunitas Literasi`}
-      actions={
-        <Link
-          to="/c/$slug"
-          params={{ slug: community.slug }}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold hover:bg-[var(--color-paper-3)]"
-        >
-          <span>Lihat Komunitas</span>
-          <ArrowRight className="size-3.5" aria-hidden="true" />
-        </Link>
-      }
-    />
-  );
-}
-
-// Sub-component: PublisherCard linking to /p/$slug (unified EntityDirectoryCard)
-function PublisherCard({
+// Sub-component: PublisherSearchRow matching UserSearchRow anatomy with clear entity pill
+function PublisherSearchRow({
   publisher,
 }: {
   publisher: ManagedPublisherSummaryDto;
 }) {
   return (
-    <EntityDirectoryCard
-      kind="publisher"
-      name={publisher.name}
-      to="/p/$slug"
-      params={{ slug: publisher.slug }}
-      avatarUrl={publisher.logoUrl}
-      bannerUrl={publisher.headerImageUrl}
-      city={publisher.city}
-      description={publisher.description}
-      topics={publisher.topics}
-      verificationStatus={publisher.verificationStatus}
-      footerMeta={`${publisher.followerCount ?? 0} pengikut · Mitra Penerbit`}
-      actions={
+    <div className="flex items-center justify-between gap-4 p-4 hover:bg-muted/40 transition-colors">
+      <Link
+        to="/p/$slug"
+        params={{ slug: publisher.slug }}
+        className="flex items-center gap-3.5 min-w-0 flex-1 group"
+      >
+        {isUsableAssetUrl(publisher.logoUrl) ? (
+          <img
+            src={publisher.logoUrl}
+            alt={publisher.name}
+            className="size-12 rounded-full object-cover border border-border shrink-0"
+          />
+        ) : (
+          <div className="size-12 rounded-full bg-[var(--color-accent-soft)] text-[var(--color-ink)] font-serif font-bold text-base flex items-center justify-center shrink-0 border border-[var(--color-accent)]/30">
+            {publisher.name.slice(0, 1).toUpperCase()}
+          </div>
+        )}
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium text-sm text-foreground group-hover:text-[var(--color-accent)] transition-colors truncate">
+              {publisher.name}
+            </span>
+            {publisher.verificationStatus === "verified" && (
+              <VerifiedBadge entityType="publisher" size="sm" />
+            )}
+            <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 text-[10px] font-mono font-medium text-foreground">
+              <Building2 className="size-3" aria-hidden="true" />
+              Penerbit
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-muted-foreground truncate">
+            <span>/p/{publisher.slug}</span>
+            {publisher.city && <span>· {publisher.city}</span>}
+          </div>
+
+          {publisher.description && (
+            <p className="text-xs text-muted-foreground/80 line-clamp-1 mt-0.5">
+              {publisher.description}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-x-3 text-[11px] text-muted-foreground/70 mt-1">
+            <span>{publisher.followerCount ?? 0} pengikut</span>
+          </div>
+        </div>
+      </Link>
+
+      <div className="shrink-0">
         <Link
           to="/p/$slug"
           params={{ slug: publisher.slug }}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-3.5 text-xs font-semibold text-[var(--color-accent-ink)] hover:brightness-95"
+          className="inline-flex min-h-10 items-center px-4 rounded-xl bg-[var(--color-accent)] hover:brightness-95 text-xs font-semibold text-[var(--color-accent-ink)] transition-colors"
         >
-          <span>Katalog Penerbit</span>
-          <ArrowRight className="size-3.5" aria-hidden="true" />
+          Katalog
         </Link>
-      }
-    />
+      </div>
+    </div>
+  );
+}
+
+// Sub-component: CommunitySearchRow matching UserSearchRow anatomy with clear entity pill
+function CommunitySearchRow({
+  community,
+}: {
+  community: ManagedCommunitySummaryDto;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 p-4 hover:bg-muted/40 transition-colors">
+      <Link
+        to="/c/$slug"
+        params={{ slug: community.slug }}
+        className="flex items-center gap-3.5 min-w-0 flex-1 group"
+      >
+        {isUsableAssetUrl(community.avatarUrl) ? (
+          <img
+            src={community.avatarUrl}
+            alt={community.name}
+            className="size-12 rounded-full object-cover border border-border shrink-0"
+          />
+        ) : (
+          <div className="size-12 rounded-full bg-[var(--color-accent-soft)] text-[var(--color-ink)] font-serif font-bold text-base flex items-center justify-center shrink-0 border border-[var(--color-accent)]/30">
+            {community.name.slice(0, 1).toUpperCase()}
+          </div>
+        )}
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium text-sm text-foreground group-hover:text-[var(--color-accent)] transition-colors truncate">
+              {community.name}
+            </span>
+            {(community.verificationStatus === "verified" ||
+              community.verificationStatus === "trusted") && (
+              <VerifiedBadge entityType="community" size="sm" />
+            )}
+            <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 text-[10px] font-mono font-medium text-foreground">
+              <Users className="size-3" aria-hidden="true" />
+              Komunitas
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-muted-foreground truncate">
+            <span>/c/{community.slug}</span>
+            {community.city && <span>· {community.city}</span>}
+          </div>
+
+          {community.description && (
+            <p className="text-xs text-muted-foreground/80 line-clamp-1 mt-0.5">
+              {community.description}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-x-3 text-[11px] text-muted-foreground/70 mt-1">
+            <span>{community.followerCount ?? 0} pengikut</span>
+          </div>
+        </div>
+      </Link>
+
+      <div className="shrink-0">
+        <Link
+          to="/c/$slug"
+          params={{ slug: community.slug }}
+          className="inline-flex min-h-10 items-center px-4 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)] text-xs font-semibold text-foreground transition-colors"
+        >
+          Lihat
+        </Link>
+      </div>
+    </div>
   );
 }

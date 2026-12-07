@@ -1,0 +1,275 @@
+import { sql } from "drizzle-orm";
+import {
+  type AnyPgColumn,
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core";
+import type {
+  AnalyticsEntityType,
+  CreatorPostAccessTier,
+  CreatorPostStatus,
+  CreatorPostType,
+} from "@starter/shared/types";
+import { books } from "./anzabook";
+import { readingSpots } from "./spots";
+import { user } from "./user";
+
+export const creatorPosts = pgTable(
+  "creator_posts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    authorUserId: text("author_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    postType: varchar("post_type", { length: 20 })
+      .$type<CreatorPostType>()
+      .notNull()
+      .default("note"),
+    status: varchar("status", { length: 20 })
+      .$type<CreatorPostStatus>()
+      .notNull()
+      .default("draft"),
+    accessTier: varchar("access_tier", { length: 20 })
+      .$type<CreatorPostAccessTier>()
+      .notNull()
+      .default("free"),
+    title: varchar("title", { length: 240 }),
+    excerpt: text("excerpt"),
+    coverUrl: text("cover_url"),
+    mediaUrls: jsonb("media_urls").$type<string[]>().notNull().default([]),
+    bodyText: text("body_text").notNull().default(""),
+    bodyJson: jsonb("body_json").$type<Record<string, unknown> | null>(),
+    topicTag: varchar("topic_tag", { length: 64 }),
+    quoteText: text("quote_text"),
+    quotedBookId: uuid("quoted_book_id").references(() => books.id, {
+      onDelete: "set null",
+    }),
+    spotId: uuid("spot_id").references(() => readingSpots.id, {
+      onDelete: "set null",
+    }),
+    hasSpoiler: boolean("has_spoiler").notNull().default(false),
+    likeCount: integer("like_count").notNull().default(0),
+    commentCount: integer("comment_count").notNull().default(0),
+    repostCount: integer("repost_count").notNull().default(0),
+    requestId: uuid("request_id"),
+    moderatedAt: timestamp("moderated_at", { withTimezone: true }),
+    moderatedByUserId: text("moderated_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "creator_posts_non_negative_counts_check",
+      sql`${table.likeCount} >= 0 AND ${table.commentCount} >= 0 AND ${table.repostCount} >= 0`,
+    ),
+    uniqueIndex("creator_posts_author_request_unique")
+      .on(table.authorUserId, table.requestId)
+      .where(sql`${table.requestId} IS NOT NULL`),
+    index("creator_posts_author_status_idx").on(
+      table.authorUserId,
+      table.status,
+    ),
+    index("creator_posts_author_updated_idx").on(
+      table.authorUserId,
+      table.updatedAt.desc(),
+    ),
+    index("creator_posts_status_pub_created_idx").on(
+      table.status,
+      table.publishedAt.desc(),
+      table.createdAt.desc(),
+    ),
+  ],
+);
+
+export const creatorPostLikes = pgTable(
+  "creator_post_likes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    targetType: varchar("target_type", { length: 16 })
+      .notNull()
+      .default("note"),
+    postId: uuid("post_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("creator_post_likes_target_user_unique").on(
+      table.targetType,
+      table.postId,
+      table.userId,
+    ),
+    index("creator_post_likes_post_idx").on(table.targetType, table.postId),
+  ],
+);
+
+export const creatorPostReplies = pgTable(
+  "creator_post_replies",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    targetType: varchar("target_type", { length: 16 })
+      .notNull()
+      .default("note"),
+    postId: uuid("post_id").notNull(),
+    parentReplyId: uuid("parent_reply_id").references(
+      (): AnyPgColumn => creatorPostReplies.id,
+      { onDelete: "cascade" },
+    ),
+    authorUserId: text("author_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    bodyText: text("body_text").notNull(),
+    likeCount: integer("like_count").notNull().default(0),
+    requestId: uuid("request_id"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("creator_post_replies_author_request_unique")
+      .on(table.authorUserId, table.requestId)
+      .where(sql`${table.requestId} IS NOT NULL`),
+    index("creator_post_replies_post_created_idx").on(
+      table.targetType,
+      table.postId,
+      table.createdAt,
+    ),
+    index("creator_post_replies_parent_idx").on(table.parentReplyId),
+  ],
+);
+
+export const creatorPostReplyLikes = pgTable(
+  "creator_post_reply_likes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    replyId: uuid("reply_id")
+      .notNull()
+      .references(() => creatorPostReplies.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("creator_post_reply_likes_reply_user_unique").on(
+      table.replyId,
+      table.userId,
+    ),
+    index("creator_post_reply_likes_reply_idx").on(table.replyId),
+  ],
+);
+
+export const userBlocks = pgTable(
+  "user_blocks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    blockerUserId: text("blocker_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    blockedUserId: text("blocked_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "user_blocks_no_self_check",
+      sql`${table.blockerUserId} <> ${table.blockedUserId}`,
+    ),
+    uniqueIndex("user_blocks_blocker_blocked_unique").on(
+      table.blockerUserId,
+      table.blockedUserId,
+    ),
+    index("user_blocks_blocked_idx").on(table.blockedUserId),
+  ],
+);
+
+export const creatorContentReports = pgTable(
+  "creator_content_reports",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    reporterUserId: text("reporter_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    targetType: varchar("target_type", { length: 16 }).notNull(),
+    targetId: uuid("target_id").notNull(),
+    reason: varchar("reason", { length: 40 }).notNull(),
+    details: text("details"),
+    status: varchar("status", { length: 24 }).notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("creator_content_reports_reporter_target_unique").on(
+      table.reporterUserId,
+      table.targetType,
+      table.targetId,
+    ),
+    index("creator_content_reports_status_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+    index("creator_content_reports_target_idx").on(
+      table.targetType,
+      table.targetId,
+    ),
+  ],
+);
+
+export const analyticsDailyRollups = pgTable(
+  "analytics_daily_rollups",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    entityType: varchar("entity_type", { length: 24 })
+      .$type<AnalyticsEntityType>()
+      .notNull(),
+    entityId: text("entity_id").notNull(),
+    metricDate: varchar("metric_date", { length: 10 }).notNull(),
+    viewsCount: integer("views_count").notNull().default(0),
+    validReadMinutes: integer("valid_read_minutes").notNull().default(0),
+    followersDelta: integer("followers_delta").notNull().default(0),
+    rsvpCount: integer("rsvp_count").notNull().default(0),
+    checkinCount: integer("checkin_count").notNull().default(0),
+    revenueNetIdr: integer("revenue_net_idr").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("analytics_daily_rollups_entity_date_unique").on(
+      table.entityType,
+      table.entityId,
+      table.metricDate,
+    ),
+    index("analytics_daily_rollups_entity_idx").on(
+      table.entityType,
+      table.entityId,
+    ),
+  ],
+);

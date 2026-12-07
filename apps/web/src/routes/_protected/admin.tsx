@@ -1,69 +1,52 @@
-import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
-import { z } from "zod";
-import { roleHasPermission } from "@starter/shared/permissions";
-import { siteConfig } from "@/config/site";
 import {
-  AdminCmsDashboard,
-  type TabId,
-} from "@/features/admin/components/admin-cms-dashboard";
-import { adminOverviewQuery } from "@/features/admin/queries";
+  createFileRoute,
+  notFound,
+  Outlet,
+  redirect,
+} from "@tanstack/react-router";
+import { hasStaffAccess } from "@starter/shared/permissions";
+import { siteConfig } from "@/config/site";
+import { AdminWorkstationShell } from "@/features/admin/components/admin-workstation-shell";
 
-const adminSearchSchema = z.object({
-  tab: z
-    .enum([
-      "calendars",
-      "spots",
-      "partners",
-      "claim-batches",
-      "financials",
-      "drm-security",
-    ])
-    .optional()
-    .catch(undefined),
-});
+const LEGACY_TAB_REDIRECTS: Record<string, string> = {
+  calendars: "/admin/partners",
+  spots: "/admin/spots",
+  partners: "/admin/partners",
+  "claim-batches": "/admin/economics",
+  financials: "/admin/payouts",
+  "drm-security": "/admin/drm",
+};
 
 export const Route = createFileRoute("/_protected/admin")({
-  validateSearch: adminSearchSchema,
   head: () => ({
-    meta: [{ title: `Redaksi & Kemitraan CMS | ${siteConfig.name}` }],
+    meta: [{ title: `Konsol Admin | ${siteConfig.name}` }],
   }),
-  beforeLoad: ({ context }) => {
+  beforeLoad: ({ context, location }) => {
     const userRole = context.session?.user.role || "";
-    const roles = userRole.split(",").map((r) => r.trim());
-    const isAdmin = roles.includes("admin");
-    const canManageSpots = roleHasPermission(userRole, {
-      spots: ["manage-any"],
-    });
-
-    if (!isAdmin && !canManageSpots) {
+    if (!hasStaffAccess(userRole)) {
       throw notFound();
     }
+    if (location.pathname === "/admin" || location.pathname === "/admin/") {
+      const searchObj = location.search as Record<string, unknown> | undefined;
+      const legacyTab =
+        typeof searchObj?.tab === "string" ? searchObj.tab : undefined;
+      if (legacyTab && LEGACY_TAB_REDIRECTS[legacyTab]) {
+        throw redirect({
+          to: LEGACY_TAB_REDIRECTS[legacyTab] as "/admin",
+        });
+      }
+    }
+    return {};
   },
-  loader: async ({ context }) => {
-    await Promise.allSettled([
-      context.queryClient.ensureQueryData(adminOverviewQuery()),
-    ]);
-  },
-  component: AdminPage,
+  component: AdminLayoutRoute,
 });
 
-function AdminPage() {
+function AdminLayoutRoute() {
   const { user } = Route.useRouteContext().session;
-  const search = Route.useSearch();
-  const navigate = useNavigate();
-
-  const handleTabChange = (tab: TabId) => {
-    void navigate({
-      to: "/admin",
-      search: { tab },
-    });
-  };
 
   return (
-    <AdminCmsDashboard
-      currentUser={user}
-      activeTabProp={search.tab}
-      onTabChangeProp={handleTabChange}
-    />
+    <AdminWorkstationShell user={user}>
+      <Outlet />
+    </AdminWorkstationShell>
   );
 }

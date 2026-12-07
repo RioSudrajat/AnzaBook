@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useState,
   useRef,
   type FormEvent,
@@ -7,47 +8,27 @@ import {
 } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Camera, CheckCircle } from "lucide-react";
+import { InstagramIcon, XTwitterIcon } from "@/components/profile/social-icons";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { AppShell } from "@/features/dashboard/components/app-shell";
+import { useCatalogBooks } from "@/features/books/hooks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useApplyAuthor, useMySocialProfile } from "@/features/social/hooks";
+import {
+  useApplyAuthor,
+  useMySocialProfile,
+  useUploadMediaImage,
+} from "@/features/social/hooks";
 import { ApiError } from "@/lib/api/client";
 
 export const Route = createFileRoute("/_protected/authors/new")({
   head: () => ({
-    meta: [{ title: "Daftar Jadi Penulis Resmi (New Author) | AnzaBook" }],
+    meta: [{ title: "Daftar Jadi Penulis Resmi | AnzaBook" }],
   }),
   component: NewAuthorPage,
 });
-
-function XTwitterIcon({ className = "size-4" }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor">
-      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-    </svg>
-  );
-}
-
-function InstagramIcon({ className = "size-4" }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
-      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
-    </svg>
-  );
-}
 
 const AUTHOR_TOPICS = [
   "Sastra & Fiksi",
@@ -63,13 +44,17 @@ const AUTHOR_TOPICS = [
 function NewAuthorPage() {
   const sessionUser = Route.useRouteContext().session.user;
   const { data: myProfile } = useMySocialProfile();
+  const catalogQuery = useCatalogBooks({ limit: 50 });
   const applyAuthorMutation = useApplyAuthor();
+  const uploadImageMutation = useUploadMediaImage();
+  const hydratedProfileRef = useRef(false);
 
   // Form State
-  const [name, setName] = useState(myProfile?.name || "");
+  const [name, setName] = useState(myProfile?.name || sessionUser.name || "");
   const [bio, setBio] = useState(myProfile?.bio || "");
   const [avatarImage, setAvatarImage] = useState(myProfile?.image || "");
   const [portfolioUrl, setPortfolioUrl] = useState("");
+  const [claimedBookId, setClaimedBookId] = useState("");
   const [selectedTopics, setSelectedTopics] = useState<string[]>([
     "Sastra & Fiksi",
     "Esai Kritis & Reflektif",
@@ -89,6 +74,29 @@ function NewAuthorPage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (!myProfile || hydratedProfileRef.current) return;
+    hydratedProfileRef.current = true;
+    setName((prev) => prev || myProfile.name || "");
+    setBio((prev) => prev || myProfile.bio || "");
+    setAvatarImage((prev) => prev || myProfile.image || "");
+    setCity((prev) => prev || myProfile.locationCity || "");
+    setTwitter((prev) => prev || myProfile.socialLinks?.twitter || "");
+    setInstagram((prev) => prev || myProfile.socialLinks?.instagram || "");
+  }, [myProfile]);
+
+  useEffect(() => {
+    const isDirty = Boolean(
+      !isSubmitted && (bio.trim() || portfolioUrl.trim() || claimedBookId),
+    );
+    if (!isDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [bio, portfolioUrl, claimedBookId, isSubmitted]);
+
   const handleToggleTopic = (topic: string) => {
     if (selectedTopics.includes(topic)) {
       setSelectedTopics(selectedTopics.filter((t) => t !== topic));
@@ -97,10 +105,10 @@ function NewAuthorPage() {
     }
   };
 
-  // Image Processing: Drag & Drop + Click
-  const processImageFile = (file: File) => {
-    if (!file.type.startsWith("image/")) {
-      setFormError("Berkas harus berupa gambar (JPG, PNG, atau WebP).");
+  // Upload avatar via media upload endpoint instead of storing base64 payloads
+  const processImageFile = async (file: File) => {
+    if (!file.type.startsWith("image/") || file.type === "image/gif") {
+      setFormError("Berkas harus berupa gambar JPG, PNG, atau WebP.");
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -108,49 +116,29 @@ function NewAuthorPage() {
       return;
     }
     setFormError(null);
-
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        const maxDim = 800;
-        let width = img.width;
-        let height = img.height;
-        if (width > maxDim || height > maxDim) {
-          if (width > height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressed = canvas.toDataURL("image/jpeg", 0.88);
-          setAvatarImage(compressed);
-        }
-      };
-      img.src = e.target?.result as string;
-    };
-    reader.readAsDataURL(file);
+    try {
+      const uploaded = await uploadImageMutation.mutateAsync(file);
+      setAvatarImage(uploaded.url);
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengunggah foto profil ke server media.",
+      );
+    }
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) processImageFile(file);
+    if (file) void processImageFile(file);
     e.target.value = "";
   };
 
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+  const handleDrop = (e: DragEvent<HTMLButtonElement>) => {
     e.preventDefault();
     setIsDragOver(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) processImageFile(file);
+    if (file) void processImageFile(file);
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -170,10 +158,23 @@ function NewAuthorPage() {
     }
 
     try {
+      const cleanedSocialLinks =
+        twitter.trim() || instagram.trim()
+          ? {
+              ...(twitter.trim() ? { twitter: twitter.trim() } : {}),
+              ...(instagram.trim() ? { instagram: instagram.trim() } : {}),
+            }
+          : undefined;
+
       await applyAuthorMutation.mutateAsync({
+        displayName: trimmedPenName,
         penName: trimmedPenName,
         bio: `${trimmedBio}${selectedTopics.length > 0 ? `\n\nTopik Utama: ${selectedTopics.join(", ")}` : ""}`,
         portfolioUrl: portfolioUrl.trim() || undefined,
+        claimedBookId: claimedBookId || undefined,
+        avatarImage: avatarImage.trim() || undefined,
+        locationCity: city.trim() || undefined,
+        socialLinks: cleanedSocialLinks,
       });
       setIsSubmitted(true);
     } catch (err) {
@@ -232,7 +233,7 @@ function NewAuthorPage() {
     >
       <SmartBackButton fallbackTo="/partner-program" className="-ml-2" />
 
-      {/* Main 2-Column Medium Style Layout */}
+      {/* Main 2-Column Editorial Form Layout */}
       <div className="max-w-4xl w-full mx-auto py-4 space-y-12">
         <div className="space-y-2 border-b border-border pb-6">
           <h1 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-foreground">
@@ -341,7 +342,8 @@ function NewAuthorPage() {
                 </div>
 
                 {/* Dropzone Box */}
-                <div
+                <button
+                  type="button"
                   onClick={() => fileInputRef.current?.click()}
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -349,32 +351,44 @@ function NewAuthorPage() {
                   }}
                   onDragLeave={() => setIsDragOver(false)}
                   onDrop={handleDrop}
-                  className={`size-28 sm:size-32 rounded-xl border border-dashed flex flex-col items-center justify-center shrink-0 overflow-hidden relative group cursor-pointer transition-colors ${
+                  disabled={uploadImageMutation.isPending}
+                  className={`size-28 sm:size-32 rounded-xl border border-dashed flex flex-col items-center justify-center shrink-0 overflow-hidden relative group cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
                     isDragOver
                       ? "border-foreground bg-muted/60"
                       : "border-border bg-muted/20 hover:border-foreground/60"
                   }`}
-                  title="Klik atau seret gambar ke sini"
+                  aria-label="Pilih atau seret foto profil penulis"
                 >
                   {avatarImage ? (
                     <>
                       <img
                         src={avatarImage}
-                        alt="Preview Foto Penulis"
+                        alt="Pratinjau foto penulis"
                         className="size-full object-cover"
                       />
-                      <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center text-white text-[11px] transition-opacity">
-                        <Camera className="size-5 mb-0.5" />
-                        <span>Ganti</span>
-                      </div>
+                      <span className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center text-white text-[11px] transition-opacity">
+                        <Camera className="size-5 mb-0.5" aria-hidden="true" />
+                        <span>
+                          {uploadImageMutation.isPending
+                            ? "Mengunggah..."
+                            : "Ganti"}
+                        </span>
+                      </span>
                     </>
                   ) : (
-                    <div className="flex flex-col items-center justify-center p-2 text-center text-muted-foreground pointer-events-none">
-                      <Camera className="size-6 text-muted-foreground/60 mb-1" />
-                      <span className="text-[10px]">Pilih foto</span>
-                    </div>
+                    <span className="flex flex-col items-center justify-center p-2 text-center text-muted-foreground pointer-events-none">
+                      <Camera
+                        className="size-6 text-muted-foreground/60 mb-1"
+                        aria-hidden="true"
+                      />
+                      <span className="text-[10px]">
+                        {uploadImageMutation.isPending
+                          ? "Mengunggah..."
+                          : "Pilih foto"}
+                      </span>
+                    </span>
                   )}
-                </div>
+                </button>
 
                 <input
                   id="author-avatar-upload"
@@ -382,7 +396,7 @@ function NewAuthorPage() {
                   aria-label="Unggah foto profil penulis"
                   ref={fileInputRef}
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  accept="image/jpeg,image/png,image/webp"
                   onChange={handleFileChange}
                   className="hidden"
                 />
@@ -428,6 +442,38 @@ function NewAuthorPage() {
                     );
                   })}
                 </div>
+              </div>
+            </div>
+
+            {/* Klaim Buku di Katalog (Opsional) */}
+            <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-8 pt-2">
+              <div className="w-full sm:w-56 shrink-0 space-y-1">
+                <Label
+                  htmlFor="author-claimed-book"
+                  className="text-sm font-semibold text-foreground"
+                >
+                  Klaim Karya di Katalog
+                </Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Opsional jika buku Anda sudah terbit di katalog AnzaBook dan
+                  ingin ditautkan ke profil penulis Anda.
+                </p>
+              </div>
+
+              <div className="flex-1 max-w-xl space-y-1">
+                <select
+                  id="author-claimed-book"
+                  value={claimedBookId}
+                  onChange={(e) => setClaimedBookId(e.target.value)}
+                  className="min-h-10 w-full rounded-lg border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <option value="">Tidak ada buku yang diklaim</option>
+                  {(catalogQuery.data?.data ?? []).map((book) => (
+                    <option key={book.id} value={book.id}>
+                      {book.title} ({book.author})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

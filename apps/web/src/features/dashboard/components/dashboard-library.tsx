@@ -72,7 +72,7 @@ export function DashboardLibrary({
         </Button>
       </div>
 
-      {/* 1. Subseksi: Sedang Dibaca (per SS 4) */}
+      {/* 1. Subseksi: Sedang Dibaca */}
       <section aria-labelledby="reading-heading" className="space-y-4">
         <div className="flex items-center gap-2">
           <BookOpen className="size-4 text-[var(--color-accent)]" />
@@ -166,7 +166,7 @@ export function DashboardLibrary({
         )}
       </section>
 
-      {/* 2. Subseksi: Tersimpan (per SS 4) */}
+      {/* 2. Subseksi: Tersimpan */}
       <section aria-labelledby="saved-heading" className="space-y-4">
         <div className="flex items-center gap-2">
           <BookMarked className="size-4 text-muted-foreground" />
@@ -176,7 +176,7 @@ export function DashboardLibrary({
         </div>
 
         {wantToRead.length === 0 ? (
-          /* Authentic Empty State per SS 4 */
+          /* Empty state */
           <div className="py-16 rounded-[12px] border border-dashed border-border/80 flex flex-col items-center justify-center text-center p-6 space-y-2 text-muted-foreground">
             <div className="size-12 rounded-full bg-muted/40 flex items-center justify-center mb-1">
               <Inbox className="size-6 opacity-60" />
@@ -206,7 +206,7 @@ export function DashboardLibrary({
         )}
       </section>
 
-      {/* 3. Subseksi: Selesai Dibaca (per SS 4) */}
+      {/* 3. Subseksi: Selesai Dibaca */}
       <section aria-labelledby="completed-heading" className="space-y-4">
         <div className="flex items-center gap-2">
           <CheckCircle2 className="size-4 text-emerald-600" />
@@ -216,7 +216,7 @@ export function DashboardLibrary({
         </div>
 
         {completed.length === 0 ? (
-          /* Authentic Empty State per SS 4 */
+          /* Empty state */
           <div className="py-16 rounded-[12px] border border-dashed border-border/80 flex flex-col items-center justify-center text-center p-6 space-y-2 text-muted-foreground">
             <div className="size-12 rounded-full bg-muted/40 flex items-center justify-center mb-1">
               <Inbox className="size-6 opacity-60" />

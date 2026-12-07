@@ -378,9 +378,29 @@ function PublisherPublicProfilePage() {
           avatarUrl={publisher.logoUrl}
           bannerUrl={publisher.headerImageUrl}
           metaItems={[
-            ...(publisher.ikapiNumber
-              ? [{ label: `IKAPI: ${publisher.ikapiNumber}` }]
-              : []),
+            ...(publisher.registrationNumber
+              ? [
+                  {
+                    label: `${
+                      publisher.registrationType === "isbn_prefix"
+                        ? "Prefix ISBN"
+                        : publisher.registrationType === "business_entity"
+                          ? "Badan Usaha"
+                          : publisher.registrationType === "indie_imprint"
+                            ? "Imprint Independen"
+                            : publisher.countryCode === "ID"
+                              ? "IKAPI"
+                              : "Asosiasi Penerbit"
+                    }: ${publisher.registrationNumber}${
+                      publisher.countryCode && publisher.countryCode !== "ID"
+                        ? ` (${publisher.countryCode})`
+                        : ""
+                    }`,
+                  },
+                ]
+              : publisher.ikapiNumber
+                ? [{ label: `IKAPI: ${publisher.ikapiNumber}` }]
+                : []),
             ...(publisher.city
               ? [
                   {

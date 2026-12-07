@@ -32,29 +32,25 @@ test("the admin CMS renders only for a permitted role and revokes immediately", 
   const email = await signUp(page.request, "Page Viewer");
   await page.goto("/app");
   await expect(page).toHaveURL(/\/app$/);
-  await expect(
-    page.getByRole("link", { name: "CMS Internal (/admin)" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Panel Admin" })).toHaveCount(0);
 
   await page.goto("/admin");
   await expect(
-    page.getByRole("heading", { name: /Komunitas & Acara/i }),
+    page.getByRole("heading", { name: "Dashboard", exact: true, level: 1 }),
   ).toHaveCount(0);
 
   await setRole(email, "admin");
   await page.goto("/admin");
   await expect(
-    page.getByRole("heading", { name: /Komunitas & Acara/i }),
+    page.getByRole("heading", { name: "Dashboard", exact: true, level: 1 }),
   ).toBeVisible();
   await page.goto("/app");
-  await expect(
-    page.getByRole("link", { name: "CMS Internal (/admin)" }),
-  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Panel Admin" })).toBeVisible();
 
   // Revoking the role takes effect on the next request.
   await setRole(email, null);
   await page.goto("/admin");
   await expect(
-    page.getByRole("heading", { name: /Komunitas & Acara/i }),
+    page.getByRole("heading", { name: "Dashboard", exact: true, level: 1 }),
   ).toHaveCount(0);
 });

@@ -1,5 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { extractPlainParagraphs } from "@starter/shared/reading-progress";
 import type {
   BookDistributionModel,
@@ -378,17 +388,49 @@ export async function publishPublisherManuscript(
 
       book = updatedBook;
 
-      await tx.delete(bookChapters).where(eq(bookChapters.bookId, book.id));
-      await tx.insert(bookChapters).values(
-        chapters.map((ch) => ({
-          bookId: book.id,
-          chapterNumber: ch.chapterNumber,
-          titleId: ch.titleId,
-          contentId: ch.contentId,
-          contentEn: ch.contentEn,
-          blueprintContent: ch.blueprintContent ?? "",
-        })),
-      );
+      // Upsert chapters in-place by (bookId, chapterNumber) so existing chapter UUIDs
+      // (and reader highlights / paragraph comments linked to them) are preserved.
+      const nextChapterNums: number[] = [];
+      for (const ch of chapters) {
+        nextChapterNums.push(ch.chapterNumber);
+        const plainWordCount = extractPlainParagraphs(ch.contentId)
+          .join(" ")
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean).length;
+        await tx
+          .insert(bookChapters)
+          .values({
+            bookId: book.id,
+            chapterNumber: ch.chapterNumber,
+            titleId: ch.titleId,
+            contentId: ch.contentId,
+            contentEn: ch.contentEn,
+            blueprintContent: ch.blueprintContent ?? "",
+            wordCount: plainWordCount,
+          })
+          .onConflictDoUpdate({
+            target: [bookChapters.bookId, bookChapters.chapterNumber],
+            set: {
+              titleId: ch.titleId,
+              contentId: ch.contentId,
+              contentEn: ch.contentEn,
+              blueprintContent: ch.blueprintContent ?? "",
+              wordCount: plainWordCount,
+            },
+          });
+      }
+
+      if (nextChapterNums.length > 0) {
+        await tx
+          .delete(bookChapters)
+          .where(
+            and(
+              eq(bookChapters.bookId, book.id),
+              notInArray(bookChapters.chapterNumber, nextChapterNums),
+            ),
+          );
+      }
     } else {
       const baseBookSlug = slugify(resolvedTitle).slice(0, 100) || "buku";
       const bookSlug = `${baseBookSlug}-${randomUUID().slice(0, 8)}`;
@@ -434,6 +476,11 @@ export async function publishPublisherManuscript(
           contentId: ch.contentId,
           contentEn: ch.contentEn,
           blueprintContent: ch.blueprintContent ?? "",
+          wordCount: extractPlainParagraphs(ch.contentId)
+            .join(" ")
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean).length,
         })),
       );
     }

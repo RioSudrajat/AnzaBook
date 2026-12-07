@@ -1,0 +1,264 @@
+import type {
+  BlockedUserItemDto,
+  CreatorPostDetailDto,
+  CreatorPostDto,
+  CreatorPostReplyDto,
+  DiscussionDetailDto,
+  DiscussionTargetType,
+  HomeFeedResponseDto,
+  HomeRecommendationsDto,
+  StudioAnalyticsSummaryDto,
+} from "@starter/shared/types";
+import type {
+  CreateCreatorPostInput,
+  CreateCreatorPostReplyInput,
+  CreateCreatorReportInput,
+  HomeFeedQuery,
+  ListMyCreatorPostsQuery,
+  StudioAnalyticsQuery,
+  UpdateCreatorPostInput,
+} from "@starter/shared/validators/creator";
+import { apiFetch } from "@/lib/api/client";
+
+export async function getHomeFeedApi(
+  query: Partial<HomeFeedQuery> = {},
+  signal?: AbortSignal,
+): Promise<HomeFeedResponseDto> {
+  const params = new URLSearchParams();
+  if (query.limit) params.set("limit", String(query.limit));
+  if (query.cursor) {
+    params.set("cursor", query.cursor);
+  } else if (query.offset) {
+    params.set("offset", String(query.offset));
+  }
+  const qs = params.toString();
+  const res = await apiFetch<{ data: HomeFeedResponseDto }>(
+    `/api/creator/feed${qs ? `?${qs}` : ""}`,
+    { signal },
+  );
+  return res.data;
+}
+
+export async function getHomeRecommendationsApi(
+  signal?: AbortSignal,
+): Promise<HomeRecommendationsDto> {
+  const res = await apiFetch<{ data: HomeRecommendationsDto }>(
+    "/api/creator/recommendations",
+    { signal },
+  );
+  return res.data;
+}
+
+export async function listMyCreatorPostsApi(
+  query: Partial<ListMyCreatorPostsQuery> = {},
+  signal?: AbortSignal,
+): Promise<CreatorPostDto[]> {
+  const params = new URLSearchParams();
+  if (query.status) params.set("status", query.status);
+  if (query.postType) params.set("postType", query.postType);
+  if (query.limit) params.set("limit", String(query.limit));
+  if (query.offset) params.set("offset", String(query.offset));
+  const qs = params.toString();
+  const res = await apiFetch<{ data: CreatorPostDto[] }>(
+    `/api/creator/posts/mine${qs ? `?${qs}` : ""}`,
+    { signal },
+  );
+  return res.data;
+}
+
+export async function createCreatorPostApi(
+  input: CreateCreatorPostInput,
+): Promise<CreatorPostDto> {
+  const res = await apiFetch<{ data: CreatorPostDto }>("/api/creator/posts", {
+    method: "POST",
+    body: input,
+  });
+  return res.data;
+}
+
+export async function updateCreatorPostApi(
+  id: string,
+  input: UpdateCreatorPostInput,
+): Promise<CreatorPostDto> {
+  const res = await apiFetch<{ data: CreatorPostDto }>(
+    `/api/creator/posts/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return res.data;
+}
+
+export async function deleteCreatorPostApi(id: string): Promise<void> {
+  await apiFetch<void>(`/api/creator/posts/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function getCreatorPostDetailApi(
+  id: string,
+  replyId?: string | null,
+  signal?: AbortSignal,
+): Promise<CreatorPostDetailDto> {
+  const qs = replyId ? `?replyId=${encodeURIComponent(replyId)}` : "";
+  const res = await apiFetch<{ data: CreatorPostDetailDto }>(
+    `/api/creator/posts/${encodeURIComponent(id)}${qs}`,
+    { signal },
+  );
+  return res.data;
+}
+
+export async function toggleCreatorPostLikeApi(
+  id: string,
+): Promise<{ liked: boolean; likeCount: number }> {
+  const res = await apiFetch<{ data: { liked: boolean; likeCount: number } }>(
+    `/api/creator/posts/${encodeURIComponent(id)}/like`,
+    { method: "POST" },
+  );
+  return res.data;
+}
+
+export async function createCreatorPostReplyApi(
+  id: string,
+  input: CreateCreatorPostReplyInput,
+): Promise<CreatorPostReplyDto> {
+  const res = await apiFetch<{ data: CreatorPostReplyDto }>(
+    `/api/creator/posts/${encodeURIComponent(id)}/replies`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return res.data;
+}
+
+export async function toggleCreatorPostReplyLikeApi(
+  replyId: string,
+): Promise<{ liked: boolean; likeCount: number }> {
+  const res = await apiFetch<{ data: { liked: boolean; likeCount: number } }>(
+    `/api/creator/replies/${encodeURIComponent(replyId)}/like`,
+    { method: "POST" },
+  );
+  return res.data;
+}
+
+export async function deleteCreatorPostReplyApi(
+  replyId: string,
+): Promise<void> {
+  await apiFetch<void>(`/api/creator/replies/${encodeURIComponent(replyId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function getBlockedUsersApi(
+  signal?: AbortSignal,
+): Promise<BlockedUserItemDto[]> {
+  const res = await apiFetch<{ data: BlockedUserItemDto[] }>(
+    "/api/creator/blocks",
+    { signal },
+  );
+  return res.data;
+}
+
+export async function blockUserAccountApi(
+  userId: string,
+): Promise<{ blocked: boolean }> {
+  const res = await apiFetch<{ data: { blocked: boolean } }>(
+    `/api/creator/users/${encodeURIComponent(userId)}/block`,
+    { method: "POST" },
+  );
+  return res.data;
+}
+
+export async function unblockUserAccountApi(
+  userId: string,
+): Promise<{ unblocked: boolean }> {
+  const res = await apiFetch<{ data: { unblocked: boolean } }>(
+    `/api/creator/users/${encodeURIComponent(userId)}/block`,
+    { method: "DELETE" },
+  );
+  return res.data;
+}
+
+export async function createCreatorReportApi(
+  input: CreateCreatorReportInput,
+): Promise<{ id: string }> {
+  const res = await apiFetch<{ data: { id: string } }>("/api/creator/reports", {
+    method: "POST",
+    body: input,
+  });
+  return res.data;
+}
+
+export async function getDiscussionDetailApi(
+  targetType: DiscussionTargetType,
+  id: string,
+  replyId?: string | null,
+  options?: { replyLimit?: number; replyOffset?: number; signal?: AbortSignal },
+): Promise<DiscussionDetailDto> {
+  const params = new URLSearchParams();
+  if (replyId) params.set("replyId", replyId);
+  if (options?.replyLimit) params.set("replyLimit", String(options.replyLimit));
+  if (options?.replyOffset) {
+    params.set("replyOffset", String(options.replyOffset));
+  }
+  const qs = params.toString();
+  const res = await apiFetch<{ data: DiscussionDetailDto }>(
+    `/api/creator/discussions/${encodeURIComponent(targetType)}/${encodeURIComponent(id)}${qs ? `?${qs}` : ""}`,
+    { signal: options?.signal },
+  );
+  return res.data;
+}
+
+export async function toggleDiscussionLikeApi(
+  targetType: DiscussionTargetType,
+  id: string,
+): Promise<{ liked: boolean; likeCount: number }> {
+  const res = await apiFetch<{ data: { liked: boolean; likeCount: number } }>(
+    `/api/creator/discussions/${encodeURIComponent(targetType)}/${encodeURIComponent(id)}/like`,
+    { method: "POST" },
+  );
+  return res.data;
+}
+
+export async function createDiscussionReplyApi(
+  targetType: DiscussionTargetType,
+  id: string,
+  input: CreateCreatorPostReplyInput,
+): Promise<CreatorPostReplyDto> {
+  const res = await apiFetch<{ data: CreatorPostReplyDto }>(
+    `/api/creator/discussions/${encodeURIComponent(targetType)}/${encodeURIComponent(id)}/replies`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return res.data;
+}
+
+export async function deleteDiscussionTargetApi(
+  targetType: DiscussionTargetType,
+  id: string,
+): Promise<void> {
+  await apiFetch<void>(
+    `/api/creator/discussions/${encodeURIComponent(targetType)}/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function getStudioAnalyticsApi(
+  query: Partial<StudioAnalyticsQuery>,
+  signal?: AbortSignal,
+): Promise<StudioAnalyticsSummaryDto> {
+  const params = new URLSearchParams();
+  if (query.entityType) params.set("entityType", query.entityType);
+  if (query.entityId) params.set("entityId", query.entityId);
+  if (query.days) params.set("days", String(query.days));
+  const qs = params.toString();
+  const res = await apiFetch<{ data: StudioAnalyticsSummaryDto }>(
+    `/api/creator/analytics${qs ? `?${qs}` : ""}`,
+    { signal },
+  );
+  return res.data;
+}

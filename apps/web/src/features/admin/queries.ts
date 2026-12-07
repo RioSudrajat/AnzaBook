@@ -1,25 +1,119 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { AdminListQueryInput } from "@starter/shared/validators/admin";
+import type {
+  AdminAffiliateCampaignsQuery,
+  AdminAuditLogQuery,
+  AdminCatalogQuery,
+  AdminDashboardPeriod,
+  AdminEventReportsQuery,
+  AdminEventsQuery,
+  AdminListQueryInput,
+  AdminModerationQuery,
+  AdminPartnersQuery,
+  AdminPayoutsQuery,
+  AdminTransactionsQuery,
+  AdminUsersListQuery,
+  AdminWalletAccountsQuery,
+} from "@starter/shared/validators/admin";
 import type {
   AdminDrmEventsQueryInput,
   AdminDrmSuspensionsQueryInput,
 } from "@starter/shared/validators/drm";
 import type { ListAdminSpotsQueryInput } from "@starter/shared/validators/spots";
 import {
+  getAdminAffiliateCampaigns,
+  getAdminAuditLogs,
   getAdminAuthorApplications,
+  getAdminBookPurchases,
   getAdminCalendars,
+  getAdminCashReconciliation,
+  getAdminCatalogBooks,
+  getAdminCatalogSummary,
+  getAdminCommunityMembers,
+  getAdminDashboard,
   getAdminDrmEvents,
   getAdminDrmSuspensions,
+  getAdminEconomicConfig,
+  getAdminEventReports,
+  getAdminEvents,
+  getAdminMembershipOrders,
+  getAdminModerationComments,
+  getAdminModerationPosts,
+  getAdminModerationReviews,
   getAdminOverview,
+  getAdminPartnerCommunities,
+  getAdminPartnerPublishers,
+  getAdminPayoutBankAccounts,
+  getAdminPayoutDisbursements,
+  getAdminPublisherMembers,
   getAdminPublishers,
+  getAdminRoyaltyPreview,
   getAdminSpots,
+  getAdminStaff,
+  getAdminTransactionsSummary,
+  getAdminUserDossier,
+  getAdminUsers,
+  getAdminWalletAccounts,
+  getAdminWalletEntries,
   getClaimBatchCodes,
+  searchAdminStaffCandidates,
   traceAdminDrmWatermark,
 } from "./api";
 
 export const adminKeys = {
   all: ["admin"] as const,
   overview: () => [...adminKeys.all, "overview"] as const,
+  dashboard: (period: AdminDashboardPeriod = "30d") =>
+    [...adminKeys.all, "dashboard", period] as const,
+  team: () => [...adminKeys.all, "team"] as const,
+  teamCandidates: (q: string) =>
+    [...adminKeys.all, "team-candidates", q] as const,
+  auditLogs: (params?: Partial<AdminAuditLogQuery>) =>
+    [...adminKeys.all, "audit-logs", params ?? {}] as const,
+  users: (params?: Partial<AdminUsersListQuery>) =>
+    [...adminKeys.all, "users", params ?? {}] as const,
+  userDossier: (userId: string) =>
+    [...adminKeys.all, "user-dossier", userId] as const,
+  economicConfig: () => [...adminKeys.all, "economic-config"] as const,
+  affiliateCampaigns: (params?: Partial<AdminAffiliateCampaignsQuery>) =>
+    [...adminKeys.all, "affiliate-campaigns", params ?? {}] as const,
+  transactionsSummary: () =>
+    [...adminKeys.all, "transactions-summary"] as const,
+  membershipOrders: (params?: Partial<AdminTransactionsQuery>) =>
+    [...adminKeys.all, "membership-orders", params ?? {}] as const,
+  bookPurchases: (params?: Partial<AdminTransactionsQuery>) =>
+    [...adminKeys.all, "book-purchases", params ?? {}] as const,
+  cashReconciliation: () => [...adminKeys.all, "cash-reconciliation"] as const,
+  royaltyPreview: (periodMonth?: string) =>
+    [...adminKeys.all, "royalty-preview", periodMonth ?? "current"] as const,
+  walletAccounts: (params?: Partial<AdminWalletAccountsQuery>) =>
+    [...adminKeys.all, "wallet-accounts", params ?? {}] as const,
+  walletEntries: (walletId: string) =>
+    [...adminKeys.all, "wallet-entries", walletId] as const,
+  payoutBanks: (status?: string) =>
+    [...adminKeys.all, "payout-banks", status ?? "all"] as const,
+  payoutDisbursements: (params?: Partial<AdminPayoutsQuery>) =>
+    [...adminKeys.all, "payout-disbursements", params ?? {}] as const,
+  catalogSummary: () => [...adminKeys.all, "catalog-summary"] as const,
+  catalogBooks: (params?: Partial<AdminCatalogQuery>) =>
+    [...adminKeys.all, "catalog-books", params ?? {}] as const,
+  partnerPublishers: (params?: Partial<AdminPartnersQuery>) =>
+    [...adminKeys.all, "partner-publishers", params ?? {}] as const,
+  publisherMembers: (publisherId: string) =>
+    [...adminKeys.all, "publisher-members", publisherId] as const,
+  partnerCommunities: (params?: Partial<AdminPartnersQuery>) =>
+    [...adminKeys.all, "partner-communities", params ?? {}] as const,
+  communityMembers: (calendarId: string) =>
+    [...adminKeys.all, "community-members", calendarId] as const,
+  events: (params?: Partial<AdminEventsQuery>) =>
+    [...adminKeys.all, "events", params ?? {}] as const,
+  eventReports: (params?: Partial<AdminEventReportsQuery>) =>
+    [...adminKeys.all, "event-reports", params ?? {}] as const,
+  moderationReviews: (params?: Partial<AdminModerationQuery>) =>
+    [...adminKeys.all, "moderation-reviews", params ?? {}] as const,
+  moderationComments: (params?: Partial<AdminModerationQuery>) =>
+    [...adminKeys.all, "moderation-comments", params ?? {}] as const,
+  moderationPosts: (params?: Partial<AdminModerationQuery>) =>
+    [...adminKeys.all, "moderation-posts", params ?? {}] as const,
   calendars: (params?: AdminListQueryInput) =>
     [...adminKeys.all, "calendars", params ?? {}] as const,
   authorApplications: (params?: AdminListQueryInput) =>
@@ -42,6 +136,256 @@ export function adminOverviewQuery() {
   return queryOptions({
     queryKey: adminKeys.overview(),
     queryFn: ({ signal }) => getAdminOverview(signal),
+  });
+}
+
+export function adminDashboardQuery(period: AdminDashboardPeriod = "30d") {
+  return queryOptions({
+    queryKey: adminKeys.dashboard(period),
+    queryFn: ({ signal }) => getAdminDashboard(period, signal),
+    staleTime: 30_000,
+  });
+}
+
+export function adminStaffQuery() {
+  return queryOptions({
+    queryKey: adminKeys.team(),
+    queryFn: ({ signal }) => getAdminStaff(signal),
+    staleTime: 30_000,
+  });
+}
+
+export function adminStaffCandidatesQuery(q: string) {
+  return queryOptions({
+    queryKey: adminKeys.teamCandidates(q),
+    queryFn: ({ signal }) => searchAdminStaffCandidates(q, 10, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminAuditLogsQuery(params?: Partial<AdminAuditLogQuery>) {
+  return queryOptions({
+    queryKey: adminKeys.auditLogs(params),
+    queryFn: ({ signal }) => getAdminAuditLogs(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminUsersQuery(params?: Partial<AdminUsersListQuery>) {
+  return queryOptions({
+    queryKey: adminKeys.users(params),
+    queryFn: ({ signal }) => getAdminUsers(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminUserDossierQuery(userId: string) {
+  return queryOptions({
+    queryKey: adminKeys.userDossier(userId),
+    queryFn: ({ signal }) => getAdminUserDossier(userId, signal),
+    enabled: Boolean(userId),
+    staleTime: 15_000,
+  });
+}
+
+export function adminEconomicConfigQuery() {
+  return queryOptions({
+    queryKey: adminKeys.economicConfig(),
+    queryFn: ({ signal }) => getAdminEconomicConfig(signal),
+    staleTime: 30_000,
+  });
+}
+
+export function adminAffiliateCampaignsQuery(
+  params?: Partial<AdminAffiliateCampaignsQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.affiliateCampaigns(params),
+    queryFn: ({ signal }) => getAdminAffiliateCampaigns(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminTransactionsSummaryQuery() {
+  return queryOptions({
+    queryKey: adminKeys.transactionsSummary(),
+    queryFn: ({ signal }) => getAdminTransactionsSummary(signal),
+    staleTime: 30_000,
+  });
+}
+
+export function adminMembershipOrdersQuery(
+  params?: Partial<AdminTransactionsQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.membershipOrders(params),
+    queryFn: ({ signal }) => getAdminMembershipOrders(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminBookPurchasesQuery(
+  params?: Partial<AdminTransactionsQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.bookPurchases(params),
+    queryFn: ({ signal }) => getAdminBookPurchases(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminCashReconciliationQuery() {
+  return queryOptions({
+    queryKey: adminKeys.cashReconciliation(),
+    queryFn: ({ signal }) => getAdminCashReconciliation(signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminRoyaltyPreviewQuery(periodMonth?: string) {
+  return queryOptions({
+    queryKey: adminKeys.royaltyPreview(periodMonth),
+    queryFn: ({ signal }) => getAdminRoyaltyPreview(periodMonth, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminWalletAccountsQuery(
+  params?: Partial<AdminWalletAccountsQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.walletAccounts(params),
+    queryFn: ({ signal }) => getAdminWalletAccounts(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminWalletEntriesQuery(walletId: string) {
+  return queryOptions({
+    queryKey: adminKeys.walletEntries(walletId),
+    queryFn: ({ signal }) => getAdminWalletEntries(walletId, signal),
+    enabled: Boolean(walletId),
+    staleTime: 15_000,
+  });
+}
+
+export function adminPayoutBanksQuery(status?: string) {
+  return queryOptions({
+    queryKey: adminKeys.payoutBanks(status),
+    queryFn: ({ signal }) => getAdminPayoutBankAccounts(status, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminPayoutDisbursementsQuery(
+  params?: Partial<AdminPayoutsQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.payoutDisbursements(params),
+    queryFn: ({ signal }) => getAdminPayoutDisbursements(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminCatalogSummaryQuery() {
+  return queryOptions({
+    queryKey: adminKeys.catalogSummary(),
+    queryFn: ({ signal }) => getAdminCatalogSummary(signal),
+    staleTime: 30_000,
+  });
+}
+
+export function adminCatalogBooksQuery(params?: Partial<AdminCatalogQuery>) {
+  return queryOptions({
+    queryKey: adminKeys.catalogBooks(params),
+    queryFn: ({ signal }) => getAdminCatalogBooks(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminPartnerPublishersQuery(
+  params?: Partial<AdminPartnersQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.partnerPublishers(params),
+    queryFn: ({ signal }) => getAdminPartnerPublishers(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminPublisherMembersQuery(publisherId: string) {
+  return queryOptions({
+    queryKey: adminKeys.publisherMembers(publisherId),
+    queryFn: ({ signal }) => getAdminPublisherMembers(publisherId, signal),
+    enabled: Boolean(publisherId),
+    staleTime: 15_000,
+  });
+}
+
+export function adminPartnerCommunitiesQuery(
+  params?: Partial<AdminPartnersQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.partnerCommunities(params),
+    queryFn: ({ signal }) => getAdminPartnerCommunities(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminCommunityMembersQuery(calendarId: string) {
+  return queryOptions({
+    queryKey: adminKeys.communityMembers(calendarId),
+    queryFn: ({ signal }) => getAdminCommunityMembers(calendarId, signal),
+    enabled: Boolean(calendarId),
+    staleTime: 15_000,
+  });
+}
+
+export function adminEventsQuery(params?: Partial<AdminEventsQuery>) {
+  return queryOptions({
+    queryKey: adminKeys.events(params),
+    queryFn: ({ signal }) => getAdminEvents(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminEventReportsQuery(
+  params?: Partial<AdminEventReportsQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.eventReports(params),
+    queryFn: ({ signal }) => getAdminEventReports(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminModerationReviewsQuery(
+  params?: Partial<AdminModerationQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.moderationReviews(params),
+    queryFn: ({ signal }) => getAdminModerationReviews(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminModerationCommentsQuery(
+  params?: Partial<AdminModerationQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.moderationComments(params),
+    queryFn: ({ signal }) => getAdminModerationComments(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminModerationPostsQuery(
+  params?: Partial<AdminModerationQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.moderationPosts(params),
+    queryFn: ({ signal }) => getAdminModerationPosts(params, signal),
+    staleTime: 15_000,
   });
 }
 

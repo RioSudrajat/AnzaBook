@@ -27,15 +27,30 @@ import { Route as BooksSlugRouteImport } from './routes/books.$slug'
 import { Route as CSlugRouteImport } from './routes/c.$slug'
 import { Route as EventPreviewSlugRouteImport } from './routes/event-preview.$slug'
 import { Route as EventsSlugRouteImport } from './routes/events.$slug'
+import { Route as NotesIdRouteImport } from './routes/notes.$id'
 import { Route as PSlugRouteImport } from './routes/p.$slug'
 import { Route as ReadSlugRouteImport } from './routes/read.$slug'
 import { Route as UUsernameRouteImport } from './routes/u.$username'
+import { Route as ProtectedAdminIndexRouteImport } from './routes/_protected/admin.index'
+import { Route as ProtectedAdminCatalogRouteImport } from './routes/_protected/admin.catalog'
+import { Route as ProtectedAdminDrmRouteImport } from './routes/_protected/admin.drm'
+import { Route as ProtectedAdminEconomicsRouteImport } from './routes/_protected/admin.economics'
+import { Route as ProtectedAdminEventsRouteImport } from './routes/_protected/admin.events'
+import { Route as ProtectedAdminModerationRouteImport } from './routes/_protected/admin.moderation'
+import { Route as ProtectedAdminPartnersRouteImport } from './routes/_protected/admin.partners'
+import { Route as ProtectedAdminPayoutsRouteImport } from './routes/_protected/admin.payouts'
+import { Route as ProtectedAdminSpotsRouteImport } from './routes/_protected/admin.spots'
+import { Route as ProtectedAdminSystemRouteImport } from './routes/_protected/admin.system'
+import { Route as ProtectedAdminTransactionsRouteImport } from './routes/_protected/admin.transactions'
 import { Route as ProtectedAuthorsNewRouteImport } from './routes/_protected/authors.new'
 import { Route as ProtectedCommunitiesNewRouteImport } from './routes/_protected/communities.new'
 import { Route as ProtectedProfileEditRouteImport } from './routes/_protected/profile.edit'
 import { Route as ProtectedPublishersNewRouteImport } from './routes/_protected/publishers.new'
+import { Route as DiscussionsTypeIdRouteImport } from './routes/discussions.$type.$id'
 import { Route as PostPreviewTypeIdRouteImport } from './routes/post-preview.$type.$id'
 import { Route as PostTypeIdRouteImport } from './routes/post.$type.$id'
+import { Route as ProtectedAdminUsersIndexRouteImport } from './routes/_protected/admin.users.index'
+import { Route as ProtectedAdminUsersUserIdRouteImport } from './routes/_protected/admin.users.$userId'
 import { Route as ProtectedMembershipCheckoutOrderIdRouteImport } from './routes/_protected/membership.checkout.$orderId'
 import { Route as ProtectedPSlugStudioRouteImport } from './routes/_protected/p.$slug.studio'
 import { Route as ProtectedBooksSlugCheckoutPurchaseIdRouteImport } from './routes/_protected/books.$slug.checkout.$purchaseId'
@@ -128,6 +143,11 @@ const EventsSlugRoute = EventsSlugRouteImport.update({
   path: '/events/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const NotesIdRoute = NotesIdRouteImport.update({
+  id: '/notes/$id',
+  path: '/notes/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PSlugRoute = PSlugRouteImport.update({
   id: '/p/$slug',
   path: '/p/$slug',
@@ -143,6 +163,63 @@ const UUsernameRoute = UUsernameRouteImport.update({
   path: '/u/$username',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProtectedAdminIndexRoute = ProtectedAdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ProtectedAdminRoute,
+} as any)
+const ProtectedAdminCatalogRoute = ProtectedAdminCatalogRouteImport.update({
+  id: '/catalog',
+  path: '/catalog',
+  getParentRoute: () => ProtectedAdminRoute,
+} as any)
+const ProtectedAdminDrmRoute = ProtectedAdminDrmRouteImport.update({
+  id: '/drm',
+  path: '/drm',
+  getParentRoute: () => ProtectedAdminRoute,
+} as any)
+const ProtectedAdminEconomicsRoute = ProtectedAdminEconomicsRouteImport.update({
+  id: '/economics',
+  path: '/economics',
+  getParentRoute: () => ProtectedAdminRoute,
+} as any)
+const ProtectedAdminEventsRoute = ProtectedAdminEventsRouteImport.update({
+  id: '/events',
+  path: '/events',
+  getParentRoute: () => ProtectedAdminRoute,
+} as any)
+const ProtectedAdminModerationRoute =
+  ProtectedAdminModerationRouteImport.update({
+    id: '/moderation',
+    path: '/moderation',
+    getParentRoute: () => ProtectedAdminRoute,
+  } as any)
+const ProtectedAdminPartnersRoute = ProtectedAdminPartnersRouteImport.update({
+  id: '/partners',
+  path: '/partners',
+  getParentRoute: () => ProtectedAdminRoute,
+} as any)
+const ProtectedAdminPayoutsRoute = ProtectedAdminPayoutsRouteImport.update({
+  id: '/payouts',
+  path: '/payouts',
+  getParentRoute: () => ProtectedAdminRoute,
+} as any)
+const ProtectedAdminSpotsRoute = ProtectedAdminSpotsRouteImport.update({
+  id: '/spots',
+  path: '/spots',
+  getParentRoute: () => ProtectedAdminRoute,
+} as any)
+const ProtectedAdminSystemRoute = ProtectedAdminSystemRouteImport.update({
+  id: '/system',
+  path: '/system',
+  getParentRoute: () => ProtectedAdminRoute,
+} as any)
+const ProtectedAdminTransactionsRoute =
+  ProtectedAdminTransactionsRouteImport.update({
+    id: '/transactions',
+    path: '/transactions',
+    getParentRoute: () => ProtectedAdminRoute,
+  } as any)
 const ProtectedAuthorsNewRoute = ProtectedAuthorsNewRouteImport.update({
   id: '/authors/new',
   path: '/authors/new',
@@ -163,6 +240,11 @@ const ProtectedPublishersNewRoute = ProtectedPublishersNewRouteImport.update({
   path: '/publishers/new',
   getParentRoute: () => ProtectedRoute,
 } as any)
+const DiscussionsTypeIdRoute = DiscussionsTypeIdRouteImport.update({
+  id: '/discussions/$type/$id',
+  path: '/discussions/$type/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PostPreviewTypeIdRoute = PostPreviewTypeIdRouteImport.update({
   id: '/post-preview/$type/$id',
   path: '/post-preview/$type/$id',
@@ -173,6 +255,18 @@ const PostTypeIdRoute = PostTypeIdRouteImport.update({
   path: '/post/$type/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProtectedAdminUsersIndexRoute =
+  ProtectedAdminUsersIndexRouteImport.update({
+    id: '/users/',
+    path: '/users/',
+    getParentRoute: () => ProtectedAdminRoute,
+  } as any)
+const ProtectedAdminUsersUserIdRoute =
+  ProtectedAdminUsersUserIdRouteImport.update({
+    id: '/users/$userId',
+    path: '/users/$userId',
+    getParentRoute: () => ProtectedAdminRoute,
+  } as any)
 const ProtectedMembershipCheckoutOrderIdRoute =
   ProtectedMembershipCheckoutOrderIdRouteImport.update({
     id: '/membership/checkout/$orderId',
@@ -201,24 +295,39 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof AuthResetPasswordRoute
   '/sign-in': typeof AuthSignInRoute
   '/sign-up': typeof AuthSignUpRoute
-  '/admin': typeof ProtectedAdminRoute
+  '/admin': typeof ProtectedAdminRouteWithChildren
   '/spots': typeof ProtectedSpotsRoute
   '/book-preview/$slug': typeof BookPreviewSlugRoute
   '/books/$slug': typeof BooksSlugRoute
   '/c/$slug': typeof CSlugRoute
   '/event-preview/$slug': typeof EventPreviewSlugRoute
   '/events/$slug': typeof EventsSlugRoute
+  '/notes/$id': typeof NotesIdRoute
   '/p/$slug': typeof PSlugRoute
   '/read/$slug': typeof ReadSlugRoute
   '/u/$username': typeof UUsernameRoute
+  '/admin/catalog': typeof ProtectedAdminCatalogRoute
+  '/admin/drm': typeof ProtectedAdminDrmRoute
+  '/admin/economics': typeof ProtectedAdminEconomicsRoute
+  '/admin/events': typeof ProtectedAdminEventsRoute
+  '/admin/moderation': typeof ProtectedAdminModerationRoute
+  '/admin/partners': typeof ProtectedAdminPartnersRoute
+  '/admin/payouts': typeof ProtectedAdminPayoutsRoute
+  '/admin/spots': typeof ProtectedAdminSpotsRoute
+  '/admin/system': typeof ProtectedAdminSystemRoute
+  '/admin/transactions': typeof ProtectedAdminTransactionsRoute
   '/authors/new': typeof ProtectedAuthorsNewRoute
   '/communities/new': typeof ProtectedCommunitiesNewRoute
   '/profile/edit': typeof ProtectedProfileEditRoute
   '/publishers/new': typeof ProtectedPublishersNewRoute
+  '/discussions/$type/$id': typeof DiscussionsTypeIdRoute
   '/post-preview/$type/$id': typeof PostPreviewTypeIdRoute
   '/post/$type/$id': typeof PostTypeIdRoute
+  '/admin/': typeof ProtectedAdminIndexRoute
+  '/admin/users/$userId': typeof ProtectedAdminUsersUserIdRoute
   '/membership/checkout/$orderId': typeof ProtectedMembershipCheckoutOrderIdRoute
   '/p/$slug/studio': typeof ProtectedPSlugStudioRoute
+  '/admin/users/': typeof ProtectedAdminUsersIndexRoute
   '/books/$slug/checkout/$purchaseId': typeof ProtectedBooksSlugCheckoutPurchaseIdRoute
 }
 export interface FileRoutesByTo {
@@ -231,24 +340,38 @@ export interface FileRoutesByTo {
   '/reset-password': typeof AuthResetPasswordRoute
   '/sign-in': typeof AuthSignInRoute
   '/sign-up': typeof AuthSignUpRoute
-  '/admin': typeof ProtectedAdminRoute
   '/spots': typeof ProtectedSpotsRoute
   '/book-preview/$slug': typeof BookPreviewSlugRoute
   '/books/$slug': typeof BooksSlugRoute
   '/c/$slug': typeof CSlugRoute
   '/event-preview/$slug': typeof EventPreviewSlugRoute
   '/events/$slug': typeof EventsSlugRoute
+  '/notes/$id': typeof NotesIdRoute
   '/p/$slug': typeof PSlugRoute
   '/read/$slug': typeof ReadSlugRoute
   '/u/$username': typeof UUsernameRoute
+  '/admin/catalog': typeof ProtectedAdminCatalogRoute
+  '/admin/drm': typeof ProtectedAdminDrmRoute
+  '/admin/economics': typeof ProtectedAdminEconomicsRoute
+  '/admin/events': typeof ProtectedAdminEventsRoute
+  '/admin/moderation': typeof ProtectedAdminModerationRoute
+  '/admin/partners': typeof ProtectedAdminPartnersRoute
+  '/admin/payouts': typeof ProtectedAdminPayoutsRoute
+  '/admin/spots': typeof ProtectedAdminSpotsRoute
+  '/admin/system': typeof ProtectedAdminSystemRoute
+  '/admin/transactions': typeof ProtectedAdminTransactionsRoute
   '/authors/new': typeof ProtectedAuthorsNewRoute
   '/communities/new': typeof ProtectedCommunitiesNewRoute
   '/profile/edit': typeof ProtectedProfileEditRoute
   '/publishers/new': typeof ProtectedPublishersNewRoute
+  '/discussions/$type/$id': typeof DiscussionsTypeIdRoute
   '/post-preview/$type/$id': typeof PostPreviewTypeIdRoute
   '/post/$type/$id': typeof PostTypeIdRoute
+  '/admin': typeof ProtectedAdminIndexRoute
+  '/admin/users/$userId': typeof ProtectedAdminUsersUserIdRoute
   '/membership/checkout/$orderId': typeof ProtectedMembershipCheckoutOrderIdRoute
   '/p/$slug/studio': typeof ProtectedPSlugStudioRoute
+  '/admin/users': typeof ProtectedAdminUsersIndexRoute
   '/books/$slug/checkout/$purchaseId': typeof ProtectedBooksSlugCheckoutPurchaseIdRoute
 }
 export interface FileRoutesById {
@@ -264,24 +387,39 @@ export interface FileRoutesById {
   '/_auth/reset-password': typeof AuthResetPasswordRoute
   '/_auth/sign-in': typeof AuthSignInRoute
   '/_auth/sign-up': typeof AuthSignUpRoute
-  '/_protected/admin': typeof ProtectedAdminRoute
+  '/_protected/admin': typeof ProtectedAdminRouteWithChildren
   '/_protected/spots': typeof ProtectedSpotsRoute
   '/book-preview/$slug': typeof BookPreviewSlugRoute
   '/books/$slug': typeof BooksSlugRoute
   '/c/$slug': typeof CSlugRoute
   '/event-preview/$slug': typeof EventPreviewSlugRoute
   '/events/$slug': typeof EventsSlugRoute
+  '/notes/$id': typeof NotesIdRoute
   '/p/$slug': typeof PSlugRoute
   '/read/$slug': typeof ReadSlugRoute
   '/u/$username': typeof UUsernameRoute
+  '/_protected/admin/catalog': typeof ProtectedAdminCatalogRoute
+  '/_protected/admin/drm': typeof ProtectedAdminDrmRoute
+  '/_protected/admin/economics': typeof ProtectedAdminEconomicsRoute
+  '/_protected/admin/events': typeof ProtectedAdminEventsRoute
+  '/_protected/admin/moderation': typeof ProtectedAdminModerationRoute
+  '/_protected/admin/partners': typeof ProtectedAdminPartnersRoute
+  '/_protected/admin/payouts': typeof ProtectedAdminPayoutsRoute
+  '/_protected/admin/spots': typeof ProtectedAdminSpotsRoute
+  '/_protected/admin/system': typeof ProtectedAdminSystemRoute
+  '/_protected/admin/transactions': typeof ProtectedAdminTransactionsRoute
   '/_protected/authors/new': typeof ProtectedAuthorsNewRoute
   '/_protected/communities/new': typeof ProtectedCommunitiesNewRoute
   '/_protected/profile/edit': typeof ProtectedProfileEditRoute
   '/_protected/publishers/new': typeof ProtectedPublishersNewRoute
+  '/discussions/$type/$id': typeof DiscussionsTypeIdRoute
   '/post-preview/$type/$id': typeof PostPreviewTypeIdRoute
   '/post/$type/$id': typeof PostTypeIdRoute
+  '/_protected/admin/': typeof ProtectedAdminIndexRoute
+  '/_protected/admin/users/$userId': typeof ProtectedAdminUsersUserIdRoute
   '/_protected/membership/checkout/$orderId': typeof ProtectedMembershipCheckoutOrderIdRoute
   '/_protected/p/$slug/studio': typeof ProtectedPSlugStudioRoute
+  '/_protected/admin/users/': typeof ProtectedAdminUsersIndexRoute
   '/_protected/books/$slug/checkout/$purchaseId': typeof ProtectedBooksSlugCheckoutPurchaseIdRoute
 }
 export interface FileRouteTypes {
@@ -303,17 +441,32 @@ export interface FileRouteTypes {
     | '/c/$slug'
     | '/event-preview/$slug'
     | '/events/$slug'
+    | '/notes/$id'
     | '/p/$slug'
     | '/read/$slug'
     | '/u/$username'
+    | '/admin/catalog'
+    | '/admin/drm'
+    | '/admin/economics'
+    | '/admin/events'
+    | '/admin/moderation'
+    | '/admin/partners'
+    | '/admin/payouts'
+    | '/admin/spots'
+    | '/admin/system'
+    | '/admin/transactions'
     | '/authors/new'
     | '/communities/new'
     | '/profile/edit'
     | '/publishers/new'
+    | '/discussions/$type/$id'
     | '/post-preview/$type/$id'
     | '/post/$type/$id'
+    | '/admin/'
+    | '/admin/users/$userId'
     | '/membership/checkout/$orderId'
     | '/p/$slug/studio'
+    | '/admin/users/'
     | '/books/$slug/checkout/$purchaseId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -326,24 +479,38 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sign-in'
     | '/sign-up'
-    | '/admin'
     | '/spots'
     | '/book-preview/$slug'
     | '/books/$slug'
     | '/c/$slug'
     | '/event-preview/$slug'
     | '/events/$slug'
+    | '/notes/$id'
     | '/p/$slug'
     | '/read/$slug'
     | '/u/$username'
+    | '/admin/catalog'
+    | '/admin/drm'
+    | '/admin/economics'
+    | '/admin/events'
+    | '/admin/moderation'
+    | '/admin/partners'
+    | '/admin/payouts'
+    | '/admin/spots'
+    | '/admin/system'
+    | '/admin/transactions'
     | '/authors/new'
     | '/communities/new'
     | '/profile/edit'
     | '/publishers/new'
+    | '/discussions/$type/$id'
     | '/post-preview/$type/$id'
     | '/post/$type/$id'
+    | '/admin'
+    | '/admin/users/$userId'
     | '/membership/checkout/$orderId'
     | '/p/$slug/studio'
+    | '/admin/users'
     | '/books/$slug/checkout/$purchaseId'
   id:
     | '__root__'
@@ -365,17 +532,32 @@ export interface FileRouteTypes {
     | '/c/$slug'
     | '/event-preview/$slug'
     | '/events/$slug'
+    | '/notes/$id'
     | '/p/$slug'
     | '/read/$slug'
     | '/u/$username'
+    | '/_protected/admin/catalog'
+    | '/_protected/admin/drm'
+    | '/_protected/admin/economics'
+    | '/_protected/admin/events'
+    | '/_protected/admin/moderation'
+    | '/_protected/admin/partners'
+    | '/_protected/admin/payouts'
+    | '/_protected/admin/spots'
+    | '/_protected/admin/system'
+    | '/_protected/admin/transactions'
     | '/_protected/authors/new'
     | '/_protected/communities/new'
     | '/_protected/profile/edit'
     | '/_protected/publishers/new'
+    | '/discussions/$type/$id'
     | '/post-preview/$type/$id'
     | '/post/$type/$id'
+    | '/_protected/admin/'
+    | '/_protected/admin/users/$userId'
     | '/_protected/membership/checkout/$orderId'
     | '/_protected/p/$slug/studio'
+    | '/_protected/admin/users/'
     | '/_protected/books/$slug/checkout/$purchaseId'
   fileRoutesById: FileRoutesById
 }
@@ -392,9 +574,11 @@ export interface RootRouteChildren {
   CSlugRoute: typeof CSlugRoute
   EventPreviewSlugRoute: typeof EventPreviewSlugRoute
   EventsSlugRoute: typeof EventsSlugRoute
+  NotesIdRoute: typeof NotesIdRoute
   PSlugRoute: typeof PSlugRoute
   ReadSlugRoute: typeof ReadSlugRoute
   UUsernameRoute: typeof UUsernameRoute
+  DiscussionsTypeIdRoute: typeof DiscussionsTypeIdRoute
   PostPreviewTypeIdRoute: typeof PostPreviewTypeIdRoute
   PostTypeIdRoute: typeof PostTypeIdRoute
 }
@@ -527,6 +711,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EventsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/notes/$id': {
+      id: '/notes/$id'
+      path: '/notes/$id'
+      fullPath: '/notes/$id'
+      preLoaderRoute: typeof NotesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/p/$slug': {
       id: '/p/$slug'
       path: '/p/$slug'
@@ -547,6 +738,83 @@ declare module '@tanstack/react-router' {
       fullPath: '/u/$username'
       preLoaderRoute: typeof UUsernameRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_protected/admin/': {
+      id: '/_protected/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof ProtectedAdminIndexRouteImport
+      parentRoute: typeof ProtectedAdminRoute
+    }
+    '/_protected/admin/catalog': {
+      id: '/_protected/admin/catalog'
+      path: '/catalog'
+      fullPath: '/admin/catalog'
+      preLoaderRoute: typeof ProtectedAdminCatalogRouteImport
+      parentRoute: typeof ProtectedAdminRoute
+    }
+    '/_protected/admin/drm': {
+      id: '/_protected/admin/drm'
+      path: '/drm'
+      fullPath: '/admin/drm'
+      preLoaderRoute: typeof ProtectedAdminDrmRouteImport
+      parentRoute: typeof ProtectedAdminRoute
+    }
+    '/_protected/admin/economics': {
+      id: '/_protected/admin/economics'
+      path: '/economics'
+      fullPath: '/admin/economics'
+      preLoaderRoute: typeof ProtectedAdminEconomicsRouteImport
+      parentRoute: typeof ProtectedAdminRoute
+    }
+    '/_protected/admin/events': {
+      id: '/_protected/admin/events'
+      path: '/events'
+      fullPath: '/admin/events'
+      preLoaderRoute: typeof ProtectedAdminEventsRouteImport
+      parentRoute: typeof ProtectedAdminRoute
+    }
+    '/_protected/admin/moderation': {
+      id: '/_protected/admin/moderation'
+      path: '/moderation'
+      fullPath: '/admin/moderation'
+      preLoaderRoute: typeof ProtectedAdminModerationRouteImport
+      parentRoute: typeof ProtectedAdminRoute
+    }
+    '/_protected/admin/partners': {
+      id: '/_protected/admin/partners'
+      path: '/partners'
+      fullPath: '/admin/partners'
+      preLoaderRoute: typeof ProtectedAdminPartnersRouteImport
+      parentRoute: typeof ProtectedAdminRoute
+    }
+    '/_protected/admin/payouts': {
+      id: '/_protected/admin/payouts'
+      path: '/payouts'
+      fullPath: '/admin/payouts'
+      preLoaderRoute: typeof ProtectedAdminPayoutsRouteImport
+      parentRoute: typeof ProtectedAdminRoute
+    }
+    '/_protected/admin/spots': {
+      id: '/_protected/admin/spots'
+      path: '/spots'
+      fullPath: '/admin/spots'
+      preLoaderRoute: typeof ProtectedAdminSpotsRouteImport
+      parentRoute: typeof ProtectedAdminRoute
+    }
+    '/_protected/admin/system': {
+      id: '/_protected/admin/system'
+      path: '/system'
+      fullPath: '/admin/system'
+      preLoaderRoute: typeof ProtectedAdminSystemRouteImport
+      parentRoute: typeof ProtectedAdminRoute
+    }
+    '/_protected/admin/transactions': {
+      id: '/_protected/admin/transactions'
+      path: '/transactions'
+      fullPath: '/admin/transactions'
+      preLoaderRoute: typeof ProtectedAdminTransactionsRouteImport
+      parentRoute: typeof ProtectedAdminRoute
     }
     '/_protected/authors/new': {
       id: '/_protected/authors/new'
@@ -576,6 +844,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedPublishersNewRouteImport
       parentRoute: typeof ProtectedRoute
     }
+    '/discussions/$type/$id': {
+      id: '/discussions/$type/$id'
+      path: '/discussions/$type/$id'
+      fullPath: '/discussions/$type/$id'
+      preLoaderRoute: typeof DiscussionsTypeIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/post-preview/$type/$id': {
       id: '/post-preview/$type/$id'
       path: '/post-preview/$type/$id'
@@ -589,6 +864,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/post/$type/$id'
       preLoaderRoute: typeof PostTypeIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_protected/admin/users/': {
+      id: '/_protected/admin/users/'
+      path: '/users'
+      fullPath: '/admin/users/'
+      preLoaderRoute: typeof ProtectedAdminUsersIndexRouteImport
+      parentRoute: typeof ProtectedAdminRoute
+    }
+    '/_protected/admin/users/$userId': {
+      id: '/_protected/admin/users/$userId'
+      path: '/users/$userId'
+      fullPath: '/admin/users/$userId'
+      preLoaderRoute: typeof ProtectedAdminUsersUserIdRouteImport
+      parentRoute: typeof ProtectedAdminRoute
     }
     '/_protected/membership/checkout/$orderId': {
       id: '/_protected/membership/checkout/$orderId'
@@ -630,8 +919,44 @@ const AuthRouteChildren: AuthRouteChildren = {
 
 const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
 
+interface ProtectedAdminRouteChildren {
+  ProtectedAdminCatalogRoute: typeof ProtectedAdminCatalogRoute
+  ProtectedAdminDrmRoute: typeof ProtectedAdminDrmRoute
+  ProtectedAdminEconomicsRoute: typeof ProtectedAdminEconomicsRoute
+  ProtectedAdminEventsRoute: typeof ProtectedAdminEventsRoute
+  ProtectedAdminModerationRoute: typeof ProtectedAdminModerationRoute
+  ProtectedAdminPartnersRoute: typeof ProtectedAdminPartnersRoute
+  ProtectedAdminPayoutsRoute: typeof ProtectedAdminPayoutsRoute
+  ProtectedAdminSpotsRoute: typeof ProtectedAdminSpotsRoute
+  ProtectedAdminSystemRoute: typeof ProtectedAdminSystemRoute
+  ProtectedAdminTransactionsRoute: typeof ProtectedAdminTransactionsRoute
+  ProtectedAdminIndexRoute: typeof ProtectedAdminIndexRoute
+  ProtectedAdminUsersUserIdRoute: typeof ProtectedAdminUsersUserIdRoute
+  ProtectedAdminUsersIndexRoute: typeof ProtectedAdminUsersIndexRoute
+}
+
+const ProtectedAdminRouteChildren: ProtectedAdminRouteChildren = {
+  ProtectedAdminCatalogRoute: ProtectedAdminCatalogRoute,
+  ProtectedAdminDrmRoute: ProtectedAdminDrmRoute,
+  ProtectedAdminEconomicsRoute: ProtectedAdminEconomicsRoute,
+  ProtectedAdminEventsRoute: ProtectedAdminEventsRoute,
+  ProtectedAdminModerationRoute: ProtectedAdminModerationRoute,
+  ProtectedAdminPartnersRoute: ProtectedAdminPartnersRoute,
+  ProtectedAdminPayoutsRoute: ProtectedAdminPayoutsRoute,
+  ProtectedAdminSpotsRoute: ProtectedAdminSpotsRoute,
+  ProtectedAdminSystemRoute: ProtectedAdminSystemRoute,
+  ProtectedAdminTransactionsRoute: ProtectedAdminTransactionsRoute,
+  ProtectedAdminIndexRoute: ProtectedAdminIndexRoute,
+  ProtectedAdminUsersUserIdRoute: ProtectedAdminUsersUserIdRoute,
+  ProtectedAdminUsersIndexRoute: ProtectedAdminUsersIndexRoute,
+}
+
+const ProtectedAdminRouteWithChildren = ProtectedAdminRoute._addFileChildren(
+  ProtectedAdminRouteChildren,
+)
+
 interface ProtectedRouteChildren {
-  ProtectedAdminRoute: typeof ProtectedAdminRoute
+  ProtectedAdminRoute: typeof ProtectedAdminRouteWithChildren
   ProtectedSpotsRoute: typeof ProtectedSpotsRoute
   ProtectedAuthorsNewRoute: typeof ProtectedAuthorsNewRoute
   ProtectedCommunitiesNewRoute: typeof ProtectedCommunitiesNewRoute
@@ -643,7 +968,7 @@ interface ProtectedRouteChildren {
 }
 
 const ProtectedRouteChildren: ProtectedRouteChildren = {
-  ProtectedAdminRoute: ProtectedAdminRoute,
+  ProtectedAdminRoute: ProtectedAdminRouteWithChildren,
   ProtectedSpotsRoute: ProtectedSpotsRoute,
   ProtectedAuthorsNewRoute: ProtectedAuthorsNewRoute,
   ProtectedCommunitiesNewRoute: ProtectedCommunitiesNewRoute,
@@ -673,9 +998,11 @@ const rootRouteChildren: RootRouteChildren = {
   CSlugRoute: CSlugRoute,
   EventPreviewSlugRoute: EventPreviewSlugRoute,
   EventsSlugRoute: EventsSlugRoute,
+  NotesIdRoute: NotesIdRoute,
   PSlugRoute: PSlugRoute,
   ReadSlugRoute: ReadSlugRoute,
   UUsernameRoute: UUsernameRoute,
+  DiscussionsTypeIdRoute: DiscussionsTypeIdRoute,
   PostPreviewTypeIdRoute: PostPreviewTypeIdRoute,
   PostTypeIdRoute: PostTypeIdRoute,
 }

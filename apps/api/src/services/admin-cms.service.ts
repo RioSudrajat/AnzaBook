@@ -34,8 +34,16 @@ import {
   user,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
+import { recordAdminAudit } from "./admin-audit.service";
 import { countRecentHighRiskDrmEvents24h } from "./drm.service";
 import { toSpotSummary } from "./spots.service";
+
+export type AdminCmsActor = {
+  id: string;
+  role: string;
+  reqId?: string | null;
+  ipAddress?: string | null;
+};
 
 function generateClaimCode(): string {
   return `ANZ-${randomBytes(6).toString("hex").toUpperCase()}`;
@@ -163,31 +171,52 @@ export async function listAdminCalendars(query: AdminListQueryInput) {
 export async function verifyAdminCalendar(
   id: string,
   input: AdminVerifyCalendarInput,
+  actor?: AdminCmsActor,
 ) {
   const status = (input.verificationStatus || input.status)!;
-  const [updated] = await db
-    .update(communityCalendars)
-    .set({
-      verificationStatus: status,
-      rejectionReason: input.rejectionReason ?? null,
-      updatedAt: new Date(),
-    })
-    .where(eq(communityCalendars.id, id))
-    .returning();
+  return await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(communityCalendars)
+      .set({
+        verificationStatus: status,
+        rejectionReason: input.rejectionReason ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(communityCalendars.id, id))
+      .returning();
 
-  if (!updated) {
-    throw new HttpError(
-      404,
-      "NOT_FOUND",
-      "Kalender komunitas tidak ditemukan.",
-    );
-  }
+    if (!updated) {
+      throw new HttpError(
+        404,
+        "NOT_FOUND",
+        "Kalender komunitas tidak ditemukan.",
+      );
+    }
 
-  return {
-    ...updated,
-    createdAt: updated.createdAt.toISOString(),
-    updatedAt: updated.updatedAt.toISOString(),
-  };
+    if (actor) {
+      await recordAdminAudit(
+        {
+          actorUserId: actor.id,
+          actorRole: actor.role,
+          action: "partners.calendar.verify",
+          targetType: "community_calendar",
+          targetId: id,
+          reason:
+            input.rejectionReason ?? `Status komunitas diubah ke ${status}`,
+          metadata: { status, slug: updated.slug },
+          reqId: actor.reqId ?? null,
+          ipAddress: actor.ipAddress ?? null,
+        },
+        tx,
+      );
+    }
+
+    return {
+      ...updated,
+      createdAt: updated.createdAt.toISOString(),
+      updatedAt: updated.updatedAt.toISOString(),
+    };
+  });
 }
 
 export async function listAdminAuthorApplications(query: AdminListQueryInput) {
@@ -237,6 +266,7 @@ export async function reviewAdminAuthorApplication(
   id: string,
   reviewerUserId: string,
   input: AdminReviewAuthorApplicationInput,
+  actor?: AdminCmsActor,
 ) {
   return await db.transaction(async (tx) => {
     const [app] = await tx
@@ -265,14 +295,33 @@ export async function reviewAdminAuthorApplication(
       .returning();
 
     if (input.status === "verified") {
-      await tx
-        .update(user)
-        .set({
-          authorStatus: "verified",
-          authorPenName: app.penName,
-          updatedAt: new Date(),
-        })
-        .where(eq(user.id, app.userId));
+      const [currentUser] = await tx
+        .select({ socialLinks: user.socialLinks })
+        .from(user)
+        .where(eq(user.id, app.userId))
+        .limit(1);
+
+      const approvedPatch: Partial<typeof user.$inferInsert> = {
+        authorStatus: "verified",
+        authorPenName: app.penName,
+        name: app.penName,
+        bio: app.bio,
+        updatedAt: new Date(),
+      };
+      if (app.avatarUrl) {
+        approvedPatch.image = app.avatarUrl;
+      }
+      if (app.locationCity) {
+        approvedPatch.locationCity = app.locationCity;
+      }
+      if (app.socialLinks) {
+        approvedPatch.socialLinks = {
+          ...(currentUser?.socialLinks ?? {}),
+          ...app.socialLinks,
+        };
+      }
+
+      await tx.update(user).set(approvedPatch).where(eq(user.id, app.userId));
 
       if (app.claimedBookId) {
         await tx
@@ -292,6 +341,28 @@ export async function reviewAdminAuthorApplication(
         })
         .where(eq(user.id, app.userId));
     }
+
+    await recordAdminAudit(
+      {
+        actorUserId: actor?.id ?? reviewerUserId,
+        actorRole: actor?.role ?? "editorial_lead",
+        action: "partners.author_application.review",
+        targetType: "author_application",
+        targetId: id,
+        reason:
+          input.reviewNotes ??
+          input.rejectionReason ??
+          `Pengajuan penulis ${input.status}`,
+        metadata: {
+          status: input.status,
+          applicantUserId: app.userId,
+          claimedBookId: app.claimedBookId ?? null,
+        },
+        reqId: actor?.reqId ?? null,
+        ipAddress: actor?.ipAddress ?? null,
+      },
+      tx,
+    );
 
     return {
       ...updatedApp,
@@ -330,35 +401,57 @@ export async function listAdminPublishers(
 export async function verifyAdminPublisher(
   id: string,
   input: AdminVerifyPublisherInput,
+  actor?: AdminCmsActor,
 ): Promise<PublisherDto> {
   const status = (input.verificationStatus || input.status)!;
   const verifiedAt = status === "verified" ? new Date() : null;
 
-  const [updated] = await db
-    .update(publishers)
-    .set({
-      verificationStatus: status,
-      rejectionReason: input.rejectionReason ?? null,
-      verifiedAt,
-      updatedAt: new Date(),
-    })
-    .where(eq(publishers.id, id))
-    .returning();
+  return await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(publishers)
+      .set({
+        verificationStatus: status,
+        rejectionReason: input.rejectionReason ?? null,
+        verifiedAt,
+        updatedAt: new Date(),
+      })
+      .where(eq(publishers.id, id))
+      .returning();
 
-  if (!updated) {
-    throw new HttpError(404, "NOT_FOUND", "Penerbit tidak ditemukan.");
-  }
+    if (!updated) {
+      throw new HttpError(404, "NOT_FOUND", "Penerbit tidak ditemukan.");
+    }
 
-  return {
-    ...updated,
-    verifiedAt: updated.verifiedAt ? updated.verifiedAt.toISOString() : null,
-    createdAt: updated.createdAt.toISOString(),
-    updatedAt: updated.updatedAt.toISOString(),
-  };
+    if (actor) {
+      await recordAdminAudit(
+        {
+          actorUserId: actor.id,
+          actorRole: actor.role,
+          action: "partners.publisher.verify",
+          targetType: "publisher",
+          targetId: id,
+          reason:
+            input.rejectionReason ?? `Status penerbit diubah ke ${status}`,
+          metadata: { status, slug: updated.slug },
+          reqId: actor.reqId ?? null,
+          ipAddress: actor.ipAddress ?? null,
+        },
+        tx,
+      );
+    }
+
+    return {
+      ...updated,
+      verifiedAt: updated.verifiedAt ? updated.verifiedAt.toISOString() : null,
+      createdAt: updated.createdAt.toISOString(),
+      updatedAt: updated.updatedAt.toISOString(),
+    };
+  });
 }
 
 export async function createAdminClaimBatch(
   input: CreateClaimBatchInput,
+  actor?: AdminCmsActor,
 ): Promise<{
   batch: BookClaimBatchDto;
   codes: string[];
@@ -432,10 +525,34 @@ export async function createAdminClaimBatch(
       await tx.insert(bookClaimCodes).values(chunk);
     }
 
+    if (actor) {
+      await recordAdminAudit(
+        {
+          actorUserId: actor.id,
+          actorRole: actor.role,
+          action: "finance.claim_batch.create",
+          targetType: "claim_batch",
+          targetId: batch.id,
+          reason: `Membuat batch klaim ${input.batchName} (${input.totalCodes} kode)`,
+          metadata: {
+            bookId: input.bookId,
+            publisherId: input.publisherId,
+            totalCodes: input.totalCodes,
+            unitFeeIdr,
+            billingStatus,
+          },
+          reqId: actor.reqId ?? null,
+          ipAddress: actor.ipAddress ?? null,
+        },
+        tx,
+      );
+    }
+
     return {
       batch: {
         id: batch.id,
         bookId: batch.bookId,
+        bookSlug: book.slug,
         bookTitle: book.title,
         publisherId: batch.publisherId,
         publisherName: pub.name,
@@ -455,6 +572,7 @@ export async function getAdminClaimBatchCodes(batchId: string) {
     .select({
       id: bookClaimBatches.id,
       bookId: bookClaimBatches.bookId,
+      bookSlug: books.slug,
       bookTitle: books.title,
       publisherId: bookClaimBatches.publisherId,
       publisherName: publishers.name,
@@ -614,6 +732,7 @@ export async function listAdminSpots(
 export async function moderateAdminSpot(
   id: string,
   input: ModerateSpotInput,
+  actor?: AdminCmsActor,
 ): Promise<AdminSpotModerationItemDto> {
   if (!SPOT_UUID_REGEX.test(id)) {
     throw new HttpError(404, "SPOT_NOT_FOUND", "Sudut baca tidak ditemukan.");
@@ -713,6 +832,28 @@ export async function moderateAdminSpot(
       .where(eq(readingSpotReports.spotId, id))
       .orderBy(desc(readingSpotReports.createdAt))
       .limit(10);
+
+    if (actor) {
+      await recordAdminAudit(
+        {
+          actorUserId: actor.id,
+          actorRole: actor.role,
+          action: `spots.${input.action}`,
+          targetType: "reading_spot",
+          targetId: id,
+          reason:
+            input.rejectionReason ?? `Moderasi sudut baca: ${input.action}`,
+          metadata: {
+            action: input.action,
+            status: updated.status,
+            verifiedBadge: updated.verifiedBadge,
+          },
+          reqId: actor.reqId ?? null,
+          ipAddress: actor.ipAddress ?? null,
+        },
+        tx,
+      );
+    }
 
     return {
       ...toSpotSummary(updated),

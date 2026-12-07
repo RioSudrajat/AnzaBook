@@ -5,7 +5,7 @@ import {
   redirect,
   useLocation,
 } from "@tanstack/react-router";
-import { roleHasPermission } from "@starter/shared/permissions";
+import { hasStaffAccess } from "@starter/shared/permissions";
 import { Brand } from "@/components/brand";
 import { SiteFooter } from "@/components/site-footer";
 import { SignOutButton } from "@/components/sign-out-button";
@@ -50,7 +50,7 @@ function ProtectedLayout() {
   }
 
   // Presentation only; /admin guards itself and the API enforces the role.
-  const canAdmin = roleHasPermission(user.role, { books: ["manage-any"] });
+  const canAdmin = hasStaffAccess(user.role);
 
   return (
     <div className="min-h-screen flex flex-col">

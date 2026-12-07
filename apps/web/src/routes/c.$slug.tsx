@@ -6,7 +6,10 @@ import { calendarDetailQuery, eventsQuery } from "@/features/events/queries";
 import { CommunityHubView } from "@/features/events/components/community-hub-view";
 
 const communitySearchSchema = z.object({
-  tab: z.enum(["agenda", "anggota", "kas"]).optional().catch(undefined),
+  tab: z
+    .enum(["agenda", "anggota", "kas", "analitik"])
+    .optional()
+    .catch(undefined),
   returnTo: z.string().optional().catch(undefined),
 });
 

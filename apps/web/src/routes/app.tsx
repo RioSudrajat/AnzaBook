@@ -8,11 +8,7 @@ import type {
 } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/config/site";
-import {
-  useAuthors,
-  useCatalogBooks,
-  useCollections,
-} from "@/features/books/hooks";
+import { useCatalogBooks } from "@/features/books/hooks";
 import { useReadingSessions, useUserShelves } from "@/features/community/hooks";
 import { prefetchAppTab } from "@/features/dashboard/prefetch";
 import { AllHighlightsDialog } from "@/features/dashboard/components/all-highlights-dialog";
@@ -62,14 +58,7 @@ const appSearchSchema = z.object({
   slug: z.string().optional(),
   view: z.string().optional(),
   subtab: z
-    .enum([
-      "activity",
-      "reviews",
-      "community",
-      "works",
-      "author_studio",
-      "publisher_studio",
-    ])
+    .enum(["activity", "reviews", "works", "author_studio"])
     .optional()
     .catch(undefined),
   category: z.string().min(1).max(50).optional().catch(undefined),
@@ -108,13 +97,13 @@ export const Route = createFileRoute("/app")({
 });
 
 const TAB_TITLES: Record<string, string> = {
-  home: "Home",
-  explore: "Explore",
+  home: "Beranda",
+  explore: "Jelajahi",
   events: "Agenda",
-  library: "My Library",
+  library: "Pustaka Saya",
   community: "Komunitas Literasi",
   publisher: "Studio Penerbit",
-  settings: "Settings",
+  settings: "Pengaturan",
 };
 
 const PRIVATE_APP_TABS = new Set<AppTab>([
@@ -209,8 +198,6 @@ function AppPage() {
     {},
     needsCatalogForStories,
   );
-  const { data: authors = [] } = useAuthors(needsHomeData);
-  const { data: collections = [] } = useCollections(needsHomeData);
   const { data: shelves = [], isPending: isShelvesPending } =
     useUserShelves(needsShelvesData);
   const { data: sessionsData } = useReadingSessions(
@@ -223,7 +210,6 @@ function AppPage() {
   const streakDays = sessionsData?.summary?.currentStreakDays ?? null;
 
   const books = booksData?.data || [];
-  const bulletinBook = booksData?.bulletin || null;
   const resolveBookMeta = (
     bookId?: string | null,
     fallbackTitle?: string | null,
@@ -274,7 +260,13 @@ function AppPage() {
   const isGuestBlockedTab = !isSignedIn && PRIVATE_APP_TABS.has(activeTab);
 
   return (
-    <AppShell user={sessionUser} activeTab={sidebarTab} title={title} wide>
+    <AppShell
+      user={sessionUser}
+      activeTab={sidebarTab}
+      title={title}
+      wide
+      fluid={activeTab === "home"}
+    >
       {activeTab === "home" &&
         isSignedIn &&
         membership?.status === "expired" && (
@@ -303,9 +295,6 @@ function AppPage() {
           {activeTab === "home" && (
             <DashboardHome
               books={books}
-              authors={authors}
-              bulletinBook={bulletinBook}
-              collections={collections}
               currentlyReading={currentlyReading}
               isSignedIn={isSignedIn}
               isLoading={isBooksPending || (isSignedIn && isShelvesPending)}
@@ -316,6 +305,8 @@ function AppPage() {
             <DashboardExplore
               category={search.category}
               collection={search.collection}
+              q={search.q}
+              scope={search.scope}
               isSignedIn={isSignedIn}
             />
           )}

@@ -44,14 +44,18 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
     await page.waitForLoadState("networkidle");
 
     await expect(
-      page.getByRole("button", { name: /Penulis & Penerbit/i }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /Kode Klaim Phygital/i }),
+      page.getByRole("link", { name: /Mitra Ekosistem/i }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Kurasi Naskah/i }),
     ).toHaveCount(0);
+
+    await page.goto("/admin?tab=claim-batches");
+    await expect(
+      page.getByText(
+        /Pengaturan tarif kode cetak fisik \(Phygital\) saat ini ditangguhkan/i,
+      ),
+    ).toBeVisible();
 
     await page.goto("/admin?tab=manuscripts");
     await expect(

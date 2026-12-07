@@ -93,13 +93,35 @@ describe("Audit & Refactor Features", () => {
     ).toBe(true);
   });
 
-  it("allows Guest full reading on free_open books and Chapter 1 preview only on paid books (#8)", async () => {
+  it("restricts Guests to Chapter 1 preview on free_open and paid books, while signed-in users read free_open in full (#8)", async () => {
     const guest = agent();
 
-    const freeRes = await guest.get("/api/books/madilog-tan-malaka/read");
-    expect(freeRes.status).toBe(200);
-    expect(freeRes.body.data.hasFullAccess).toBe(true);
-    expect(freeRes.body.data.watermark).toMatch(/^GUEST-/);
+    const freeGuestPreview = await guest.get(
+      "/api/books/madilog-tan-malaka/read",
+    );
+    expect(freeGuestPreview.status).toBe(200);
+    expect(freeGuestPreview.body.data.hasFullAccess).toBe(false);
+    expect(freeGuestPreview.body.data.watermark).toMatch(/^GUEST-/);
+    expect(freeGuestPreview.body.data.chapters).toHaveLength(1);
+    expect(freeGuestPreview.body.data.chapters[0].chapterNumber).toBe(1);
+    expect(freeGuestPreview.body.data.chapters[0].isPreviewTruncated).toBe(
+      true,
+    );
+
+    const freeGuestChapter2 = await guest.get(
+      "/api/books/madilog-tan-malaka/read?chapter=2",
+    );
+    expect(freeGuestChapter2.status).toBe(403);
+    expect(freeGuestChapter2.body.error.code).toBe("GUEST_SIGNIN_REQUIRED");
+
+    const signedInReader = agent();
+    await signUp(signedInReader, "Pembaca Gratis Terdaftar");
+    const freeMemberRes = await signedInReader.get(
+      "/api/books/madilog-tan-malaka/read",
+    );
+    expect(freeMemberRes.status).toBe(200);
+    expect(freeMemberRes.body.data.hasFullAccess).toBe(true);
+    expect(freeMemberRes.body.data.chapters[0].isPreviewTruncated).toBe(false);
 
     const paidPreview = await guest.get(
       "/api/books/sains-logika-seni-hidup-bermutu/read",

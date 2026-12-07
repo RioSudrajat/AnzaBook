@@ -14,10 +14,12 @@ import {
   publishers,
   readingSessions,
   user,
+  userBlocks,
   userFollows,
   userShelves,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
+import { incrementAnalyticsRollup } from "./analytics-rollup.service";
 import { toBookSummary } from "./books.service";
 import {
   quotePostConfigSchema,
@@ -267,6 +269,28 @@ export async function getSocialProfile(
     throw new HttpError(404, "USER_NOT_FOUND", "Pengguna tidak ditemukan.");
   }
 
+  if (currentUserId && currentUserId !== targetUser.id) {
+    const [blockRow] = await db
+      .select({ id: userBlocks.id })
+      .from(userBlocks)
+      .where(
+        or(
+          and(
+            eq(userBlocks.blockerUserId, currentUserId),
+            eq(userBlocks.blockedUserId, targetUser.id),
+          ),
+          and(
+            eq(userBlocks.blockerUserId, targetUser.id),
+            eq(userBlocks.blockedUserId, currentUserId),
+          ),
+        ),
+      )
+      .limit(1);
+    if (blockRow) {
+      throw new HttpError(404, "USER_NOT_FOUND", "Pengguna tidak ditemukan.");
+    }
+  }
+
   // Auto-generate unique username for legacy users without a handle
   if (!targetUser.username) {
     const generatedUsername = await generateUniqueUsername(
@@ -319,7 +343,9 @@ export async function getSocialProfile(
     db
       .select({ count: sql<number>`count(*)` })
       .from(books)
-      .where(eq(books.authorUserId, targetUser.id)),
+      .where(
+        and(eq(books.authorUserId, targetUser.id), eq(books.isArchived, false)),
+      ),
     db
       .select({
         totalSeconds: sql<number>`coalesce(sum(${readingSessions.durationSeconds}), 0)`,
@@ -523,7 +549,9 @@ export async function getSocialProfile(
       })
       .from(books)
       .leftJoin(publishers, eq(books.publisherId, publishers.id))
-      .where(eq(books.authorUserId, targetUser.id))
+      .where(
+        and(eq(books.authorUserId, targetUser.id), eq(books.isArchived, false)),
+      )
       .orderBy(desc(books.publishedYear));
     publishedBooks = bookRows.map(({ book, publisher }) =>
       toBookSummary(book, publisher),
@@ -791,6 +819,41 @@ export async function followUser(
     throw new HttpError(404, "USER_NOT_FOUND", "Pengguna tidak ditemukan.");
   }
 
+  const [blockRow] = await db
+    .select({ id: userBlocks.id })
+    .from(userBlocks)
+    .where(
+      or(
+        and(
+          eq(userBlocks.blockerUserId, followerUserId),
+          eq(userBlocks.blockedUserId, targetUserId),
+        ),
+        and(
+          eq(userBlocks.blockerUserId, targetUserId),
+          eq(userBlocks.blockedUserId, followerUserId),
+        ),
+      ),
+    )
+    .limit(1);
+  if (blockRow) {
+    throw new HttpError(
+      403,
+      "USER_BLOCKED",
+      "Tidak dapat mengikuti pengguna ini karena hubungan akun diblokir.",
+    );
+  }
+
+  const [existingFollow] = await db
+    .select({ id: userFollows.id })
+    .from(userFollows)
+    .where(
+      and(
+        eq(userFollows.followerUserId, followerUserId),
+        eq(userFollows.followingUserId, targetUserId),
+      ),
+    )
+    .limit(1);
+
   await db
     .insert(userFollows)
     .values({
@@ -806,6 +869,19 @@ export async function followUser(
       },
     });
 
+  if (!existingFollow) {
+    await incrementAnalyticsRollup(db, {
+      entityType: "user",
+      entityId: targetUserId,
+      followersDelta: 1,
+    });
+    await incrementAnalyticsRollup(db, {
+      entityType: "author",
+      entityId: targetUserId,
+      followersDelta: 1,
+    });
+  }
+
   return { success: true, isFollowing: true };
 }
 
@@ -813,14 +889,28 @@ export async function unfollowUser(
   followerUserId: string,
   targetUserId: string,
 ): Promise<{ success: boolean; isFollowing: boolean }> {
-  await db
+  const deleted = await db
     .delete(userFollows)
     .where(
       and(
         eq(userFollows.followerUserId, followerUserId),
         eq(userFollows.followingUserId, targetUserId),
       ),
-    );
+    )
+    .returning({ id: userFollows.id });
+
+  if (deleted.length > 0) {
+    await incrementAnalyticsRollup(db, {
+      entityType: "user",
+      entityId: targetUserId,
+      followersDelta: -1,
+    });
+    await incrementAnalyticsRollup(db, {
+      entityType: "author",
+      entityId: targetUserId,
+      followersDelta: -1,
+    });
+  }
 
   return { success: true, isFollowing: false };
 }
@@ -830,7 +920,10 @@ export async function applyOfficialAuthor(
   input: ApplyAuthorInput,
 ) {
   const [existingUser] = await db
-    .select({ authorStatus: user.authorStatus })
+    .select({
+      authorStatus: user.authorStatus,
+      socialLinks: user.socialLinks,
+    })
     .from(user)
     .where(eq(user.id, userId))
     .limit(1);
@@ -862,26 +955,30 @@ export async function applyOfficialAuthor(
     );
   }
 
+  const resolvedDisplayName =
+    input.displayName?.trim() || input.penName?.trim() || "";
+
   const result = await db.transaction(async (tx) => {
     const [insertedApp] = await tx
       .insert(authorApplications)
       .values({
         userId,
-        penName: input.penName,
+        penName: resolvedDisplayName,
         bio: input.bio,
         portfolioUrl: input.portfolioUrl || null,
+        avatarUrl: input.avatarImage?.trim() || null,
+        locationCity: input.locationCity?.trim() || null,
+        socialLinks: input.socialLinks ?? null,
         claimedBookId: input.claimedBookId || null,
+        verificationDocuments: input.verificationDocuments ?? null,
         status: "pending",
       })
       .returning();
 
+    // Only mark authorStatus as pending; proposed profile fields are synced upon admin approval.
     await tx
       .update(user)
-      .set({
-        authorStatus: "pending",
-        name: input.penName,
-        authorPenName: input.penName,
-      })
+      .set({ authorStatus: "pending", updatedAt: new Date() })
       .where(eq(user.id, userId));
 
     return insertedApp;
@@ -1119,36 +1216,35 @@ export async function getUserFollowers(
     .orderBy(desc(userFollows.createdAt))
     .limit(50);
 
-  const results: SocialRelationItemDto[] = [];
-  for (const r of rows) {
-    let isFollowing = false;
-    if (currentUserId && currentUserId !== r.id) {
-      const [f] = await db
-        .select({ id: userFollows.id })
-        .from(userFollows)
-        .where(
-          and(
-            eq(userFollows.followerUserId, currentUserId),
-            eq(userFollows.followingUserId, r.id),
-          ),
-        )
-        .limit(1);
-      isFollowing = !!f;
-    }
+  const otherIds = rows
+    .map((r) => r.id)
+    .filter((id) => currentUserId && id !== currentUserId);
 
-    results.push({
-      id: r.id,
-      name: r.name,
-      username: r.username,
-      image: r.image,
-      bio: r.bio,
-      role: r.authorStatus === "verified" ? "Penulis Resmi" : "Pembaca",
-      type: r.authorStatus === "verified" ? "author" : "user",
-      href: `/u/@${r.username || r.id}`,
-      isFollowing,
-    });
-  }
-  return results;
+  const followedRows =
+    currentUserId && otherIds.length > 0
+      ? await db
+          .select({ followingUserId: userFollows.followingUserId })
+          .from(userFollows)
+          .where(
+            and(
+              eq(userFollows.followerUserId, currentUserId),
+              inArray(userFollows.followingUserId, otherIds),
+            ),
+          )
+      : [];
+  const followedSet = new Set(followedRows.map((f) => f.followingUserId));
+
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    username: r.username,
+    image: r.image,
+    bio: r.bio,
+    role: r.authorStatus === "verified" ? "Penulis Resmi" : "Pembaca",
+    type: r.authorStatus === "verified" ? "author" : "user",
+    href: `/u/@${r.username || r.id}`,
+    isFollowing: currentUserId ? followedSet.has(r.id) : false,
+  }));
 }
 
 export async function getUserFollowing(
@@ -1156,89 +1252,121 @@ export async function getUserFollowing(
   currentUserId?: string,
 ): Promise<SocialRelationItemDto[]> {
   const profile = await getSocialProfile(usernameOrId, currentUserId);
-  const results: SocialRelationItemDto[] = [];
 
-  // 1. Followed users
-  const userRows = await db
-    .select({
-      id: user.id,
-      name: user.name,
-      username: user.username,
-      image: user.image,
-      bio: user.bio,
-      authorStatus: user.authorStatus,
-    })
-    .from(userFollows)
-    .innerJoin(user, eq(userFollows.followingUserId, user.id))
-    .where(eq(userFollows.followerUserId, profile.id))
-    .orderBy(desc(userFollows.createdAt))
-    .limit(50);
+  const [userRows, commRows, pubRows] = await Promise.all([
+    db
+      .select({
+        id: user.id,
+        name: user.name,
+        username: user.username,
+        image: user.image,
+        bio: user.bio,
+        authorStatus: user.authorStatus,
+      })
+      .from(userFollows)
+      .innerJoin(user, eq(userFollows.followingUserId, user.id))
+      .where(eq(userFollows.followerUserId, profile.id))
+      .orderBy(desc(userFollows.createdAt))
+      .limit(50),
+    db
+      .select({
+        id: communityCalendars.id,
+        name: communityCalendars.name,
+        slug: communityCalendars.slug,
+        avatarUrl: communityCalendars.avatarUrl,
+        description: communityCalendars.description,
+        city: communityCalendars.city,
+      })
+      .from(communityCalendarFollowers)
+      .innerJoin(
+        communityCalendars,
+        eq(communityCalendarFollowers.calendarId, communityCalendars.id),
+      )
+      .where(eq(communityCalendarFollowers.userId, profile.id))
+      .orderBy(desc(communityCalendarFollowers.createdAt))
+      .limit(50),
+    db
+      .select({
+        id: publishers.id,
+        name: publishers.name,
+        slug: publishers.slug,
+        logoUrl: publishers.logoUrl,
+        description: publishers.description,
+        city: publishers.city,
+      })
+      .from(publisherFollowers)
+      .innerJoin(publishers, eq(publisherFollowers.publisherId, publishers.id))
+      .where(eq(publisherFollowers.userId, profile.id))
+      .orderBy(desc(publisherFollowers.createdAt))
+      .limit(50),
+  ]);
 
-  for (const r of userRows) {
-    let isFollowing = true;
-    if (currentUserId && currentUserId !== r.id) {
-      const [f] = await db
-        .select({ id: userFollows.id })
-        .from(userFollows)
-        .where(
-          and(
-            eq(userFollows.followerUserId, currentUserId),
-            eq(userFollows.followingUserId, r.id),
-          ),
-        )
-        .limit(1);
-      isFollowing = !!f;
-    }
+  const isOwnList = Boolean(currentUserId && currentUserId === profile.id);
+  const userIds = userRows.map((r) => r.id);
+  const commIds = commRows.map((c) => c.id);
+  const pubIds = pubRows.map((p) => p.id);
 
-    results.push({
+  const [viewerUserFollows, viewerCommFollows, viewerPubFollows] =
+    currentUserId && !isOwnList
+      ? await Promise.all([
+          userIds.length > 0
+            ? db
+                .select({ id: userFollows.followingUserId })
+                .from(userFollows)
+                .where(
+                  and(
+                    eq(userFollows.followerUserId, currentUserId),
+                    inArray(userFollows.followingUserId, userIds),
+                  ),
+                )
+            : Promise.resolve([]),
+          commIds.length > 0
+            ? db
+                .select({ id: communityCalendarFollowers.calendarId })
+                .from(communityCalendarFollowers)
+                .where(
+                  and(
+                    eq(communityCalendarFollowers.userId, currentUserId),
+                    inArray(communityCalendarFollowers.calendarId, commIds),
+                  ),
+                )
+            : Promise.resolve([]),
+          pubIds.length > 0
+            ? db
+                .select({ id: publisherFollowers.publisherId })
+                .from(publisherFollowers)
+                .where(
+                  and(
+                    eq(publisherFollowers.userId, currentUserId),
+                    inArray(publisherFollowers.publisherId, pubIds),
+                  ),
+                )
+            : Promise.resolve([]),
+        ])
+      : [[], [], []];
+
+  const viewerUserSet = new Set(viewerUserFollows.map((r) => r.id));
+  const viewerCommSet = new Set(viewerCommFollows.map((r) => r.id));
+  const viewerPubSet = new Set(viewerPubFollows.map((r) => r.id));
+
+  const results: SocialRelationItemDto[] = [
+    ...userRows.map((r) => ({
       id: r.id,
       name: r.name,
       username: r.username,
       image: r.image,
       bio: r.bio,
       role: r.authorStatus === "verified" ? "Penulis Resmi" : "Pembaca",
-      type: r.authorStatus === "verified" ? "author" : "user",
+      type: (r.authorStatus === "verified" ? "author" : "user") as
+        "author" | "user",
       href: `/u/@${r.username || r.id}`,
-      isFollowing,
-    });
-  }
-
-  // 2. Followed communities (from communityCalendarFollowers)
-  const commRows = await db
-    .select({
-      id: communityCalendars.id,
-      name: communityCalendars.name,
-      slug: communityCalendars.slug,
-      avatarUrl: communityCalendars.avatarUrl,
-      description: communityCalendars.description,
-      city: communityCalendars.city,
-    })
-    .from(communityCalendarFollowers)
-    .innerJoin(
-      communityCalendars,
-      eq(communityCalendarFollowers.calendarId, communityCalendars.id),
-    )
-    .where(eq(communityCalendarFollowers.userId, profile.id))
-    .orderBy(desc(communityCalendarFollowers.createdAt))
-    .limit(50);
-
-  for (const c of commRows) {
-    let isFollowing = true;
-    if (currentUserId) {
-      const [f] = await db
-        .select({ id: communityCalendarFollowers.id })
-        .from(communityCalendarFollowers)
-        .where(
-          and(
-            eq(communityCalendarFollowers.calendarId, c.id),
-            eq(communityCalendarFollowers.userId, currentUserId),
-          ),
-        )
-        .limit(1);
-      isFollowing = !!f;
-    }
-
-    results.push({
+      isFollowing: isOwnList
+        ? true
+        : currentUserId
+          ? currentUserId === r.id || viewerUserSet.has(r.id)
+          : false,
+    })),
+    ...commRows.map((c) => ({
       id: c.id,
       name: c.name,
       username: c.slug,
@@ -1247,45 +1375,15 @@ export async function getUserFollowing(
         c.description ||
         (c.city ? `Komunitas Literasi ${c.city}` : "Komunitas Literasi"),
       role: "Komunitas Literasi",
-      type: "community",
+      type: "community" as const,
       href: `/c/${c.slug}`,
-      isFollowing,
-    });
-  }
-
-  // 3. Followed publishers (from publisherFollowers)
-  const pubRows = await db
-    .select({
-      id: publishers.id,
-      name: publishers.name,
-      slug: publishers.slug,
-      logoUrl: publishers.logoUrl,
-      description: publishers.description,
-      city: publishers.city,
-    })
-    .from(publisherFollowers)
-    .innerJoin(publishers, eq(publisherFollowers.publisherId, publishers.id))
-    .where(eq(publisherFollowers.userId, profile.id))
-    .orderBy(desc(publisherFollowers.createdAt))
-    .limit(50);
-
-  for (const p of pubRows) {
-    let isFollowing = true;
-    if (currentUserId) {
-      const [f] = await db
-        .select({ id: publisherFollowers.id })
-        .from(publisherFollowers)
-        .where(
-          and(
-            eq(publisherFollowers.publisherId, p.id),
-            eq(publisherFollowers.userId, currentUserId),
-          ),
-        )
-        .limit(1);
-      isFollowing = !!f;
-    }
-
-    results.push({
+      isFollowing: isOwnList
+        ? true
+        : currentUserId
+          ? viewerCommSet.has(c.id)
+          : false,
+    })),
+    ...pubRows.map((p) => ({
       id: p.id,
       name: p.name,
       username: p.slug,
@@ -1294,11 +1392,15 @@ export async function getUserFollowing(
         p.description ||
         (p.city ? `Mitra Penerbit ${p.city}` : "Mitra Penerbit Resmi"),
       role: "Mitra Penerbit Resmi",
-      type: "publisher",
+      type: "publisher" as const,
       href: `/p/${p.slug}`,
-      isFollowing,
-    });
-  }
+      isFollowing: isOwnList
+        ? true
+        : currentUserId
+          ? viewerPubSet.has(p.id)
+          : false,
+    })),
+  ];
 
   return results;
 }
@@ -2040,4 +2142,147 @@ export async function getPublicSocialPost(
     author: row.user,
     book: row.book,
   });
+}
+
+export async function listPublicFeedSocialPosts(options: {
+  limit: number;
+  cursorDate?: Date | null;
+}): Promise<ExplorePostItemDto[]> {
+  const { limit, cursorDate } = options;
+  const quoteConditions = [
+    eq(bookHighlights.isPosted, true),
+    eq(books.isArchived, false),
+  ];
+  const sessionConditions = [
+    eq(readingSessions.isPosted, true),
+    eq(books.isArchived, false),
+  ];
+  if (cursorDate) {
+    quoteConditions.push(
+      sql`COALESCE(${bookHighlights.postedAt}, ${bookHighlights.createdAt}) <= ${cursorDate}`,
+    );
+    sessionConditions.push(
+      sql`COALESCE(${readingSessions.postedAt}, ${readingSessions.createdAt}) <= ${cursorDate}`,
+    );
+  }
+
+  const [quoteRows, sessionRows] = await Promise.all([
+    db
+      .select({
+        id: bookHighlights.id,
+        selectedText: bookHighlights.selectedText,
+        note: bookHighlights.note,
+        postCaption: bookHighlights.postCaption,
+        postConfig: bookHighlights.postConfig,
+        color: bookHighlights.color,
+        chapterNumber: bookHighlights.chapterNumber,
+        pageNumber: bookHighlights.pageNumber,
+        createdAt: bookHighlights.createdAt,
+        postedAt: bookHighlights.postedAt,
+        user: {
+          id: user.id,
+          name: user.name,
+          username: user.username,
+          image: user.image,
+        },
+        book: {
+          id: books.id,
+          slug: books.slug,
+          title: books.title,
+          author: books.author,
+          coverColor: books.coverColor,
+          coverUrl: books.coverUrl,
+          publishedYear: books.publishedYear,
+          genres: books.genres,
+          pageCount: books.pageCount,
+        },
+      })
+      .from(bookHighlights)
+      .innerJoin(user, eq(bookHighlights.userId, user.id))
+      .innerJoin(books, eq(bookHighlights.bookId, books.id))
+      .where(and(...quoteConditions))
+      .orderBy(desc(bookHighlights.createdAt), desc(bookHighlights.id))
+      .limit(limit),
+    db
+      .select({
+        id: readingSessions.id,
+        title: readingSessions.title,
+        note: readingSessions.note,
+        pagesRead: readingSessions.pagesRead,
+        wordsRead: readingSessions.wordsRead,
+        durationSeconds: readingSessions.durationSeconds,
+        avgWpm: readingSessions.avgWpm,
+        startProgressPercent: readingSessions.startProgressPercent,
+        endProgressPercent: readingSessions.endProgressPercent,
+        startChapterNumber: readingSessions.startChapterNumber,
+        endChapterNumber: readingSessions.endChapterNumber,
+        highlightsCount: readingSessions.highlightsCount,
+        postConfig: readingSessions.postConfig,
+        createdAt: readingSessions.createdAt,
+        postedAt: readingSessions.postedAt,
+        user: {
+          id: user.id,
+          name: user.name,
+          username: user.username,
+          image: user.image,
+        },
+        book: {
+          id: books.id,
+          slug: books.slug,
+          title: books.title,
+          author: books.author,
+          coverColor: books.coverColor,
+          coverUrl: books.coverUrl,
+          publishedYear: books.publishedYear,
+          genres: books.genres,
+          pageCount: books.pageCount,
+        },
+      })
+      .from(readingSessions)
+      .innerJoin(user, eq(readingSessions.userId, user.id))
+      .innerJoin(books, eq(readingSessions.bookId, books.id))
+      .where(and(...sessionConditions))
+      .orderBy(desc(readingSessions.createdAt), desc(readingSessions.id))
+      .limit(limit),
+  ]);
+
+  return [
+    ...quoteRows.map((row) =>
+      mapPublicQuoteRow({
+        id: row.id,
+        selectedText: row.selectedText,
+        note: row.note,
+        postCaption: row.postCaption,
+        postConfig: row.postConfig,
+        color: row.color,
+        chapterNumber: row.chapterNumber,
+        pageNumber: row.pageNumber,
+        createdAt: row.createdAt,
+        postedAt: row.postedAt,
+        author: row.user,
+        book: row.book,
+      }),
+    ),
+    ...sessionRows.map((row) =>
+      mapPublicSessionRow({
+        id: row.id,
+        title: row.title,
+        note: row.note,
+        pagesRead: row.pagesRead,
+        wordsRead: row.wordsRead,
+        durationSeconds: row.durationSeconds,
+        avgWpm: row.avgWpm,
+        startProgressPercent: row.startProgressPercent,
+        endProgressPercent: row.endProgressPercent,
+        startChapterNumber: row.startChapterNumber,
+        endChapterNumber: row.endChapterNumber,
+        highlightsCount: row.highlightsCount,
+        postConfig: row.postConfig,
+        createdAt: row.createdAt,
+        postedAt: row.postedAt,
+        author: row.user,
+        book: row.book,
+      }),
+    ),
+  ];
 }

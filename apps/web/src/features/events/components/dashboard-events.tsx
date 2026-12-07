@@ -1,4 +1,5 @@
 import * as React from "react";
+import { roleHasPermission } from "@starter/shared/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
@@ -244,7 +245,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
   const canHostEvents = React.useMemo(() => {
     if (!session?.user) return false;
     const role = session.user.role;
-    if (role === "admin") return true;
+    if (roleHasPermission(role, { events: ["manage-any"] })) return true;
     return calendars.some(
       (c) =>
         c.isManager &&

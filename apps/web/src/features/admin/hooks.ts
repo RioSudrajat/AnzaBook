@@ -1,9 +1,39 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  AdminAddCommunityMemberInput,
+  AdminAddPublisherMemberInput,
+  AdminAffiliateCampaignsQuery,
+  AdminAuditLogQuery,
+  AdminCatalogQuery,
+  AdminCreateAffiliateCampaignInput,
+  AdminDashboardPeriod,
+  AdminDrmManualFreezeInput,
+  AdminEventReportsQuery,
+  AdminEventsQuery,
   AdminListQueryInput,
+  AdminLockRoyaltyPeriodInput,
+  AdminModerateEventInput,
+  AdminModerationQuery,
+  AdminModerationReasonInput,
+  AdminPartnersQuery,
+  AdminPayoutsQuery,
+  AdminProcessPayoutInput,
+  AdminRefundTransactionInput,
+  AdminResolveEventReportInput,
   AdminReviewAuthorApplicationInput,
+  AdminTransactionsQuery,
+  AdminUpdateAffiliateCampaignInput,
+  AdminUpdateBookInput,
+  AdminUpdateEconomicConfigInput,
+  AdminUpdateStaffRolesInput,
+  AdminUserActionReasonInput,
+  AdminUserBanInput,
+  AdminUserNakamaMutationInput,
+  AdminUsersListQuery,
+  AdminVerifyBankAccountInput,
   AdminVerifyCalendarInput,
   AdminVerifyPublisherInput,
+  AdminWalletAccountsQuery,
 } from "@starter/shared/validators/admin";
 import type {
   AdminDrmEventsQueryInput,
@@ -18,30 +48,648 @@ import type {
 import { booksKeys } from "@/features/books/queries";
 import { spotKeys } from "@/features/spots/queries";
 import {
+  addAdminCommunityMember,
+  addAdminPublisherMember,
+  banAdminUser,
+  createAdminAffiliateCampaign,
   createClaimBatch,
+  deleteAdminModerationComment,
+  deleteAdminModerationReview,
+  lockAdminRoyaltyPeriod,
+  manualFreezeAdminDrmReader,
+  moderateAdminEvent,
   moderateAdminSpot,
+  mutateAdminUserNakama,
+  processAdminPayoutDisbursement,
+  refundAdminMembershipOrder,
+  releaseAdminMaturedEscrow,
+  removeAdminCommunityMember,
+  removeAdminPublisherMember,
+  resolveAdminEventReport,
   reviewAdminDrmSuspension,
   reviewAuthorApplication,
+  revokeAdminUserSessions,
+  unbanAdminUser,
+  unpublishAdminModerationPost,
+  updateAdminAffiliateCampaign,
+  updateAdminCatalogBook,
+  updateAdminEconomicConfig,
+  updateAdminStaffRoles,
+  verifyAdminPayoutBankAccount,
+  verifyAdminUserEmail,
   verifyCalendar,
   verifyPublisher,
 } from "./api";
 import {
+  adminAffiliateCampaignsQuery,
+  adminAuditLogsQuery,
   adminAuthorApplicationsQuery,
+  adminBookPurchasesQuery,
   adminCalendarsQuery,
+  adminCashReconciliationQuery,
+  adminCatalogBooksQuery,
+  adminCatalogSummaryQuery,
   adminClaimBatchCodesQuery,
+  adminCommunityMembersQuery,
+  adminDashboardQuery,
   adminDrmEventsQuery,
   adminDrmSuspensionsQuery,
   adminDrmTraceQuery,
+  adminEconomicConfigQuery,
+  adminEventReportsQuery,
+  adminEventsQuery,
   adminKeys,
+  adminMembershipOrdersQuery,
+  adminModerationCommentsQuery,
+  adminModerationPostsQuery,
+  adminModerationReviewsQuery,
   adminOverviewQuery,
+  adminPartnerCommunitiesQuery,
+  adminPartnerPublishersQuery,
+  adminPayoutBanksQuery,
+  adminPayoutDisbursementsQuery,
+  adminPublisherMembersQuery,
   adminPublishersQuery,
+  adminRoyaltyPreviewQuery,
   adminSpotsQuery,
+  adminStaffCandidatesQuery,
+  adminStaffQuery,
+  adminTransactionsSummaryQuery,
+  adminUserDossierQuery,
+  adminUsersQuery,
+  adminWalletAccountsQuery,
+  adminWalletEntriesQuery,
 } from "./queries";
 
-// ---------------- Admin Overview ---------------- //
+// ---------------- Admin Overview & Dashboard ---------------- //
 
 export function useAdminOverview() {
   return useQuery(adminOverviewQuery());
+}
+
+export function useAdminDashboard(period: AdminDashboardPeriod = "30d") {
+  return useQuery(adminDashboardQuery(period));
+}
+
+export function useAdminStaff(enabled = true) {
+  return useQuery({
+    ...adminStaffQuery(),
+    enabled,
+  });
+}
+
+export function useAdminStaffCandidates(q: string, enabled = true) {
+  return useQuery({
+    ...adminStaffCandidatesQuery(q),
+    enabled,
+  });
+}
+
+export function useUpdateAdminStaffRoles() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      userId,
+      input,
+    }: {
+      userId: string;
+      input: AdminUpdateStaffRolesInput;
+    }) => updateAdminStaffRoles(userId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useAdminAuditLogs(
+  params?: Partial<AdminAuditLogQuery>,
+  enabled = true,
+) {
+  return useQuery({
+    ...adminAuditLogsQuery(params),
+    enabled,
+  });
+}
+
+// ---------------- Users & Customers 360° (Tab 2) ---------------- //
+
+export function useAdminUsers(params?: Partial<AdminUsersListQuery>) {
+  return useQuery(adminUsersQuery(params));
+}
+
+export function useAdminUserDossier(userId: string) {
+  return useQuery(adminUserDossierQuery(userId));
+}
+
+export function useVerifyAdminUserEmail() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      userId,
+      input,
+    }: {
+      userId: string;
+      input: AdminUserActionReasonInput;
+    }) => verifyAdminUserEmail(userId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.userDossier(vars.userId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useMutateAdminUserNakama() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      userId,
+      input,
+    }: {
+      userId: string;
+      input: AdminUserNakamaMutationInput;
+    }) => mutateAdminUserNakama(userId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.userDossier(vars.userId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useBanAdminUser() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      userId,
+      input,
+    }: {
+      userId: string;
+      input: AdminUserBanInput;
+    }) => banAdminUser(userId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.userDossier(vars.userId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useUnbanAdminUser() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      userId,
+      input,
+    }: {
+      userId: string;
+      input: AdminUserActionReasonInput;
+    }) => unbanAdminUser(userId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.userDossier(vars.userId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useRevokeAdminUserSessions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      userId,
+      sessionId,
+    }: {
+      userId: string;
+      sessionId?: string;
+    }) => revokeAdminUserSessions(userId, sessionId),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.userDossier(vars.userId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+// ---------------- Economics & Affiliates (Tab 5) ---------------- //
+
+export function useAdminEconomicConfig() {
+  return useQuery(adminEconomicConfigQuery());
+}
+
+export function useUpdateAdminEconomicConfig() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AdminUpdateEconomicConfigInput) =>
+      updateAdminEconomicConfig(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useAdminAffiliateCampaigns(
+  params?: Partial<AdminAffiliateCampaignsQuery>,
+) {
+  return useQuery(adminAffiliateCampaignsQuery(params));
+}
+
+export function useCreateAdminAffiliateCampaign() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AdminCreateAffiliateCampaignInput) =>
+      createAdminAffiliateCampaign(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useUpdateAdminAffiliateCampaign() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      campaignId,
+      input,
+    }: {
+      campaignId: string;
+      input: AdminUpdateAffiliateCampaignInput;
+    }) => updateAdminAffiliateCampaign(campaignId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+// ---------------- Transactions & Orders (Tab 6) ---------------- //
+
+export function useAdminTransactionsSummary() {
+  return useQuery(adminTransactionsSummaryQuery());
+}
+
+export function useAdminMembershipOrders(
+  params?: Partial<AdminTransactionsQuery>,
+) {
+  return useQuery(adminMembershipOrdersQuery(params));
+}
+
+export function useAdminBookPurchases(
+  params?: Partial<AdminTransactionsQuery>,
+) {
+  return useQuery(adminBookPurchasesQuery(params));
+}
+
+export function useRefundAdminMembershipOrder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      orderId,
+      input,
+    }: {
+      orderId: string;
+      input: AdminRefundTransactionInput;
+    }) => refundAdminMembershipOrder(orderId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+// ---------------- Escrow, Royalties & Payouts (Tab 7) ---------------- //
+
+export function useAdminCashReconciliation() {
+  return useQuery(adminCashReconciliationQuery());
+}
+
+export function useAdminRoyaltyPreview(periodMonth?: string) {
+  return useQuery(adminRoyaltyPreviewQuery(periodMonth));
+}
+
+export function useLockAdminRoyaltyPeriod() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AdminLockRoyaltyPeriodInput) =>
+      lockAdminRoyaltyPeriod(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useAdminWalletAccounts(
+  params?: Partial<AdminWalletAccountsQuery>,
+) {
+  return useQuery(adminWalletAccountsQuery(params));
+}
+
+export function useAdminWalletEntries(walletId: string) {
+  return useQuery(adminWalletEntriesQuery(walletId));
+}
+
+export function useReleaseAdminMaturedEscrow() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => releaseAdminMaturedEscrow(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useAdminPayoutBanks(status?: string) {
+  return useQuery(adminPayoutBanksQuery(status));
+}
+
+export function useVerifyAdminPayoutBank() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      bankId,
+      input,
+    }: {
+      bankId: string;
+      input: AdminVerifyBankAccountInput;
+    }) => verifyAdminPayoutBankAccount(bankId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useAdminPayoutDisbursements(
+  params?: Partial<AdminPayoutsQuery>,
+) {
+  return useQuery(adminPayoutDisbursementsQuery(params));
+}
+
+export function useProcessAdminPayoutDisbursement() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      disbursementId,
+      input,
+    }: {
+      disbursementId: string;
+      input: AdminProcessPayoutInput;
+    }) => processAdminPayoutDisbursement(disbursementId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+// ---------------- Catalog & Weekly Bulletin (Tab 3) ---------------- //
+
+export function useAdminCatalogSummary() {
+  return useQuery(adminCatalogSummaryQuery());
+}
+
+export function useAdminCatalogBooks(params?: Partial<AdminCatalogQuery>) {
+  return useQuery(adminCatalogBooksQuery(params));
+}
+
+export function useUpdateAdminCatalogBook() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      bookId,
+      input,
+    }: {
+      bookId: string;
+      input: AdminUpdateBookInput;
+    }) => updateAdminCatalogBook(bookId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: booksKeys.all });
+    },
+  });
+}
+
+// ---------------- 3-Pillar Partners (Tab 4) ---------------- //
+
+export function useAdminPartnerPublishers(
+  params?: Partial<AdminPartnersQuery>,
+) {
+  return useQuery(adminPartnerPublishersQuery(params));
+}
+
+export function useAdminPublisherMembers(publisherId: string) {
+  return useQuery(adminPublisherMembersQuery(publisherId));
+}
+
+export function useAddAdminPublisherMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      publisherId,
+      input,
+    }: {
+      publisherId: string;
+      input: AdminAddPublisherMemberInput;
+    }) => addAdminPublisherMember(publisherId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.publisherMembers(vars.publisherId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useRemoveAdminPublisherMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      publisherId,
+      memberId,
+    }: {
+      publisherId: string;
+      memberId: string;
+    }) => removeAdminPublisherMember(publisherId, memberId),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.publisherMembers(vars.publisherId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useAdminPartnerCommunities(
+  params?: Partial<AdminPartnersQuery>,
+) {
+  return useQuery(adminPartnerCommunitiesQuery(params));
+}
+
+export function useAdminCommunityMembers(calendarId: string) {
+  return useQuery(adminCommunityMembersQuery(calendarId));
+}
+
+export function useAddAdminCommunityMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      calendarId,
+      input,
+    }: {
+      calendarId: string;
+      input: AdminAddCommunityMemberInput;
+    }) => addAdminCommunityMember(calendarId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.communityMembers(vars.calendarId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useRemoveAdminCommunityMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      calendarId,
+      memberId,
+    }: {
+      calendarId: string;
+      memberId: string;
+    }) => removeAdminCommunityMember(calendarId, memberId),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.communityMembers(vars.calendarId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+// ---------------- Events & Event Reports (Tab 8) ---------------- //
+
+export function useAdminEvents(params?: Partial<AdminEventsQuery>) {
+  return useQuery(adminEventsQuery(params));
+}
+
+export function useModerateAdminEvent() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      eventId,
+      input,
+    }: {
+      eventId: string;
+      input: AdminModerateEventInput;
+    }) => moderateAdminEvent(eventId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useAdminEventReports(params?: Partial<AdminEventReportsQuery>) {
+  return useQuery(adminEventReportsQuery(params));
+}
+
+export function useResolveAdminEventReport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      reportId,
+      input,
+    }: {
+      reportId: string;
+      input: AdminResolveEventReportInput;
+    }) => resolveAdminEventReport(reportId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+// ---------------- UGC Content Moderation (Tab 10) ---------------- //
+
+export function useAdminModerationReviews(
+  params?: Partial<AdminModerationQuery>,
+) {
+  return useQuery(adminModerationReviewsQuery(params));
+}
+
+export function useDeleteAdminModerationReview() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      reviewId,
+      input,
+    }: {
+      reviewId: string;
+      input: AdminModerationReasonInput;
+    }) => deleteAdminModerationReview(reviewId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: booksKeys.all });
+    },
+  });
+}
+
+export function useAdminModerationComments(
+  params?: Partial<AdminModerationQuery>,
+) {
+  return useQuery(adminModerationCommentsQuery(params));
+}
+
+export function useDeleteAdminModerationComment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      commentId,
+      input,
+    }: {
+      commentId: string;
+      input: AdminModerationReasonInput;
+    }) => deleteAdminModerationComment(commentId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: booksKeys.all });
+    },
+  });
+}
+
+export function useAdminModerationPosts(
+  params?: Partial<AdminModerationQuery>,
+) {
+  return useQuery(adminModerationPostsQuery(params));
+}
+
+export function useUnpublishAdminModerationPost() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      postId,
+      input,
+    }: {
+      postId: string;
+      input: AdminModerationReasonInput;
+    }) => unpublishAdminModerationPost(postId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["creator"] });
+    },
+  });
+}
+
+export function useManualFreezeAdminDrmReader() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AdminDrmManualFreezeInput) =>
+      manualFreezeAdminDrmReader(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
 }
 
 // ---------------- Community Calendars ---------------- //
