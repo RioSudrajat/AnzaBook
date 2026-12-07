@@ -135,7 +135,7 @@ export function AllHighlightsDialog({
               return (
                 <div
                   key={hl.id}
-                  className={`p-4 rounded-[10px] border transition-all ${style.bg} ${style.border} space-y-2 relative group`}
+                  className={`p-4 rounded-[10px] border transition-colors ${style.bg} ${style.border} space-y-2 relative group`}
                 >
                   <p className="font-serif text-sm leading-relaxed text-foreground/95 italic">
                     &ldquo;{hl.selectedText}&rdquo;

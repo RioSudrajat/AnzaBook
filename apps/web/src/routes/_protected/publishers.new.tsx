@@ -1,4 +1,4 @@
-import { useState, useRef, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { Camera, Globe, Mail, Plus, X } from "lucide-react";
 import { InstagramIcon, XTwitterIcon } from "@/components/profile/social-icons";
@@ -87,7 +87,11 @@ function NewPublicationPage() {
       );
     }
   };
-  const [ikapiNumber, setIkapiNumber] = useState("");
+  const [countryCode, setCountryCode] = useState("ID");
+  const [registrationType, setRegistrationType] = useState<
+    "association_member" | "isbn_prefix" | "business_entity" | "indie_imprint"
+  >("association_member");
+  const [registrationNumber, setRegistrationNumber] = useState("");
   const [city, setCity] = useState("");
   const [address, setAddress] = useState("");
   const [docTitle, setDocTitle] = useState("");
@@ -112,6 +116,7 @@ function NewPublicationPage() {
   // People state (Editorial team)
   const [editors, setEditors] = useState<string[]>([]);
   const [newEditorInput, setNewEditorInput] = useState("");
+  const [editorInputError, setEditorInputError] = useState<string | null>(null);
   const [isAddingEditor, setIsAddingEditor] = useState(false);
 
   const [approvedWriters, setApprovedWriters] = useState<string[]>([]);
@@ -119,6 +124,22 @@ function NewPublicationPage() {
   const [isAddingWriter, setIsAddingWriter] = useState(false);
 
   const [formError, setFormError] = useState<string | null>(null);
+
+  const isPublisherCreated = applyPublisherMutation.isSuccess;
+  useEffect(() => {
+    const isDirty = Boolean(
+      name.trim() ||
+      description.trim() ||
+      registrationNumber.trim() ||
+      docUrl.trim(),
+    );
+    if (!isDirty || isPublisherCreated) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [name, description, registrationNumber, docUrl, isPublisherCreated]);
 
   // Auto-slug generator from Name
   const handleNameChange = (val: string) => {
@@ -164,8 +185,15 @@ function NewPublicationPage() {
   };
 
   const handleAddEditor = () => {
-    const trimmed = newEditorInput.trim();
-    if (trimmed && !editors.includes(trimmed)) {
+    const trimmed = newEditorInput.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setEditorInputError(
+        "Masukkan alamat email editor yang valid dan terdaftar di AnzaBook.",
+      );
+      return;
+    }
+    setEditorInputError(null);
+    if (!editors.includes(trimmed)) {
       setEditors([...editors, trimmed]);
       setNewEditorInput("");
       setIsAddingEditor(false);
@@ -208,10 +236,19 @@ function NewPublicationPage() {
         twitter: twitterHandle,
       });
 
+      const trimmedRegNumber = registrationNumber.trim();
       const createdPub = await applyPublisherMutation.mutateAsync({
         name: cleanName,
         slug: cleanSlug,
-        ikapiNumber: ikapiNumber.trim() || undefined,
+        countryCode,
+        registrationType,
+        registrationNumber: trimmedRegNumber || undefined,
+        ikapiNumber:
+          countryCode === "ID" &&
+          registrationType === "association_member" &&
+          trimmedRegNumber
+            ? trimmedRegNumber
+            : undefined,
         description: description.trim() || undefined,
         logoUrl: logoUrl.trim() || undefined,
         headerImageUrl: headerImageUrl.trim() || undefined,
@@ -228,7 +265,7 @@ function NewPublicationPage() {
                 {
                   title: docTitle.trim(),
                   url: docUrl.trim(),
-                  fileType: "bukti_ikapi",
+                  fileType: "legalitas_penerbit",
                 },
               ]
             : undefined,
@@ -293,8 +330,8 @@ function NewPublicationPage() {
       <div className="flex items-center justify-between gap-3 mb-6">
         <SmartBackButton fallbackTo="/partner-program" className="-ml-2" />
         <Button
-          type="button"
-          onClick={handleSubmit}
+          type="submit"
+          form="new-publisher-form"
           disabled={
             applyPublisherMutation.isPending ||
             uploadImageMutation.isPending ||
@@ -331,7 +368,11 @@ function NewPublicationPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-12">
+        <form
+          id="new-publisher-form"
+          onSubmit={handleSubmit}
+          className="space-y-12"
+        >
           {/* ================= SECTION 1: UMUM ================= */}
           <section className="space-y-8">
             <h2 className="font-serif text-xl font-bold text-foreground">
@@ -481,7 +522,7 @@ function NewPublicationPage() {
                   aria-label="Unggah logo penerbit"
                   ref={logoInputRef}
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  accept="image/jpeg,image/png,image/webp"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file)
@@ -563,7 +604,7 @@ function NewPublicationPage() {
                   aria-label="Unggah banner penerbit"
                   ref={bannerInputRef}
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  accept="image/jpeg,image/png,image/webp"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file)
@@ -577,30 +618,107 @@ function NewPublicationPage() {
               </div>
             </div>
 
-            {/* Field: IKAPI & Domisili (Indonesian Publishing Ecosystem) */}
+            {/* Field: Legalitas Global & Domisili */}
             <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-8 pt-2">
               <div className="w-full sm:w-56 shrink-0 space-y-1">
                 <Label className="text-sm font-semibold text-foreground">
                   Legalitas &amp; Domisili
                 </Label>
                 <p className="text-[11px] text-muted-foreground">
-                  Opsional untuk verifikasi lencana IKAPI.
+                  Mendukung penerbit Indonesia (IKAPI/NIB) maupun penerbit
+                  internasional (ISBN Prefix / badan hukum).
                 </p>
               </div>
 
               <div className="flex-1 max-w-xl grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <Label
-                    htmlFor="pub-ikapi"
+                    htmlFor="pub-country"
                     className="text-xs font-medium text-foreground"
                   >
-                    Nomor Anggota IKAPI
+                    Negara Operasional
+                  </Label>
+                  <select
+                    id="pub-country"
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value)}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-xs ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="ID">Indonesia (ID)</option>
+                    <option value="MY">Malaysia (MY)</option>
+                    <option value="SG">Singapura (SG)</option>
+                    <option value="US">Amerika Serikat (US)</option>
+                    <option value="GB">Inggris (GB)</option>
+                    <option value="JP">Jepang (JP)</option>
+                    <option value="AU">Australia (AU)</option>
+                    <option value="DE">Jerman (DE)</option>
+                    <option value="NL">Belanda (NL)</option>
+                    <option value="FR">Prancis (FR)</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="pub-reg-type"
+                    className="text-xs font-medium text-foreground"
+                  >
+                    Jenis Legalitas / Registrasi
+                  </Label>
+                  <select
+                    id="pub-reg-type"
+                    value={registrationType}
+                    onChange={(e) =>
+                      setRegistrationType(
+                        e.target.value as
+                          | "association_member"
+                          | "isbn_prefix"
+                          | "business_entity"
+                          | "indie_imprint",
+                      )
+                    }
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-xs ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="association_member">
+                      {countryCode === "ID"
+                        ? "Anggota IKAPI / Asosiasi Penerbit"
+                        : "Asosiasi Penerbit Nasional"}
+                    </option>
+                    <option value="isbn_prefix">
+                      Prefiks ISBN Penerbit (Global)
+                    </option>
+                    <option value="business_entity">
+                      Badan Usaha (PT / CV / LLC / NIB)
+                    </option>
+                    <option value="indie_imprint">
+                      Imprint / Penerbit Independen
+                    </option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="pub-reg-number"
+                    className="text-xs font-medium text-foreground"
+                  >
+                    {countryCode === "ID" &&
+                    registrationType === "association_member"
+                      ? "Nomor Anggota IKAPI"
+                      : registrationType === "isbn_prefix"
+                        ? "Prefiks ISBN Penerbit"
+                        : "Nomor Registrasi / Legalitas"}
                   </Label>
                   <Input
-                    id="pub-ikapi"
-                    value={ikapiNumber}
-                    onChange={(e) => setIkapiNumber(e.target.value)}
-                    placeholder="Contoh: 042/JTI/2021"
+                    id="pub-reg-number"
+                    value={registrationNumber}
+                    onChange={(e) => setRegistrationNumber(e.target.value)}
+                    placeholder={
+                      countryCode === "ID" &&
+                      registrationType === "association_member"
+                        ? "Contoh: 042/JTI/2021"
+                        : registrationType === "isbn_prefix"
+                          ? "Contoh: 978-623-XXXX"
+                          : "Nomor NIB / Registrasi Usaha (opsional)"
+                    }
                     className="text-xs font-mono"
                   />
                 </div>
@@ -616,7 +734,7 @@ function NewPublicationPage() {
                     id="pub-city"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
-                    placeholder="Contoh: Yogyakarta / Bandung"
+                    placeholder="Contoh: Yogyakarta / Singapore"
                     className="text-xs"
                   />
                 </div>
@@ -632,7 +750,7 @@ function NewPublicationPage() {
                     id="pub-address"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Alamat kantor penerbit atau warehouse cetak..."
+                    placeholder="Alamat kantor redaksi penerbit..."
                     className="text-xs"
                   />
                 </div>
@@ -642,13 +760,13 @@ function NewPublicationPage() {
                     htmlFor="pub-doc-title"
                     className="text-xs font-medium text-foreground"
                   >
-                    Judul Dokumen Legalitas / IKAPI
+                    Judul Dokumen Legalitas
                   </Label>
                   <Input
                     id="pub-doc-title"
                     value={docTitle}
                     onChange={(e) => setDocTitle(e.target.value)}
-                    placeholder="Contoh: Sertifikat IKAPI / Akta Penerbit"
+                    placeholder="Contoh: Sertifikat IKAPI / Surat ISBN / Akta"
                     className="text-xs"
                   />
                 </div>
@@ -986,35 +1104,50 @@ function NewPublicationPage() {
                 )}
 
                 {isAddingEditor ? (
-                  <div className="flex items-center gap-2">
-                    <Input
-                      value={newEditorInput}
-                      onChange={(e) => setNewEditorInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleAddEditor();
-                        }
-                      }}
-                      placeholder="Email atau username editor..."
-                      className="h-8 text-xs font-mono"
-                      autoFocus
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={handleAddEditor}
-                      className="h-8 px-3 text-xs bg-foreground text-background"
-                    >
-                      Simpan
-                    </Button>
-                    <button
-                      type="button"
-                      onClick={() => setIsAddingEditor(false)}
-                      className="text-xs text-muted-foreground hover:text-foreground"
-                    >
-                      Batal
-                    </button>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="email"
+                        aria-label="Email editor redaksi"
+                        value={newEditorInput}
+                        onChange={(e) => {
+                          setNewEditorInput(e.target.value);
+                          if (editorInputError) setEditorInputError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddEditor();
+                          }
+                        }}
+                        placeholder="email.editor@domain.com"
+                        className="h-8 text-xs font-mono"
+                        autoFocus
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleAddEditor}
+                        className="h-8 px-3 text-xs bg-foreground text-background"
+                      >
+                        Simpan
+                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsAddingEditor(false);
+                          setEditorInputError(null);
+                        }}
+                        className="text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                    {editorInputError && (
+                      <p role="alert" className="text-[11px] text-destructive">
+                        {editorInputError}
+                      </p>
+                    )}
                   </div>
                 ) : (
                   <button

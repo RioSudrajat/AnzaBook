@@ -19,7 +19,7 @@ export const Route = createFileRoute("/partner-program")({
       {
         name: "description",
         content:
-          "Program kemitraan resmi AnzaBook untuk penulis independen, penerbit berdaulat, dan komunitas literasi. Nikmati bagi hasil royalti berbasis menit baca dan kas afiliasi 10%.",
+          "Program kemitraan resmi AnzaBook untuk penulis independen, penerbit berdaulat, dan komunitas literasi. Nikmati bagi hasil royalti berbasis menit baca dan kampanye afiliasi komunitas.",
       },
     ],
   }),
@@ -50,8 +50,8 @@ function PartnerProgramPage() {
       a: "Ya, 100%. Hak cipta intelektual (copyright) atas seluruh teks, ilustrasi, dan gagasan tetap sepenuhnya milik penulis dan penerbit terkait. AnzaBook bertindak semata-mata sebagai platform teknologi kurasi, ruang baca digital interaktif, dan jaringan cetak rakyat.",
     },
     {
-      q: "Bagaimana cara kerja kas afiliasi 10% untuk komunitas literasi?",
-      a: "Setiap komunitas literasi yang terdaftar di Partner Program memperoleh tautan unik kalender agenda (misal: anzabook.id/c/nama-komunitas). Setiap transaksi pembelian naskah berbayar atau pendaftaran Nakama Member baru melalui tautan komunitas Anda otomatis menyumbang 10% komisi langsung ke kas komunitas untuk mendanai operasional ruang baca.",
+      q: "Bagaimana cara kerja kampanye afiliasi untuk komunitas literasi?",
+      a: "Setiap komunitas literasi yang terdaftar di Partner Program memperoleh tautan unik kalender agenda (misal: anzabook.id/c/nama-komunitas) dan dapat berpartisipasi dalam kampanye afiliasi berkuota yang aktif. Komisi dari pembelian buku atau pendaftaran Nakama melalui tautan kampanye masuk ke kas komunitas sesuai tarif dan kuota program yang berlaku.",
     },
     {
       q: "Apakah pendaftaran Partner Program dipungut biaya?",
@@ -65,9 +65,7 @@ function PartnerProgramPage() {
       <SiteHeader session={session} />
 
       <main className="flex-1">
-        {/* ================================================================= */}
-        {/* 1. HERO SECTION (Inspired by Medium Partner Program)             */}
-        {/* ================================================================= */}
+        {/* 1. HERO SECTION */}
         <section className="relative bg-[#111111] text-zinc-100 overflow-hidden border-b border-zinc-800">
           <div className="max-w-6xl mx-auto px-4 sm:px-8 py-16 sm:py-24 lg:py-28 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
             {/* Left Column: Headlines & CTA */}
@@ -466,7 +464,8 @@ function PartnerProgramPage() {
                     <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                       Kelola ruang baca, TBM, atau klub buku kotamu.
                       Publikasikan agenda bedah buku, kelola tiket acara, dan
-                      peroleh kas afiliasi 10% untuk keberlanjutan komunitas.
+                      ikuti kampanye afiliasi komunitas untuk keberlanjutan
+                      ruang baca.
                     </p>
                   </div>
 
@@ -480,7 +479,7 @@ function PartnerProgramPage() {
                     <li className="flex items-start gap-2">
                       <Check className="size-3.5 text-foreground shrink-0 mt-0.5" />
                       <span>
-                        Komisi kas 10% dari setiap pembelian &amp; langganan
+                        Komisi kas dari kampanye afiliasi komunitas berkuota
                       </span>
                     </li>
                     <li className="flex items-start gap-2">

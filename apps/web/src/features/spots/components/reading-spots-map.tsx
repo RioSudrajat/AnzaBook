@@ -1055,61 +1055,61 @@ export function ReadingSpotsMap({
   useEffect(() => {
     const container = containerRef.current;
     if (!container || typeof ResizeObserver === "undefined") return;
-    let rafId: number | null = null;
+    let settleTimer: number | null = null;
     const observer = new ResizeObserver(() => {
-      const map = mapRef.current;
-      if (!map) return;
-      map.resize();
       const w = container.clientWidth;
       const h = container.clientHeight;
       const prev = lastContainerSizeRef.current;
-      if (w > 0 && h > 0 && (w !== prev.w || h !== prev.h)) {
-        lastContainerSizeRef.current = { w, h };
-        if (activeAutoBoundsRef.current && !userInteractedRef.current) {
-          if (rafId !== null) window.cancelAnimationFrame(rafId);
-          rafId = window.requestAnimationFrame(() => {
-            rafId = null;
-            const liveMap = mapRef.current;
-            const activeBounds = activeAutoBoundsRef.current;
-            if (
-              !liveMap ||
-              !activeBounds ||
-              userInteractedRef.current ||
-              liveMap.isMoving()
-            ) {
-              return;
-            }
-            const [minLng, minLat, maxLng, maxLat] = activeBounds.bounds;
-            const padding = resolveSafeBoundsPadding(
-              containerRef.current,
-              boundsPaddingRef.current,
-            );
-            executeProgrammaticMapMove(
-              liveMap,
-              programmaticMoveDepthRef,
-              programmaticMoveRef,
-              () => {
-                liveMap.fitBounds(
-                  [
-                    [minLng, minLat],
-                    [maxLng, maxLat],
-                  ],
-                  {
-                    padding,
-                    maxZoom: activeBounds.maxZoom,
-                    duration: 0,
-                  },
-                );
+      if (w <= 0 || h <= 0 || (w === prev.w && h === prev.h)) {
+        return;
+      }
+      // Wait for CSS layout transitions (e.g. 200ms sidebar collapse/expand) to settle
+      // before resizing the WebGL canvas, preventing intermediate frame flicker.
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        settleTimer = null;
+        const liveMap = mapRef.current;
+        const liveContainer = containerRef.current;
+        if (!liveMap || !liveContainer) return;
+        const nextW = liveContainer.clientWidth;
+        const nextH = liveContainer.clientHeight;
+        if (nextW <= 0 || nextH <= 0) return;
+        lastContainerSizeRef.current = { w: nextW, h: nextH };
+        liveMap.resize();
+
+        const activeBounds = activeAutoBoundsRef.current;
+        if (!activeBounds || userInteractedRef.current || liveMap.isMoving()) {
+          return;
+        }
+        const [minLng, minLat, maxLng, maxLat] = activeBounds.bounds;
+        const padding = resolveSafeBoundsPadding(
+          liveContainer,
+          boundsPaddingRef.current,
+        );
+        executeProgrammaticMapMove(
+          liveMap,
+          programmaticMoveDepthRef,
+          programmaticMoveRef,
+          () => {
+            liveMap.fitBounds(
+              [
+                [minLng, minLat],
+                [maxLng, maxLat],
+              ],
+              {
+                padding,
+                maxZoom: activeBounds.maxZoom,
+                duration: 0,
               },
             );
-          });
-        }
-      }
+          },
+        );
+      }, 220);
     });
     observer.observe(container);
     return () => {
       observer.disconnect();
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
     };
   }, [mapState]);
 

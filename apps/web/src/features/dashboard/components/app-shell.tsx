@@ -1,19 +1,27 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Bell,
+  Building2,
   Calendar,
   Gift,
   Home,
+  LayoutGrid,
   Library,
   LogIn,
   Moon,
+  PenTool,
   Search,
+  Settings,
+  Shield,
   ShoppingCart,
   Sun,
   User,
+  Users,
+  X,
 } from "lucide-react";
+import { hasStaffAccess } from "@starter/shared/permissions";
 import { AnzaLogoMark } from "@/components/brand";
 import { SiteFooter } from "@/components/site-footer";
 import { useLocalStorageFlag } from "@/lib/use-local-storage-flag";
@@ -25,7 +33,12 @@ import {
 import { CartDialog } from "@/features/dashboard/components/cart-dialog";
 import { GiftVoucherDialog } from "@/features/dashboard/components/gift-voucher-dialog";
 import { NotificationsDialog } from "@/features/dashboard/components/notifications-dialog";
+import { ComposerMenu } from "@/features/creator/components/composer-menu";
 import { useMembershipSummary } from "@/features/membership/hooks";
+import {
+  useCreateManuscriptDraft,
+  useMySocialProfile,
+} from "@/features/social/hooks";
 import { prefetchAppTab } from "@/features/dashboard/prefetch";
 
 type ShellUser = {
@@ -42,6 +55,8 @@ type AppShellProps = {
   children: ReactNode;
   /** Page content width; detail pages read better a bit narrower. */
   wide?: boolean;
+  /** Uses full available width without centering max-w cap (for 3-column fluid layouts like Home). */
+  fluid?: boolean;
   /** Disables container padding and footer for fullscreen workspace views like /spots. */
   fullBleed?: boolean;
   /** Temporarily collapses the left nav rail on wide screens (e.g., /spots) without persisting to localStorage. */
@@ -49,11 +64,11 @@ type AppShellProps = {
 };
 
 const MOBILE_TABS: { tab: SidebarTab; label: string; icon: typeof Home }[] = [
-  { tab: "home", label: "Home", icon: Home },
-  { tab: "explore", label: "Explore", icon: Search },
+  { tab: "home", label: "Beranda", icon: Home },
+  { tab: "explore", label: "Jelajahi", icon: Search },
   { tab: "events", label: "Agenda", icon: Calendar },
-  { tab: "library", label: "Library", icon: Library },
-  { tab: "profile", label: "Profile", icon: User },
+  { tab: "library", label: "Pustaka", icon: Library },
+  { tab: "profile", label: "Profil", icon: User },
 ];
 
 export function AppShell({
@@ -62,6 +77,7 @@ export function AppShell({
   title,
   children,
   wide = false,
+  fluid = false,
   fullBleed = false,
 }: AppShellProps) {
   const navigate = useNavigate();
@@ -78,15 +94,15 @@ export function AppShell({
   const { data: membership } = useMembershipSummary(isSignedIn);
 
   const [isDark, setIsDark] = useLocalStorageFlag("anzabook-theme", "dark");
-  const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
 
   const [isVoucherOpen, setIsVoucherOpen] = useState(false);
   const [appDownloadPlatform, setAppDownloadPlatform] = useState<
     "android" | "ios" | null
   >(null);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(5);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isMobileStudioOpen, setIsMobileStudioOpen] = useState(false);
   const cartCount = 0;
 
   useEffect(() => {
@@ -106,25 +122,20 @@ export function AppShell({
   };
 
   const membershipTier =
-    membership?.status === "active" ? "Nakama Member" : "Free User";
+    membership?.status === "active" ? "Anggota Nakama" : "Akun Reguler";
 
   const iconButton =
-    "p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring";
+    "inline-flex size-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring";
 
   return (
     <div
       className={`${
         fullBleed ? "h-dvh overflow-hidden" : "min-h-screen overflow-x-clip"
-      } bg-background text-foreground flex flex-col md:grid md:transition-[grid-template-columns] md:duration-200 md:ease-out motion-reduce:transition-none ${
-        isSidebarExpanded
-          ? "md:grid-cols-[245px_minmax(0,1fr)]"
-          : "md:grid-cols-[72px_minmax(0,1fr)]"
-      }`}
+      } bg-background text-foreground flex flex-col md:grid md:grid-cols-[245px_minmax(0,1fr)]`}
     >
       <AppSidebar
         activeTab={activeTab}
-        isExpanded={isSidebarExpanded}
-        onExpandedChange={setIsSidebarExpanded}
+        isExpanded
         onTabChange={handleTabChange}
         onTabPrefetch={handleTabPrefetch}
         user={user}
@@ -167,24 +178,35 @@ export function AppShell({
               <>
                 <button
                   type="button"
+                  onClick={() => setIsMobileStudioOpen(true)}
+                  className={`md:hidden ${iconButton}`}
+                  aria-label="Ruang Pengelola dan Studio"
+                >
+                  <LayoutGrid className="size-5" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setIsVoucherOpen(true)}
                   className={iconButton}
-                  title="Klaim Voucher Hadiah"
                   aria-label="Klaim Voucher Hadiah"
                 >
-                  <Gift className="size-5" />
+                  <Gift className="size-5" aria-hidden="true" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setIsNotificationsOpen(true)}
                   className={`relative ${iconButton}`}
-                  title="Notifikasi"
-                  aria-label={`Notifikasi (${unreadCount} belum dibaca)`}
+                  aria-label={
+                    unreadCount > 0
+                      ? `Notifikasi (${unreadCount} belum dibaca)`
+                      : "Notifikasi"
+                  }
                 >
-                  <Bell className="size-5" />
+                  <Bell className="size-5" aria-hidden="true" />
                   {unreadCount > 0 && (
-                    <span className="absolute top-1 right-1 size-4 rounded-full bg-red-600 text-white text-[9px] font-bold font-mono flex items-center justify-center ring-2 ring-background">
+                    <span className="absolute top-1.5 right-1.5 size-4 rounded-full bg-red-600 text-white text-[9px] font-bold font-mono flex items-center justify-center ring-2 ring-background">
                       {unreadCount}
                     </span>
                   )}
@@ -194,13 +216,14 @@ export function AppShell({
                   type="button"
                   onClick={() => setIsCartOpen(true)}
                   className={`relative ${iconButton}`}
-                  title="Keranjang Belanja"
-                  aria-label={`Keranjang belanja (${cartCount} item)`}
+                  aria-label="Keranjang belanja"
                 >
-                  <ShoppingCart className="size-5" />
-                  <span className="absolute top-1 right-1 size-4 rounded-full bg-red-600 text-white text-[9px] font-bold font-mono flex items-center justify-center ring-2 ring-background">
-                    {cartCount}
-                  </span>
+                  <ShoppingCart className="size-5" aria-hidden="true" />
+                  {cartCount > 0 && (
+                    <span className="absolute top-1.5 right-1.5 size-4 rounded-full bg-red-600 text-white text-[9px] font-bold font-mono flex items-center justify-center ring-2 ring-background">
+                      {cartCount}
+                    </span>
+                  )}
                 </button>
               </>
             ) : (
@@ -245,9 +268,11 @@ export function AppShell({
           className={
             fullBleed
               ? "flex-1 min-h-0 w-full flex flex-col pb-[61px] md:pb-0"
-              : `flex-1 w-full mx-auto px-4 sm:px-8 pt-6 pb-24 md:pb-8 ${
-                  wide ? "max-w-6xl" : "max-w-5xl"
-                }`
+              : fluid
+                ? "flex-1 w-full px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-8"
+                : `flex-1 w-full mx-auto px-4 sm:px-8 pt-6 pb-24 md:pb-8 ${
+                    wide ? "max-w-6xl" : "max-w-5xl"
+                  }`
           }
         >
           {children}
@@ -299,6 +324,13 @@ export function AppShell({
         })}
       </nav>
 
+      {!fullBleed && (
+        <FloatingComposerButton
+          isSignedIn={isSignedIn}
+          redirectTarget={redirectTarget}
+        />
+      )}
+
       <AppDownloadDialog
         isOpen={appDownloadPlatform !== null}
         platform={appDownloadPlatform}
@@ -324,8 +356,212 @@ export function AppShell({
             cartCount={cartCount}
             onExplore={() => handleTabChange("explore")}
           />
+          {isMobileStudioOpen && (
+            <MobileStudioMenuDialog
+              userRole={user.role}
+              onClose={() => setIsMobileStudioOpen(false)}
+              onOpenSettings={() => {
+                setIsMobileStudioOpen(false);
+                handleTabChange("settings");
+              }}
+            />
+          )}
         </>
       ) : null}
+    </div>
+  );
+}
+
+function MobileStudioMenuDialog({
+  userRole,
+  onClose,
+  onOpenSettings,
+}: {
+  userRole?: string | null;
+  onClose: () => void;
+  onOpenSettings: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const { data: profile } = useMySocialProfile(true);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
+  const managedPublishers = profile?.managedPublishers ?? [];
+  const managedCommunities = profile?.managedCommunities ?? [];
+  const isStaff = hasStaffAccess(userRole);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="mobile-studio-menu-title"
+      onCancel={onClose}
+      onClick={(event) => {
+        if (event.target === dialogRef.current) onClose();
+      }}
+      className="m-auto w-[min(92vw,380px)] rounded-2xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/60"
+    >
+      <div className="flex items-center justify-between border-b border-border px-4 py-3.5">
+        <h2
+          id="mobile-studio-menu-title"
+          className="font-serif text-base font-bold"
+        >
+          Ruang Pengelola &amp; Studio
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          autoFocus
+          aria-label="Tutup menu studio"
+          className="inline-flex size-10 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <nav aria-label="Tautan Studio Mobile" className="p-3 space-y-1">
+        <Link
+          to="/app"
+          search={{ tab: "profile", subtab: "author_studio" }}
+          onClick={onClose}
+          className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm text-foreground hover:bg-muted"
+        >
+          <PenTool
+            className="size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <span>Studio Penulis</span>
+        </Link>
+
+        {managedPublishers.map((pub) => (
+          <Link
+            key={pub.id}
+            to="/p/$slug/studio"
+            params={{ slug: pub.slug }}
+            onClick={onClose}
+            className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm text-foreground hover:bg-muted"
+          >
+            <Building2
+              className="size-4 text-muted-foreground shrink-0"
+              aria-hidden="true"
+            />
+            <span className="truncate">Studio {pub.name}</span>
+          </Link>
+        ))}
+
+        {managedCommunities.map((comm) => (
+          <Link
+            key={comm.id}
+            to="/c/$slug"
+            params={{ slug: comm.slug }}
+            onClick={onClose}
+            className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm text-foreground hover:bg-muted"
+          >
+            <Users
+              className="size-4 text-muted-foreground shrink-0"
+              aria-hidden="true"
+            />
+            <span className="truncate">Komunitas {comm.name}</span>
+          </Link>
+        ))}
+
+        {isStaff && (
+          <Link
+            to="/admin"
+            onClick={onClose}
+            className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[var(--color-accent-text)] hover:bg-muted"
+          >
+            <Shield className="size-4 shrink-0" aria-hidden="true" />
+            <span>Panel Pengelola AnzaBook</span>
+          </Link>
+        )}
+
+        <hr className="my-2 border-border" />
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm text-foreground hover:bg-muted cursor-pointer"
+        >
+          <Settings
+            className="size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <span>Pengaturan Akun</span>
+        </button>
+      </nav>
+    </dialog>
+  );
+}
+
+function FloatingComposerButton({
+  isSignedIn,
+  redirectTarget,
+}: {
+  isSignedIn: boolean;
+  redirectTarget: string;
+}) {
+  const navigate = useNavigate();
+  const { data: profile } = useMySocialProfile(isSignedIn);
+  const createDraftMutation = useCreateManuscriptDraft();
+  const canCreateBook =
+    Boolean(profile?.canAccessAuthorStudio) ||
+    profile?.authorStatus === "verified" ||
+    Boolean(profile?.isApprovedWriter);
+  const canUsePaidTier =
+    canCreateBook || Boolean(profile?.managedPublishers?.length);
+
+  const handleStartBookManuscript = async () => {
+    if (createDraftMutation.isPending) return;
+    try {
+      const created = await createDraftMutation.mutateAsync({
+        title: "",
+        synopsis: "",
+        proposedDigitalPolicy: "nakama_subscription",
+        chapters: [
+          {
+            chapterNumber: 1,
+            titleId: "",
+            contentId: "",
+            estimatedMinutes: 5,
+          },
+        ],
+      });
+      void navigate({
+        to: "/read/$slug",
+        params: { slug: `manuscript-${created.id}` },
+        search: {
+          editorial: "edit",
+          returnTo: "/app?tab=profile&subtab=author_studio",
+        } as never,
+      });
+    } catch {
+      void navigate({
+        to: "/app",
+        search: { tab: "profile", subtab: "author_studio" },
+      });
+    }
+  };
+
+  return (
+    <div className="fixed right-4 bottom-20 md:right-6 md:bottom-6 z-40">
+      <ComposerMenu
+        isSignedIn={isSignedIn}
+        canCreateBook={canCreateBook}
+        canUsePaidTier={canUsePaidTier}
+        floating
+        onRequireSignIn={() => {
+          void navigate({
+            to: "/sign-in",
+            search: { redirect: redirectTarget },
+          });
+        }}
+        onStartBookManuscript={() => {
+          void handleStartBookManuscript();
+        }}
+      />
     </div>
   );
 }

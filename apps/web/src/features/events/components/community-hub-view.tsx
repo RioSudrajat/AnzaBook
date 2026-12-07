@@ -1,5 +1,7 @@
 import * as React from "react";
+import { roleHasPermission } from "@starter/shared/permissions";
 import {
+  BarChart3,
   Calendar as CalendarIcon,
   Check,
   ChevronDown,
@@ -27,6 +29,7 @@ import {
   type ProfileTabItem,
 } from "@/components/profile/profile-tabs";
 import { SmartBackButton } from "@/components/smart-back-button";
+import { StudioAnalyticsPanel } from "@/features/creator/components/studio-analytics-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -50,7 +53,7 @@ import { CreateEventDialog } from "./create-event-dialog";
 import { EditCommunityProfileDialog } from "./edit-community-profile-dialog";
 import { EventDetailDrawer } from "./event-detail-drawer";
 
-export type CommunityTab = "agenda" | "anggota" | "kas";
+export type CommunityTab = "agenda" | "anggota" | "kas" | "analitik";
 
 export type CommunityHubViewProps = {
   slug: string;
@@ -120,7 +123,11 @@ export function CommunityHubView({
 
   const requestedTab = tab ?? localTab;
   const activeTab: CommunityTab =
-    requestedTab === "kas" && calendar && !isManager ? "agenda" : requestedTab;
+    (requestedTab === "kas" || requestedTab === "analitik") &&
+    calendar &&
+    !isManager
+      ? "agenda"
+      : requestedTab;
 
   const handleTabChange = (nextTab: CommunityTab) => {
     setLocalTab(nextTab);
@@ -164,7 +171,10 @@ export function CommunityHubView({
 
   const { data: members = [] } = useCalendarMembers(slug);
   const canViewWallet = Boolean(
-    calendar && (isOwner || isManager || session?.user?.role === "admin"),
+    calendar &&
+    (isOwner ||
+      isManager ||
+      roleHasPermission(session?.user?.role, { events: ["manage-any"] })),
   );
   const { data: wallet } = useCommunityWallet(slug, canViewWallet);
 
@@ -266,6 +276,11 @@ export function CommunityHubView({
             id: "kas" as const,
             label: "Kas Komunitas",
             icon: <Coins className="size-4" aria-hidden="true" />,
+          },
+          {
+            id: "analitik" as const,
+            label: "Analitik",
+            icon: <BarChart3 className="size-4" aria-hidden="true" />,
           },
         ]
       : []),
@@ -1046,21 +1061,21 @@ export function CommunityHubView({
 
               <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-2">
                 <div className="flex items-center justify-between text-xs text-[var(--color-muted)]">
-                  <span>Komisi Langganan (10%)</span>
+                  <span>Komisi Afiliasi Langganan</span>
                   <Coins className="size-4" aria-hidden="true" />
                 </div>
                 <div className="font-serif text-xl font-bold">
                   {formatIdr(wallet?.totalAffiliateNakamaIdr || 0)}
                 </div>
                 <p className="text-[11px] text-[var(--color-muted)]">
-                  Dari langganan bulanan/tahunan via rujukan komunitas.
+                  Dari langganan Nakama via tautan kampanye komunitas.
                 </p>
               </div>
 
-              {/* Komisi Pembelian Buku Satuan (10%) */}
+              {/* Komisi Pembelian Buku Satuan */}
               <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-2">
                 <div className="flex items-center justify-between text-xs text-[var(--color-muted)]">
-                  <span>Komisi Buku (10%)</span>
+                  <span>Komisi Afiliasi Buku</span>
                   <TrendingUp className="size-4" aria-hidden="true" />
                 </div>
                 <div className="font-serif text-xl font-bold">
@@ -1113,9 +1128,9 @@ export function CommunityHubView({
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="px-2 py-0.5 rounded-md text-[10px] font-medium border border-[var(--color-rule)] bg-[var(--color-paper)]">
                               {ledger.entryType === "affiliate_nakama"
-                                ? "Afiliasi Langganan 10%"
+                                ? "Afiliasi Langganan"
                                 : ledger.entryType === "affiliate_book_purchase"
-                                  ? "Afiliasi Buku 10%"
+                                  ? "Afiliasi Buku"
                                   : ledger.entryType === "paid_event_ticket"
                                     ? "Tiket Acara"
                                     : "Pencairan Kas"}
@@ -1152,6 +1167,14 @@ export function CommunityHubView({
               )}
             </div>
           </div>
+        )}
+
+        {activeTab === "analitik" && isManager && (
+          <StudioAnalyticsPanel
+            entityType="community"
+            entityId={calendar.id}
+            heading={`Analitik Komunitas ${calendar.name}`}
+          />
         )}
       </div>
 

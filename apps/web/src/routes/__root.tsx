@@ -73,11 +73,14 @@ function RootComponent() {
   );
 }
 
+const THEME_INIT_SCRIPT = `(function(){try{if(localStorage.getItem("anzabook-theme")==="dark"){document.documentElement.classList.add("dark");}}catch(e){}})();`;
+
 function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html lang="id" suppressHydrationWarning>
       <head>
         <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body suppressHydrationWarning className="min-h-screen overflow-x-clip">
         <Providers>
@@ -85,7 +88,7 @@ function RootDocument({ children }: { children: ReactNode }) {
             href="#main-content"
             className="sr-only z-50 rounded-md bg-foreground p-3 text-background focus:not-sr-only focus:fixed focus:top-4 focus:left-4"
           >
-            Skip to content
+            Lewati ke konten utama
           </a>
           {children}
         </Providers>

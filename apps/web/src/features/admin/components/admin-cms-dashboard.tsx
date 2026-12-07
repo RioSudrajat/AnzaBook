@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocalStorageFlag } from "@/lib/use-local-storage-flag";
 import { Link } from "@tanstack/react-router";
 import {
@@ -96,6 +96,7 @@ function getErrorMessage(error: unknown): string {
 function downloadClaimCodesCsv(
   batchName: string,
   codes: Array<{ code: string } | string>,
+  bookSlug?: string | null,
 ) {
   const origin =
     typeof window !== "undefined"
@@ -105,11 +106,10 @@ function downloadClaimCodesCsv(
     ["No", "Kode Klaim", "URL Klaim Langsung"],
     ...codes.map((item, index) => {
       const code = typeof item === "string" ? item : item.code;
-      return [
-        String(index + 1),
-        code,
-        `${origin}/buku/klaim?code=${encodeURIComponent(code)}`,
-      ];
+      const claimUrl = bookSlug
+        ? `${origin}/books/${encodeURIComponent(bookSlug)}?claim=${encodeURIComponent(code)}`
+        : `${origin}/app?tab=explore&q=${encodeURIComponent(code)}`;
+      return [String(index + 1), code, claimUrl];
     }),
   ];
   const csvContent =
@@ -134,6 +134,7 @@ export function AdminCmsDashboard({
   currentUser,
   activeTabProp,
   onTabChangeProp,
+  embedded = false,
 }: {
   currentUser: {
     id: string;
@@ -143,6 +144,7 @@ export function AdminCmsDashboard({
   };
   activeTabProp?: TabId;
   onTabChangeProp?: (tab: TabId) => void;
+  embedded?: boolean;
 }) {
   const [internalTab, setInternalTab] = useState<TabId>("calendars");
   const activeTab = activeTabProp || internalTab;
@@ -189,6 +191,19 @@ export function AdminCmsDashboard({
     financials: "Keuangan & Royalti",
     "drm-security": "Monitor Keamanan DRM",
   };
+
+  if (embedded) {
+    return (
+      <div className="space-y-6">
+        {activeTab === "calendars" && <TabCalendars />}
+        {activeTab === "spots" && <AdminSpotsTab overview={overview} />}
+        {activeTab === "partners" && <TabPartners />}
+        {activeTab === "claim-batches" && <TabClaimBatches />}
+        {activeTab === "financials" && <TabFinancials overview={overview} />}
+        {activeTab === "drm-security" && <DrmSecurityTab />}
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col md:flex-row">
@@ -400,6 +415,7 @@ function AdminReviewDossierModal({
   onReject: (id: string, reason: string) => Promise<void>;
   isPending: boolean;
 }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [showRejectInput, setShowRejectInput] = useState(false);
 
@@ -410,6 +426,16 @@ function AdminReviewDossierModal({
     });
   }, [data, isOpen]);
 
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (isOpen && data) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [isOpen, data]);
+
   if (!isOpen || !data) return null;
 
   const cal = type === "calendar" ? (data as AdminCalendarDto) : null;
@@ -417,15 +443,25 @@ function AdminReviewDossierModal({
   const auth = type === "author" ? (data as AdminAuthorApplicationDto) : null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs text-foreground overflow-y-auto"
+    <dialog
+      ref={dialogRef}
+      aria-label="Tinjauan Dossier Profil Mitra"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) onClose();
+      }}
+      className="m-auto w-[min(94vw,42rem)] max-h-[90dvh] overflow-y-auto rounded-2xl border border-border bg-card p-6 sm:p-8 text-foreground shadow-2xl backdrop:bg-black/75 backdrop:backdrop-blur-xs"
     >
-      <div className="max-w-2xl w-full bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-2xl relative space-y-6 my-8 max-h-[90vh] overflow-y-auto">
+      <div className="space-y-6">
         <div className="flex items-center justify-between border-b border-border pb-4">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="size-5 text-[var(--color-accent)]" />
+            <ShieldCheck
+              className="size-5 text-[var(--color-accent-text)]"
+              aria-hidden="true"
+            />
             <h3 className="font-serif text-lg font-bold">
               Tinjauan Dossier Profil{" "}
               {type === "calendar"
@@ -438,9 +474,10 @@ function AdminReviewDossierModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-muted-foreground hover:text-foreground cursor-pointer p-1 rounded-md"
+            aria-label="Tutup tinjauan dossier"
+            className="inline-flex size-10 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
           >
-            <XCircle className="size-5" />
+            <XCircle className="size-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -651,7 +688,10 @@ function AdminReviewDossierModal({
             {/* Verification Documents Dossier */}
             <div className="space-y-2">
               <h5 className="font-serif font-bold text-sm text-foreground flex items-center gap-2">
-                <FileCheck className="size-4 text-[var(--color-accent)]" />
+                <FileCheck
+                  className="size-4 text-[var(--color-accent-text)]"
+                  aria-hidden="true"
+                />
                 <span>Dokumen Bukti Keanggotaan IKAPI / Legalitas</span>
               </h5>
 
@@ -666,7 +706,10 @@ function AdminReviewDossierModal({
                         className="p-3 rounded-xl border border-border bg-card flex items-center justify-between text-xs"
                       >
                         <div className="flex items-center gap-2.5">
-                          <FileText className="size-4 text-[var(--color-accent)] shrink-0" />
+                          <FileText
+                            className="size-4 text-[var(--color-accent-text)] shrink-0"
+                            aria-hidden="true"
+                          />
                           <div>
                             <p className="font-semibold text-foreground">
                               {doc.title}
@@ -681,10 +724,13 @@ function AdminReviewDossierModal({
                             href={safeDocHref}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[var(--color-accent)] hover:underline font-semibold text-xs"
+                            className="inline-flex items-center gap-1 text-[var(--color-accent-text)] hover:underline font-semibold text-xs"
                           >
                             <span>Lihat Dokumen</span>
-                            <ExternalLink className="size-3" />
+                            <ExternalLink
+                              className="size-3"
+                              aria-hidden="true"
+                            />
                           </a>
                         ) : (
                           <span className="text-[11px] font-mono text-muted-foreground">
@@ -908,7 +954,7 @@ function AdminReviewDossierModal({
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -1946,6 +1992,7 @@ function TabClaimBatches() {
                 downloadClaimCodesCsv(
                   lastGeneratedBatch.batch.batchName,
                   lastGeneratedBatch.codes,
+                  lastGeneratedBatch.batch.bookSlug,
                 )
               }
               className="min-h-[44px] font-semibold shrink-0"
@@ -2024,6 +2071,7 @@ function TabClaimBatches() {
                   downloadClaimCodesCsv(
                     lookupResult.batch.batchName,
                     lookupResult.codes.map((c: { code: string }) => c.code),
+                    lookupResult.batch.bookSlug,
                   )
                 }
                 className="min-h-[44px]"
@@ -2061,9 +2109,9 @@ function TabFinancials({
           Monitor Royalti B2B2C &amp; Kas Komunitas
         </h2>
         <p className="text-sm text-muted-foreground">
-          Transparansi pembagian pendapatan ekosistem AnzaBook: 55% Nakama Pool
-          untuk penulis/penerbit, 75% omzet pembelian satuan, dan 10% komisi kas
-          komunitas.
+          Transparansi pembagian pendapatan ekosistem AnzaBook: Creator Pool
+          Nakama, porsi penulis/penerbit pembelian satuan, dan komisi kampanye
+          afiliasi komunitas sesuai kebijakan ekonomi aktif.
         </p>
       </div>
 

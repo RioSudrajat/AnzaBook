@@ -45,6 +45,19 @@ export function safeAssetUrlSchema(invalidMessage = "URL tidak valid") {
     );
 }
 
+export function safeCoverUrlSchema(invalidMessage = "URL cover tidak valid") {
+  return z
+    .string()
+    .refine(
+      (value) =>
+        value === "" ||
+        value === "template" ||
+        ROOT_RELATIVE_ASSET_PATH_REGEX.test(value) ||
+        HTTP_URL_SCHEMA.safeParse(value).success,
+      { message: invalidMessage },
+    );
+}
+
 export const simulatePrintSchema = z
   .object({
     pageCount: z
@@ -65,6 +78,13 @@ export const simulatePrintSchema = z
   })
   .strict();
 
+export const publisherRegistrationTypeSchema = z.enum([
+  "isbn_prefix",
+  "association_member",
+  "business_entity",
+  "indie_imprint",
+]);
+
 export const applyPublisherSchema = z
   .object({
     name: z
@@ -79,6 +99,19 @@ export const applyPublisherSchema = z
         /^[a-z0-9-]+$/,
         "Slug hanya boleh berisi huruf kecil, angka, dan tanda hubung",
       ),
+    countryCode: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{2}$/, "Kode negara harus 2 huruf ISO (misal ID, SG, US)")
+      .optional(),
+    registrationType: publisherRegistrationTypeSchema.optional().nullable(),
+    registrationNumber: z
+      .string()
+      .trim()
+      .max(120, "Nomor registrasi maksimal 120 karakter")
+      .optional()
+      .nullable(),
     ikapiNumber: z
       .string()
       .max(80, "Nomor IKAPI maksimal 80 karakter")
@@ -166,7 +199,7 @@ export const createManuscriptDraftSchema = z
       .nullable(),
     title: z.string().max(255).default(""),
     slug: z.string().max(255).optional().nullable(),
-    coverUrl: z.string().optional().nullable(),
+    coverUrl: safeCoverUrlSchema("URL cover tidak valid").optional().nullable(),
     coverColor: z
       .string()
       .regex(/^#[0-9a-f]{3,8}$/i, "Format warna hex tidak valid")
@@ -217,7 +250,7 @@ export const submitManuscriptSchema = z
       .optional()
       .nullable(),
     printSimJson: z.record(z.string(), z.unknown()).optional().nullable(),
-    coverUrl: z.string().optional().nullable(),
+    coverUrl: safeCoverUrlSchema("URL cover tidak valid").optional().nullable(),
     coverColor: z
       .string()
       .regex(/^#[0-9a-f]{3,8}$/i, "Format warna hex tidak valid")
@@ -236,7 +269,7 @@ export const submitManuscriptSchema = z
 const manuscriptEditableFields = {
   title: z.string().max(255).optional(),
   slug: z.string().max(255).optional().nullable(),
-  coverUrl: z.string().optional().nullable(),
+  coverUrl: safeCoverUrlSchema("URL cover tidak valid").optional().nullable(),
   coverColor: z
     .string()
     .regex(/^#[0-9a-f]{3,8}$/i, "Format warna hex tidak valid")
@@ -302,7 +335,7 @@ export const publishManuscriptSchema = z
   .object({
     title: z.string().trim().min(2).max(255).optional(),
     synopsis: z.string().trim().min(10).max(5000).optional(),
-    coverUrl: safeAssetUrlSchema("URL cover tidak valid").optional().nullable(),
+    coverUrl: safeCoverUrlSchema("URL cover tidak valid").optional().nullable(),
     coverColor: z
       .string()
       .regex(/^#[0-9a-f]{3,8}$/i, "Format warna hex tidak valid")
@@ -358,7 +391,7 @@ export const updatePublisherBookSchema = z
     title: z.string().trim().min(2).max(255).optional(),
     synopsis: z.string().trim().min(10).max(5000).optional(),
     author: z.string().trim().min(1).max(255).optional(),
-    coverUrl: safeAssetUrlSchema("URL cover tidak valid").optional().nullable(),
+    coverUrl: safeCoverUrlSchema("URL cover tidak valid").optional().nullable(),
     coverColor: z
       .string()
       .regex(/^#[0-9a-f]{3,8}$/i, "Format warna hex tidak valid")

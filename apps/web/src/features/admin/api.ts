@@ -1,15 +1,42 @@
 import type {
+  AdminAuditLogsResponseDto,
   AdminAuthorApplicationDto,
+  AdminBookPurchaseRowDto,
+  AdminBookReviewModerationRowDto,
   AdminCalendarDto,
+  AdminCashReconciliationDto,
+  AdminCatalogBookRowDto,
+  AdminCatalogSummaryDto,
   AdminClaimBatchCodesDto,
   AdminCreateClaimBatchResultDto,
+  AdminCreatorPostModerationRowDto,
+  AdminDashboardDto,
   AdminDrmEventsListResponse,
   AdminDrmSuspensionsListResponse,
+  AdminEventReportRowDto,
+  AdminEventRowDto,
+  AdminMembershipOrderRowDto,
   AdminOverviewDto,
+  AdminPaginatedResponse,
+  AdminParagraphCommentModerationRowDto,
+  AdminPartnerCommunityRowDto,
+  AdminPartnerMemberDto,
+  AdminPartnerPublisherRowDto,
+  AdminPayoutBankAccountDto,
+  AdminPayoutDisbursementDto,
+  AdminRoyaltyPreviewDto,
   AdminSpotModerationItemDto,
+  AdminStaffMemberDto,
+  AdminTransactionsSummaryDto,
+  AdminUserDossierDto,
+  AdminUserListItemDto,
+  AdminWalletAccountDto,
+  AdminWalletLedgerEntryDto,
+  AffiliateCampaignDto,
   DataResponse,
   DrmReaderSuspensionDto,
   DrmWatermarkTraceDto,
+  PlatformEconomicConfigDto,
   PublisherDto,
 } from "@starter/shared/types";
 import type {
@@ -18,10 +45,40 @@ import type {
   AdminReviewDrmAppealInput,
 } from "@starter/shared/validators/drm";
 import type {
+  AdminAddCommunityMemberInput,
+  AdminAddPublisherMemberInput,
+  AdminAffiliateCampaignsQuery,
+  AdminAuditLogQuery,
+  AdminCatalogQuery,
+  AdminCreateAffiliateCampaignInput,
+  AdminDashboardPeriod,
+  AdminDrmManualFreezeInput,
+  AdminEventReportsQuery,
+  AdminEventsQuery,
   AdminListQueryInput,
+  AdminLockRoyaltyPeriodInput,
+  AdminModerateEventInput,
+  AdminModerationQuery,
+  AdminModerationReasonInput,
+  AdminPartnersQuery,
+  AdminPayoutsQuery,
+  AdminProcessPayoutInput,
+  AdminRefundTransactionInput,
+  AdminResolveEventReportInput,
   AdminReviewAuthorApplicationInput,
+  AdminTransactionsQuery,
+  AdminUpdateAffiliateCampaignInput,
+  AdminUpdateBookInput,
+  AdminUpdateEconomicConfigInput,
+  AdminUpdateStaffRolesInput,
+  AdminUserActionReasonInput,
+  AdminUserBanInput,
+  AdminUserNakamaMutationInput,
+  AdminUsersListQuery,
+  AdminVerifyBankAccountInput,
   AdminVerifyCalendarInput,
   AdminVerifyPublisherInput,
+  AdminWalletAccountsQuery,
 } from "@starter/shared/validators/admin";
 import type { CreateClaimBatchInput } from "@starter/shared/validators/publisher";
 import type {
@@ -42,6 +99,643 @@ export async function getAdminOverview(
     "/api/admin/overview",
     { signal },
   );
+  return data;
+}
+
+export async function getAdminDashboard(
+  period: AdminDashboardPeriod = "30d",
+  signal?: AbortSignal,
+): Promise<AdminDashboardDto> {
+  const { data } = await apiFetch<DataResponse<AdminDashboardDto>>(
+    "/api/admin/dashboard",
+    { query: { period }, signal },
+  );
+  return data;
+}
+
+export async function getAdminStaff(
+  signal?: AbortSignal,
+): Promise<AdminStaffMemberDto[]> {
+  const { data } = await apiFetch<DataResponse<AdminStaffMemberDto[]>>(
+    "/api/admin/team",
+    { signal },
+  );
+  return data;
+}
+
+export async function searchAdminStaffCandidates(
+  q: string,
+  limit = 10,
+  signal?: AbortSignal,
+): Promise<AdminStaffMemberDto[]> {
+  const { data } = await apiFetch<DataResponse<AdminStaffMemberDto[]>>(
+    "/api/admin/team/candidates",
+    { query: { q: q || undefined, limit }, signal },
+  );
+  return data;
+}
+
+export async function updateAdminStaffRoles(
+  userId: string,
+  input: AdminUpdateStaffRolesInput,
+): Promise<AdminStaffMemberDto> {
+  const { data } = await apiFetch<DataResponse<AdminStaffMemberDto>>(
+    `/api/admin/team/${encodeURIComponent(userId)}/roles`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function getAdminAuditLogs(
+  params?: Partial<AdminAuditLogQuery>,
+  signal?: AbortSignal,
+): Promise<AdminAuditLogsResponseDto> {
+  return apiFetch<AdminAuditLogsResponseDto>("/api/admin/audit-logs", {
+    query: params,
+    signal,
+  });
+}
+
+// ---------------- Users & Customers 360° (Tab 2) ---------------- //
+
+export async function getAdminUsers(
+  params?: Partial<AdminUsersListQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminUserListItemDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminUserListItemDto>>(
+    "/api/admin/users",
+    { query: params, signal },
+  );
+}
+
+export async function getAdminUserDossier(
+  userId: string,
+  signal?: AbortSignal,
+): Promise<AdminUserDossierDto> {
+  const { data } = await apiFetch<DataResponse<AdminUserDossierDto>>(
+    `/api/admin/users/${encodeURIComponent(userId)}`,
+    { signal },
+  );
+  return data;
+}
+
+export async function verifyAdminUserEmail(
+  userId: string,
+  input: AdminUserActionReasonInput,
+): Promise<{ userId: string; emailVerified: boolean }> {
+  const { data } = await apiFetch<
+    DataResponse<{ userId: string; emailVerified: boolean }>
+  >(`/api/admin/users/${encodeURIComponent(userId)}/verify-email`, {
+    method: "PATCH",
+    body: input,
+  });
+  return data;
+}
+
+export async function mutateAdminUserNakama(
+  userId: string,
+  input: AdminUserNakamaMutationInput,
+): Promise<{
+  userId: string;
+  expiresAt: string | null;
+  isNakamaActive: boolean;
+}> {
+  const { data } = await apiFetch<
+    DataResponse<{
+      userId: string;
+      expiresAt: string | null;
+      isNakamaActive: boolean;
+    }>
+  >(`/api/admin/users/${encodeURIComponent(userId)}/nakama`, {
+    method: "POST",
+    body: input,
+  });
+  return data;
+}
+
+export async function banAdminUser(
+  userId: string,
+  input: AdminUserBanInput,
+): Promise<{ userId: string; banned: boolean; banExpires: string | null }> {
+  const { data } = await apiFetch<
+    DataResponse<{ userId: string; banned: boolean; banExpires: string | null }>
+  >(`/api/admin/users/${encodeURIComponent(userId)}/ban`, {
+    method: "POST",
+    body: input,
+  });
+  return data;
+}
+
+export async function unbanAdminUser(
+  userId: string,
+  input: AdminUserActionReasonInput,
+): Promise<{ userId: string; banned: boolean }> {
+  const { data } = await apiFetch<
+    DataResponse<{ userId: string; banned: boolean }>
+  >(`/api/admin/users/${encodeURIComponent(userId)}/unban`, {
+    method: "POST",
+    body: input,
+  });
+  return data;
+}
+
+export async function revokeAdminUserSessions(
+  userId: string,
+  sessionId?: string,
+): Promise<{ userId: string; revokedCount: number }> {
+  const path = sessionId
+    ? `/api/admin/users/${encodeURIComponent(userId)}/sessions/${encodeURIComponent(sessionId)}`
+    : `/api/admin/users/${encodeURIComponent(userId)}/sessions`;
+  const { data } = await apiFetch<
+    DataResponse<{ userId: string; revokedCount: number }>
+  >(path, {
+    method: "DELETE",
+  });
+  return data;
+}
+
+// ---------------- Economics & Affiliates (Tab 5) ---------------- //
+
+export async function getAdminEconomicConfig(
+  signal?: AbortSignal,
+): Promise<PlatformEconomicConfigDto> {
+  const { data } = await apiFetch<DataResponse<PlatformEconomicConfigDto>>(
+    "/api/admin/economics/config",
+    { signal },
+  );
+  return data;
+}
+
+export async function updateAdminEconomicConfig(
+  input: AdminUpdateEconomicConfigInput,
+): Promise<PlatformEconomicConfigDto> {
+  const { data } = await apiFetch<DataResponse<PlatformEconomicConfigDto>>(
+    "/api/admin/economics/config",
+    {
+      method: "PUT",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function getAdminAffiliateCampaigns(
+  params?: Partial<AdminAffiliateCampaignsQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AffiliateCampaignDto>> {
+  return apiFetch<AdminPaginatedResponse<AffiliateCampaignDto>>(
+    "/api/admin/economics/affiliates",
+    { query: params, signal },
+  );
+}
+
+export async function createAdminAffiliateCampaign(
+  input: AdminCreateAffiliateCampaignInput,
+): Promise<AffiliateCampaignDto> {
+  const { data } = await apiFetch<DataResponse<AffiliateCampaignDto>>(
+    "/api/admin/economics/affiliates",
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function updateAdminAffiliateCampaign(
+  campaignId: string,
+  input: AdminUpdateAffiliateCampaignInput,
+): Promise<AffiliateCampaignDto> {
+  const { data } = await apiFetch<DataResponse<AffiliateCampaignDto>>(
+    `/api/admin/economics/affiliates/${encodeURIComponent(campaignId)}`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
+// ---------------- Transactions & Orders (Tab 6) ---------------- //
+
+export async function getAdminTransactionsSummary(
+  signal?: AbortSignal,
+): Promise<AdminTransactionsSummaryDto> {
+  const { data } = await apiFetch<DataResponse<AdminTransactionsSummaryDto>>(
+    "/api/admin/transactions/summary",
+    { signal },
+  );
+  return data;
+}
+
+export async function getAdminMembershipOrders(
+  params?: Partial<AdminTransactionsQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminMembershipOrderRowDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminMembershipOrderRowDto>>(
+    "/api/admin/transactions/memberships",
+    { query: params, signal },
+  );
+}
+
+export async function getAdminBookPurchases(
+  params?: Partial<AdminTransactionsQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminBookPurchaseRowDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminBookPurchaseRowDto>>(
+    "/api/admin/transactions/books",
+    { query: params, signal },
+  );
+}
+
+export async function refundAdminMembershipOrder(
+  orderId: string,
+  input: AdminRefundTransactionInput,
+): Promise<{ orderId: string; status: string; accessRevokedAt: string }> {
+  const { data } = await apiFetch<
+    DataResponse<{ orderId: string; status: string; accessRevokedAt: string }>
+  >(
+    `/api/admin/transactions/memberships/${encodeURIComponent(orderId)}/refund`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+// ---------------- Escrow, Royalties & Payouts (Tab 7) ---------------- //
+
+export async function getAdminCashReconciliation(
+  signal?: AbortSignal,
+): Promise<AdminCashReconciliationDto> {
+  const { data } = await apiFetch<DataResponse<AdminCashReconciliationDto>>(
+    "/api/admin/payouts/reconciliation",
+    { signal },
+  );
+  return data;
+}
+
+export async function getAdminRoyaltyPreview(
+  periodMonth?: string,
+  signal?: AbortSignal,
+): Promise<AdminRoyaltyPreviewDto> {
+  const { data } = await apiFetch<DataResponse<AdminRoyaltyPreviewDto>>(
+    "/api/admin/payouts/royalties",
+    { query: periodMonth ? { periodMonth } : undefined, signal },
+  );
+  return data;
+}
+
+export async function lockAdminRoyaltyPeriod(
+  input: AdminLockRoyaltyPeriodInput,
+): Promise<AdminRoyaltyPreviewDto> {
+  const { data } = await apiFetch<DataResponse<AdminRoyaltyPreviewDto>>(
+    "/api/admin/payouts/royalties/lock",
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function getAdminWalletAccounts(
+  params?: Partial<AdminWalletAccountsQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminWalletAccountDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminWalletAccountDto>>(
+    "/api/admin/payouts/wallets",
+    { query: params, signal },
+  );
+}
+
+export async function getAdminWalletEntries(
+  walletId: string,
+  signal?: AbortSignal,
+): Promise<AdminWalletLedgerEntryDto[]> {
+  const { data } = await apiFetch<DataResponse<AdminWalletLedgerEntryDto[]>>(
+    `/api/admin/payouts/wallets/${encodeURIComponent(walletId)}/entries`,
+    { signal },
+  );
+  return data;
+}
+
+export async function releaseAdminMaturedEscrow(): Promise<{
+  releasedEntriesCount: number;
+  releasedAmountIdr: number;
+}> {
+  const { data } = await apiFetch<
+    DataResponse<{ releasedEntriesCount: number; releasedAmountIdr: number }>
+  >("/api/admin/payouts/escrow/release", { method: "POST" });
+  return data;
+}
+
+export async function getAdminPayoutBankAccounts(
+  status?: string,
+  signal?: AbortSignal,
+): Promise<AdminPayoutBankAccountDto[]> {
+  const { data } = await apiFetch<DataResponse<AdminPayoutBankAccountDto[]>>(
+    "/api/admin/payouts/bank-accounts",
+    { query: status ? { status } : undefined, signal },
+  );
+  return data;
+}
+
+export async function verifyAdminPayoutBankAccount(
+  bankId: string,
+  input: AdminVerifyBankAccountInput,
+): Promise<AdminPayoutBankAccountDto> {
+  const { data } = await apiFetch<DataResponse<AdminPayoutBankAccountDto>>(
+    `/api/admin/payouts/bank-accounts/${encodeURIComponent(bankId)}/verify`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function getAdminPayoutDisbursements(
+  params?: Partial<AdminPayoutsQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminPayoutDisbursementDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminPayoutDisbursementDto>>(
+    "/api/admin/payouts/disbursements",
+    { query: params, signal },
+  );
+}
+
+export async function processAdminPayoutDisbursement(
+  disbursementId: string,
+  input: AdminProcessPayoutInput,
+): Promise<{ id: string; status: string; referenceNumber?: string }> {
+  const { data } = await apiFetch<
+    DataResponse<{ id: string; status: string; referenceNumber?: string }>
+  >(
+    `/api/admin/payouts/disbursements/${encodeURIComponent(disbursementId)}/process`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+// ---------------- Catalog & Weekly Bulletin (Tab 3) ---------------- //
+
+export async function getAdminCatalogSummary(
+  signal?: AbortSignal,
+): Promise<AdminCatalogSummaryDto> {
+  const { data } = await apiFetch<DataResponse<AdminCatalogSummaryDto>>(
+    "/api/admin/catalog/summary",
+    { signal },
+  );
+  return data;
+}
+
+export async function getAdminCatalogBooks(
+  params?: Partial<AdminCatalogQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminCatalogBookRowDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminCatalogBookRowDto>>(
+    "/api/admin/catalog/books",
+    { query: params, signal },
+  );
+}
+
+export async function updateAdminCatalogBook(
+  bookId: string,
+  input: AdminUpdateBookInput,
+): Promise<AdminCatalogBookRowDto> {
+  const { data } = await apiFetch<DataResponse<AdminCatalogBookRowDto>>(
+    `/api/admin/catalog/books/${encodeURIComponent(bookId)}`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
+// ---------------- 3-Pillar Partners (Tab 4) ---------------- //
+
+export async function getAdminPartnerPublishers(
+  params?: Partial<AdminPartnersQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminPartnerPublisherRowDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminPartnerPublisherRowDto>>(
+    "/api/admin/partners/publishers",
+    { query: params, signal },
+  );
+}
+
+export async function getAdminPublisherMembers(
+  publisherId: string,
+  signal?: AbortSignal,
+): Promise<AdminPartnerMemberDto[]> {
+  const { data } = await apiFetch<DataResponse<AdminPartnerMemberDto[]>>(
+    `/api/admin/partners/publishers/${encodeURIComponent(publisherId)}/members`,
+    { signal },
+  );
+  return data;
+}
+
+export async function addAdminPublisherMember(
+  publisherId: string,
+  input: AdminAddPublisherMemberInput,
+): Promise<AdminPartnerMemberDto> {
+  const { data } = await apiFetch<DataResponse<AdminPartnerMemberDto>>(
+    `/api/admin/partners/publishers/${encodeURIComponent(publisherId)}/members`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function removeAdminPublisherMember(
+  publisherId: string,
+  memberId: string,
+): Promise<{ removed: boolean }> {
+  const { data } = await apiFetch<DataResponse<{ removed: boolean }>>(
+    `/api/admin/partners/publishers/${encodeURIComponent(publisherId)}/members/${encodeURIComponent(memberId)}`,
+    { method: "DELETE" },
+  );
+  return data;
+}
+
+export async function getAdminPartnerCommunities(
+  params?: Partial<AdminPartnersQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminPartnerCommunityRowDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminPartnerCommunityRowDto>>(
+    "/api/admin/partners/communities",
+    { query: params, signal },
+  );
+}
+
+export async function getAdminCommunityMembers(
+  calendarId: string,
+  signal?: AbortSignal,
+): Promise<AdminPartnerMemberDto[]> {
+  const { data } = await apiFetch<DataResponse<AdminPartnerMemberDto[]>>(
+    `/api/admin/partners/communities/${encodeURIComponent(calendarId)}/members`,
+    { signal },
+  );
+  return data;
+}
+
+export async function addAdminCommunityMember(
+  calendarId: string,
+  input: AdminAddCommunityMemberInput,
+): Promise<AdminPartnerMemberDto> {
+  const { data } = await apiFetch<DataResponse<AdminPartnerMemberDto>>(
+    `/api/admin/partners/communities/${encodeURIComponent(calendarId)}/members`,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function removeAdminCommunityMember(
+  calendarId: string,
+  memberId: string,
+): Promise<{ removed: boolean }> {
+  const { data } = await apiFetch<DataResponse<{ removed: boolean }>>(
+    `/api/admin/partners/communities/${encodeURIComponent(calendarId)}/members/${encodeURIComponent(memberId)}`,
+    { method: "DELETE" },
+  );
+  return data;
+}
+
+// ---------------- Events & Event Reports (Tab 8) ---------------- //
+
+export async function getAdminEvents(
+  params?: Partial<AdminEventsQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminEventRowDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminEventRowDto>>(
+    "/api/admin/events",
+    { query: params, signal },
+  );
+}
+
+export async function moderateAdminEvent(
+  eventId: string,
+  input: AdminModerateEventInput,
+): Promise<{ id: string; status: string }> {
+  const { data } = await apiFetch<DataResponse<{ id: string; status: string }>>(
+    `/api/admin/events/${encodeURIComponent(eventId)}/moderate`,
+    { method: "PATCH", body: input },
+  );
+  return data;
+}
+
+export async function getAdminEventReports(
+  params?: Partial<AdminEventReportsQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminEventReportRowDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminEventReportRowDto>>(
+    "/api/admin/event-reports",
+    { query: params, signal },
+  );
+}
+
+export async function resolveAdminEventReport(
+  reportId: string,
+  input: AdminResolveEventReportInput,
+): Promise<{ id: string; status: string; eventCanceled: boolean }> {
+  const { data } = await apiFetch<
+    DataResponse<{ id: string; status: string; eventCanceled: boolean }>
+  >(`/api/admin/event-reports/${encodeURIComponent(reportId)}/resolve`, {
+    method: "PATCH",
+    body: input,
+  });
+  return data;
+}
+
+// ---------------- UGC Content Moderation (Tab 10) ---------------- //
+
+export async function getAdminModerationReviews(
+  params?: Partial<AdminModerationQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminBookReviewModerationRowDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminBookReviewModerationRowDto>>(
+    "/api/admin/moderation/reviews",
+    { query: params, signal },
+  );
+}
+
+export async function deleteAdminModerationReview(
+  reviewId: string,
+  input: AdminModerationReasonInput,
+): Promise<{ deleted: boolean; bookId: string }> {
+  const { data } = await apiFetch<
+    DataResponse<{ deleted: boolean; bookId: string }>
+  >(`/api/admin/moderation/reviews/${encodeURIComponent(reviewId)}/delete`, {
+    method: "POST",
+    body: input,
+  });
+  return data;
+}
+
+export async function getAdminModerationComments(
+  params?: Partial<AdminModerationQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminParagraphCommentModerationRowDto>> {
+  return apiFetch<
+    AdminPaginatedResponse<AdminParagraphCommentModerationRowDto>
+  >("/api/admin/moderation/comments", { query: params, signal });
+}
+
+export async function deleteAdminModerationComment(
+  commentId: string,
+  input: AdminModerationReasonInput,
+): Promise<{ deleted: boolean }> {
+  const { data } = await apiFetch<DataResponse<{ deleted: boolean }>>(
+    `/api/admin/moderation/comments/${encodeURIComponent(commentId)}/delete`,
+    { method: "POST", body: input },
+  );
+  return data;
+}
+
+export async function getAdminModerationPosts(
+  params?: Partial<AdminModerationQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminCreatorPostModerationRowDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminCreatorPostModerationRowDto>>(
+    "/api/admin/moderation/posts",
+    { query: params, signal },
+  );
+}
+
+export async function unpublishAdminModerationPost(
+  postId: string,
+  input: AdminModerationReasonInput,
+): Promise<{ id: string; status: string }> {
+  const { data } = await apiFetch<DataResponse<{ id: string; status: string }>>(
+    `/api/admin/moderation/posts/${encodeURIComponent(postId)}/unpublish`,
+    { method: "POST", body: input },
+  );
+  return data;
+}
+
+export async function manualFreezeAdminDrmReader(
+  input: AdminDrmManualFreezeInput,
+): Promise<{ suspensionId: string; userId: string; status: string }> {
+  const { data } = await apiFetch<
+    DataResponse<{ suspensionId: string; userId: string; status: string }>
+  >("/api/admin/drm/manual-freeze", {
+    method: "POST",
+    body: input,
+  });
   return data;
 }
 

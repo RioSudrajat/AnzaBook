@@ -9,6 +9,7 @@ type MarginaliaDrawerProps = {
   chapterId: string;
   paragraphIndex: number;
   isOpen: boolean;
+  isSignedIn?: boolean;
   onClose: () => void;
 };
 
@@ -17,6 +18,7 @@ export function MarginaliaDrawer({
   chapterId,
   paragraphIndex,
   isOpen,
+  isSignedIn = true,
   onClose,
 }: MarginaliaDrawerProps) {
   const [content, setContent] = useState("");
@@ -26,6 +28,7 @@ export function MarginaliaDrawer({
   const { data: comments = [], isLoading } = useChapterComments(
     slug,
     chapterId,
+    isOpen && isSignedIn,
   );
   const createCommentMutation = useCreateComment(slug);
 
@@ -100,7 +103,17 @@ export function MarginaliaDrawer({
 
       {/* Comment List */}
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
-        {isLoading ? (
+        {!isSignedIn ? (
+          <div className="py-12 text-center text-muted-foreground space-y-2">
+            <p className="font-serif text-sm text-foreground">
+              Masuk untuk melihat catatan marjinalia.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Masuk ke akun AnzaBook agar Anda bisa membaca dan menulis catatan
+              tepi di paragraf ini.
+            </p>
+          </div>
+        ) : isLoading ? (
           <div className="py-12 flex flex-col items-center justify-center text-muted-foreground">
             <Loader2 className="size-5 animate-spin mb-2" />
             <p className="text-xs font-mono">Memuat catatan marjinalia...</p>

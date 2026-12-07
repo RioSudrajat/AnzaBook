@@ -67,10 +67,11 @@ import {
   getManuscriptStatusBadgeClass,
   normalizeSocialLinks,
 } from "../publisher-helpers";
+import { StudioAnalyticsPanel } from "@/features/creator/components/studio-analytics-panel";
 import { EditPublisherProfileDialog } from "./edit-publisher-profile-dialog";
 import { PublishManuscriptDialog } from "./publish-manuscript-dialog";
 
-export type PublisherStudioTab = "inbox" | "catalog" | "team";
+export type PublisherStudioTab = "inbox" | "catalog" | "team" | "analytics";
 export type PublisherCatalogView = "publish" | "unpublish" | "draft";
 
 const STUDIO_TABS: ReadonlyArray<{
@@ -80,6 +81,7 @@ const STUDIO_TABS: ReadonlyArray<{
   { id: "inbox", label: "Kotak Masuk Naskah" },
   { id: "catalog", label: "Katalog Terbit" },
   { id: "team", label: "Tim & Penulis" },
+  { id: "analytics", label: "Analitik" },
 ];
 
 const INBOX_STATUS_FILTERS = [
@@ -1392,6 +1394,21 @@ export function PublisherStudioView({
                   );
                 }
               }}
+            />
+          </section>
+        )}
+
+        {/* Tab 4: Analitik Penerbit */}
+        {activeTab === "analytics" && (
+          <section
+            role="tabpanel"
+            aria-labelledby="studio-tab-analytics"
+            className="space-y-6"
+          >
+            <StudioAnalyticsPanel
+              entityType="publisher"
+              entityId={publisher.id}
+              heading={`Analitik · ${publisher.name}`}
             />
           </section>
         )}

@@ -1,12 +1,14 @@
 import {
-  useState,
+  useEffect,
   useRef,
+  useState,
   type FormEvent,
   type ChangeEvent,
   type DragEvent,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Camera, CheckCircle, ExternalLink } from "lucide-react";
+import { Camera, CheckCircle, ExternalLink, Globe } from "lucide-react";
 import type { CalendarType } from "@starter/shared/validators/community";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { AppShell } from "@/features/dashboard/components/app-shell";
@@ -15,6 +17,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { createCalendar } from "@/features/events/api";
+import { eventsKeys } from "@/features/events/queries";
+import { useUploadMediaImage } from "@/features/social/hooks";
+import { socialKeys } from "@/features/social/queries";
 import { ApiError } from "@/lib/api/client";
 
 export const Route = createFileRoute("/_protected/communities/new")({
@@ -62,6 +67,7 @@ const COMMUNITY_TYPES: { value: CalendarType; label: string }[] = [
 
 function NewCommunityPage() {
   const sessionUser = Route.useRouteContext().session.user;
+  const queryClient = useQueryClient();
 
   // General State
   const [name, setName] = useState("");
@@ -76,9 +82,10 @@ function NewCommunityPage() {
   const [contactEmail, setContactEmail] = useState("");
   const [instagram, setInstagram] = useState("");
   const [twitter, setTwitter] = useState("");
-  const [website] = useState("");
+  const [website, setWebsite] = useState("");
   const [docTitle, setDocTitle] = useState("");
   const [docUrl, setDocUrl] = useState("");
+  const uploadImageMutation = useUploadMediaImage();
 
   // UI state
   const [isDragOver, setIsDragOver] = useState(false);
@@ -87,6 +94,19 @@ function NewCommunityPage() {
   const [createdSlug, setCreatedSlug] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const isDirty = Boolean(
+      !createdSlug &&
+      (name.trim() || description.trim() || contactEmail.trim()),
+    );
+    if (!isDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [name, description, contactEmail, createdSlug]);
 
   const handleNameChange = (val: string) => {
     setName(val);
@@ -102,7 +122,7 @@ function NewCommunityPage() {
     }
   };
 
-  const processImageFile = (file: File) => {
+  const processImageFile = async (file: File) => {
     if (!file.type.startsWith("image/")) {
       setFormError("Berkas harus berupa gambar (JPG, PNG, atau WebP).");
       return;
@@ -112,41 +132,21 @@ function NewCommunityPage() {
       return;
     }
     setFormError(null);
-
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        const maxDim = 800;
-        let width = img.width;
-        let height = img.height;
-        if (width > maxDim || height > maxDim) {
-          if (width > height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressed = canvas.toDataURL("image/jpeg", 0.88);
-          setAvatarImage(compressed);
-        }
-      };
-      img.src = e.target?.result as string;
-    };
-    reader.readAsDataURL(file);
+    try {
+      const uploaded = await uploadImageMutation.mutateAsync(file);
+      setAvatarImage(uploaded.url);
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengunggah foto komunitas ke server media.",
+      );
+    }
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) processImageFile(file);
+    if (file) void processImageFile(file);
     e.target.value = "";
   };
 
@@ -154,7 +154,7 @@ function NewCommunityPage() {
     e.preventDefault();
     setIsDragOver(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) processImageFile(file);
+    if (file) void processImageFile(file);
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -203,6 +203,8 @@ function NewCommunityPage() {
       });
 
       setCreatedSlug(created.slug);
+      void queryClient.invalidateQueries({ queryKey: eventsKeys.all });
+      void queryClient.invalidateQueries({ queryKey: socialKeys.me() });
     } catch (err) {
       if (err instanceof ApiError) {
         setFormError(err.message);
@@ -267,7 +269,7 @@ function NewCommunityPage() {
     <AppShell user={sessionUser} activeTab="events" title="Daftarkan Komunitas">
       <SmartBackButton fallbackTo="/partner-program" className="-ml-2 mb-4" />
 
-      {/* Main 2-Column Medium Style Layout */}
+      {/* Main 2-Column Editorial Form Layout */}
       <div className="max-w-4xl w-full mx-auto space-y-12">
         <div className="space-y-2 border-b border-border pb-6">
           <h1 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-foreground">
@@ -275,8 +277,8 @@ function NewCommunityPage() {
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed max-w-2xl">
             Kelola ruang temu pembaca kota Anda. Publikasikan kalender agenda,
-            kelola RSVP tiket diskusi, dan peroleh kas afiliasi 10% dari setiap
-            pembelian buku dan keanggotaan Nakama melalui tautan komunitas Anda.
+            kelola RSVP tiket diskusi, dan ikuti program kampanye afiliasi
+            berkuota untuk mendukung kas operasional komunitas Anda.
           </p>
         </div>
 
@@ -417,40 +419,48 @@ function NewCommunityPage() {
                 </div>
 
                 {/* Dropzone Box */}
-                <div
+                <button
+                  type="button"
                   onClick={() => fileInputRef.current?.click()}
                   onDragOver={(e) => {
                     e.preventDefault();
                     setIsDragOver(true);
                   }}
                   onDragLeave={() => setIsDragOver(false)}
-                  onDrop={handleDrop}
-                  className={`size-28 sm:size-32 rounded-xl border border-dashed flex flex-col items-center justify-center shrink-0 overflow-hidden relative group cursor-pointer transition-colors ${
+                  onDrop={
+                    handleDrop as unknown as (
+                      e: DragEvent<HTMLButtonElement>,
+                    ) => void
+                  }
+                  className={`size-28 sm:size-32 rounded-xl border border-dashed flex flex-col items-center justify-center shrink-0 overflow-hidden relative group cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
                     isDragOver
                       ? "border-foreground bg-muted/60"
                       : "border-border bg-muted/20 hover:border-foreground/60"
                   }`}
-                  title="Klik atau seret gambar ke sini"
+                  aria-label="Pilih atau seret logo komunitas"
                 >
                   {avatarImage ? (
                     <>
                       <img
                         src={avatarImage}
-                        alt="Preview Logo Komunitas"
+                        alt="Pratinjau logo komunitas"
                         className="size-full object-cover"
                       />
-                      <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center text-white text-[11px] transition-opacity">
-                        <Camera className="size-5 mb-0.5" />
+                      <span className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center text-white text-[11px] transition-opacity">
+                        <Camera className="size-5 mb-0.5" aria-hidden="true" />
                         <span>Ganti</span>
-                      </div>
+                      </span>
                     </>
                   ) : (
-                    <div className="flex flex-col items-center justify-center p-2 text-center text-muted-foreground pointer-events-none">
-                      <Camera className="size-6 text-muted-foreground/60 mb-1" />
+                    <span className="flex flex-col items-center justify-center p-2 text-center text-muted-foreground pointer-events-none">
+                      <Camera
+                        className="size-6 text-muted-foreground/60 mb-1"
+                        aria-hidden="true"
+                      />
                       <span className="text-[10px]">Pilih logo</span>
-                    </div>
+                    </span>
                   )}
-                </div>
+                </button>
 
                 <input
                   id="community-cover-upload"
@@ -458,7 +468,7 @@ function NewCommunityPage() {
                   aria-label="Unggah sampul komunitas"
                   ref={fileInputRef}
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  accept="image/jpeg,image/png,image/webp"
                   onChange={handleFileChange}
                   className="hidden"
                 />
@@ -556,6 +566,24 @@ function NewCommunityPage() {
                     value={twitter}
                     onChange={(e) => setTwitter(e.target.value)}
                     placeholder="@komunitas_x"
+                    className="text-xs font-mono rounded-lg"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 space-y-1">
+                  <Label
+                    htmlFor="comm-website"
+                    className="text-xs font-mono text-muted-foreground flex items-center gap-1"
+                  >
+                    <Globe className="size-3.5" aria-hidden="true" />
+                    <span>Situs Web / Tautan Utama (Opsional)</span>
+                  </Label>
+                  <Input
+                    id="comm-website"
+                    type="url"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    placeholder="https://komunitas-anda.org"
                     className="text-xs font-mono rounded-lg"
                   />
                 </div>

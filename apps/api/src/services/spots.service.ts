@@ -11,6 +11,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { roleHasPermission } from "@starter/shared/permissions";
 import {
   DEFAULT_COUNTRY_CODE,
   findCountryByCode,
@@ -433,7 +434,7 @@ export async function getSpotBySlug(
   if (!spot) return null;
 
   const canViewNonPublished =
-    viewerRole === "admin" ||
+    roleHasPermission(viewerRole, { spots: ["manage-any"] }) ||
     (viewerUserId !== undefined && spot.submittedByUserId === viewerUserId);
 
   if (spot.status !== "published" && !canViewNonPublished) {
@@ -952,7 +953,7 @@ async function canAutoPublishSpot(
   userId: string,
   userRole?: string,
 ): Promise<boolean> {
-  if (userRole === "admin") return true;
+  if (roleHasPermission(userRole, { spots: ["manage-any"] })) return true;
 
   const [ownedTrustedCal] = await db
     .select({ id: communityCalendars.id })

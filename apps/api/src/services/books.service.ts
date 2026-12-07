@@ -33,7 +33,9 @@ import {
   user,
   userShelves,
 } from "../db/schema";
+import { hasStaffAccess } from "@starter/shared/permissions";
 import { HttpError } from "../lib/http-error";
+import { incrementAnalyticsRollup } from "./analytics-rollup.service";
 import {
   assertReaderNotSuspended,
   enforceChapterWindowRateLimit,
@@ -74,27 +76,30 @@ export async function listBookChapters(
   bookId: string,
   userId?: string,
 ): Promise<BookChapterSummaryDto[]> {
-  const chapters = await db
-    .select({
-      id: bookChapters.id,
-      chapterNumber: bookChapters.chapterNumber,
-      title: bookChapters.titleId,
-      contentId: bookChapters.contentId,
-    })
-    .from(bookChapters)
-    .where(eq(bookChapters.bookId, bookId))
-    .orderBy(bookChapters.chapterNumber);
+  const [chapters, hasEventAccess] = await Promise.all([
+    db
+      .select({
+        id: bookChapters.id,
+        chapterNumber: bookChapters.chapterNumber,
+        title: bookChapters.titleId,
+        wordCount: sql<number>`CASE WHEN ${bookChapters.wordCount} > 0 THEN ${bookChapters.wordCount} ELSE COALESCE(array_length(regexp_split_to_array(NULLIF(trim(${bookChapters.contentId}), ''), E'\\s+'), 1), 0) END::int`,
+      })
+      .from(bookChapters)
+      .where(eq(bookChapters.bookId, bookId))
+      .orderBy(bookChapters.chapterNumber),
+    userId
+      ? hasActiveEventBookSampleAccess(bookId, userId)
+      : Promise.resolve(false),
+  ]);
 
-  const hasEventAccess = userId
-    ? await hasActiveEventBookSampleAccess(bookId, userId)
-    : false;
-
-  return chapters.map(({ contentId, ...chapter }) => ({
-    ...chapter,
+  return chapters.map((chapter) => ({
+    id: chapter.id,
+    chapterNumber: chapter.chapterNumber,
+    title: chapter.title,
     isSample:
       chapter.chapterNumber === 1 ||
       (hasEventAccess && chapter.chapterNumber === 2),
-    wordCount: countContentWords(contentId),
+    wordCount: Number(chapter.wordCount || 0),
   }));
 }
 
@@ -615,36 +620,59 @@ export async function reconcileBookPurchasePayment(payment: VerifiedPayment) {
       })
       .where(eq(bookPurchases.id, order.id));
 
-    if (
-      changedToPaid &&
-      order.affiliateCalendarId &&
-      order.affiliateCommissionIdr > 0
-    ) {
-      const [existingLedger] = await tx
-        .select({ id: communityWalletLedgers.id })
-        .from(communityWalletLedgers)
-        .where(
-          and(
-            eq(communityWalletLedgers.calendarId, order.affiliateCalendarId),
-            eq(communityWalletLedgers.entryType, "affiliate_book_purchase"),
-            eq(communityWalletLedgers.sourceBookPurchaseId, order.id),
-          ),
-        )
+    if (changedToPaid) {
+      const [bookRow] = await tx
+        .select({
+          title: books.title,
+          publisherId: books.publisherId,
+          authorUserId: books.authorUserId,
+        })
+        .from(books)
+        .where(eq(books.id, order.bookId))
         .limit(1);
 
-      if (!existingLedger) {
-        const [book] = await tx
-          .select({ title: books.title })
-          .from(books)
-          .where(eq(books.id, order.bookId))
-          .limit(1);
-        await tx.insert(communityWalletLedgers).values({
-          calendarId: order.affiliateCalendarId,
-          entryType: "affiliate_book_purchase",
-          amountIdr: order.affiliateCommissionIdr,
-          sourceBookPurchaseId: order.id,
-          description: `Komisi afiliasi pembelian buku "${book?.title ?? "AnzaBook"}"`,
+      if (bookRow?.publisherId && order.publisherShareIdr > 0) {
+        await incrementAnalyticsRollup(tx, {
+          entityType: "publisher",
+          entityId: bookRow.publisherId,
+          revenueNetIdr: order.publisherShareIdr,
         });
+      }
+      if (bookRow?.authorUserId && order.publisherShareIdr > 0) {
+        await incrementAnalyticsRollup(tx, {
+          entityType: "author",
+          entityId: bookRow.authorUserId,
+          revenueNetIdr: order.publisherShareIdr,
+        });
+      }
+
+      if (order.affiliateCalendarId && order.affiliateCommissionIdr > 0) {
+        const [existingLedger] = await tx
+          .select({ id: communityWalletLedgers.id })
+          .from(communityWalletLedgers)
+          .where(
+            and(
+              eq(communityWalletLedgers.calendarId, order.affiliateCalendarId),
+              eq(communityWalletLedgers.entryType, "affiliate_book_purchase"),
+              eq(communityWalletLedgers.sourceBookPurchaseId, order.id),
+            ),
+          )
+          .limit(1);
+
+        if (!existingLedger) {
+          await tx.insert(communityWalletLedgers).values({
+            calendarId: order.affiliateCalendarId,
+            entryType: "affiliate_book_purchase",
+            amountIdr: order.affiliateCommissionIdr,
+            sourceBookPurchaseId: order.id,
+            description: `Komisi afiliasi pembelian buku "${bookRow?.title ?? "AnzaBook"}"`,
+          });
+          await incrementAnalyticsRollup(tx, {
+            entityType: "community",
+            entityId: order.affiliateCalendarId,
+            revenueNetIdr: order.affiliateCommissionIdr,
+          });
+        }
       }
     }
   });
@@ -1614,16 +1642,42 @@ export async function getBookReaderPayload(
     await assertReaderNotSuspended(userId, requestContext?.userRole);
   }
 
+  // Guests are always limited to the Chapter 1 excerpt, even on free_open books,
+  // so readers sign in to unlock full reading and track progress.
   const access = userId
     ? await getBookReadAccess(book, userId)
     : {
-        hasFullAccess: book.digitalPolicy === "free_open",
+        hasFullAccess: false,
         accessExpiresAt: null,
         hasEventSampleAccess: false,
       };
 
-  if (book.isArchived && !access.hasFullAccess) {
-    throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
+  if (book.isArchived) {
+    const [hasClaimedDigital, hasPurchasedDigital] = userId
+      ? await Promise.all([
+          hasClaimedBook(book.id, userId),
+          hasPurchasedBook(book.id, userId),
+        ])
+      : [false, false];
+    let isTeam =
+      Boolean(userId && book.authorUserId === userId) ||
+      hasStaffAccess(requestContext?.userRole);
+    if (!isTeam && userId && book.publisherId) {
+      const [member] = await db
+        .select({ id: publisherMembers.id })
+        .from(publisherMembers)
+        .where(
+          and(
+            eq(publisherMembers.publisherId, book.publisherId),
+            eq(publisherMembers.userId, userId),
+          ),
+        )
+        .limit(1);
+      isTeam = Boolean(member);
+    }
+    if (!hasPurchasedDigital && !hasClaimedDigital && !isTeam) {
+      throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
+    }
   }
   const requestedChapterNum = query.chapter;
   const isSampleAllowed =
@@ -1631,6 +1685,13 @@ export async function getBookReaderPayload(
     (access.hasEventSampleAccess && requestedChapterNum === 2);
 
   if (!access.hasFullAccess && !isSampleAllowed) {
+    if (!userId && book.digitalPolicy === "free_open") {
+      throw new HttpError(
+        403,
+        "GUEST_SIGNIN_REQUIRED",
+        "Masuk atau daftar akun gratis untuk membaca bab berikutnya dan menyimpan progres baca Anda.",
+      );
+    }
     throw new HttpError(
       403,
       "FORBIDDEN_DIGITAL_ACCESS",
@@ -1678,6 +1739,15 @@ export async function getBookReaderPayload(
     const contentEn = isFullChapter
       ? row.contentEn
       : previewText(row.contentEn, previewCount);
+    const blueprintPreviewCount = isFullChapter
+      ? 0
+      : getPreviewParagraphCount(row.blueprintContent);
+    const blueprintContent =
+      query.mode === "blueprint"
+        ? isFullChapter
+          ? row.blueprintContent
+          : (previewText(row.blueprintContent, blueprintPreviewCount) ?? "")
+        : "";
     const canPlayAudio = isFullChapter && query.mode !== "blueprint";
     return {
       id: row.id,
@@ -1685,7 +1755,7 @@ export async function getBookReaderPayload(
       title: row.titleId,
       contentId: query.mode === "full" ? contentId : "",
       contentEn: query.mode === "full" ? contentEn : null,
-      blueprintContent: query.mode === "blueprint" ? row.blueprintContent : "",
+      blueprintContent,
       audioUrl: canPlayAudio ? row.audioUrl : null,
       audioDurationSeconds: canPlayAudio ? row.audioDurationSec : null,
       fullWordCount,

@@ -133,10 +133,14 @@ export function useBookReviews(slug: string) {
   });
 }
 
-export function useChapterComments(slug: string, chapterId: string) {
+export function useChapterComments(
+  slug: string,
+  chapterId: string,
+  enabled = true,
+) {
   return useQuery({
     ...chapterCommentsQuery(slug, chapterId),
-    enabled: Boolean(slug && chapterId),
+    enabled: Boolean(slug && chapterId) && enabled,
   });
 }
 
@@ -280,8 +284,11 @@ export function useBookHighlights(bookId: string, enabled = true) {
   });
 }
 
-export function useAllHighlights() {
-  return useQuery(allHighlightsQuery());
+export function useAllHighlights(enabled = true) {
+  return useQuery({
+    ...allHighlightsQuery(),
+    enabled,
+  });
 }
 
 export function useCreateHighlight(bookId: string) {

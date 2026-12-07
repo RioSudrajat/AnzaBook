@@ -15,7 +15,10 @@ import { publisherDetailQuery } from "@/features/social/queries";
 import { ApiError } from "@/lib/api/client";
 
 const studioSearchSchema = z.object({
-  tab: z.enum(["inbox", "catalog", "team"]).optional().catch(undefined),
+  tab: z
+    .enum(["inbox", "catalog", "team", "analytics"])
+    .optional()
+    .catch(undefined),
   catalogView: z
     .enum(["publish", "unpublish", "draft"])
     .optional()

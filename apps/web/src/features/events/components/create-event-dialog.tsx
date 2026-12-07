@@ -1,4 +1,5 @@
 import * as React from "react";
+import { roleHasPermission } from "@starter/shared/permissions";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -201,7 +202,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
           (c.isManager &&
             (c.verificationStatus === "verified" ||
               c.verificationStatus === "trusted")) ||
-          userRole === "admin",
+          roleHasPermission(userRole, { events: ["manage-any"] }),
       ),
     [calendars, userRole],
   );

@@ -20,6 +20,7 @@ import {
   user,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
+import { incrementAnalyticsRollup } from "./analytics-rollup.service";
 import { resolveCommunityAffiliateAttribution } from "./books.service";
 import {
   createMidtransGateway,
@@ -223,9 +224,9 @@ export async function setMembershipUsername(userId: string, username: string) {
     const [updated] = await db
       .update(user)
       .set({ username })
-      .where(and(eq(user.id, userId), isNull(user.username)))
+      .where(eq(user.id, userId))
       .returning({ username: user.username });
-    if (updated) return { username };
+    if (updated) return { username: updated.username ?? username };
   } catch (error) {
     if (
       error instanceof Error &&
@@ -235,16 +236,7 @@ export async function setMembershipUsername(userId: string, username: string) {
     }
     throw error;
   }
-  const [account] = await db
-    .select({ username: user.username })
-    .from(user)
-    .where(eq(user.id, userId));
-  if (account?.username === username) return { username };
-  throw new HttpError(
-    409,
-    "USERNAME_ALREADY_SET",
-    "Username akun ini sudah terdaftar.",
-  );
+  throw new HttpError(404, "USER_NOT_FOUND", "Akun pengguna tidak ditemukan.");
 }
 
 async function findRecipient(
@@ -637,6 +629,11 @@ export async function reconcileMembershipPayment(payment: VerifiedPayment) {
             amountIdr: commissionIdr,
             sourceOrderId: order.id,
             description: "Komisi afiliasi langganan Nakama",
+          });
+          await incrementAnalyticsRollup(tx, {
+            entityType: "community",
+            entityId: order.affiliateCalendarId,
+            revenueNetIdr: commissionIdr,
           });
         }
       }

@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { fromNodeHeaders } from "better-auth/node";
+import { z } from "zod";
 import {
   applyAuthorSchema,
   followUserSchema,
@@ -8,6 +10,8 @@ import {
   socialResourceIdParamSchema,
   updateProfileBioSchema,
 } from "@starter/shared/validators/social";
+import { auth } from "../lib/auth";
+import { HttpError } from "../lib/http-error";
 import { getAuth, optionalAuth, requireAuth } from "../middleware/auth";
 import { jsonBody } from "../middleware/body";
 import { publicEdgeCache } from "../middleware/no-store";
@@ -59,6 +63,43 @@ socialRouter.patch(
     const input = updateProfileBioSchema.parse(req.body);
     const profile = await updateMySocialProfile(userId, input);
     res.json({ data: profile });
+  },
+);
+
+const setInitialPasswordSchema = z
+  .object({
+    newPassword: z
+      .string()
+      .min(8, "Kata sandi minimal 8 karakter.")
+      .max(128, "Kata sandi maksimal 128 karakter."),
+  })
+  .strict();
+
+socialRouter.post(
+  "/me/set-password",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const input = setInitialPasswordSchema.parse(req.body);
+    try {
+      await auth.api.setPassword({
+        body: { newPassword: input.newPassword },
+        headers: fromNodeHeaders(req.headers),
+      });
+      res.json({ data: { success: true } });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Gagal mengatur kata sandi baru.";
+      if (msg.toLowerCase().includes("already")) {
+        throw new HttpError(
+          400,
+          "PASSWORD_ALREADY_SET",
+          "Akun Anda sudah memiliki kata sandi. Gunakan menu Ubah Kata Sandi.",
+        );
+      }
+      throw new HttpError(400, "SET_PASSWORD_FAILED", msg);
+    }
   },
 );
 

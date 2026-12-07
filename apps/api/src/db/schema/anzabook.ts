@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -53,6 +54,7 @@ export const books = pgTable(
       onDelete: "set null",
     }),
     digitalPriceIdr: integer("digital_price_idr"),
+    authorRoyaltyShareBps: integer("author_royalty_share_bps"),
     accessTier: varchar("access_tier", { length: 32 })
       .$type<"free" | "premium">()
       .notNull()
@@ -126,6 +128,7 @@ export const bookChapters = pgTable(
       .default([]),
     audioUrl: text("audio_url"),
     audioDurationSec: integer("audio_duration_sec"),
+    wordCount: integer("word_count").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -135,7 +138,6 @@ export const bookChapters = pgTable(
       table.bookId,
       table.chapterNumber,
     ),
-    index("book_chapters_book_idx").on(table.bookId),
   ],
 );
 
@@ -287,6 +289,9 @@ export const readingSessions = pgTable(
       table.createdAt.desc(),
     ),
     index("reading_sessions_book_idx").on(table.bookId),
+    index("reading_sessions_royalty_created_idx")
+      .on(table.createdAt)
+      .where(sql`${table.isValidForRoyalty} = true`),
   ],
 );
 
@@ -313,7 +318,6 @@ export const userShelves = pgTable(
   },
   (table) => [
     uniqueIndex("user_shelves_user_book_unique").on(table.userId, table.bookId),
-    index("user_shelves_user_idx").on(table.userId),
   ],
 );
 
@@ -383,7 +387,7 @@ export const bookHighlights = pgTable(
       .notNull()
       .references(() => books.id, { onDelete: "cascade" }),
     chapterId: uuid("chapter_id").references(() => bookChapters.id, {
-      onDelete: "cascade",
+      onDelete: "set null",
     }),
     chapterNumber: integer("chapter_number").notNull().default(1),
     pageNumber: integer("page_number").notNull().default(1),
@@ -447,7 +451,6 @@ export const readingProgress = pgTable(
       table.bookId,
       table.scope,
     ),
-    index("reading_progress_user_idx").on(table.userId),
   ],
 );
 
@@ -471,7 +474,6 @@ export const bookReaders = pgTable(
   },
   (table) => [
     uniqueIndex("book_readers_book_user_unique").on(table.bookId, table.userId),
-    index("book_readers_book_idx").on(table.bookId),
     index("book_readers_user_idx").on(table.userId),
   ],
 );

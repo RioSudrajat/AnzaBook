@@ -2953,6 +2953,53 @@ function ReaderBook() {
   }
 
   if (isError || !payload) {
+    const isGuestChapterGate =
+      isGuest &&
+      error instanceof ApiError &&
+      (error.status === 403 || error.code === "GUEST_SIGNIN_REQUIRED");
+    const readerReturnTo = `/read/${encodeURIComponent(slug)}?chapter=${requestedChapter}`;
+
+    if (isGuestChapterGate) {
+      return (
+        <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center bg-background">
+          <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 space-y-4 shadow-xs">
+            <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <Lock className="size-5" aria-hidden="true" />
+            </div>
+            <h2 className="font-serif text-2xl font-bold">
+              Masuk untuk Melanjutkan Membaca
+            </h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              {error.message ||
+                "Bab 1 tersedia sebagai cuplikan tamu. Masuk atau daftar akun gratis AnzaBook untuk melanjutkan membaca bab berikutnya."}
+            </p>
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-center pt-2">
+              <Button asChild className="min-h-11">
+                <Link to="/sign-in" search={{ redirect: readerReturnTo }}>
+                  Masuk ke AnzaBook
+                </Link>
+              </Button>
+              <Button asChild variant="outline" className="min-h-11">
+                <Link to="/sign-up" search={{ redirect: readerReturnTo }}>
+                  Daftar Gratis
+                </Link>
+              </Button>
+            </div>
+            <div className="pt-1">
+              <Link
+                to="/read/$slug"
+                params={{ slug }}
+                search={{ chapter: 1 }}
+                className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4"
+              >
+                Kembali baca cuplikan Bab 1
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center bg-background">
         <h2 className="font-serif text-2xl font-bold mb-2">
@@ -3021,8 +3068,7 @@ function ReaderBook() {
   const currentChapter = chapter ?? payload.currentChapter;
   const chaptersList =
     loadedChapters.length > 0 ? loadedChapters : [currentChapter];
-  const isPremiumPreview =
-    !payload.hasFullAccess && book.accessTier === "premium";
+  const isPremiumPreview = !payload.hasFullAccess;
   const progressBarState = computeReaderProgressBarState({
     chapters: accessibleChapters,
     languageView,
@@ -3694,6 +3740,92 @@ function ReaderBook() {
               isPremiumPreview={isPremiumPreview}
               allChapterNumbers={allChapterNumbers}
               hasFullAccess={Boolean(payload?.hasFullAccess)}
+              previewEndBanner={
+                !payload.hasFullAccess ? (
+                  <section
+                    aria-labelledby="slide-preview-end"
+                    className="rounded-2xl border border-[var(--color-rule)] bg-card/95 backdrop-blur-md p-4 sm:p-5 text-center shadow-lg space-y-2.5"
+                  >
+                    <p className="font-mono text-[11px] font-semibold tracking-widest uppercase text-muted-foreground">
+                      Akhir Cuplikan
+                    </p>
+                    <h2
+                      id="slide-preview-end"
+                      className="font-serif text-lg sm:text-xl font-bold text-foreground"
+                    >
+                      {book.digitalPolicy === "free_open"
+                        ? "Lanjutkan membaca gratis sampai tamat"
+                        : book.digitalPolicy === "single_purchase"
+                          ? "Buka seluruh bab buku digital ini"
+                          : "Lanjutkan membaca dengan Nakama Club"}
+                    </h2>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {book.digitalPolicy === "free_open"
+                        ? "Masuk atau daftar akun AnzaBook gratis untuk melanjutkan ke bab berikutnya."
+                        : book.digitalPolicy === "single_purchase"
+                          ? "Beli akses penuh buku digital ini untuk membaca seluruh bab hingga tuntas."
+                          : "Aktifkan langganan Nakama untuk membuka koleksi buku Premium ini."}
+                    </p>
+                    <div className="pt-1">
+                      {isGuest ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="min-h-10"
+                          onClick={() =>
+                            setAuthGate(
+                              book.digitalPolicy === "free_open"
+                                ? {
+                                    title:
+                                      "Masuk untuk membaca gratis sampai tamat",
+                                    description: `Masuk atau daftar akun AnzaBook gratis untuk melanjutkan membaca "${book.title}" tanpa batas cuplikan.`,
+                                  }
+                                : book.digitalPolicy === "single_purchase"
+                                  ? {
+                                      title: "Masuk untuk membeli buku digital",
+                                      description: `Masuk atau daftar akun AnzaBook terlebih dahulu untuk membeli akses penuh "${book.title}".`,
+                                    }
+                                  : {
+                                      title: "Masuk untuk berlangganan Nakama",
+                                      description: `Masuk atau daftar akun AnzaBook terlebih dahulu untuk membuka "${book.title}" lewat langganan Nakama Club.`,
+                                    },
+                            )
+                          }
+                        >
+                          {book.digitalPolicy === "free_open"
+                            ? "Masuk atau Daftar Gratis"
+                            : book.digitalPolicy === "single_purchase"
+                              ? `Beli Buku Digital — Rp${(
+                                  book.digitalPriceIdr ??
+                                  DEFAULT_DIGITAL_BOOK_PRICE_IDR
+                                ).toLocaleString("id-ID")}`
+                              : "Langganan Nakama"}
+                        </Button>
+                      ) : (
+                        <Button asChild size="sm" className="min-h-10">
+                          {book.digitalPolicy === "single_purchase" ? (
+                            <Link to="/books/$slug" params={{ slug }}>
+                              Beli Buku Digital — Rp
+                              {(
+                                book.digitalPriceIdr ??
+                                DEFAULT_DIGITAL_BOOK_PRICE_IDR
+                              ).toLocaleString("id-ID")}
+                            </Link>
+                          ) : (
+                            <Link
+                              to="/membership"
+                              search={{ book: slug }}
+                              onClick={handleUpgrade}
+                            >
+                              Langganan Nakama
+                            </Link>
+                          )}
+                        </Button>
+                      )}
+                    </div>
+                  </section>
+                ) : undefined
+              }
               renderFragment={(fragment, chapterNumber) => (
                 <>
                   {renderHighlightedText(
@@ -3726,9 +3858,11 @@ function ReaderBook() {
                 Akhir cuplikan
               </h2>
               <p className="mx-auto max-w-sm text-base leading-relaxed">
-                {book.digitalPolicy === "single_purchase"
-                  ? "Beli buku digital ini untuk melanjutkan membaca seluruh chapter hingga tuntas."
-                  : "Jadi Nakama untuk melanjutkan buku ini dan membuka koleksi Premium."}
+                {book.digitalPolicy === "free_open"
+                  ? "Buku ini gratis untuk anggota AnzaBook. Masuk atau buat akun gratis untuk melanjutkan membaca seluruh chapter hingga tuntas."
+                  : book.digitalPolicy === "single_purchase"
+                    ? "Beli buku digital ini untuk melanjutkan membaca seluruh chapter hingga tuntas."
+                    : "Jadi Nakama untuk melanjutkan buku ini dan membuka koleksi Premium."}
               </p>
               {isGuest ? (
                 <Button
@@ -3737,23 +3871,30 @@ function ReaderBook() {
                   className="min-h-11"
                   onClick={() =>
                     setAuthGate(
-                      book.digitalPolicy === "single_purchase"
+                      book.digitalPolicy === "free_open"
                         ? {
-                            title: "Masuk untuk membeli buku digital",
-                            description: `Masuk atau daftar akun AnzaBook terlebih dahulu untuk membeli akses penuh "${book.title}".`,
+                            title: "Masuk untuk membaca gratis sampai tamat",
+                            description: `Masuk atau daftar akun AnzaBook gratis untuk melanjutkan membaca "${book.title}" tanpa batas cuplikan.`,
                           }
-                        : {
-                            title: "Masuk untuk berlangganan Nakama",
-                            description: `Masuk atau daftar akun AnzaBook terlebih dahulu untuk membuka "${book.title}" lewat langganan Nakama Club.`,
-                          },
+                        : book.digitalPolicy === "single_purchase"
+                          ? {
+                              title: "Masuk untuk membeli buku digital",
+                              description: `Masuk atau daftar akun AnzaBook terlebih dahulu untuk membeli akses penuh "${book.title}".`,
+                            }
+                          : {
+                              title: "Masuk untuk berlangganan Nakama",
+                              description: `Masuk atau daftar akun AnzaBook terlebih dahulu untuk membuka "${book.title}" lewat langganan Nakama Club.`,
+                            },
                     )
                   }
                 >
-                  {book.digitalPolicy === "single_purchase"
-                    ? `Beli Buku Digital — Rp${(
-                        book.digitalPriceIdr ?? DEFAULT_DIGITAL_BOOK_PRICE_IDR
-                      ).toLocaleString("id-ID")}`
-                    : "Langganan Nakama"}
+                  {book.digitalPolicy === "free_open"
+                    ? "Masuk atau Daftar Gratis"
+                    : book.digitalPolicy === "single_purchase"
+                      ? `Beli Buku Digital — Rp${(
+                          book.digitalPriceIdr ?? DEFAULT_DIGITAL_BOOK_PRICE_IDR
+                        ).toLocaleString("id-ID")}`
+                      : "Langganan Nakama"}
                 </Button>
               ) : (
                 <Button asChild size="lg" className="min-h-11">
@@ -3793,7 +3934,17 @@ function ReaderBook() {
               currentPercent={progressBarState.overallPercent}
               formattedPercent={progressBarState.formattedPercent}
               segments={progressBarState.segments}
-              onOpenRating={() => setIsRatingOpen(true)}
+              onOpenRating={() => {
+                if (isGuest) {
+                  setAuthGate({
+                    title: "Masuk untuk memberi ulasan & rating",
+                    description:
+                      "Masuk ke AnzaBook untuk meninggalkan rating dan catatan membaca bagi buku ini.",
+                  });
+                  return;
+                }
+                setIsRatingOpen(true);
+              }}
               hiddenOnMobile={
                 isMobileChromeHidden &&
                 !isToolbarMenuOpen &&
@@ -3951,9 +4102,13 @@ function ReaderBook() {
         {/* Marginalia Comments Drawer */}
         <MarginaliaDrawer
           slug={slug}
-          chapterId={currentChapter.id}
+          chapterId={
+            loadedChapters.find((c) => c.chapterNumber === activeChapterNum)
+              ?.id ?? currentChapter.id
+          }
           paragraphIndex={marginaliaParagraph ?? 0}
           isOpen={marginaliaParagraph !== null}
+          isSignedIn={!isGuest}
           onClose={() => setMarginaliaParagraph(null)}
         />
 

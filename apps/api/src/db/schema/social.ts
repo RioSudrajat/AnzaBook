@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -39,7 +40,6 @@ export const userFollows = pgTable(
       table.followerUserId,
       table.followingUserId,
     ),
-    index("user_follows_follower_idx").on(table.followerUserId),
     index("user_follows_following_idx").on(table.followingUserId),
   ],
 );
@@ -54,6 +54,10 @@ export const authorApplications = pgTable(
     penName: varchar("pen_name", { length: 160 }).notNull(),
     bio: text("bio").notNull(),
     portfolioUrl: text("portfolio_url"),
+    avatarUrl: text("avatar_url"),
+    locationCity: varchar("location_city", { length: 80 }),
+    socialLinks:
+      jsonb("social_links").$type<Record<string, string | undefined>>(),
     claimedBookId: uuid("claimed_book_id").references(() => books.id, {
       onDelete: "set null",
     }),
@@ -78,6 +82,9 @@ export const authorApplications = pgTable(
       .notNull(),
   },
   (table) => [
+    uniqueIndex("author_applications_user_pending_unique")
+      .on(table.userId)
+      .where(sql`${table.status} = 'pending'`),
     index("author_applications_user_idx").on(table.userId),
     index("author_applications_status_idx").on(table.status),
   ],

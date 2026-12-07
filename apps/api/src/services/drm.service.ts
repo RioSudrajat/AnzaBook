@@ -27,7 +27,9 @@ import {
   manuscriptSubmissions,
   user,
 } from "../db/schema";
+import { isSuperAdminRole } from "@starter/shared/permissions";
 import { HttpError } from "../lib/http-error";
+import { recordAdminAudit } from "./admin-audit.service";
 
 const DEDUP_WINDOW_MS = 1500;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -316,7 +318,7 @@ export async function assertReaderNotSuspended(
   userId: string,
   userRole?: string | null,
 ): Promise<void> {
-  if (userRole === "admin") return;
+  if (isSuperAdminRole(userRole)) return;
   const latest = await getLatestUserSuspension(userId);
   if (!latest || latest.status === "reinstated") return;
 
@@ -479,7 +481,7 @@ export async function recordDrmSecurityEvent(params: {
     : "active";
 
   if (
-    userRole !== "admin" &&
+    !isSuperAdminRole(userRole) &&
     !alreadySuspended &&
     riskLevel === "high" &&
     highRiskCount >= DRM_HIGH_RISK_SUSPEND_THRESHOLD
@@ -818,6 +820,11 @@ export async function reviewDrmSuspension(
   suspensionId: string,
   adminUserId: string,
   input: AdminReviewDrmAppealOutput,
+  actor?: {
+    role: string;
+    reqId?: string | null;
+    ipAddress?: string | null;
+  },
 ): Promise<DrmReaderSuspensionDto> {
   const [existing] = await db
     .select(drmSuspensionSelection)
@@ -847,16 +854,37 @@ export async function reviewDrmSuspension(
       ? "Akses membaca E-Reader dipulihkan setelah peninjauan Admin."
       : "Permintaan peninjauan ditolak karena indikasi pelanggaran hak cipta.";
 
-  await db
-    .update(drmReaderSuspensions)
-    .set({
-      status: nextStatus,
-      reviewedByUserId: adminUserId,
-      reviewNote: input.reviewNote ?? defaultNote,
-      reviewedAt: sql`now()`,
-      reinstatedAt: input.action === "approve" ? sql`now()` : null,
-    })
-    .where(eq(drmReaderSuspensions.id, existing.id));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(drmReaderSuspensions)
+      .set({
+        status: nextStatus,
+        reviewedByUserId: adminUserId,
+        reviewNote: input.reviewNote ?? defaultNote,
+        reviewedAt: sql`now()`,
+        reinstatedAt: input.action === "approve" ? sql`now()` : null,
+      })
+      .where(eq(drmReaderSuspensions.id, existing.id));
+
+    await recordAdminAudit(
+      {
+        actorUserId: adminUserId,
+        actorRole: actor?.role ?? "super_admin",
+        action: "drm.suspension.review",
+        targetType: "drm_suspension",
+        targetId: existing.id,
+        reason: input.reviewNote ?? defaultNote,
+        metadata: {
+          decision: input.action,
+          targetUserId: existing.userId,
+          nextStatus,
+        },
+        reqId: actor?.reqId ?? null,
+        ipAddress: actor?.ipAddress ?? null,
+      },
+      tx,
+    );
+  });
 
   const [updated] = await db
     .select(drmSuspensionSelection)
