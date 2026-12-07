@@ -4,7 +4,7 @@ import { API_URL, fitsWidth, setRole, signUp, WEB_URL } from "./helpers";
 test.describe("AnzaBook Core End-to-End Flows", () => {
   test("ignores external auth destinations", async ({ page }) => {
     await page.goto("/sign-in?redirect=%2F%2Fexample.test%2Fread");
-    await page.getByRole("link", { name: "Create an account" }).click();
+    await page.getByRole("link", { name: "Buat akun" }).click();
     await expect(page).toHaveURL(/\/sign-up$/);
   });
 
@@ -40,14 +40,18 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await expect(authGateDialog).toBeVisible();
     await authGateDialog.getByRole("link", { name: "Daftar Gratis" }).click();
     await expect(page).toHaveURL(/\/sign-up\?redirect=/);
-    await page.getByLabel("Name", { exact: true }).fill("Pembaca Cuplikan");
+    await page
+      .getByRole("button", { name: "Daftar dengan kata sandi" })
+      .click();
+    await page.getByLabel("Nama", { exact: true }).fill("Pembaca Cuplikan");
     await page
       .getByLabel("Email", { exact: true })
       .fill(`cuplikan-${crypto.randomUUID()}@example.test`);
     await page
-      .getByLabel("Password", { exact: true })
+      .getByLabel("Kata sandi", { exact: true })
       .fill("cuplikan-password");
-    await page.getByRole("button", { name: "Create account" }).click();
+    await page.locator("#auth-terms-password").check();
+    await page.getByRole("button", { name: "Buat akun", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/read/${slug}`));
     await expect(
       page.getByRole("heading", { name: "Akhir cuplikan" }),
@@ -314,10 +318,10 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await page.goto("/app?tab=home");
     await page.waitForLoadState("networkidle");
 
-    // Check Home Tab Content
-    await expect(page.getByText(/Buletin Mingguan/i).first()).toBeVisible();
+    // Check Home Tab Content (3-column interleaved feed + Peta Sudut Baca + Katalog Buku)
+    await expect(page.getByText(/Peta Sudut Baca/i).first()).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Bacaan Populer" }),
+      page.getByRole("heading", { name: /Rekomendasi untuk Anda/i }),
     ).toBeVisible();
 
     // Switch to Explore Tab
@@ -333,7 +337,7 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await page.goto("/app?tab=library");
     await page.waitForLoadState("networkidle");
     await expect(
-      page.getByRole("heading", { name: "Library", level: 1 }),
+      page.getByRole("heading", { name: "Pustaka Saya", level: 1 }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Highlights/i }),
@@ -343,7 +347,7 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await page.goto("/app?tab=settings");
     await page.waitForLoadState("networkidle");
     await expect(
-      page.getByRole("heading", { name: "Settings", level: 1 }),
+      page.getByRole("heading", { name: "Pengaturan", level: 1 }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Tampilkan QR/i }),
@@ -425,7 +429,7 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await setRole(readerEmail, "admin");
     await page.goto("/admin?tab=drm-security");
     await expect(
-      page.getByRole("heading", { name: "Monitor Keamanan DRM", level: 1 }),
+      page.getByRole("heading", { name: /Monitor Keamanan DRM/i, level: 2 }),
     ).toBeVisible();
     await expect(page.getByText("HIGH RISK").first()).toBeVisible();
     await expect(page.getByText(watermarkCode!).first()).toBeVisible();
@@ -531,8 +535,8 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await adminPage.goto("/admin?tab=drm-security");
     await expect(
       adminPage.getByRole("heading", {
-        name: "Monitor Keamanan DRM",
-        level: 1,
+        name: /Monitor Keamanan DRM/i,
+        level: 2,
       }),
     ).toBeVisible();
 

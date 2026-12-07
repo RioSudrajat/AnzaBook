@@ -11,7 +11,7 @@ test("anonymous visitors can browse /app as guest but cannot access protected ro
   await page.goto("/spots");
   await expect(page).toHaveURL(/\/sign-in\?redirect=%2Fspots$/);
   await expect(
-    page.getByRole("heading", { name: "Welcome back" }),
+    page.getByRole("heading", { name: "Masuk ke AnzaBook" }),
   ).toBeVisible();
   const session = await request.get(`${API_URL}/api/auth/get-session`);
   expect(await session.json()).toBeNull();
@@ -25,22 +25,22 @@ test("signup, persisted session, signout, rejected password, and signin work acr
   page.on("pageerror", (error) => errors.push(error.message));
   const email = `builder-${Date.now()}@example.com`;
   await page.goto("/sign-up");
-  await page.getByLabel("Name", { exact: true }).fill("Ada Builder");
+  await page.getByRole("button", { name: "Daftar dengan kata sandi" }).click();
+  await page.getByLabel("Nama", { exact: true }).fill("Ada Builder");
   await page.getByLabel("Email", { exact: true }).fill(email);
-  const passwordField = page.getByLabel("Password", { exact: true });
+  const passwordField = page.getByLabel("Kata sandi", { exact: true });
   await passwordField.fill(PASSWORD);
   await expect(passwordField).toHaveAttribute("type", "password");
   await page.getByRole("button", { name: "Tampilkan kata sandi" }).click();
   await expect(passwordField).toHaveAttribute("type", "text");
   await page.getByRole("button", { name: "Sembunyikan kata sandi" }).click();
   await expect(passwordField).toHaveAttribute("type", "password");
-  await page
-    .getByRole("button", { name: "Create account", exact: true })
-    .click();
+  await page.locator("#auth-terms-password").check();
+  await page.getByRole("button", { name: "Buat akun", exact: true }).click();
   // Production auth limits rapid signups per IP; honor the 10s retry window if preceding tests exhausted it.
   const rateLimitAlert = page
     .getByRole("alert")
-    .filter({ hasText: /Too many requests/i });
+    .filter({ hasText: /Too many requests|Terlalu banyak/i });
   const hitRateLimit = await Promise.race([
     page.waitForURL(/\/app$/).then(() => false),
     rateLimitAlert
@@ -49,9 +49,7 @@ test("signup, persisted session, signout, rejected password, and signin work acr
   ]).catch(() => false);
   if (hitRateLimit) {
     await page.waitForTimeout(10_100);
-    await page
-      .getByRole("button", { name: "Create account", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Buat akun", exact: true }).click();
   }
   await expect(page).toHaveURL(/\/app$/);
   const profileNav = page
@@ -77,19 +75,24 @@ test("signup, persisted session, signout, rejected password, and signin work acr
   await expect(page).toHaveURL("/");
   await page.goto("/spots");
   await expect(page).toHaveURL(/\/sign-in\?redirect=%2Fspots$/);
+  await page.getByRole("button", { name: "Masuk dengan kata sandi" }).click();
   await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByLabel("Password", { exact: true }).fill("incorrect-password");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page
+    .getByLabel("Kata sandi", { exact: true })
+    .fill("incorrect-password");
+  await page.getByRole("button", { name: "Masuk", exact: true }).click();
   await expect(
-    page.getByRole("alert").filter({ hasText: "We couldn't sign you in." }),
-  ).toContainText("Check your email and password");
+    page
+      .getByRole("alert")
+      .filter({ hasText: "Email atau kata sandi belum cocok." }),
+  ).toContainText("Periksa kembali lalu coba lagi.");
   await passwordField.fill(PASSWORD);
   await expect(passwordField).toHaveAttribute("type", "password");
   await page.getByRole("button", { name: "Tampilkan kata sandi" }).click();
   await expect(passwordField).toHaveAttribute("type", "text");
   await page.getByRole("button", { name: "Sembunyikan kata sandi" }).click();
   await expect(passwordField).toHaveAttribute("type", "password");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: "Masuk", exact: true }).click();
   await expect(page).toHaveURL(/\/spots$/);
   expect(errors).toEqual([]);
 });
@@ -136,12 +139,10 @@ test("auth pages fit a narrow screen", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/sign-in");
   await expect(
-    page.getByRole("heading", { name: "Welcome back" }),
+    page.getByRole("heading", { name: "Masuk ke AnzaBook" }),
   ).toBeVisible();
   expect(await fitsWidth(page)).toBe(true);
-  await page
-    .getByRole("link", { name: "Create an account", exact: true })
-    .click();
-  await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Buat akun", exact: true }).click();
+  await expect(page.getByLabel("Email Anda", { exact: true })).toBeVisible();
   expect(await fitsWidth(page)).toBe(true);
 });

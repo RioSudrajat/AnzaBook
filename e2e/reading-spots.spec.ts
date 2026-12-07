@@ -359,7 +359,9 @@ test.describe("Issue #23 Reading Spots Reviews, Community Submissions & Admin Mo
 
     await adminPage.goto("/admin?tab=spots");
     await expect(
-      adminPage.getByRole("heading", { name: "Kurasi Sudut Baca" }),
+      adminPage.getByRole("heading", {
+        name: /Kurasi & Moderasi Peta Sudut Baca/i,
+      }),
     ).toBeVisible({ timeout: 15_000 });
 
     const spotCard = adminPage.locator("article", { hasText: spotName });
