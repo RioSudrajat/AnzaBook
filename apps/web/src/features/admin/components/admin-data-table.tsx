@@ -63,8 +63,18 @@ export function AdminDataTable<T>({
     ? Math.min(pagination.offset + rows.length, pagination.total)
     : 0;
 
+  const activeSortColumn = sortBy
+    ? columns.find((col) => col.id === sortBy)
+    : undefined;
+  const sortAnnouncement = activeSortColumn
+    ? `Tabel diurutkan berdasarkan ${activeSortColumn.header} secara ${sortDir === "asc" ? "menaik" : "menurun"}.`
+    : "";
+
   return (
     <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] overflow-hidden">
+      <div role="status" aria-live="polite" className="sr-only">
+        {sortAnnouncement}
+      </div>
       <div
         role="region"
         aria-label={caption}
@@ -98,7 +108,7 @@ export function AdminDataTable<T>({
                       <button
                         type="button"
                         onClick={() => onSortChange(col.id)}
-                        className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                        className="inline-flex min-h-11 -my-2 items-center gap-1.5 rounded-lg px-1 -mx-1 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
                       >
                         <span>{col.header}</span>
                         {isSorted ? (
@@ -164,7 +174,7 @@ export function AdminDataTable<T>({
                       <button
                         type="button"
                         onClick={onRetry}
-                        className="mt-1 inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
+                        className="mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-4 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
                       >
                         <RefreshCw className="size-3.5" aria-hidden="true" />
                         <span>Coba Lagi</span>
@@ -243,7 +253,7 @@ export function AdminDataTable<T>({
                   Math.max(0, pagination.offset - pagination.limit),
                 )
               }
-              className="min-h-9 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3 font-medium text-foreground hover:bg-muted cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              className="min-h-11 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               Sebelumnya
             </button>
@@ -255,7 +265,7 @@ export function AdminDataTable<T>({
               onClick={() =>
                 pagination.onOffsetChange(pagination.offset + pagination.limit)
               }
-              className="min-h-9 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3 font-medium text-foreground hover:bg-muted cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              className="min-h-11 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               Berikutnya
             </button>

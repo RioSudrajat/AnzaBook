@@ -452,7 +452,8 @@ describe("Wave 1 Security, Data Isolation, Granular RBAC & Audit Forensics", () 
 
     const revokeStaffRes = await tsClient
       .delete(`/api/admin/users/${encodeURIComponent(editorialId)}/sessions`)
-      .set(originHeader);
+      .set(originHeader)
+      .send({ reason: "Mencoba mencabut sesi staf lain secara tidak sah" });
     expect(revokeStaffRes.status).toBe(403);
 
     // 3. editorial_lead user dossier must not leak finance orders, DRM events, or audit logs.

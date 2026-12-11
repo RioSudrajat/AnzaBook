@@ -96,7 +96,12 @@ export function createApp({
     next();
   });
 
-  // Better Auth owns /api/auth/*: sign-up, sign-in, session, sign-out, admin.
+  // Block Better Auth's built-in admin HTTP endpoints so all staff user
+  // mutations and session lookups route through audited /api/admin/* endpoints.
+  app.all("/api/auth/admin", notFound);
+  app.all("/api/auth/admin/*splat", notFound);
+
+  // Better Auth owns /api/auth/*: sign-up, sign-in, session, sign-out.
   // It reads the raw body itself, so no JSON parser may run before it, and
   // limitAuthBody caps that body's size first.
   app.all("/api/auth/*splat", limitAuthBody, toNodeHandler(auth));

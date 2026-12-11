@@ -30,6 +30,7 @@ import type {
   AdminTransactionsSummaryDto,
   AdminUserDossierDto,
   AdminUserListItemDto,
+  AdminUsersSummaryDto,
   AdminWalletAccountDto,
   AdminWalletLedgerEntryDto,
   AffiliateCampaignDto,
@@ -73,8 +74,10 @@ import type {
   AdminUpdateStaffRolesInput,
   AdminUserActionReasonInput,
   AdminUserBanInput,
+  AdminUserChangeEmailInput,
   AdminUserNakamaMutationInput,
   AdminUsersListQuery,
+  AdminUsersSummaryQuery,
   AdminVerifyBankAccountInput,
   AdminVerifyCalendarInput,
   AdminVerifyPublisherInput,
@@ -171,6 +174,17 @@ export async function getAdminUsers(
   );
 }
 
+export async function getAdminUsersSummary(
+  params?: Partial<AdminUsersSummaryQuery>,
+  signal?: AbortSignal,
+): Promise<AdminUsersSummaryDto> {
+  const { data } = await apiFetch<DataResponse<AdminUsersSummaryDto>>(
+    "/api/admin/users/summary",
+    { query: params, signal },
+  );
+  return data;
+}
+
 export async function getAdminUserDossier(
   userId: string,
   signal?: AbortSignal,
@@ -185,11 +199,53 @@ export async function getAdminUserDossier(
 export async function verifyAdminUserEmail(
   userId: string,
   input: AdminUserActionReasonInput,
-): Promise<{ userId: string; emailVerified: boolean }> {
+): Promise<{ emailVerified: boolean; alreadyVerified?: boolean }> {
   const { data } = await apiFetch<
-    DataResponse<{ userId: string; emailVerified: boolean }>
+    DataResponse<{ emailVerified: boolean; alreadyVerified?: boolean }>
   >(`/api/admin/users/${encodeURIComponent(userId)}/verify-email`, {
     method: "PATCH",
+    body: input,
+  });
+  return data;
+}
+
+export async function changeAdminUserEmail(
+  userId: string,
+  input: AdminUserChangeEmailInput,
+): Promise<{ email: string; emailVerified: boolean; revokedSessions: number }> {
+  const { data } = await apiFetch<
+    DataResponse<{
+      email: string;
+      emailVerified: boolean;
+      revokedSessions: number;
+    }>
+  >(`/api/admin/users/${encodeURIComponent(userId)}/email`, {
+    method: "PATCH",
+    body: input,
+  });
+  return data;
+}
+
+export async function sendAdminUserPasswordReset(
+  userId: string,
+  input: AdminUserActionReasonInput,
+): Promise<{
+  sent: boolean;
+  email: string;
+  hasPasswordAccount: boolean;
+  authProviders: string[];
+  deliveryMode: "email" | "dev_log";
+}> {
+  const { data } = await apiFetch<
+    DataResponse<{
+      sent: boolean;
+      email: string;
+      hasPasswordAccount: boolean;
+      authProviders: string[];
+      deliveryMode: "email" | "dev_log";
+    }>
+  >(`/api/admin/users/${encodeURIComponent(userId)}/send-password-reset`, {
+    method: "POST",
     body: input,
   });
   return data;
@@ -199,15 +255,19 @@ export async function mutateAdminUserNakama(
   userId: string,
   input: AdminUserNakamaMutationInput,
 ): Promise<{
-  userId: string;
   expiresAt: string | null;
+  paidExpiresAt: string | null;
+  complimentaryDaysBalance: number;
   isNakamaActive: boolean;
+  idempotentReplay?: boolean;
 }> {
   const { data } = await apiFetch<
     DataResponse<{
-      userId: string;
       expiresAt: string | null;
+      paidExpiresAt: string | null;
+      complimentaryDaysBalance: number;
       isNakamaActive: boolean;
+      idempotentReplay?: boolean;
     }>
   >(`/api/admin/users/${encodeURIComponent(userId)}/nakama`, {
     method: "POST",
@@ -219,9 +279,9 @@ export async function mutateAdminUserNakama(
 export async function banAdminUser(
   userId: string,
   input: AdminUserBanInput,
-): Promise<{ userId: string; banned: boolean; banExpires: string | null }> {
+): Promise<{ banned: boolean; banExpires: string | null }> {
   const { data } = await apiFetch<
-    DataResponse<{ userId: string; banned: boolean; banExpires: string | null }>
+    DataResponse<{ banned: boolean; banExpires: string | null }>
   >(`/api/admin/users/${encodeURIComponent(userId)}/ban`, {
     method: "POST",
     body: input,
@@ -232,9 +292,9 @@ export async function banAdminUser(
 export async function unbanAdminUser(
   userId: string,
   input: AdminUserActionReasonInput,
-): Promise<{ userId: string; banned: boolean }> {
+): Promise<{ banned: boolean; alreadyUnbanned?: boolean }> {
   const { data } = await apiFetch<
-    DataResponse<{ userId: string; banned: boolean }>
+    DataResponse<{ banned: boolean; alreadyUnbanned?: boolean }>
   >(`/api/admin/users/${encodeURIComponent(userId)}/unban`, {
     method: "POST",
     body: input,
@@ -244,16 +304,19 @@ export async function unbanAdminUser(
 
 export async function revokeAdminUserSessions(
   userId: string,
+  input: AdminUserActionReasonInput,
   sessionId?: string,
-): Promise<{ userId: string; revokedCount: number }> {
+): Promise<{ revokedCount: number }> {
   const path = sessionId
     ? `/api/admin/users/${encodeURIComponent(userId)}/sessions/${encodeURIComponent(sessionId)}`
     : `/api/admin/users/${encodeURIComponent(userId)}/sessions`;
-  const { data } = await apiFetch<
-    DataResponse<{ userId: string; revokedCount: number }>
-  >(path, {
-    method: "DELETE",
-  });
+  const { data } = await apiFetch<DataResponse<{ revokedCount: number }>>(
+    path,
+    {
+      method: "DELETE",
+      body: input,
+    },
+  );
   return data;
 }
 

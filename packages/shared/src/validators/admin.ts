@@ -110,6 +110,19 @@ export const adminAuditLogQuerySchema = z
   })
   .strict();
 
+export const adminUserIdParamSchema = z
+  .string()
+  .trim()
+  .min(1, "ID pengguna wajib diisi")
+  .max(128, "Format ID pengguna tidak valid");
+
+export const adminSessionIdParamSchema = z
+  .string()
+  .trim()
+  .min(1, "ID sesi wajib diisi")
+  .max(128, "Format ID sesi tidak valid")
+  .regex(/^[A-Za-z0-9_-]+$/, "Format ID sesi tidak valid");
+
 export const adminUsersFilterSchema = z.enum([
   "all",
   "nakama_active",
@@ -120,12 +133,28 @@ export const adminUsersFilterSchema = z.enum([
   "email_unverified",
 ]);
 
+export const adminUsersSortBySchema = z.enum([
+  "created_at",
+  "name",
+  "nakama_expires_at",
+]);
+
+export const adminUsersSortDirSchema = z.enum(["asc", "desc"]);
+
 export const adminUsersListQuerySchema = z
   .object({
     search: z.string().trim().max(120).optional(),
     filter: adminUsersFilterSchema.default("all"),
+    sortBy: adminUsersSortBySchema.default("created_at"),
+    sortDir: adminUsersSortDirSchema.default("desc"),
     limit: z.coerce.number().int().min(1).max(100).default(25),
     offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminUsersSummaryQuerySchema = z
+  .object({
+    range: z.enum(["14d", "30d"]).default("30d"),
   })
   .strict();
 
@@ -133,6 +162,7 @@ export const adminUserNakamaMutationSchema = z
   .object({
     action: z.enum(["grant_extend", "revoke"]),
     days: z.coerce.number().int().min(1).max(730).optional(),
+    requestId: z.string().uuid("Format requestId harus UUID").optional(),
     reason: z
       .string()
       .trim()
@@ -148,6 +178,24 @@ export const adminUserNakamaMutationSchema = z
       path: ["days"],
     },
   );
+
+export const adminUserChangeEmailSchema = z
+  .object({
+    newEmail: z
+      .string()
+      .trim()
+      .email("Format alamat email tidak valid")
+      .max(255, "Alamat email maksimal 255 karakter")
+      .transform((v) => v.toLowerCase()),
+    verifyEmail: z.boolean().default(true),
+    revokeSessions: z.boolean().default(true),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan perubahan email minimal 5 karakter")
+      .max(500, "Alasan maksimal 500 karakter"),
+  })
+  .strict();
 
 export const adminUserBanSchema = z
   .object({
@@ -472,9 +520,17 @@ export type AdminUpdateStaffRolesInput = z.infer<
 >;
 export type AdminAuditLogQuery = z.infer<typeof adminAuditLogQuerySchema>;
 export type AdminUsersFilter = z.infer<typeof adminUsersFilterSchema>;
+export type AdminUsersSortBy = z.infer<typeof adminUsersSortBySchema>;
+export type AdminUsersSortDir = z.infer<typeof adminUsersSortDirSchema>;
 export type AdminUsersListQuery = z.infer<typeof adminUsersListQuerySchema>;
+export type AdminUsersSummaryQuery = z.infer<
+  typeof adminUsersSummaryQuerySchema
+>;
 export type AdminUserNakamaMutationInput = z.infer<
   typeof adminUserNakamaMutationSchema
+>;
+export type AdminUserChangeEmailInput = z.infer<
+  typeof adminUserChangeEmailSchema
 >;
 export type AdminUserBanInput = z.infer<typeof adminUserBanSchema>;
 export type AdminUserActionReasonInput = z.infer<

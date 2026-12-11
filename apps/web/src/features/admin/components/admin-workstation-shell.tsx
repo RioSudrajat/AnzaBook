@@ -39,6 +39,7 @@ import {
   type Permissions,
 } from "@starter/shared/permissions";
 import { AnzaLogoMark } from "@/components/brand";
+import { useAdminUserDossier, useAdminUsers } from "@/features/admin/hooks";
 import { useMySocialProfile } from "@/features/social/hooks";
 import { performSignOut } from "@/lib/sign-out";
 import { useLocalStorageFlag } from "@/lib/use-local-storage-flag";
@@ -265,8 +266,29 @@ export function AdminWorkstationShell({
 
   const isNestedUserDossier =
     pathname.startsWith("/admin/users/") && pathname !== "/admin/users/";
+  const nestedUserId = isNestedUserDossier
+    ? decodeURIComponent(
+        pathname.slice("/admin/users/".length).split("/")[0] ?? "",
+      )
+    : "";
   const formattedRole = formatStaffRolesSummary(user.role);
   const canReadUsers = roleHasPermission(user.role, { users: ["read"] });
+  const canAccessEditorialStudioShortcut =
+    Boolean(managedPublisher) ||
+    roleHasPermission(user.role, { catalog: ["read"] }) ||
+    roleHasPermission(user.role, { partners: ["verify-publisher-author"] });
+  const studioShortcutSlug = managedPublisher?.slug ?? "anzabook";
+  const studioShortcutLabel = managedPublisher
+    ? `Studio · ${managedPublisher.name}`
+    : "Studio Redaksi";
+  const nestedDossierQuery = useAdminUserDossier(
+    isNestedUserDossier && canReadUsers ? nestedUserId : "",
+  );
+  const dossierBreadcrumbLabel = nestedDossierQuery.data?.profile.username
+    ? `@${nestedDossierQuery.data.profile.username}`
+    : (nestedDossierQuery.data?.profile.name ?? "Detail Pengguna");
+  const dossierHeaderTitle =
+    nestedDossierQuery.data?.profile.name ?? "Profil Pengguna 360°";
 
   const handleSignOut = async () => {
     setIsSigningOut(true);
@@ -310,7 +332,7 @@ export function AdminWorkstationShell({
                       to={item.to as "/admin"}
                       onClick={onSelect}
                       aria-current={isActive ? "page" : undefined}
-                      className={`flex min-h-9 items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      className={`flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${
                         isActive
                           ? "bg-foreground text-background font-semibold"
                           : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
@@ -336,14 +358,14 @@ export function AdminWorkstationShell({
   const renderSidebarFooter = (onSelect?: () => void) => (
     <div className="border-t border-[var(--color-rule)] p-3 space-y-2 shrink-0">
       <div className="flex items-center justify-between gap-2 px-1.5">
-        {managedPublisher ? (
+        {canAccessEditorialStudioShortcut ? (
           <Link
             to="/p/$slug/studio"
-            params={{ slug: managedPublisher.slug }}
+            params={{ slug: studioShortcutSlug }}
             onClick={onSelect}
-            className="text-[11px] font-medium text-muted-foreground hover:text-foreground hover:underline truncate"
+            className="inline-flex min-h-11 items-center text-xs font-medium text-muted-foreground hover:text-foreground hover:underline truncate"
           >
-            Studio Redaksi
+            {studioShortcutLabel}
           </Link>
         ) : (
           <span className="text-[11px] text-muted-foreground/70">
@@ -354,7 +376,7 @@ export function AdminWorkstationShell({
           to="/app"
           search={{ tab: "home" }}
           onClick={onSelect}
-          className="text-[11px] font-medium text-muted-foreground hover:text-foreground hover:underline shrink-0"
+          className="inline-flex min-h-11 items-center text-xs font-medium text-muted-foreground hover:text-foreground hover:underline shrink-0"
         >
           Kembali ke App
         </Link>
@@ -378,7 +400,7 @@ export function AdminWorkstationShell({
           disabled={isSigningOut}
           aria-label="Keluar dari akun staf"
           title="Keluar"
-          className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer disabled:opacity-50"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer disabled:opacity-50"
         >
           <LogOut className="size-4" aria-hidden="true" />
         </button>
@@ -447,8 +469,8 @@ export function AdminWorkstationShell({
                           className="size-3 shrink-0"
                           aria-hidden="true"
                         />
-                        <span className="text-foreground font-medium truncate">
-                          Detail Pengguna
+                        <span className="text-foreground font-medium truncate max-w-[200px]">
+                          {dossierBreadcrumbLabel}
                         </span>
                       </>
                     ) : (
@@ -461,7 +483,7 @@ export function AdminWorkstationShell({
               </nav>
               <h1 className="font-serif text-lg sm:text-xl font-bold text-foreground truncate leading-tight">
                 {isNestedUserDossier
-                  ? "Detail Pengguna 360°"
+                  ? dossierHeaderTitle
                   : (activeItem?.label ?? "Dashboard")}
               </h1>
             </div>
@@ -518,7 +540,7 @@ export function AdminWorkstationShell({
             setMobileNavOpen(false);
           }
         }}
-        className="md:hidden m-0 h-dvh max-h-dvh w-72 max-w-[85vw] border-r border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-2xl backdrop:bg-black/55"
+        className="md:hidden m-0 h-dvh max-h-dvh w-72 max-w-[85vw] border-r border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-2xl overscroll-contain backdrop:bg-black/55"
       >
         <div className="flex h-full flex-col">
           <div className="flex items-center justify-between border-b border-[var(--color-rule)] px-4 py-3 shrink-0">
@@ -532,7 +554,7 @@ export function AdminWorkstationShell({
               type="button"
               onClick={() => setMobileNavOpen(false)}
               aria-label="Tutup menu navigasi"
-              className="inline-flex size-10 items-center justify-center rounded-lg hover:bg-muted cursor-pointer"
+              className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-muted cursor-pointer"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
@@ -552,11 +574,12 @@ export function AdminWorkstationShell({
             setCommandOpen(false);
             setCommandQuery("");
           }}
-          onSelect={(to, search) => {
+          onSelect={(to, search, params) => {
             setCommandOpen(false);
             setCommandQuery("");
             void navigate({
               to: to as "/admin",
+              params: params as never,
               search: search as never,
             });
           }}
@@ -571,6 +594,7 @@ type CommandEntry = {
   label: string;
   subtitle?: string;
   to: string;
+  params?: Record<string, string>;
   search?: Record<string, string>;
   icon: typeof LayoutDashboard;
 };
@@ -588,10 +612,15 @@ function AdminCommandDialog({
   query: string;
   onQueryChange: (val: string) => void;
   onClose: () => void;
-  onSelect: (to: string, search?: Record<string, string>) => void;
+  onSelect: (
+    to: string,
+    search?: Record<string, string>,
+    params?: Record<string, string>,
+  ) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [debouncedQuery, setDebouncedQuery] = useState("");
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -599,6 +628,20 @@ function AdminCommandDialog({
   }, []);
 
   const trimmed = query.trim();
+  const canSearchUsers = canReadUsers && trimmed.length >= 2;
+
+  useEffect(() => {
+    if (!canSearchUsers) return;
+    const timer = window.setTimeout(() => setDebouncedQuery(trimmed), 200);
+    return () => window.clearTimeout(timer);
+  }, [canSearchUsers, trimmed]);
+
+  const effectiveUserQuery = canSearchUsers ? debouncedQuery : "";
+  const userPreviewQuery = useAdminUsers(
+    { search: effectiveUserQuery, limit: 5, offset: 0 },
+    canSearchUsers && effectiveUserQuery.length >= 2,
+  );
+
   const matchedModules: CommandEntry[] = items
     .filter((item) => item.label.toLowerCase().includes(trimmed.toLowerCase()))
     .map((item) => ({
@@ -608,17 +651,30 @@ function AdminCommandDialog({
       icon: item.icon,
     }));
 
+  const matchedUsers: CommandEntry[] =
+    canReadUsers && debouncedQuery.length >= 2
+      ? (userPreviewQuery.data?.data ?? []).map((u) => ({
+          id: `user-${u.id}`,
+          label: u.name,
+          subtitle: u.username ? `@${u.username} · ${u.email}` : u.email,
+          to: "/admin/users/$userId",
+          params: { userId: u.id },
+          icon: Users,
+        }))
+      : [];
+
   const entries: CommandEntry[] =
     canReadUsers && trimmed.length >= 2
       ? [
+          ...matchedUsers,
           ...matchedModules,
           {
             id: "search-users-jump",
-            label: `Cari pengguna "${trimmed}"`,
+            label: `Cari semua pengguna "${trimmed}"`,
             subtitle: "Buka di Pengguna & Pelanggan",
             to: "/admin/users",
             search: { q: trimmed },
-            icon: Users,
+            icon: Search,
           },
         ]
       : matchedModules;
@@ -637,7 +693,7 @@ function AdminCommandDialog({
     } else if (e.key === "Enter") {
       e.preventDefault();
       const target = entries[clampedActiveIndex] ?? entries[0];
-      if (target) onSelect(target.to, target.search);
+      if (target) onSelect(target.to, target.search, target.params);
     }
   };
 
@@ -649,9 +705,9 @@ function AdminCommandDialog({
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}
-      className="m-auto w-[min(92vw,30rem)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-2xl backdrop:bg-black/55"
+      className="m-auto w-[min(92vw,32rem)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-2xl overscroll-contain backdrop:bg-black/55"
     >
-      <div className="flex items-center gap-2 border-b border-[var(--color-rule)] px-4 py-3">
+      <div className="flex items-center gap-2 border-b border-[var(--color-rule)] px-4 py-2.5">
         <Search className="size-4 text-muted-foreground" aria-hidden="true" />
         <input
           autoFocus
@@ -662,14 +718,14 @@ function AdminCommandDialog({
           }}
           onKeyDown={handleInputKeyDown}
           aria-label="Cari modul admin atau pengguna"
-          placeholder="Cari modul admin (misal: Dashboard, Mitra, Audit)…"
-          className="w-full bg-transparent text-sm focus-visible:outline-none placeholder:text-muted-foreground"
+          placeholder="Cari modul admin atau akun (@username, email)…"
+          className="min-h-11 w-full bg-transparent text-sm focus-visible:outline-none placeholder:text-muted-foreground"
         />
         <button
           type="button"
           onClick={onClose}
           aria-label="Tutup pencarian cepat"
-          className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted cursor-pointer"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted cursor-pointer"
         >
           <X className="size-4" aria-hidden="true" />
         </button>
@@ -677,7 +733,7 @@ function AdminCommandDialog({
       <div className="max-h-80 overflow-y-auto p-2">
         {entries.length === 0 ? (
           <p className="py-6 text-center text-xs text-muted-foreground">
-            Modul tidak ditemukan.
+            Modul atau pengguna tidak ditemukan.
           </p>
         ) : (
           <ul
@@ -693,8 +749,10 @@ function AdminCommandDialog({
                   <button
                     type="button"
                     onMouseEnter={() => setActiveIndex(idx)}
-                    onClick={() => onSelect(entry.to, entry.search)}
-                    className={`flex w-full min-h-10 items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-sm cursor-pointer transition-colors ${
+                    onClick={() =>
+                      onSelect(entry.to, entry.search, entry.params)
+                    }
+                    className={`flex w-full min-h-11 items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-sm cursor-pointer transition-colors ${
                       isSelected
                         ? "bg-foreground text-background"
                         : "hover:bg-muted/70 text-foreground"
@@ -715,7 +773,7 @@ function AdminCommandDialog({
                     </span>
                     {entry.subtitle && (
                       <span
-                        className={`text-[11px] shrink-0 ${
+                        className={`text-[11px] shrink-0 truncate max-w-[190px] ${
                           isSelected
                             ? "text-background/80"
                             : "text-muted-foreground"
@@ -733,7 +791,9 @@ function AdminCommandDialog({
       </div>
       <div className="flex items-center justify-between gap-2 border-t border-[var(--color-rule)] bg-[var(--color-paper)] px-4 py-2 text-[11px] text-muted-foreground">
         <span>↑↓ navigasi · Enter buka · Esc tutup</span>
-        {canReadUsers && <span>Ketik min. 2 huruf untuk cari pengguna</span>}
+        {canReadUsers && (
+          <span>Ketik min. 2 huruf untuk langsung ke profil</span>
+        )}
       </div>
     </dialog>
   );

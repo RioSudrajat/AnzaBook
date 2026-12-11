@@ -54,9 +54,9 @@ export const communityCalendars = pgTable(
     verificationDocuments: jsonb("verification_documents").$type<
       Array<{ title: string; url: string; fileType?: string }>
     >(),
-    createdByUserId: text("created_by_user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    createdByUserId: text("created_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

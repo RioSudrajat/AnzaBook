@@ -25,7 +25,6 @@ import {
   bookPurchases,
   books,
   membershipOrders,
-  memberships,
   payoutBankAccounts,
   payoutDisbursements,
   publishers,
@@ -46,6 +45,7 @@ import {
   lockWalletAccountForUpdate,
   recordWalletEntry,
 } from "./ledger.service";
+import { recalculateMembershipEntitlement } from "./membership.service";
 import { getActivePayoutGateway } from "./payout-gateway";
 
 function getDefaultPeriodMonth(): string {
@@ -199,7 +199,7 @@ export async function listAdminBookPurchases(
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(bookPurchases)
-      .innerJoin(user, eq(bookPurchases.userId, user.id))
+      .leftJoin(user, eq(bookPurchases.userId, user.id))
       .innerJoin(books, eq(bookPurchases.bookId, books.id))
       .where(whereClause),
     db
@@ -211,10 +211,10 @@ export async function listAdminBookPurchases(
         bookSlug: books.slug,
       })
       .from(bookPurchases)
-      .innerJoin(user, eq(bookPurchases.userId, user.id))
+      .leftJoin(user, eq(bookPurchases.userId, user.id))
       .innerJoin(books, eq(bookPurchases.bookId, books.id))
       .where(whereClause)
-      .orderBy(desc(bookPurchases.createdAt))
+      .orderBy(desc(bookPurchases.createdAt), desc(bookPurchases.id))
       .limit(query.limit)
       .offset(query.offset),
   ]);
@@ -226,8 +226,8 @@ export async function listAdminBookPurchases(
       ({ purchase, buyerName, buyerEmail, bookTitle, bookSlug }) => ({
         id: purchase.id,
         userId: purchase.userId,
-        buyerName,
-        buyerEmail,
+        buyerName: buyerName ?? "Akun Dihapus",
+        buyerEmail: buyerEmail ?? "-",
         bookId: purchase.bookId,
         bookTitle,
         bookSlug,
@@ -293,12 +293,14 @@ export async function refundAdminMembershipOrder(
     const targetMembershipUserId = order.beneficiaryId ?? order.buyerId;
     if (targetMembershipUserId) {
       await tx
-        .update(memberships)
-        .set({
-          canceledAt: now,
-          expiresAt: sql`LEAST(${memberships.expiresAt}, ${now})`,
-        })
-        .where(eq(memberships.userId, targetMembershipUserId));
+        .select({ id: user.id })
+        .from(user)
+        .where(eq(user.id, targetMembershipUserId))
+        .for("no key update");
+      await recalculateMembershipEntitlement(tx, targetMembershipUserId, {
+        now,
+        keepCanceledRow: true,
+      });
     }
 
     // Reverse any unreleased pending_escrow ledger entries associated with this order.

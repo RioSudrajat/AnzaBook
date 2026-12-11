@@ -13,6 +13,7 @@ import {
   books,
   communityCalendars,
   communityWalletLedgers,
+  membershipAdjustments,
   membershipOrders,
   membershipPaymentEvents,
   membershipReminders,
@@ -469,7 +470,10 @@ async function cancelPendingReminders(
     );
 }
 
-async function refreshEntitlement(tx: Transaction, userId: string) {
+export async function computePaidMembershipExpiresAt(
+  tx: Transaction,
+  userId: string,
+): Promise<Date | null> {
   const orders = await tx
     .select({
       months: membershipOrders.months,
@@ -485,48 +489,178 @@ async function refreshEntitlement(tx: Transaction, userId: string) {
       ),
     )
     .orderBy(asc(membershipOrders.paidAt), asc(membershipOrders.id));
-  const expiresAt = membershipExpiresAt(
+
+  return membershipExpiresAt(
     orders.flatMap(({ months, paidAt }) =>
       paidAt ? [{ months, paidAt }] : [],
     ),
   );
+}
 
-  await cancelPendingReminders(tx, userId, new Date(), expiresAt);
-  if (!expiresAt) {
-    await tx
-      .delete(memberships)
+export async function recalculateMembershipEntitlement(
+  tx: Transaction,
+  userId: string,
+  options: { now?: Date; keepCanceledRow?: boolean } = {},
+): Promise<{
+  expiresAt: Date | null;
+  paidExpiresAt: Date | null;
+  complimentaryDaysBalance: number;
+  isNakamaActive: boolean;
+}> {
+  const now = options.now ?? new Date();
+  const [orders, adjustments] = await Promise.all([
+    tx
+      .select({
+        id: membershipOrders.id,
+        months: membershipOrders.months,
+        paidAt: membershipOrders.paidAt,
+      })
+      .from(membershipOrders)
       .where(
-        and(eq(memberships.userId, userId), isNull(memberships.canceledAt)),
-      );
-    return;
+        and(
+          eq(membershipOrders.beneficiaryId, userId),
+          eq(membershipOrders.status, "paid"),
+          isNotNull(membershipOrders.paidAt),
+          isNull(membershipOrders.accessRevokedAt),
+        ),
+      )
+      .orderBy(asc(membershipOrders.paidAt), asc(membershipOrders.id)),
+    tx
+      .select({
+        id: membershipAdjustments.id,
+        days: membershipAdjustments.days,
+        grantedAt: membershipAdjustments.grantedAt,
+      })
+      .from(membershipAdjustments)
+      .where(
+        and(
+          eq(membershipAdjustments.userId, userId),
+          isNull(membershipAdjustments.revokedAt),
+        ),
+      )
+      .orderBy(
+        asc(membershipAdjustments.grantedAt),
+        asc(membershipAdjustments.id),
+      ),
+  ]);
+
+  const paidOrders = orders.flatMap(({ id, months, paidAt }) =>
+    paidAt ? [{ id, months, paidAt }] : [],
+  );
+  const paidExpiresAt = membershipExpiresAt(paidOrders);
+
+  type TimelineEvent =
+    | { kind: "paid"; at: Date; id: string; months: number }
+    | { kind: "comp"; at: Date; id: string; days: number };
+
+  const events: TimelineEvent[] = [
+    ...paidOrders.map((o) => ({
+      kind: "paid" as const,
+      at: o.paidAt,
+      id: o.id,
+      months: o.months,
+    })),
+    ...adjustments.map((a) => ({
+      kind: "comp" as const,
+      at: a.grantedAt,
+      id: a.id,
+      days: a.days,
+    })),
+  ].sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id));
+
+  let expiresAt: Date | null = null;
+  for (const ev of events) {
+    const start: Date = expiresAt && expiresAt > ev.at ? expiresAt : ev.at;
+    if (ev.kind === "paid") {
+      expiresAt = membershipExpiresAt([{ paidAt: start, months: ev.months }]);
+    } else {
+      expiresAt = new Date(start.getTime() + ev.days * DAY_MS);
+    }
+  }
+
+  const floor = paidExpiresAt && paidExpiresAt > now ? paidExpiresAt : now;
+  const complimentaryDaysBalance =
+    expiresAt && expiresAt > floor
+      ? Math.ceil((expiresAt.getTime() - floor.getTime()) / DAY_MS)
+      : 0;
+
+  await cancelPendingReminders(tx, userId, now, expiresAt);
+
+  if (!expiresAt) {
+    if (options.keepCanceledRow) {
+      const [existing] = await tx
+        .select({
+          userId: memberships.userId,
+          expiresAt: memberships.expiresAt,
+        })
+        .from(memberships)
+        .where(eq(memberships.userId, userId))
+        .limit(1);
+      if (existing) {
+        const clamped =
+          existing.expiresAt.getTime() < now.getTime()
+            ? existing.expiresAt
+            : now;
+        await tx
+          .update(memberships)
+          .set({ canceledAt: now, expiresAt: clamped })
+          .where(eq(memberships.userId, userId));
+      }
+    } else {
+      await tx
+        .delete(memberships)
+        .where(
+          and(eq(memberships.userId, userId), isNull(memberships.canceledAt)),
+        );
+    }
+    return {
+      expiresAt: null,
+      paidExpiresAt,
+      complimentaryDaysBalance: 0,
+      isNakamaActive: false,
+    };
   }
 
   await tx
     .insert(memberships)
-    .values({ userId, expiresAt })
+    .values({ userId, expiresAt, canceledAt: null })
     .onConflictDoUpdate({
       target: memberships.userId,
       set: { expiresAt, canceledAt: null },
     });
-  await tx
-    .insert(membershipReminders)
-    .values([
-      {
-        userId,
-        expiresAt,
-        kind: "expiring",
-        dueAt: new Date(expiresAt.getTime() - 7 * DAY_MS),
-      },
-      { userId, expiresAt, kind: "expired", dueAt: expiresAt },
-    ])
-    .onConflictDoUpdate({
-      target: [
-        membershipReminders.userId,
-        membershipReminders.expiresAt,
-        membershipReminders.kind,
-      ],
-      set: { canceledAt: null },
-    });
+
+  if (expiresAt > now) {
+    await tx
+      .insert(membershipReminders)
+      .values([
+        {
+          userId,
+          expiresAt,
+          kind: "expiring",
+          dueAt: new Date(expiresAt.getTime() - 7 * DAY_MS),
+        },
+        { userId, expiresAt, kind: "expired", dueAt: expiresAt },
+      ])
+      .onConflictDoUpdate({
+        target: [
+          membershipReminders.userId,
+          membershipReminders.expiresAt,
+          membershipReminders.kind,
+        ],
+        set: { canceledAt: null },
+      });
+  }
+
+  return {
+    expiresAt,
+    paidExpiresAt,
+    complimentaryDaysBalance,
+    isNakamaActive: expiresAt.getTime() > now.getTime(),
+  };
+}
+
+async function refreshEntitlement(tx: Transaction, userId: string) {
+  await recalculateMembershipEntitlement(tx, userId);
 }
 
 export async function reconcileMembershipPayment(payment: VerifiedPayment) {

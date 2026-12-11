@@ -853,7 +853,7 @@ export type PublishManuscriptResultDto = {
 
 export type BookPurchaseDto = {
   id: string;
-  userId: string;
+  userId: string | null;
   bookId: string;
   bookSlug?: string;
   bookTitle?: string;
@@ -1659,10 +1659,53 @@ export type AdminUserListItemDto = {
   createdAt: string;
 };
 
+export type AdminUsersAcquisitionPointDto = {
+  date: string;
+  verifiedSignups: number;
+  unverifiedSignups: number;
+  nakamaActivations: number;
+};
+
+export type AdminUsersSummaryDto = {
+  range: "14d" | "30d";
+  counts: {
+    all: number;
+    newLast30d: number;
+    nakamaActive: number;
+    nakamaExpiring7d: number;
+    verifiedAuthor: number;
+    partnerManager: number;
+    drmSuspended: number;
+    banned: number;
+    emailUnverified: number;
+  };
+  acquisitionSeries: AdminUsersAcquisitionPointDto[];
+};
+
 export type AdminUserDossierDto = {
+  access: {
+    canViewOrders: boolean;
+    canViewSessions: boolean;
+    canViewDrm: boolean;
+    canViewAudit: boolean;
+  };
   profile: AdminUserListItemDto & {
     bio: string;
     locationCity: string | null;
+    authorPenName: string | null;
+    socialLinks: {
+      instagram?: string;
+      twitter?: string;
+      website?: string;
+      goodreads?: string;
+      linkedin?: string;
+      headerImage?: string;
+    } | null;
+    authProviders: string[];
+    hasPasswordAccount: boolean;
+    paidNakamaExpiresAt: string | null;
+    complimentaryDaysBalance: number;
+    hasActiveComplimentaryNakama: boolean;
     managedPublishers: Array<{
       id: string;
       name: string;
@@ -1677,13 +1720,27 @@ export type AdminUserDossierDto = {
     }>;
   };
   orders: {
+    ltvNetIdr: number;
+    paidOrderCount: number;
+    giftsSentCount: number;
+    giftsReceivedCount: number;
+    membershipOrdersTotal: number;
+    bookPurchasesTotal: number;
     membershipOrders: Array<{
       id: string;
       planName: string;
+      months: number;
       status: string;
       priceIdr: number;
       subtotalIdr: number | null;
       isGift: boolean;
+      giftDirection: "self" | "sent" | "received";
+      buyerId: string | null;
+      buyerName: string | null;
+      buyerUsername: string | null;
+      beneficiaryId: string | null;
+      beneficiaryName: string | null;
+      beneficiaryUsername: string | null;
       paidAt: string | null;
       createdAt: string;
     }>;
@@ -1698,39 +1755,102 @@ export type AdminUserDossierDto = {
   };
   reading: {
     shelfCount: number;
+    shelfBreakdown: {
+      wantToRead: number;
+      reading: number;
+      finished: number;
+    };
     highlightCount: number;
     reviewCount: number;
     creatorPostCount: number;
+    publishedPostCount: number;
+    draftPostCount: number;
+    validRoyaltySessionCount: number;
+    totalSessionCount: number;
+    avgWpm: number | null;
     recentSessions: Array<{
       id: string;
       bookTitle: string;
+      bookSlug: string;
       durationSeconds: number;
       pagesRead: number;
+      avgWpm: number;
+      isValidForRoyalty: boolean;
+      createdAt: string;
+    }>;
+    dailyReadingSeries: Array<{
+      date: string;
+      validMinutes: number;
+      invalidMinutes: number;
+      avgWpm: number | null;
+    }>;
+    recentHighlights: Array<{
+      id: string;
+      bookTitle: string;
+      bookSlug: string;
+      selectedText: string;
+      note: string | null;
+      createdAt: string;
+    }>;
+    recentReviews: Array<{
+      id: string;
+      bookTitle: string;
+      bookSlug: string;
+      ratingHalfSteps: number;
+      content: string;
       createdAt: string;
     }>;
   };
+  totalActiveSessions: number;
   sessions: Array<{
     id: string;
     ipAddress: string | null;
     userAgent: string | null;
     impersonatedBy: string | null;
+    impersonatedByName: string | null;
     createdAt: string;
     expiresAt: string;
   }>;
   security: {
     activeDrmSuspension: {
       id: string;
+      cycleNumber: number;
       status: string;
       reason: string;
       triggerCount: number;
+      appealMessage: string | null;
+      reviewNote: string | null;
       suspendedAt: string;
     } | null;
+    drmSuspensionHistory: Array<{
+      id: string;
+      cycleNumber: number;
+      status: string;
+      reason: string;
+      triggerCount: number;
+      appealMessage: string | null;
+      appealedAt: string | null;
+      reviewNote: string | null;
+      reviewedAt: string | null;
+      reinstatedAt: string | null;
+      suspendedAt: string;
+    }>;
+    recentDrmEventsTotal: number;
     recentDrmEvents: Array<{
       id: string;
       eventType: string;
       severity: string;
       createdAt: string;
     }>;
+    banHistory: Array<{
+      id: string;
+      action: string;
+      reason: string | null;
+      banExpires: string | null;
+      actorName: string | null;
+      createdAt: string;
+    }>;
+    auditLogsTotal: number;
     auditLogs: AdminAuditLogDto[];
   };
 };
@@ -1801,7 +1921,7 @@ export type AdminMembershipOrderRowDto = {
 
 export type AdminBookPurchaseRowDto = {
   id: string;
-  userId: string;
+  userId: string | null;
   buyerName: string;
   buyerEmail: string;
   bookId: string;

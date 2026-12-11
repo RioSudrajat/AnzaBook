@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -15,11 +16,19 @@ import { env } from "../config/env";
 import { db } from "../db";
 import * as schema from "../db/schema";
 import { createUserWindowLimiter } from "../middleware/user-rate-limit";
+import { HttpError } from "./http-error";
 import { logger } from "./logger";
 import { createConfiguredEmailSender } from "./mailer";
 
 const authLog = logger.child({ module: "better-auth" });
 const emailSender = createConfiguredEmailSender();
+const resetDeliveryContext = new AsyncLocalStorage<{
+  strictDelivery: boolean;
+}>();
+
+export function isEmailDeliveryConfigured(): boolean {
+  return Boolean(emailSender);
+}
 const otpPerEmailLimiter = createUserWindowLimiter({
   limit: 3,
   windowMs: 60_000,
@@ -188,23 +197,32 @@ export const auth = betterAuth({
             }
             // Await within createGmailSender/createResendSender's 5s timeout so
             // serverless runtimes do not freeze before delivery finishes.
-            await emailSender({
-              to: targetUser.email,
-              subject: "Atur ulang kata sandi AnzaBook",
-              text: [
-                `Halo ${targetUser.name || "Pembaca"},`,
-                "",
-                "Kami menerima permintaan untuk mengatur ulang kata sandi akun AnzaBook Anda.",
-                `Buka tautan berikut untuk membuat kata sandi baru (berlaku 1 jam): ${url}`,
-                "",
-                "Jika Anda tidak merasa meminta perubahan ini, abaikan email ini.",
-              ].join("\n"),
-            }).catch((err) => {
+            try {
+              await emailSender({
+                to: targetUser.email,
+                subject: "Atur ulang kata sandi AnzaBook",
+                text: [
+                  `Halo ${targetUser.name || "Pembaca"},`,
+                  "",
+                  "Kami menerima permintaan untuk mengatur ulang kata sandi akun AnzaBook Anda.",
+                  `Buka tautan berikut untuk membuat kata sandi baru (berlaku 1 jam): ${url}`,
+                  "",
+                  "Jika Anda tidak merasa meminta perubahan ini, abaikan email ini.",
+                ].join("\n"),
+              });
+            } catch (err) {
               authLog.warn(
                 { err, userId: targetUser.id },
                 "Gagal mengirim email reset kata sandi",
               );
-            });
+              if (resetDeliveryContext.getStore()?.strictDelivery) {
+                throw new HttpError(
+                  503,
+                  "EMAIL_DELIVERY_FAILED",
+                  "Gagal mengirim email reset kata sandi melalui layanan email. Coba lagi beberapa saat lagi.",
+                );
+              }
+            }
           },
         }
       : {}),
@@ -329,3 +347,24 @@ export const auth = betterAuth({
 export type AuthSession = NonNullable<
   Awaited<ReturnType<typeof auth.api.getSession>>
 >;
+
+export async function dispatchAdminPasswordResetEmail(
+  email: string,
+): Promise<{ deliveryMode: "email" | "dev_log" }> {
+  if (!emailSender && env.isProduction) {
+    throw new HttpError(
+      503,
+      "EMAIL_PROVIDER_UNAVAILABLE",
+      "Layanan pengiriman email belum dikonfigurasi di server. Hubungi administrator sistem.",
+    );
+  }
+  await resetDeliveryContext.run({ strictDelivery: true }, async () => {
+    await auth.api.requestPasswordReset({
+      body: {
+        email,
+        redirectTo: `${env.WEB_URL}/reset-password`,
+      },
+    });
+  });
+  return { deliveryMode: emailSender ? "email" : "dev_log" };
+}

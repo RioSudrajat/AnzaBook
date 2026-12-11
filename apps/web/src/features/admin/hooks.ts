@@ -28,6 +28,7 @@ import type {
   AdminUpdateStaffRolesInput,
   AdminUserActionReasonInput,
   AdminUserBanInput,
+  AdminUserChangeEmailInput,
   AdminUserNakamaMutationInput,
   AdminUsersListQuery,
   AdminVerifyBankAccountInput,
@@ -51,6 +52,7 @@ import {
   addAdminCommunityMember,
   addAdminPublisherMember,
   banAdminUser,
+  changeAdminUserEmail,
   createAdminAffiliateCampaign,
   createClaimBatch,
   deleteAdminModerationComment,
@@ -69,6 +71,7 @@ import {
   reviewAdminDrmSuspension,
   reviewAuthorApplication,
   revokeAdminUserSessions,
+  sendAdminUserPasswordReset,
   unbanAdminUser,
   unpublishAdminModerationPost,
   updateAdminAffiliateCampaign,
@@ -117,6 +120,7 @@ import {
   adminTransactionsSummaryQuery,
   adminUserDossierQuery,
   adminUsersQuery,
+  adminUsersSummaryQuery,
   adminWalletAccountsQuery,
   adminWalletEntriesQuery,
 } from "./queries";
@@ -173,8 +177,18 @@ export function useAdminAuditLogs(
 
 // ---------------- Users & Customers 360° (Tab 2) ---------------- //
 
-export function useAdminUsers(params?: Partial<AdminUsersListQuery>) {
-  return useQuery(adminUsersQuery(params));
+export function useAdminUsers(
+  params?: Partial<AdminUsersListQuery>,
+  enabled = true,
+) {
+  return useQuery({
+    ...adminUsersQuery(params),
+    enabled,
+  });
+}
+
+export function useAdminUsersSummary(range: "14d" | "30d" = "30d") {
+  return useQuery(adminUsersSummaryQuery(range));
 }
 
 export function useAdminUserDossier(userId: string) {
@@ -196,6 +210,43 @@ export function useVerifyAdminUserEmail() {
         queryKey: adminKeys.userDossier(vars.userId),
       });
       void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useChangeAdminUserEmail() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      userId,
+      input,
+    }: {
+      userId: string;
+      input: AdminUserChangeEmailInput;
+    }) => changeAdminUserEmail(userId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.userDossier(vars.userId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    },
+  });
+}
+
+export function useSendAdminUserPasswordReset() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      userId,
+      input,
+    }: {
+      userId: string;
+      input: AdminUserActionReasonInput;
+    }) => sendAdminUserPasswordReset(userId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.userDossier(vars.userId),
+      });
     },
   });
 }
@@ -262,11 +313,13 @@ export function useRevokeAdminUserSessions() {
   return useMutation({
     mutationFn: ({
       userId,
+      input,
       sessionId,
     }: {
       userId: string;
+      input: AdminUserActionReasonInput;
       sessionId?: string;
-    }) => revokeAdminUserSessions(userId, sessionId),
+    }) => revokeAdminUserSessions(userId, input, sessionId),
     onSuccess: (_data, vars) => {
       void queryClient.invalidateQueries({
         queryKey: adminKeys.userDossier(vars.userId),

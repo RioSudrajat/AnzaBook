@@ -137,6 +137,9 @@ export function AppSidebar({
   const queryClient = useQueryClient();
   const router = useRouter();
   const navigate = useNavigate();
+  const { data: myProfile } = useMySocialProfile(Boolean(user));
+  const managedPublishers = myProfile?.managedPublishers ?? [];
+  const primaryManagedPublisher = managedPublishers[0] ?? null;
 
   const asideRef = useRef<HTMLElement | null>(null);
   const profileTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -409,6 +412,44 @@ export function AppSidebar({
           </button>
         </div>
 
+        {managedPublishers.length === 1 && primaryManagedPublisher && (
+          <Link
+            to={
+              primaryManagedPublisher.verificationStatus === "verified"
+                ? "/p/$slug/studio"
+                : "/p/$slug"
+            }
+            params={{ slug: primaryManagedPublisher.slug }}
+            className="flex min-h-10 items-center gap-3 rounded-xl border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)]/70 hover:bg-[var(--color-accent-soft)] text-[var(--color-ink)] px-3.5 py-2 text-xs font-semibold w-full text-left transition-colors duration-150 cursor-pointer"
+            title={`Studio Penerbit ${primaryManagedPublisher.name}`}
+          >
+            <Building2
+              className="size-4 shrink-0 text-[var(--color-accent-text)]"
+              aria-hidden="true"
+            />
+            <span className="truncate whitespace-nowrap">
+              Studio · {primaryManagedPublisher.name}
+            </span>
+          </Link>
+        )}
+
+        {managedPublishers.length > 1 && (
+          <Link
+            to="/app"
+            search={{ tab: "publisher" }}
+            className="flex min-h-10 items-center gap-3 rounded-xl border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)]/70 hover:bg-[var(--color-accent-soft)] text-[var(--color-ink)] px-3.5 py-2 text-xs font-semibold w-full text-left transition-colors duration-150 cursor-pointer"
+            title="Studio Penerbit Anda"
+          >
+            <Building2
+              className="size-4 shrink-0 text-[var(--color-accent-text)]"
+              aria-hidden="true"
+            />
+            <span className="truncate whitespace-nowrap">
+              Studio Penerbit ({managedPublishers.length})
+            </span>
+          </Link>
+        )}
+
         {hasStaffAccess(user?.role) && (
           <Link
             to="/admin"
@@ -549,7 +590,12 @@ export function AppSidebar({
                 <span className="truncate">Langganan Nakama</span>
               </Link>
 
-              {user && <SidebarStudioSwitcher onNavigate={closeProfileMenu} />}
+              {user && (
+                <SidebarStudioSwitcher
+                  userRole={user.role}
+                  onNavigate={closeProfileMenu}
+                />
+              )}
 
               <hr className="my-1.5 border-border/80" />
 
@@ -624,16 +670,33 @@ export function AppSidebar({
   );
 }
 
-function SidebarStudioSwitcher({ onNavigate }: { onNavigate: () => void }) {
-  const { data: profile } = useMySocialProfile(true);
-  if (!profile) return null;
+function SidebarStudioSwitcher({
+  userRole,
+  onNavigate,
+}: {
+  userRole?: string | null;
+  onNavigate: () => void;
+}) {
+  const { data: profile, isLoading } = useMySocialProfile(true);
 
-  const managedPublishers = profile.managedPublishers ?? [];
-  const managedCommunities = profile.managedCommunities ?? [];
+  if (isLoading && !profile) {
+    return (
+      <>
+        <hr className="my-1.5 border-border/80" />
+        <p className="px-2.5 py-1.5 text-[11px] text-muted-foreground">
+          Memuat ruang studio…
+        </p>
+      </>
+    );
+  }
+
+  const managedPublishers = profile?.managedPublishers ?? [];
+  const managedCommunities = profile?.managedCommunities ?? [];
   const canOpenAuthorStudio =
-    Boolean(profile.canAccessAuthorStudio) ||
-    profile.authorStatus === "verified" ||
-    Boolean(profile.isApprovedWriter);
+    Boolean(profile?.canAccessAuthorStudio) ||
+    profile?.authorStatus === "verified" ||
+    Boolean(profile?.isApprovedWriter);
+  const isStaff = hasStaffAccess(userRole);
 
   return (
     <>
@@ -680,6 +743,22 @@ function SidebarStudioSwitcher({ onNavigate }: { onNavigate: () => void }) {
           <span className="truncate flex-1">Studio · {publisher.name}</span>
         </Link>
       ))}
+
+      {managedPublishers.length === 0 && isStaff && (
+        <Link
+          to="/p/$slug/studio"
+          params={{ slug: "anzabook" }}
+          role="menuitem"
+          onClick={onNavigate}
+          className="flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground/90 transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <Building2
+            className="size-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <span className="truncate flex-1">Studio Redaksi AnzaBook</span>
+        </Link>
+      )}
 
       {managedCommunities.map((community) => (
         <Link

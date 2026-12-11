@@ -52,6 +52,7 @@ import {
   getAdminTransactionsSummary,
   getAdminUserDossier,
   getAdminUsers,
+  getAdminUsersSummary,
   getAdminWalletAccounts,
   getAdminWalletEntries,
   getClaimBatchCodes,
@@ -71,6 +72,8 @@ export const adminKeys = {
     [...adminKeys.all, "audit-logs", params ?? {}] as const,
   users: (params?: Partial<AdminUsersListQuery>) =>
     [...adminKeys.all, "users", params ?? {}] as const,
+  usersSummary: (range: "14d" | "30d" = "30d") =>
+    [...adminKeys.all, "users-summary", range] as const,
   userDossier: (userId: string) =>
     [...adminKeys.all, "user-dossier", userId] as const,
   economicConfig: () => [...adminKeys.all, "economic-config"] as const,
@@ -176,6 +179,14 @@ export function adminUsersQuery(params?: Partial<AdminUsersListQuery>) {
     queryKey: adminKeys.users(params),
     queryFn: ({ signal }) => getAdminUsers(params, signal),
     staleTime: 15_000,
+  });
+}
+
+export function adminUsersSummaryQuery(range: "14d" | "30d" = "30d") {
+  return queryOptions({
+    queryKey: adminKeys.usersSummary(range),
+    queryFn: ({ signal }) => getAdminUsersSummary({ range }, signal),
+    staleTime: 30_000,
   });
 }
 

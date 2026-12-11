@@ -362,17 +362,45 @@ export async function manualFreezeDrmReader(
       .select({ id: user.id })
       .from(user)
       .where(eq(user.id, input.userId))
+      .for("no key update")
       .limit(1);
 
     if (!targetUser) {
       throw new HttpError(404, "USER_NOT_FOUND", "Pengguna tidak ditemukan.");
     }
 
+    const [latestSuspension] = await tx
+      .select({
+        id: drmReaderSuspensions.id,
+        status: drmReaderSuspensions.status,
+        cycleNumber: drmReaderSuspensions.cycleNumber,
+      })
+      .from(drmReaderSuspensions)
+      .where(eq(drmReaderSuspensions.userId, input.userId))
+      .orderBy(
+        desc(drmReaderSuspensions.suspendedAt),
+        desc(drmReaderSuspensions.cycleNumber),
+      )
+      .limit(1);
+
+    if (latestSuspension && latestSuspension.status !== "reinstated") {
+      throw new HttpError(
+        409,
+        "READER_ALREADY_SUSPENDED",
+        "Akses E-Reader pengguna ini sudah dalam status dibekukan.",
+      );
+    }
+
+    const nextCycleNumber = latestSuspension
+      ? latestSuspension.cycleNumber + 1
+      : 1;
+
     const [created] = await tx
       .insert(drmReaderSuspensions)
       .values({
         userId: input.userId,
         status: "suspended",
+        cycleNumber: nextCycleNumber,
         triggerCount: 7,
         lastEventType: "api_scrape_anomaly",
         lastBookSlug: input.bookSlug ?? null,
@@ -399,6 +427,7 @@ export async function manualFreezeDrmReader(
         reason: input.reason,
         metadata: {
           suspensionId: created.id,
+          cycleNumber: nextCycleNumber,
           bookSlug: input.bookSlug ?? null,
         },
         reqId: actor.reqId ?? null,

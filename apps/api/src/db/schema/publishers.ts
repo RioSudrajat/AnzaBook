@@ -285,9 +285,7 @@ export const bookPurchases = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     requestId: uuid("request_id"),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     bookId: uuid("book_id")
       .notNull()
       .references(() => books.id, { onDelete: "cascade" }),
@@ -326,6 +324,11 @@ export const bookPurchases = pgTable(
       table.requestId,
     ),
     index("book_purchases_user_idx").on(table.userId),
+    index("book_purchases_user_created_idx").on(
+      table.userId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
     index("book_purchases_book_idx").on(table.bookId),
     index("book_purchases_affiliate_cal_idx").on(table.affiliateCalendarId),
   ],
