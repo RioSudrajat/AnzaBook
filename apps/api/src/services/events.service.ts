@@ -1,14 +1,4 @@
-import {
-  and,
-  desc,
-  eq,
-  ilike,
-  inArray,
-  isNull,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { db } from "../db";
 import {
@@ -40,7 +30,12 @@ import {
   type UpdateCalendarMemberInput,
   type UpdateEventInput,
 } from "@starter/shared/validators/community";
-import { roleHasPermission } from "@starter/shared/permissions";
+import {
+  INTERNAL_STAFF_ROLES,
+  roleHasPermission,
+} from "@starter/shared/permissions";
+import type { AdminVerifyCalendarInput } from "@starter/shared/validators/admin";
+import { verifyAdminCalendar, type AdminCmsActor } from "./admin-cms.service";
 import type {
   CommunityCalendarDto,
   CommunityCalendarMemberDto,
@@ -80,7 +75,7 @@ function toCalendarDto(
     contactEmail: cal.contactEmail,
     socialLinks: cal.socialLinks || null,
     verificationStatus: cal.verificationStatus as
-      "pending" | "verified" | "trusted" | "rejected",
+      "pending" | "verified" | "rejected",
     rejectionReason: canViewPrivate ? cal.rejectionReason : null,
     verificationDocuments: canViewPrivate ? cal.verificationDocuments : null,
     followerCount,
@@ -192,7 +187,7 @@ export async function createCalendar(
       return inserted!;
     });
 
-    return toCalendarDto(cal, 0, false, true);
+    return toCalendarDto(cal, 0, false, true, true, "owner");
   } catch (err) {
     const pgErr = err as { code?: string; cause?: { code?: string } };
     if (pgErr?.code === "23505" || pgErr?.cause?.code === "23505") {
@@ -246,6 +241,9 @@ export async function updateCalendar(
   if (input.contactEmail !== undefined)
     patch.contactEmail = input.contactEmail || null;
   if (input.socialLinks !== undefined) patch.socialLinks = input.socialLinks;
+  if (input.verificationDocuments !== undefined) {
+    patch.verificationDocuments = input.verificationDocuments;
+  }
 
   const [updated] = await db
     .update(communityCalendars)
@@ -253,7 +251,7 @@ export async function updateCalendar(
     .where(eq(communityCalendars.id, cal.id))
     .returning();
 
-  return (await getCalendarBySlug(updated.slug, userId))!;
+  return (await getCalendarBySlug(updated.slug, userId, userRole))!;
 }
 
 export async function listCalendars(
@@ -262,9 +260,7 @@ export async function listCalendars(
   const cals = await db
     .select()
     .from(communityCalendars)
-    .where(
-      inArray(communityCalendars.verificationStatus, ["verified", "trusted"]),
-    )
+    .where(eq(communityCalendars.verificationStatus, "verified"))
     .orderBy(desc(communityCalendars.createdAt));
 
   if (cals.length === 0) return [];
@@ -324,6 +320,7 @@ export async function listCalendars(
 export async function getCalendarBySlug(
   slug: string,
   currentUserId?: string,
+  currentUserSystemRole?: string | null,
 ): Promise<CommunityCalendarDto | null> {
   const [cal] = await db
     .select()
@@ -374,11 +371,10 @@ export async function getCalendarBySlug(
     }
   }
 
-  if (
-    cal.verificationStatus !== "verified" &&
-    cal.verificationStatus !== "trusted" &&
-    !isManager
-  ) {
+  const canStaffPreview = roleHasPermission(currentUserSystemRole, {
+    partners: ["read"],
+  });
+  if (cal.verificationStatus !== "verified" && !isManager && !canStaffPreview) {
     return null;
   }
 
@@ -394,9 +390,14 @@ export async function getCalendarBySlug(
 
 export async function getCalendarMembers(
   slug: string,
+  currentUserId?: string,
+  currentUserSystemRole?: string | null,
 ): Promise<CommunityCalendarMemberDto[]> {
   const [cal] = await db
-    .select({ id: communityCalendars.id })
+    .select({
+      id: communityCalendars.id,
+      verificationStatus: communityCalendars.verificationStatus,
+    })
     .from(communityCalendars)
     .where(eq(communityCalendars.slug, slug))
     .limit(1);
@@ -407,6 +408,26 @@ export async function getCalendarMembers(
       "CALENDAR_NOT_FOUND",
       "Kalender komunitas tidak ditemukan.",
     );
+  }
+
+  if (cal.verificationStatus !== "verified") {
+    const canStaffPreview = roleHasPermission(currentUserSystemRole, {
+      partners: ["read"],
+    });
+    const isMgr = currentUserId
+      ? await isCalendarManager(
+          cal.id,
+          currentUserId,
+          currentUserSystemRole ?? undefined,
+        )
+      : false;
+    if (!canStaffPreview && !isMgr) {
+      throw new HttpError(
+        404,
+        "CALENDAR_NOT_FOUND",
+        "Kalender komunitas tidak ditemukan.",
+      );
+    }
   }
 
   const rows = await db
@@ -432,25 +453,9 @@ export async function getCalendarMembers(
 
 export async function verifyCalendar(
   calendarSlug: string,
-  status: "verified" | "trusted" | "rejected",
+  input: AdminVerifyCalendarInput,
+  actor: AdminCmsActor,
 ): Promise<CommunityCalendarDto> {
-  const [cal] = await db
-    .update(communityCalendars)
-    .set({ verificationStatus: status })
-    .where(eq(communityCalendars.slug, calendarSlug))
-    .returning();
-
-  if (!cal) {
-    throw new HttpError(404, "CALENDAR_NOT_FOUND", "Kalender tidak ditemukan.");
-  }
-
-  return toCalendarDto(cal);
-}
-
-export async function toggleFollowCalendar(
-  calendarSlug: string,
-  userId: string,
-): Promise<{ following: boolean }> {
   const [cal] = await db
     .select({ id: communityCalendars.id })
     .from(communityCalendars)
@@ -458,6 +463,47 @@ export async function toggleFollowCalendar(
     .limit(1);
 
   if (!cal) {
+    throw new HttpError(404, "CALENDAR_NOT_FOUND", "Kalender tidak ditemukan.");
+  }
+
+  const updated = await verifyAdminCalendar(cal.id, input, actor);
+  return {
+    id: updated.id,
+    slug: updated.slug,
+    name: updated.name,
+    type: updated.type,
+    description: updated.description,
+    avatarUrl: updated.avatarUrl,
+    coverUrl: updated.coverUrl,
+    city: updated.city,
+    contactEmail: updated.contactEmail,
+    socialLinks: updated.socialLinks,
+    verificationStatus: updated.verificationStatus,
+    rejectionReason: updated.rejectionReason ?? null,
+    verificationDocuments: updated.verificationDocuments ?? null,
+    followerCount: 0,
+    isFollowing: false,
+    isManager: false,
+    isMember: false,
+    memberRole: null,
+    createdAt: updated.createdAt,
+  };
+}
+
+export async function toggleFollowCalendar(
+  calendarSlug: string,
+  userId: string,
+): Promise<{ following: boolean }> {
+  const [cal] = await db
+    .select({
+      id: communityCalendars.id,
+      verificationStatus: communityCalendars.verificationStatus,
+    })
+    .from(communityCalendars)
+    .where(eq(communityCalendars.slug, calendarSlug))
+    .limit(1);
+
+  if (!cal || cal.verificationStatus !== "verified") {
     throw new HttpError(404, "CALENDAR_NOT_FOUND", "Kalender tidak ditemukan.");
   }
 
@@ -520,9 +566,7 @@ export async function createEvent(
   }
 
   if (input.visibility === "public") {
-    const isVerified =
-      calendar.verificationStatus === "verified" ||
-      calendar.verificationStatus === "trusted";
+    const isVerified = calendar.verificationStatus === "verified";
     if (!isVerified && !canManageEventsRole(userRole)) {
       throw new HttpError(
         403,
@@ -720,7 +764,10 @@ export async function listEvents(
     if (currentUserId && !canManageEventsRole(currentUserRole)) {
       conditions.push(
         or(
-          eq(communityEvents.status, "published"),
+          and(
+            eq(communityEvents.status, "published"),
+            ne(communityCalendars.verificationStatus, "rejected"),
+          ),
           sql`EXISTS (
             SELECT 1 FROM ${communityCalendarMembers}
             WHERE ${communityCalendarMembers.calendarId} = ${communityEvents.calendarId}
@@ -731,6 +778,7 @@ export async function listEvents(
       );
     } else if (!currentUserId) {
       conditions.push(eq(communityEvents.status, "published"));
+      conditions.push(ne(communityCalendars.verificationStatus, "rejected"));
     }
   }
 
@@ -1701,9 +1749,7 @@ export async function updateEvent(
       .from(communityCalendars)
       .where(eq(communityCalendars.id, event.calendarId))
       .limit(1);
-    const isVerified =
-      calendar?.verificationStatus === "verified" ||
-      calendar?.verificationStatus === "trusted";
+    const isVerified = calendar?.verificationStatus === "verified";
     if (!isVerified) {
       throw new HttpError(
         403,
@@ -1885,12 +1931,15 @@ export async function joinCalendar(
   slug: string,
 ): Promise<{ success: boolean; role: string }> {
   const [cal] = await db
-    .select({ id: communityCalendars.id })
+    .select({
+      id: communityCalendars.id,
+      verificationStatus: communityCalendars.verificationStatus,
+    })
     .from(communityCalendars)
     .where(eq(communityCalendars.slug, slug))
     .limit(1);
 
-  if (!cal) {
+  if (!cal || cal.verificationStatus !== "verified") {
     throw new HttpError(
       404,
       "CALENDAR_NOT_FOUND",
@@ -1917,11 +1966,23 @@ export async function joinCalendar(
     );
   }
 
-  await db.insert(communityCalendarMembers).values({
-    calendarId: cal.id,
-    userId,
-    role: "member",
-  });
+  try {
+    await db.insert(communityCalendarMembers).values({
+      calendarId: cal.id,
+      userId,
+      role: "member",
+    });
+  } catch (err) {
+    const pgErr = err as { code?: string; cause?: { code?: string } };
+    if (pgErr?.code === "23505" || pgErr?.cause?.code === "23505") {
+      throw new HttpError(
+        400,
+        "ALREADY_A_MEMBER",
+        "Anda sudah bergabung dengan komunitas ini.",
+      );
+    }
+    throw err;
+  }
 
   return { success: true, role: "member" };
 }
@@ -2444,17 +2505,18 @@ export async function searchEventCollaborators(
         image: user.image,
         locationCity: user.locationCity,
         authorStatus: user.authorStatus,
-        authorPenName: user.authorPenName,
       })
       .from(user)
       .where(
         and(
-          or(isNull(user.role), ne(user.role, "admin")),
-          or(
-            ilike(user.name, pattern),
-            ilike(user.username, pattern),
-            ilike(user.authorPenName, pattern),
-          ),
+          sql`(${user.role} is null or (${sql.join(
+            INTERNAL_STAFF_ROLES.map(
+              (staffRole) =>
+                sql`(',' || replace(${user.role}, ' ', '') || ',') not like ${`%,${staffRole},%`}`,
+            ),
+            sql` and `,
+          )}))`,
+          or(ilike(user.name, pattern), ilike(user.username, pattern)),
         ),
       )
       .orderBy(desc(user.createdAt))
@@ -2502,12 +2564,11 @@ export async function searchEventCollaborators(
 
   for (const u of userRows) {
     const isVerifiedAuthor = u.authorStatus === "verified";
-    const displayName = isVerifiedAuthor ? u.authorPenName || u.name : u.name;
     suggestions.push({
       key: `${isVerifiedAuthor ? "author" : "user"}:${u.id}`,
       kind: isVerifiedAuthor ? "author" : "user",
       userId: u.id,
-      name: displayName,
+      name: u.name,
       handle: u.username ?? null,
       subtitle: isVerifiedAuthor
         ? u.locationCity

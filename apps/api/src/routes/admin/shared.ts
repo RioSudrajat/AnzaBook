@@ -10,6 +10,8 @@ export function getAdminActor(req: Request) {
   const rawReqId = getRequestContext()?.reqId ?? req.id ?? null;
   return {
     id: actor.id,
+    name: actor.name ?? null,
+    email: actor.email ?? null,
     role: actor.role || "user",
     reqId: rawReqId ? String(rawReqId).slice(0, 80) : null,
     ipAddress: req.ip ?? null,

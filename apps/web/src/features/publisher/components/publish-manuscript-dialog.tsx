@@ -91,7 +91,7 @@ function PublishDialogFormContent({
     initialCoverColor || manuscript.coverColor || "#181614";
 
   const [authorOverride, setAuthorOverride] = useState(
-    manuscript.authorPenName || manuscript.authorName || "",
+    manuscript.authorName || "",
   );
   const [digitalPolicy, setDigitalPolicy] = useState<BookDistributionModel>(
     manuscript.proposedDigitalPolicy || "nakama_subscription",
@@ -150,8 +150,7 @@ function PublishDialogFormContent({
     !publishedResult &&
     (digitalPolicy !==
       (manuscript.proposedDigitalPolicy || "nakama_subscription") ||
-      authorOverride !==
-        (manuscript.authorPenName || manuscript.authorName || "") ||
+      authorOverride !== (manuscript.authorName || "") ||
       categoriesInput !== (manuscript.category || "") ||
       Boolean(collectionName.trim()));
 
@@ -305,10 +304,7 @@ function PublishDialogFormContent({
   const hasCover =
     isUsableAssetUrl(resolvedCoverUrl) || resolvedCoverUrl === "template";
   const displayAuthor =
-    authorOverride.trim() ||
-    manuscript.authorPenName ||
-    manuscript.authorName ||
-    "Penulis AnzaBook";
+    authorOverride.trim() || manuscript.authorName || "Penulis AnzaBook";
 
   return (
     <StudioDrawer
@@ -465,7 +461,7 @@ function PublishDialogFormContent({
               name="author"
               value={authorOverride}
               onChange={(e) => setAuthorOverride(e.target.value)}
-              placeholder="Nama penulis atau nama pena"
+              placeholder="Nama penulis"
               className="min-h-11 bg-[var(--color-paper)]"
             />
           </div>

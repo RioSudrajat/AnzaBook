@@ -267,6 +267,27 @@
       "when": 1797014963056,
       "tag": "0037_tidy_vision",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797084661667,
+      "tag": "0038_polite_amazoness",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797088381069,
+      "tag": "0039_special_golden_guardian",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797089827854,
+      "tag": "0040_lonely_jimmy_woo",
+      "breakpoints": true
     }
   ]
 }

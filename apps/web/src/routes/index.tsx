@@ -5,11 +5,9 @@ import {
   Book,
   BookOpen,
   Clock,
-  Crown,
   FileText,
   Search,
   Star,
-  Unlock,
 } from "lucide-react";
 import type { BookSummaryDto } from "@starter/shared/types";
 import { HeroBookStage } from "@/components/motion/hero-book-stage";
@@ -17,6 +15,7 @@ import { SingleLetterRoll } from "@/components/motion/single-letter-roll";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { Button } from "@/components/ui/button";
+import { BookAccessBadge } from "@/features/books/components/book-access-badge";
 import { BookCover } from "@/features/books/components/book-cover";
 import { BookCatalogCard } from "@/features/books/components/book-catalog-card";
 import { booksListQuery } from "@/features/books/queries";
@@ -188,23 +187,7 @@ function LandingPage() {
                   <div className="mt-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-6 border-t border-border/70">
                     <div className="flex flex-col gap-2">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        {bulletin.accessTier === "premium" ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-mono text-[11px] font-semibold text-foreground border border-border/40">
-                            <Crown
-                              className="size-3.5 text-foreground/85"
-                              aria-hidden="true"
-                            />
-                            Premium
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-mono text-[11px] font-semibold text-foreground border border-border/40">
-                            <Unlock
-                              className="size-3.5 text-foreground/85"
-                              aria-hidden="true"
-                            />
-                            Free
-                          </span>
-                        )}
+                        <BookAccessBadge book={bulletin} />
 
                         {bulletin.hasPhysical && (
                           <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-mono text-[11px] font-semibold text-foreground border border-border/40">

@@ -955,20 +955,20 @@ async function canAutoPublishSpot(
 ): Promise<boolean> {
   if (roleHasPermission(userRole, { spots: ["manage-any"] })) return true;
 
-  const [ownedTrustedCal] = await db
+  const [ownedVerifiedCal] = await db
     .select({ id: communityCalendars.id })
     .from(communityCalendars)
     .where(
       and(
         eq(communityCalendars.createdByUserId, userId),
-        inArray(communityCalendars.verificationStatus, ["verified", "trusted"]),
+        eq(communityCalendars.verificationStatus, "verified"),
       ),
     )
     .limit(1);
 
-  if (ownedTrustedCal) return true;
+  if (ownedVerifiedCal) return true;
 
-  const [managedTrustedCal] = await db
+  const [managedVerifiedCal] = await db
     .select({ id: communityCalendarMembers.id })
     .from(communityCalendarMembers)
     .innerJoin(
@@ -979,12 +979,12 @@ async function canAutoPublishSpot(
       and(
         eq(communityCalendarMembers.userId, userId),
         inArray(communityCalendarMembers.role, ["owner", "admin"]),
-        inArray(communityCalendars.verificationStatus, ["verified", "trusted"]),
+        eq(communityCalendars.verificationStatus, "verified"),
       ),
     )
     .limit(1);
 
-  if (managedTrustedCal) return true;
+  if (managedVerifiedCal) return true;
 
   const [publishedCountRow] = await db
     .select({ count: sql<number>`count(*)::int` })

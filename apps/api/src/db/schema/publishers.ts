@@ -77,8 +77,16 @@ export const publishers = pgTable(
       .notNull(),
   },
   (table) => [
-    index("publishers_slug_idx").on(table.slug),
     index("publishers_status_idx").on(table.verificationStatus),
+    index("publishers_status_created_idx").on(
+      table.verificationStatus,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("publishers_country_reg_idx").on(
+      table.countryCode,
+      table.registrationType,
+    ),
   ],
 );
 

@@ -84,7 +84,6 @@ const VERIFIED_PILL_LABELS = new Set([
   "komunitas terverifikasi",
   "penulis resmi",
   "verified",
-  "trusted",
 ]);
 
 function isSuppressedProfileBadge(badge: EntityProfileBadge): boolean {

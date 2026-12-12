@@ -19,6 +19,13 @@ import type {
   ManagedPublisherSummaryDto,
 } from "@starter/shared/types";
 import { AuthGateDialog } from "@/components/auth-gate-dialog";
+import { EntityAvatar } from "@/components/profile/entity-avatar";
+import { EntityFollowButton } from "@/components/profile/entity-follow-button";
+import {
+  communityToEntityIdentity,
+  publisherToEntityIdentity,
+  userToEntityIdentity,
+} from "@/components/profile/entity-identity";
 import { VerifiedBadge } from "@/components/profile/verified-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,7 +33,6 @@ import {
   BookGridSkeleton,
   ExploreSkeleton,
 } from "@/components/ui/page-skeletons";
-import { isUsableAssetUrl } from "@/lib/media-url";
 import { BookCatalogCard } from "@/features/books/components/book-catalog-card";
 import { useCatalogBooks, useCategories } from "@/features/books/hooks";
 import { PostShareDialog } from "@/features/share/components/post-share-dialog";
@@ -451,10 +457,18 @@ export function DashboardExplore({
                         />
                       ))}
                       {result.publishers.slice(0, 2).map((p) => (
-                        <PublisherSearchRow key={`p-${p.id}`} publisher={p} />
+                        <PublisherSearchRow
+                          key={`p-${p.id}`}
+                          publisher={p}
+                          isSignedIn={isSignedIn}
+                        />
                       ))}
                       {result.communities.slice(0, 2).map((c) => (
-                        <CommunitySearchRow key={`c-${c.id}`} community={c} />
+                        <CommunitySearchRow
+                          key={`c-${c.id}`}
+                          community={c}
+                          isSignedIn={isSignedIn}
+                        />
                       ))}
                     </div>
                   </section>
@@ -754,10 +768,18 @@ export function DashboardExplore({
                     />
                   ))}
                   {result?.publishers.map((p) => (
-                    <PublisherSearchRow key={`p-${p.id}`} publisher={p} />
+                    <PublisherSearchRow
+                      key={`p-${p.id}`}
+                      publisher={p}
+                      isSignedIn={isSignedIn}
+                    />
                   ))}
                   {result?.communities.map((c) => (
-                    <CommunitySearchRow key={`c-${c.id}`} community={c} />
+                    <CommunitySearchRow
+                      key={`c-${c.id}`}
+                      community={c}
+                      isSignedIn={isSignedIn}
+                    />
                   ))}
                 </div>
               )}
@@ -788,8 +810,8 @@ function UserSearchRow({
   onFollowToggle: () => void;
   isMutationPending: boolean;
 }) {
-  const profileLink = `/u/${encodeURIComponent(user.username || user.id)}`;
-  const isAuthor = user.authorStatus === "verified";
+  const entity = userToEntityIdentity(user);
+  const profileLink = `/u/${encodeURIComponent(entity.handle)}`;
 
   return (
     <div className="flex items-center justify-between gap-4 p-4 hover:bg-muted/40 transition-colors">
@@ -797,24 +819,21 @@ function UserSearchRow({
         to={profileLink}
         className="flex items-center gap-3.5 min-w-0 flex-1 group"
       >
-        {isUsableAssetUrl(user.image) ? (
-          <img
-            src={user.image}
-            alt={user.name}
-            className="size-12 rounded-full object-cover border border-border shrink-0"
-          />
-        ) : (
-          <div className="size-12 rounded-full bg-[var(--color-accent-soft)] text-[var(--color-ink)] font-serif font-bold text-base flex items-center justify-center shrink-0 border border-[var(--color-accent)]/30">
-            {user.name.slice(0, 1).toUpperCase()}
-          </div>
-        )}
+        <EntityAvatar
+          src={entity.avatarUrl}
+          name={entity.name}
+          size="lg"
+          shape="circle"
+        />
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="font-medium text-sm text-foreground group-hover:text-[var(--color-accent)] transition-colors truncate">
-              {user.name}
+              {entity.name}
             </span>
-            {isAuthor && <VerifiedBadge entityType="author" size="sm" />}
+            {entity.isVerified && (
+              <VerifiedBadge entityType="author" size="sm" />
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-muted-foreground truncate">
@@ -899,17 +918,12 @@ function PostFeedItem({
           params={{ username: post.author.username || post.author.id }}
           className="flex items-center gap-2.5 min-w-0 group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] rounded-md"
         >
-          {isUsableAssetUrl(post.author.image) ? (
-            <img
-              src={post.author.image}
-              alt={post.author.name}
-              className="size-8 rounded-full object-cover border border-border shrink-0"
-            />
-          ) : (
-            <div className="size-8 rounded-full bg-muted text-muted-foreground font-bold text-xs flex items-center justify-center shrink-0">
-              {post.author.name.slice(0, 1).toUpperCase()}
-            </div>
-          )}
+          <EntityAvatar
+            src={post.author.image}
+            name={post.author.name}
+            size="xs"
+            shape="circle"
+          />
           <div className="min-w-0">
             <span className="text-xs font-semibold text-foreground group-hover:underline truncate block">
               {post.author.name}
@@ -994,34 +1008,34 @@ function PostFeedItem({
 // Sub-component: PublisherSearchRow matching UserSearchRow anatomy with clear entity pill
 function PublisherSearchRow({
   publisher,
+  isSignedIn = false,
 }: {
   publisher: ManagedPublisherSummaryDto;
+  isSignedIn?: boolean;
 }) {
+  const entity = publisherToEntityIdentity(publisher);
+
   return (
     <div className="flex items-center justify-between gap-4 p-4 hover:bg-muted/40 transition-colors">
       <Link
         to="/p/$slug"
-        params={{ slug: publisher.slug }}
+        params={{ slug: entity.handle }}
         className="flex items-center gap-3.5 min-w-0 flex-1 group"
       >
-        {isUsableAssetUrl(publisher.logoUrl) ? (
-          <img
-            src={publisher.logoUrl}
-            alt={publisher.name}
-            className="size-12 rounded-full object-cover border border-border shrink-0"
-          />
-        ) : (
-          <div className="size-12 rounded-full bg-[var(--color-accent-soft)] text-[var(--color-ink)] font-serif font-bold text-base flex items-center justify-center shrink-0 border border-[var(--color-accent)]/30">
-            {publisher.name.slice(0, 1).toUpperCase()}
-          </div>
-        )}
+        <EntityAvatar
+          src={entity.avatarUrl}
+          name={entity.name}
+          size="lg"
+          shape="circle"
+          fit="contain"
+        />
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-medium text-sm text-foreground group-hover:text-[var(--color-accent)] transition-colors truncate">
-              {publisher.name}
+              {entity.name}
             </span>
-            {publisher.verificationStatus === "verified" && (
+            {entity.isVerified && (
               <VerifiedBadge entityType="publisher" size="sm" />
             )}
             <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 text-[10px] font-mono font-medium text-foreground">
@@ -1031,7 +1045,7 @@ function PublisherSearchRow({
           </div>
 
           <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-muted-foreground truncate">
-            <span>/p/{publisher.slug}</span>
+            <span>/p/{entity.handle}</span>
             {publisher.city && <span>· {publisher.city}</span>}
           </div>
 
@@ -1042,19 +1056,20 @@ function PublisherSearchRow({
           )}
 
           <div className="flex flex-wrap items-center gap-x-3 text-[11px] text-muted-foreground/70 mt-1">
-            <span>{publisher.followerCount ?? 0} pengikut</span>
+            <span>{entity.followerCount} pengikut</span>
           </div>
         </div>
       </Link>
 
       <div className="shrink-0">
-        <Link
-          to="/p/$slug"
-          params={{ slug: publisher.slug }}
-          className="inline-flex min-h-10 items-center px-4 rounded-xl bg-[var(--color-accent)] hover:brightness-95 text-xs font-semibold text-[var(--color-accent-ink)] transition-colors"
-        >
-          Katalog
-        </Link>
+        <EntityFollowButton
+          kind="publisher"
+          id={entity.id}
+          handle={entity.handle}
+          isFollowing={entity.isFollowing}
+          isSignedIn={isSignedIn}
+          redirectTo="/app?tab=explore&scope=people"
+        />
       </div>
     </div>
   );
@@ -1063,35 +1078,33 @@ function PublisherSearchRow({
 // Sub-component: CommunitySearchRow matching UserSearchRow anatomy with clear entity pill
 function CommunitySearchRow({
   community,
+  isSignedIn = false,
 }: {
   community: ManagedCommunitySummaryDto;
+  isSignedIn?: boolean;
 }) {
+  const entity = communityToEntityIdentity(community);
+
   return (
     <div className="flex items-center justify-between gap-4 p-4 hover:bg-muted/40 transition-colors">
       <Link
         to="/c/$slug"
-        params={{ slug: community.slug }}
+        params={{ slug: entity.handle }}
         className="flex items-center gap-3.5 min-w-0 flex-1 group"
       >
-        {isUsableAssetUrl(community.avatarUrl) ? (
-          <img
-            src={community.avatarUrl}
-            alt={community.name}
-            className="size-12 rounded-full object-cover border border-border shrink-0"
-          />
-        ) : (
-          <div className="size-12 rounded-full bg-[var(--color-accent-soft)] text-[var(--color-ink)] font-serif font-bold text-base flex items-center justify-center shrink-0 border border-[var(--color-accent)]/30">
-            {community.name.slice(0, 1).toUpperCase()}
-          </div>
-        )}
+        <EntityAvatar
+          src={entity.avatarUrl}
+          name={entity.name}
+          size="lg"
+          shape="circle"
+        />
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-medium text-sm text-foreground group-hover:text-[var(--color-accent)] transition-colors truncate">
-              {community.name}
+              {entity.name}
             </span>
-            {(community.verificationStatus === "verified" ||
-              community.verificationStatus === "trusted") && (
+            {entity.isVerified && (
               <VerifiedBadge entityType="community" size="sm" />
             )}
             <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 text-[10px] font-mono font-medium text-foreground">
@@ -1101,7 +1114,7 @@ function CommunitySearchRow({
           </div>
 
           <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-muted-foreground truncate">
-            <span>/c/{community.slug}</span>
+            <span>/c/{entity.handle}</span>
             {community.city && <span>· {community.city}</span>}
           </div>
 
@@ -1112,19 +1125,20 @@ function CommunitySearchRow({
           )}
 
           <div className="flex flex-wrap items-center gap-x-3 text-[11px] text-muted-foreground/70 mt-1">
-            <span>{community.followerCount ?? 0} pengikut</span>
+            <span>{entity.followerCount} pengikut</span>
           </div>
         </div>
       </Link>
 
       <div className="shrink-0">
-        <Link
-          to="/c/$slug"
-          params={{ slug: community.slug }}
-          className="inline-flex min-h-10 items-center px-4 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)] text-xs font-semibold text-foreground transition-colors"
-        >
-          Lihat
-        </Link>
+        <EntityFollowButton
+          kind="community"
+          id={entity.id}
+          handle={entity.handle}
+          isFollowing={entity.isFollowing}
+          isSignedIn={isSignedIn}
+          redirectTo="/app?tab=explore&scope=people"
+        />
       </div>
     </div>
   );

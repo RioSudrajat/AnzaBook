@@ -351,7 +351,7 @@ export type CommunityCalendarDto = {
     telegram?: string;
     whatsapp?: string;
   } | null;
-  verificationStatus: "pending" | "verified" | "trusted" | "rejected";
+  verificationStatus: "pending" | "verified" | "rejected";
   rejectionReason?: string | null;
   verificationDocuments?: VerificationDocumentDto[] | null;
   followerCount: number;
@@ -490,10 +490,11 @@ export type ManagedCommunitySummaryDto = {
   avatarUrl: string | null;
   coverUrl: string | null;
   city: string | null;
-  verificationStatus: "pending" | "verified" | "trusted" | "rejected";
+  verificationStatus: "pending" | "verified" | "rejected";
   rejectionReason?: string | null;
   role: "owner" | "admin" | "checkin_staff" | "member";
   followerCount?: number;
+  isFollowing?: boolean;
 };
 
 export type ManagedPublisherSummaryDto = {
@@ -530,7 +531,6 @@ export type SocialProfileDto = {
   locationCity: string | null;
   socialLinks: SocialLinks | null;
   authorStatus: AuthorStatus;
-  authorPenName: string | null;
   followersCount: number;
   followingCount: number;
   isFollowing?: boolean;
@@ -571,7 +571,6 @@ export type SocialRelationItemDto = {
 export type AuthorDirectoryItemDto = {
   id: string;
   name: string;
-  penName: string;
   username: string | null;
   image: string | null;
   bio: string;
@@ -603,7 +602,6 @@ export type ExploreUserItemDto = {
   bio: string | null;
   locationCity: string | null;
   authorStatus: AuthorStatus;
-  authorPenName?: string | null;
   followerCount?: number;
   bookCount?: number;
   booksReadCount?: number;
@@ -797,7 +795,6 @@ export type ManuscriptSubmissionDto = {
   id: string;
   authorUserId: string;
   authorName?: string;
-  authorPenName?: string | null;
   publisherId: string | null;
   publisherName?: string | null;
   title: string;
@@ -1056,7 +1053,7 @@ export type AdminCalendarDto = {
   city: string | null;
   contactEmail: string | null;
   socialLinks: Record<string, string> | null;
-  verificationStatus: "pending" | "verified" | "trusted" | "rejected";
+  verificationStatus: "pending" | "verified" | "rejected";
   rejectionReason?: string | null;
   verificationDocuments?: VerificationDocumentDto[] | null;
   createdByUserId: string;
@@ -1069,19 +1066,25 @@ export type AdminCalendarDto = {
 export type AdminAuthorApplicationDto = {
   id: string;
   userId: string;
-  penName: string;
+  displayName: string;
   bio: string | null;
   portfolioUrl: string | null;
+  avatarUrl?: string | null;
+  locationCity?: string | null;
+  socialLinks?: Record<string, string | undefined> | null;
   claimedBookId: string | null;
   claimedBookTitle: string | null;
   claimedBookCover: string | null;
+  claimedBookSlug?: string | null;
   status: "pending" | "verified" | "rejected";
   rejectionReason?: string | null;
   verificationDocuments?: VerificationDocumentDto[] | null;
   reviewedByUserId: string | null;
+  reviewerName?: string | null;
   reviewNotes: string | null;
   userName: string | null;
   userEmail: string | null;
+  userUsername?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -1695,7 +1698,6 @@ export type AdminUserDossierDto = {
   profile: AdminUserListItemDto & {
     bio: string;
     locationCity: string | null;
-    authorPenName: string | null;
     socialLinks: {
       instagram?: string;
       twitter?: string;
@@ -2129,16 +2131,29 @@ export type PartnerFinanceOverviewDto = {
   entriesMeta: AdminPageMeta;
 };
 
-// ---------------- Phase 4: Catalog & 3-Pillar Partners DTOs ---------------- //
+// ---------------- Digital Catalog & Partner Ecosystem DTOs ---------------- //
+
+export type AdminCatalogPolicyChartPointDto = {
+  policy: BookDistributionModel;
+  label: string;
+  activeCount: number;
+  archivedCount: number;
+  totalReads: number;
+};
 
 export type AdminCatalogSummaryDto = {
   totalBooks: number;
+  activeBooksCount: number;
   freeOpenCount: number;
   nakamaCount: number;
   singlePurchaseCount: number;
   weeklyBulletinCount: number;
   archivedCount: number;
   orphanCount: number;
+  orphanPublisherCount: number;
+  orphanAuthorCount: number;
+  totalReads: number;
+  policyDistribution: AdminCatalogPolicyChartPointDto[];
 };
 
 export type AdminCatalogBookRowDto = {
@@ -2147,20 +2162,64 @@ export type AdminCatalogBookRowDto = {
   title: string;
   author: string;
   authorUserId: string | null;
+  authorUsername: string | null;
   coverUrl: string;
+  coverColor: string;
   publisherId: string | null;
   publisherName: string | null;
+  publisherSlug: string | null;
   digitalPolicy: BookDistributionModel;
+  accessTier: "free" | "premium";
   digitalPriceIdr: number | null;
   authorRoyaltyShareBps: number | null;
   securityLevel: string;
   isWeeklyBulletin: boolean;
   bulletinExcerpt: string | null;
   isArchived: boolean;
+  publishedYear: number;
+  genres: string[];
   readCount: number;
   ratingAvg: number;
   ratingCount: number;
+  shareCount: number;
+  chaptersCount: number;
+  audioChaptersCount: number;
+  isbn: string | null;
   createdAt: string;
+};
+
+export type AdminCatalogChapterSummaryDto = {
+  id: string;
+  chapterNumber: number;
+  titleId: string;
+  titleEn: string | null;
+  isBlueprintSummary: boolean;
+  hasAudio: boolean;
+  audioDurationSec: number | null;
+  wordCount: number;
+  createdAt: string;
+};
+
+export type AdminCatalogPublisherOptionDto = {
+  id: string;
+  slug: string;
+  name: string;
+  verificationStatus: PublisherVerificationStatus;
+};
+
+export type AdminCatalogBookDetailDto = AdminCatalogBookRowDto & {
+  synopsis: string;
+  categories: string[];
+  collectionName: string | null;
+  availableLanguages: string[];
+  pageCount: number;
+  readingMinutes: number;
+  audioDurationMinutes: number;
+  authorAccountName: string | null;
+  authorAccountEmail: string | null;
+  chapters: AdminCatalogChapterSummaryDto[];
+  recentAuditLogs: AdminAuditLogDto[];
+  publisherOptions: AdminCatalogPublisherOptionDto[];
 };
 
 export type AdminPartnerMemberDto = {
@@ -2169,6 +2228,9 @@ export type AdminPartnerMemberDto = {
   name: string;
   email: string;
   username: string | null;
+  avatarUrl: string | null;
+  emailVerified: boolean;
+  banned: boolean;
   role: string;
   createdAt: string;
 };
@@ -2186,9 +2248,43 @@ export type AdminPartnerPublisherRowDto = {
   contactEmail: string | null;
   verificationStatus: PublisherVerificationStatus;
   rejectionReason: string | null;
+  verifiedAt: string | null;
   booksCount: number;
+  activeBooksCount: number;
   membersCount: number;
+  hasVerificationDocuments: boolean;
   createdAt: string;
+};
+
+export type AdminPartnerAuthorRowDto = {
+  id: string;
+  userId: string;
+  displayName: string;
+  bio: string | null;
+  portfolioUrl: string | null;
+  avatarUrl: string | null;
+  locationCity: string | null;
+  socialLinks: Record<string, string | undefined> | null;
+  claimedBookId: string | null;
+  claimedBookTitle: string | null;
+  claimedBookSlug: string | null;
+  claimedBookCover: string | null;
+  claimedBookAuthorUserId: string | null;
+  status: "pending" | "verified" | "rejected";
+  rejectionReason: string | null;
+  reviewedByUserId: string | null;
+  reviewerName: string | null;
+  reviewNotes: string | null;
+  userName: string | null;
+  userEmail: string | null;
+  userUsername: string | null;
+  userAuthorStatus: AuthorStatus;
+  userEmailVerified: boolean;
+  userBanned: boolean;
+  linkedBooksCount: number;
+  hasVerificationDocuments: boolean;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type AdminPartnerCommunityRowDto = {
@@ -2199,11 +2295,92 @@ export type AdminPartnerCommunityRowDto = {
   city: string | null;
   avatarUrl: string | null;
   contactEmail: string | null;
-  verificationStatus: "pending" | "verified" | "trusted" | "rejected";
+  verificationStatus: "pending" | "verified" | "rejected";
   rejectionReason: string | null;
   eventsCount: number;
+  followersCount: number;
   membersCount: number;
+  creatorUserId: string | null;
+  creatorName: string | null;
+  creatorEmail: string | null;
+  hasVerificationDocuments: boolean;
   createdAt: string;
+};
+
+export type AdminPartnersSummaryDto = {
+  publishers: {
+    total: number;
+    pending: number;
+    verified: number;
+    rejected: number;
+  };
+  authors: {
+    total: number;
+    pending: number;
+    verified: number;
+    rejected: number;
+  };
+  communities: {
+    total: number;
+    pending: number;
+    verified: number;
+    rejected: number;
+  };
+  totalPendingQueue: number;
+  pillarStatusChart: Array<{
+    pillar: string;
+    pending: number;
+    verified: number;
+    rejected: number;
+  }>;
+  publisherCountries: Array<{
+    countryCode: string;
+    count: number;
+  }>;
+};
+
+export type AdminPartnerLinkedBookDto = {
+  id: string;
+  slug: string;
+  title: string;
+  author: string;
+  coverUrl: string;
+  coverColor: string;
+  publishedYear: number;
+  genres: string[];
+  digitalPolicy: BookDistributionModel;
+  isArchived: boolean;
+  publisherName: string | null;
+  createdAt: string;
+};
+
+export type AdminPartnerPublisherDossierDto = AdminPartnerPublisherRowDto & {
+  description: string | null;
+  address: string | null;
+  headerImageUrl: string | null;
+  socialLinks: Record<string, string | undefined> | null;
+  verificationDocuments: VerificationDocumentDto[];
+  topics: string[];
+  isAcceptingSubmissions: boolean;
+  submissionGuidelines: string | null;
+  members: AdminPartnerMemberDto[];
+  recentBooks: AdminPartnerLinkedBookDto[];
+  recentAuditLogs: AdminAuditLogDto[];
+};
+
+export type AdminPartnerAuthorDossierDto = AdminPartnerAuthorRowDto & {
+  verificationDocuments: VerificationDocumentDto[];
+  linkedBooks: AdminPartnerLinkedBookDto[];
+  recentAuditLogs: AdminAuditLogDto[];
+};
+
+export type AdminPartnerCommunityDossierDto = AdminPartnerCommunityRowDto & {
+  description: string;
+  coverUrl: string | null;
+  socialLinks: Record<string, string | undefined> | null;
+  verificationDocuments: VerificationDocumentDto[];
+  members: AdminPartnerMemberDto[];
+  recentAuditLogs: AdminAuditLogDto[];
 };
 
 // ---------------- Phase 5: Events, UGC Moderation & DRM DTOs ---------------- //
@@ -2284,3 +2461,23 @@ export type {
   PrintTierResult,
   SimulatePrintInput,
 } from "../print-economics.js";
+
+/**
+ * Canonical identity of any followable account surface (reader/author, publisher,
+ * community). Every list row, card, or picker that shows one of these entities maps
+ * its endpoint DTO into this shape first, then renders it with the shared
+ * `EntityAvatar`, `EntityName`, and `EntityFollowButton` components.
+ */
+export type EntityKind = "user" | "publisher" | "community";
+
+export type EntityIdentityDto = {
+  kind: EntityKind;
+  id: string;
+  name: string;
+  /** Username for users, slug for publishers and communities. */
+  handle: string;
+  avatarUrl: string | null;
+  isVerified: boolean;
+  followerCount: number;
+  isFollowing: boolean;
+};

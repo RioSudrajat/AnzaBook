@@ -3,7 +3,6 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   AlertTriangle,
   BarChart3,
-  CheckCircle2,
   ChevronDown,
   Crown,
   RefreshCw,
@@ -34,6 +33,8 @@ import type {
   AdminUsersSortBy,
   AdminUsersSortDir,
 } from "@starter/shared/validators/admin";
+import { EntityAvatar } from "@/components/profile/entity-avatar";
+import { VerifiedBadge } from "@/components/profile/verified-badge";
 import {
   ChartContainer,
   ChartTooltip,
@@ -95,14 +96,6 @@ const SORT_BY_TO_COLUMN: Record<AdminUsersSortBy, string> = {
   nakama_expires_at: "membership",
   created_at: "joined",
 };
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase() || "U";
-}
 
 function formatPercent(part: number, total: number): string {
   if (total <= 0) return "0%";
@@ -310,27 +303,19 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
         sortable: true,
         render: (row) => (
           <div className="flex items-center gap-3 min-w-[210px]">
-            {row.image ? (
-              <img
-                src={row.image}
-                alt={row.name}
-                className="size-9 rounded-full object-cover border border-[var(--color-rule)] shrink-0"
-              />
-            ) : (
-              <div className="size-9 rounded-full bg-[var(--color-paper-3)] border border-[var(--color-rule)] flex items-center justify-center text-xs font-semibold text-foreground shrink-0">
-                {getInitials(row.name)}
-              </div>
-            )}
+            <EntityAvatar
+              src={row.image}
+              name={row.name}
+              size="sm"
+              shape="circle"
+            />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="font-semibold text-foreground truncate max-w-[180px]">
                   {row.name}
                 </span>
-                {row.emailVerified ? (
-                  <CheckCircle2
-                    className="size-3.5 text-[var(--color-green)] shrink-0"
-                    aria-label="Email terverifikasi"
-                  />
+                {row.authorStatus === "verified" ? (
+                  <VerifiedBadge entityType="author" size="xs" />
                 ) : null}
               </div>
               <p className="text-xs text-muted-foreground truncate max-w-[220px]">
@@ -374,11 +359,8 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
               </span>
             )}
             {row.authorStatus === "verified" && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-green)]/35 bg-[var(--color-green-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink)]">
-                <UserCheck
-                  className="size-3 text-[var(--color-green)]"
-                  aria-hidden="true"
-                />
+              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-verified)]/45 bg-[var(--color-verified-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink)]">
+                <VerifiedBadge entityType="author" size="xs" />
                 Penulis Resmi
               </span>
             )}

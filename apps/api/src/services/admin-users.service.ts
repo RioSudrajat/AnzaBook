@@ -545,7 +545,6 @@ export async function getAdminUserDossier(
       u.email_verified,
       u.role,
       u.author_status,
-      u.author_pen_name,
       u.bio,
       u.location_city,
       u.social_links,
@@ -1182,7 +1181,6 @@ export async function getAdminUserDossier(
       authorStatus: String(
         base.author_status || "none",
       ) as AdminUserListItemDto["authorStatus"],
-      authorPenName: base.author_pen_name ? String(base.author_pen_name) : null,
       socialLinks:
         (base.social_links as AdminUserDossierDto["profile"]["socialLinks"]) ??
         null,

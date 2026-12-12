@@ -63,7 +63,7 @@ describe("Phase 0A: Global partners, author profile persistence, and multi-role 
       });
 
     expect(res.status).toBe(201);
-    expect(res.body.data.penName).toBe("Nadia Aksara");
+    expect(res.body.data.displayName).toBe("Nadia Aksara");
 
     const [pendingUser] = await db
       .select()

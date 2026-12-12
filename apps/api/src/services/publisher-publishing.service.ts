@@ -267,7 +267,6 @@ export async function publishPublisherManuscript(
     const [authorUser] = await tx
       .select({
         name: user.name,
-        authorPenName: user.authorPenName,
         image: user.image,
       })
       .from(user)
@@ -275,10 +274,7 @@ export async function publishPublisherManuscript(
       .limit(1);
 
     const authorName =
-      overrides?.author?.trim() ||
-      authorUser?.authorPenName ||
-      authorUser?.name ||
-      "Penulis AnzaBook";
+      overrides?.author?.trim() || authorUser?.name || "Penulis AnzaBook";
 
     const digitalPolicy: BookDistributionModel =
       overrides?.digitalPolicy ||
@@ -701,7 +697,7 @@ export async function createOrGetBookRevisionDraft(
     }
 
     const [authorUser] = await tx
-      .select({ name: user.name, authorPenName: user.authorPenName })
+      .select({ name: user.name })
       .from(user)
       .where(eq(user.id, revRow.authorUserId))
       .limit(1);
@@ -710,7 +706,6 @@ export async function createOrGetBookRevisionDraft(
       id: revRow.id,
       authorUserId: revRow.authorUserId,
       authorName: authorUser?.name ?? book.author,
-      authorPenName: authorUser?.authorPenName ?? null,
       publisherId: revRow.publisherId,
       publisherName: pub.name,
       title: revRow.title,
@@ -816,7 +811,11 @@ export async function deletePublisherBook(
     if (paidPurchaseCount > 0) {
       await tx
         .update(books)
-        .set({ isArchived: true, updatedAt: new Date() })
+        .set({
+          isArchived: true,
+          isWeeklyBulletin: false,
+          updatedAt: new Date(),
+        })
         .where(eq(books.id, book.id));
       return { deleted: false, archived: true, paidPurchaseCount };
     }
@@ -1016,14 +1015,28 @@ export async function addPublisherMember(
     );
   }
 
-  const [inserted] = await db
-    .insert(publisherMembers)
-    .values({
-      publisherId: pub.id,
-      userId: targetUser.id,
-      role: input.role,
-    })
-    .returning();
+  let inserted: typeof publisherMembers.$inferSelect;
+  try {
+    const [row] = await db
+      .insert(publisherMembers)
+      .values({
+        publisherId: pub.id,
+        userId: targetUser.id,
+        role: input.role,
+      })
+      .returning();
+    inserted = row;
+  } catch (err) {
+    const pgErr = err as { code?: string; cause?: { code?: string } };
+    if (pgErr?.code === "23505" || pgErr?.cause?.code === "23505") {
+      throw new HttpError(
+        409,
+        "MEMBER_ALREADY_EXISTS",
+        "Pengguna tersebut sudah terdaftar sebagai anggota tim penerbit ini.",
+      );
+    }
+    throw err;
+  }
 
   return {
     id: inserted.id,

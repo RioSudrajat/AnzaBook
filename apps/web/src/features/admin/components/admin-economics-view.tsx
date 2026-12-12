@@ -934,15 +934,15 @@ export function AdminEconomicsView({
               </button>
             </div>
           ) : (
-            <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr] items-start">
+            <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr] items-start">
               {/* Editable Form Panel */}
               <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 sm:p-6 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-rule)] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-rule)] pb-3.5">
                   <div>
                     <h3 className="font-serif text-base font-bold text-foreground">
                       Parameter Tarif &amp; Kontrol Risiko Aktif
                     </h3>
-                    <p className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                    <p className="text-[11px] font-mono text-muted-foreground mt-0.5 tabular-nums">
                       Berlaku sejak {formatDateTimeId(config.createdAt)}
                       {config.updatedByName
                         ? ` · oleh ${config.updatedByName}`
@@ -953,7 +953,7 @@ export function AdminEconomicsView({
                     <button
                       type="button"
                       onClick={() => setDraftState(null)}
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium hover:bg-[var(--color-paper-3)] cursor-pointer"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium hover:bg-[var(--color-paper-3)] cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
                     >
                       <RotateCcw className="size-3.5" aria-hidden="true" />
                       <span>Reset Perubahan</span>
@@ -970,195 +970,307 @@ export function AdminEconomicsView({
                   </div>
                 )}
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="econ-nakama-fee"
-                      className="block text-xs font-semibold text-foreground"
-                    >
-                      Fee Platform Langganan Nakama (%)
-                    </label>
-                    <input
-                      id="econ-nakama-fee"
-                      type="number"
-                      step="0.01"
-                      min={5}
-                      max={80}
-                      disabled={!canManageFees}
-                      value={activeDraft.nakamaPlatformFeePct}
-                      onChange={(e) =>
-                        updateDraftField("nakamaPlatformFeePct", e.target.value)
-                      }
-                      className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-mono disabled:opacity-65"
-                    />
-                    <p className="text-[11px] text-muted-foreground">
-                      Creator Pool otomatis menjadi{" "}
-                      <strong className="font-mono text-foreground">
-                        {formatBpsPercent(
-                          10_000 - parsedPayload.nakamaPlatformFeeBps,
-                        )}
-                      </strong>
-                      .
-                    </p>
+                {/* Group 1: Revenue Split (matches the 3 chart rows 1:1) */}
+                <div className="space-y-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h4 className="text-xs font-semibold text-foreground">
+                      Potongan Biaya Platform (Revenue Split)
+                    </h4>
+                    <span className="text-[11px] text-muted-foreground">
+                      Basis neto sebelum PPN
+                    </span>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="econ-book-fee"
-                      className="block text-xs font-semibold text-foreground"
-                    >
-                      Fee Platform Beli Satuan Buku (%)
-                    </label>
-                    <input
-                      id="econ-book-fee"
-                      type="number"
-                      step="0.01"
-                      min={0}
-                      max={50}
-                      disabled={!canManageFees}
-                      value={activeDraft.singlePurchasePlatformFeePct}
-                      onChange={(e) =>
-                        updateDraftField(
-                          "singlePurchasePlatformFeePct",
-                          e.target.value,
-                        )
-                      }
-                      className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-mono disabled:opacity-65"
-                    />
-                    <p className="text-[11px] text-muted-foreground">
-                      Porsi mitra penerbit/penulis:{" "}
-                      <strong className="font-mono text-foreground">
-                        {formatBpsPercent(
-                          10_000 - parsedPayload.singlePurchasePlatformFeeBps,
-                        )}
-                      </strong>
-                      .
-                    </p>
+                  <div className="grid gap-3.5 sm:grid-cols-3">
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="econ-nakama-fee"
+                        className="block text-xs font-medium text-foreground"
+                      >
+                        Langganan Nakama
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="econ-nakama-fee"
+                          type="number"
+                          step="0.01"
+                          min={5}
+                          max={80}
+                          disabled={!canManageFees}
+                          value={activeDraft.nakamaPlatformFeePct}
+                          onChange={(e) =>
+                            updateDraftField(
+                              "nakamaPlatformFeePct",
+                              e.target.value,
+                            )
+                          }
+                          className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] pl-3 pr-8 text-xs font-mono tabular-nums disabled:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground"
+                        >
+                          %
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                        Creator Pool:{" "}
+                        <strong className="font-mono text-foreground">
+                          {formatBpsPercent(
+                            10_000 - parsedPayload.nakamaPlatformFeeBps,
+                          )}
+                        </strong>
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="econ-book-fee"
+                        className="block text-xs font-medium text-foreground"
+                      >
+                        Beli Satuan Buku
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="econ-book-fee"
+                          type="number"
+                          step="0.01"
+                          min={0}
+                          max={50}
+                          disabled={!canManageFees}
+                          value={activeDraft.singlePurchasePlatformFeePct}
+                          onChange={(e) =>
+                            updateDraftField(
+                              "singlePurchasePlatformFeePct",
+                              e.target.value,
+                            )
+                          }
+                          className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] pl-3 pr-8 text-xs font-mono tabular-nums disabled:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground"
+                        >
+                          %
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                        Porsi mitra:{" "}
+                        <strong className="font-mono text-foreground">
+                          {formatBpsPercent(
+                            10_000 - parsedPayload.singlePurchasePlatformFeeBps,
+                          )}
+                        </strong>
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="econ-event-fee"
+                        className="block text-xs font-medium text-foreground"
+                      >
+                        Tiket Acara Berbayar
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="econ-event-fee"
+                          type="number"
+                          step="0.01"
+                          min={0}
+                          max={50}
+                          disabled={!canManageFees}
+                          value={activeDraft.paidEventPlatformFeePct}
+                          onChange={(e) =>
+                            updateDraftField(
+                              "paidEventPlatformFeePct",
+                              e.target.value,
+                            )
+                          }
+                          className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] pl-3 pr-8 text-xs font-mono tabular-nums disabled:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground"
+                        >
+                          %
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                        Penyelenggara:{" "}
+                        <strong className="font-mono text-foreground">
+                          {formatBpsPercent(
+                            10_000 - parsedPayload.paidEventPlatformFeeBps,
+                          )}
+                        </strong>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Group 2: Escrow, Payouts & Physical Claim Codes (symmetric 2x2) */}
+                <div className="space-y-3 border-t border-[var(--color-rule)] pt-4">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h4 className="text-xs font-semibold text-foreground">
+                      Kontrol Escrow, Pencairan &amp; Kode Fisik
+                    </h4>
+                    <span className="text-[11px] text-muted-foreground">
+                      Batasan keamanan dana mitra
+                    </span>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="econ-event-fee"
-                      className="block text-xs font-semibold text-foreground"
-                    >
-                      Fee Platform Tiket Acara Berbayar (%)
-                    </label>
-                    <input
-                      id="econ-event-fee"
-                      type="number"
-                      step="0.01"
-                      min={0}
-                      max={50}
-                      disabled={!canManageFees}
-                      value={activeDraft.paidEventPlatformFeePct}
-                      onChange={(e) =>
-                        updateDraftField(
-                          "paidEventPlatformFeePct",
-                          e.target.value,
-                        )
-                      }
-                      className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-mono disabled:opacity-65"
-                    />
-                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="econ-escrow-days"
+                        className="block text-xs font-medium text-foreground"
+                      >
+                        Masa Kliring Escrow Buku
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="econ-escrow-days"
+                          type="number"
+                          step={1}
+                          min={0}
+                          max={30}
+                          disabled={!canManageFees}
+                          value={activeDraft.escrowClearanceDaysBook}
+                          onChange={(e) =>
+                            updateDraftField(
+                              "escrowClearanceDaysBook",
+                              e.target.value,
+                            )
+                          }
+                          className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] pl-3 pr-12 text-xs font-mono tabular-nums disabled:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground"
+                        >
+                          hari
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Nilai 0 berarti dana langsung masuk saldo siap tarik.
+                      </p>
+                    </div>
 
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="econ-escrow-days"
-                      className="block text-xs font-semibold text-foreground"
-                    >
-                      Masa Kliring Escrow Buku (Hari)
-                    </label>
-                    <input
-                      id="econ-escrow-days"
-                      type="number"
-                      step={1}
-                      min={0}
-                      max={30}
-                      disabled={!canManageFees}
-                      value={activeDraft.escrowClearanceDaysBook}
-                      onChange={(e) =>
-                        updateDraftField(
-                          "escrowClearanceDaysBook",
-                          e.target.value,
-                        )
-                      }
-                      className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-mono disabled:opacity-65"
-                    />
-                    <p className="text-[11px] text-muted-foreground">
-                      Nilai 0 berarti dana langsung masuk saldo siap tarik.
-                    </p>
-                  </div>
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="econ-phygital-fee"
+                        className="block text-xs font-medium text-foreground"
+                      >
+                        Biaya Kode Klaim Fisik (&gt;500 Kode)
+                      </label>
+                      <div className="relative">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-[11px] text-muted-foreground"
+                        >
+                          Rp
+                        </span>
+                        <input
+                          id="econ-phygital-fee"
+                          type="number"
+                          step={500}
+                          min={0}
+                          disabled={!canManageFees}
+                          value={activeDraft.defaultPhygitalCodeFeeIdr}
+                          onChange={(e) =>
+                            updateDraftField(
+                              "defaultPhygitalCodeFeeIdr",
+                              e.target.value,
+                            )
+                          }
+                          className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] pl-9 pr-3 text-xs font-mono tabular-nums disabled:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
+                        />
+                      </div>
+                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                        Tarif{" "}
+                        <strong className="font-mono text-foreground">
+                          {formatIdr(parsedPayload.defaultPhygitalCodeFeeIdr)}
+                        </strong>{" "}
+                        per kode di atas kuota gratis.
+                      </p>
+                    </div>
 
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="econ-min-payout"
-                      className="block text-xs font-semibold text-foreground"
-                    >
-                      Minimal Pencairan WD Mitra (IDR)
-                    </label>
-                    <input
-                      id="econ-min-payout"
-                      type="number"
-                      step={1000}
-                      min={10000}
-                      disabled={!canManageFees}
-                      value={activeDraft.minPayoutAmountIdr}
-                      onChange={(e) =>
-                        updateDraftField("minPayoutAmountIdr", e.target.value)
-                      }
-                      className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-mono disabled:opacity-65"
-                    />
-                  </div>
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="econ-min-payout"
+                        className="block text-xs font-medium text-foreground"
+                      >
+                        Minimal Pencairan WD Mitra
+                      </label>
+                      <div className="relative">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-[11px] text-muted-foreground"
+                        >
+                          Rp
+                        </span>
+                        <input
+                          id="econ-min-payout"
+                          type="number"
+                          step={1000}
+                          min={10000}
+                          disabled={!canManageFees}
+                          value={activeDraft.minPayoutAmountIdr}
+                          onChange={(e) =>
+                            updateDraftField(
+                              "minPayoutAmountIdr",
+                              e.target.value,
+                            )
+                          }
+                          className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] pl-9 pr-3 text-xs font-mono tabular-nums disabled:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
+                        />
+                      </div>
+                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                        Setara{" "}
+                        <strong className="font-mono text-foreground">
+                          {formatIdr(parsedPayload.minPayoutAmountIdr)}
+                        </strong>{" "}
+                        per pengajuan.
+                      </p>
+                    </div>
 
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="econ-maker-checker"
-                      className="block text-xs font-semibold text-foreground"
-                    >
-                      Ambang Persetujuan 2 Staf (IDR)
-                    </label>
-                    <input
-                      id="econ-maker-checker"
-                      type="number"
-                      step={50000}
-                      min={10000}
-                      disabled={!canManageFees}
-                      value={activeDraft.makerCheckerThresholdIdr}
-                      onChange={(e) =>
-                        updateDraftField(
-                          "makerCheckerThresholdIdr",
-                          e.target.value,
-                        )
-                      }
-                      className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-mono disabled:opacity-65"
-                    />
-                    <p className="text-[11px] text-muted-foreground">
-                      Pencairan ≥ ambang ini wajib persetujuan 2 staf berbeda.
-                    </p>
-                  </div>
-
-                  <div className="space-y-1.5 sm:col-span-2">
-                    <label
-                      htmlFor="econ-phygital-fee"
-                      className="block text-xs font-semibold text-foreground"
-                    >
-                      Biaya Default Kode Klaim Fisik di atas 500 Kode (IDR)
-                    </label>
-                    <input
-                      id="econ-phygital-fee"
-                      type="number"
-                      step={500}
-                      min={0}
-                      disabled={!canManageFees}
-                      value={activeDraft.defaultPhygitalCodeFeeIdr}
-                      onChange={(e) =>
-                        updateDraftField(
-                          "defaultPhygitalCodeFeeIdr",
-                          e.target.value,
-                        )
-                      }
-                      className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-mono disabled:opacity-65"
-                    />
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="econ-maker-checker"
+                        className="block text-xs font-medium text-foreground"
+                      >
+                        Ambang Persetujuan 2 Staf
+                      </label>
+                      <div className="relative">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-[11px] text-muted-foreground"
+                        >
+                          Rp
+                        </span>
+                        <input
+                          id="econ-maker-checker"
+                          type="number"
+                          step={50000}
+                          min={10000}
+                          disabled={!canManageFees}
+                          value={activeDraft.makerCheckerThresholdIdr}
+                          onChange={(e) =>
+                            updateDraftField(
+                              "makerCheckerThresholdIdr",
+                              e.target.value,
+                            )
+                          }
+                          className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] pl-9 pr-3 text-xs font-mono tabular-nums disabled:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
+                        />
+                      </div>
+                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                        WD ≥{" "}
+                        <strong className="font-mono text-foreground">
+                          {formatIdr(parsedPayload.makerCheckerThresholdIdr)}
+                        </strong>{" "}
+                        wajib 2 staf berbeda.
+                      </p>
+                    </div>
                   </div>
                 </div>
 
@@ -1179,7 +1291,7 @@ export function AdminEconomicsView({
                         setSaveReason("");
                         setConfirmSaveOpen(true);
                       }}
-                      className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--color-accent)] px-5 text-xs font-semibold text-[var(--color-accent-ink)] hover:brightness-95 cursor-pointer disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--color-accent)] px-5 text-xs font-semibold text-[var(--color-accent-ink)] hover:brightness-95 cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
                     >
                       <Save className="size-4" aria-hidden="true" />
                       <span>Simpan Konfigurasi Baru</span>
@@ -1188,8 +1300,8 @@ export function AdminEconomicsView({
                 )}
               </div>
 
-              {/* Chart E1: Live Revenue Split Comparison */}
-              <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 sm:p-6 space-y-4">
+              {/* Chart E1 + Live Risk Summary */}
+              <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 sm:p-6 space-y-4 lg:sticky lg:top-20">
                 <div>
                   <h3 className="font-serif text-base font-bold text-foreground">
                     Simulasi Proporsi Bagi Hasil Aktif
@@ -1202,18 +1314,19 @@ export function AdminEconomicsView({
 
                 <ChartContainer
                   config={SPLIT_CHART_CONFIG}
-                  className="h-56 w-full aspect-auto"
+                  className="h-44 w-full aspect-auto"
                 >
                   <BarChart
                     data={splitChartData}
                     layout="vertical"
-                    margin={{ top: 4, right: 16, left: 8, bottom: 4 }}
+                    margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
                   >
                     <CartesianGrid horizontal={false} strokeDasharray="3 3" />
                     <XAxis
                       type="number"
                       domain={[0, 100]}
                       tickFormatter={(v) => `${v}%`}
+                      tick={{ fontSize: 11 }}
                     />
                     <YAxis
                       type="category"
@@ -1259,6 +1372,49 @@ export function AdminEconomicsView({
                     <span className="size-2.5 rounded-sm bg-[var(--color-accent)]" />
                     Biaya Platform AnzaBook
                   </span>
+                </div>
+
+                <div className="border-t border-[var(--color-rule)] pt-3.5 space-y-2.5">
+                  <p className="text-xs font-semibold text-foreground">
+                    Ringkasan Kontrol Risiko Aktif
+                  </p>
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                    <div>
+                      <dt className="text-[11px] text-muted-foreground">
+                        Kliring Escrow Buku
+                      </dt>
+                      <dd className="font-mono font-semibold text-foreground tabular-nums">
+                        {parsedPayload.escrowClearanceDaysBook === 0
+                          ? "Instan (0 hari)"
+                          : `${parsedPayload.escrowClearanceDaysBook} hari`}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] text-muted-foreground">
+                        Biaya Kode Fisik &gt;500
+                      </dt>
+                      <dd className="font-mono font-semibold text-foreground tabular-nums">
+                        {formatIdr(parsedPayload.defaultPhygitalCodeFeeIdr)}
+                        /kode
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] text-muted-foreground">
+                        Minimal Pencairan WD
+                      </dt>
+                      <dd className="font-mono font-semibold text-foreground tabular-nums">
+                        {formatIdr(parsedPayload.minPayoutAmountIdr)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] text-muted-foreground">
+                        Ambang 2 Staf
+                      </dt>
+                      <dd className="font-mono font-semibold text-foreground tabular-nums">
+                        {formatIdr(parsedPayload.makerCheckerThresholdIdr)}
+                      </dd>
+                    </div>
+                  </dl>
                 </div>
               </div>
             </div>

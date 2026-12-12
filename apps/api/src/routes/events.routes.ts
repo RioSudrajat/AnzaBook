@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { z } from "zod";
+import { adminVerifyCalendarSchema } from "@starter/shared/validators/admin";
 import {
   addCalendarMemberSchema,
   checkInRsvpSchema,
@@ -24,6 +24,7 @@ import { jsonBody } from "../middleware/body";
 import { publicEdgeCache } from "../middleware/no-store";
 import { requireTrustedOrigin } from "../middleware/origin";
 import { createUserWindowLimiter } from "../middleware/user-rate-limit";
+import { getAdminActor } from "./admin/shared";
 import {
   addCalendarMember,
   approveRsvp,
@@ -80,7 +81,11 @@ eventsRouter.get(
 // Calendar detail by slug
 eventsRouter.get("/calendars/:slug", optionalAuth, async (req, res) => {
   const slug = String(req.params.slug);
-  const calendar = await getCalendarBySlug(slug, req.auth?.user.id);
+  const calendar = await getCalendarBySlug(
+    slug,
+    req.auth?.user.id,
+    req.auth?.user.role,
+  );
   if (!calendar) {
     throw new HttpError(
       404,
@@ -123,19 +128,17 @@ eventsRouter.patch(
   },
 );
 
-// Verify calendar (admin only)
+// Verify calendar (audited partners:verify-community route)
 eventsRouter.patch(
   "/calendars/:slug/verify",
   requireAuth,
-  requirePermission({ events: ["manage-any"] }),
+  requirePermission({ partners: ["verify-community"] }),
   requireTrustedOrigin,
   jsonBody,
   async (req, res) => {
     const slug = String(req.params.slug);
-    const { status } = z
-      .object({ status: z.enum(["verified", "trusted", "rejected"]) })
-      .parse(req.body);
-    const calendar = await verifyCalendar(slug, status);
+    const input = adminVerifyCalendarSchema.parse(req.body);
+    const calendar = await verifyCalendar(slug, input, getAdminActor(req));
     res.json({ data: calendar });
   },
 );
@@ -179,7 +182,11 @@ eventsRouter.delete(
 // List community calendar members
 eventsRouter.get("/calendars/:slug/members", optionalAuth, async (req, res) => {
   const slug = String(req.params.slug);
-  const members = await getCalendarMembers(slug);
+  const members = await getCalendarMembers(
+    slug,
+    req.auth?.user.id,
+    req.auth?.user.role,
+  );
   res.json({ data: members });
 });
 

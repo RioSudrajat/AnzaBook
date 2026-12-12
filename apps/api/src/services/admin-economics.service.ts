@@ -29,6 +29,8 @@ import type { DbOrTx } from "./ledger.service";
 
 export type AdminActorContext = {
   id: string;
+  name?: string | null;
+  email?: string | null;
   role: string;
   reqId?: string | null;
   ipAddress?: string | null;

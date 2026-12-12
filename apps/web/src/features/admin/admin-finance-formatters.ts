@@ -1,8 +1,10 @@
 export type AdminBadgeTone =
-  "success" | "warning" | "danger" | "info" | "neutral";
+  "success" | "verified" | "warning" | "danger" | "info" | "neutral";
 
 export function adminBadgeToneClass(tone: AdminBadgeTone): string {
   switch (tone) {
+    case "verified":
+      return "border-[var(--color-verified)]/45 bg-[var(--color-verified-soft)] text-[var(--color-ink)]";
     case "success":
       return "border-[var(--color-green)]/45 bg-[var(--color-green-soft)] text-[var(--color-ink)]";
     case "warning":

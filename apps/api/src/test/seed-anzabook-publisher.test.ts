@@ -166,7 +166,6 @@ describe("AnzaBook Official Publisher Seed & Owner Assignment CLI", () => {
     expect(editorialUser).toBeDefined();
     expect(editorialUser.username).toBe("anzabook");
     expect(editorialUser.name).toBe("AnzaBook");
-    expect(editorialUser.authorPenName).toBe("Redaksi AnzaBook");
     expect(editorialUser.role).toBe("user");
     expect(editorialUser.emailVerified).toBe(true);
     expect(editorialUser.authorStatus).toBe("verified");

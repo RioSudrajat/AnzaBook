@@ -255,6 +255,17 @@ Follow `.agents/skills/dev-verification-loop/SKILL.md` to match verification dep
 
 Report the result, how to use it, checks run, and any remaining limitation. Keep dashboard-specific, chatbot-specific, billing, and provider-specific features in derivatives unless the user asks to add them to this base. Do not deploy, purchase services, or choose an AI provider just because this is an AI-friendly starter.
 
+## Standar Kontrak & Komponen Entitas (User, Penerbit, Komunitas) & Buku
+
+- **Entitas (`user` / `publisher` / `community`):**
+  - Seluruh daftar, kartu, hasil pencarian, relasi sosial, maupun tabel admin yang menampilkan akun pembaca/penulis, penerbit, atau komunitas **wajib** memetakan DTO ke `EntityIdentityDto` melalui adapter di `apps/web/src/components/profile/entity-identity.ts` (`userToEntityIdentity`, `publisherToEntityIdentity`, `communityToEntityIdentity`, `recommendationToEntityIdentity`).
+  - **Avatar:** Selalu pakai `<EntityAvatar />` (`apps/web/src/components/profile/entity-avatar.tsx`). Fallback tanpa foto **wajib** menggunakan latar abu-abu netral (`--color-paper-3`) dan **1 huruf pertama** (`getEntityInitial`), tidak boleh 2 huruf atau warna oranye/peach.
+  - **Lencana Terverifikasi:** Selalu pakai `<VerifiedBadge entityType="author" | "publisher" | "community" />` (`apps/web/src/components/profile/verified-badge.tsx`) berwarna biru (`--color-verified`). Jangan membuat ikon centang hijau/oranye sendiri untuk status verifikasi entitas.
+  - **Tombol Ikuti:** Selalu pakai `<EntityFollowButton />` (`apps/web/src/components/profile/entity-follow-button.tsx`) agar status `isFollowing`, `followerCount`, dan invalidasi cache seragam untuk `user`, `publisher`, dan `community`.
+  - **Endpoint Backend:** Setiap endpoint direktori atau pencarian yang mengembalikan entitas (`explore`, `recommendations`, detail profil) wajib menyertakan `followerCount` dan `isFollowing` untuk viewer aktif.
+- **Buku (`books`):**
+  - Seluruh tampilan sampul buku (katalog, search, rekomendasi, inspector, dossier) **wajib** memakai `<BookCover />` (`apps/web/src/features/books/components/book-cover.tsx`) dengan kontrak `BookSummaryDto` / `BookCoverData` — jangan merender `<img>` mentah dengan `/covers/*.svg`.
+
 <!-- BEGIN:turborepo-agent-rules -->
 
 # This is NOT the Turborepo you know

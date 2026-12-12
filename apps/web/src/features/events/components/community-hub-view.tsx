@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Link } from "@tanstack/react-router";
 import { roleHasPermission } from "@starter/shared/permissions";
 import {
   BarChart3,
@@ -274,9 +275,7 @@ export function CommunityHubView({
       : []),
   ];
 
-  const isVerified =
-    calendar.verificationStatus === "verified" ||
-    calendar.verificationStatus === "trusted";
+  const isVerified = calendar.verificationStatus === "verified";
 
   return (
     <div className="w-full space-y-6 pb-12 text-[var(--color-ink)]">
@@ -351,79 +350,8 @@ export function CommunityHubView({
           ) : undefined
         }
         actions={
-          isManager ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsEditOpen(true)}
-                className="min-h-11 px-4 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer border-[var(--color-rule)] bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)]"
-              >
-                <Edit3 className="size-3.5" aria-hidden="true" />
-                <span>Sunting Profil</span>
-              </Button>
-
-              <Button
-                type="button"
-                onClick={() => setIsCreateOpen(true)}
-                className="min-h-11 px-4 bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                <span>Buat Acara</span>
-              </Button>
-            </>
-          ) : calendar.isMember ? (
-            showLeaveConfirm ? (
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="destructive"
-                  disabled={leaveMutation.isPending}
-                  onClick={() => {
-                    leaveMutation.mutate(undefined, {
-                      onSuccess: () => setShowLeaveConfirm(false),
-                    });
-                  }}
-                  className="min-h-11 text-xs font-semibold rounded-xl px-4 cursor-pointer"
-                >
-                  Konfirmasi Keluar
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowLeaveConfirm(false)}
-                  className="min-h-11 text-xs rounded-xl px-4 border-[var(--color-rule)] cursor-pointer"
-                >
-                  Batal
-                </Button>
-              </div>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setShowLeaveConfirm(true)}
-                className="min-h-11 px-4 text-xs rounded-xl border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-error-soft)] hover:text-[var(--color-error)] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Klik untuk keluar dari komunitas"
-              >
-                <UserCheck
-                  className="size-3.5 text-[var(--color-green)]"
-                  aria-hidden="true"
-                />
-                <span>Anggota Terdaftar</span>
-              </Button>
-            )
-          ) : (
-            <>
-              <Button
-                type="button"
-                disabled={joinMutation.isPending}
-                onClick={() => joinMutation.mutate()}
-                className="min-h-11 px-4 bg-[var(--color-ink)] text-[var(--color-paper)] hover:opacity-90 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <UserPlus className="size-3.5" aria-hidden="true" />
-                <span>Gabung Komunitas</span>
-              </Button>
-
+          <div className="flex flex-wrap items-center gap-2">
+            {currentUserId ? (
               <Button
                 type="button"
                 variant={calendar.isFollowing ? "outline" : "default"}
@@ -442,13 +370,95 @@ export function CommunityHubView({
                   </>
                 ) : (
                   <>
-                    <CalendarIcon className="size-3.5" aria-hidden="true" />
-                    <span>Ikuti Agenda</span>
+                    <UserPlus className="size-3.5" aria-hidden="true" />
+                    <span>Ikuti Komunitas</span>
                   </>
                 )}
               </Button>
-            </>
-          )
+            ) : (
+              <Link
+                to="/sign-in"
+                search={{ redirect: `/c/${calendar.slug}` }}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-4 text-xs font-semibold text-[var(--color-accent-ink)] hover:brightness-95"
+              >
+                <UserPlus className="size-3.5" aria-hidden="true" />
+                <span>Ikuti Komunitas</span>
+              </Link>
+            )}
+
+            {isManager ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsEditOpen(true)}
+                  className="min-h-11 px-4 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer border-[var(--color-rule)] bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)]"
+                >
+                  <Edit3 className="size-3.5" aria-hidden="true" />
+                  <span>Sunting Profil</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  onClick={() => setIsCreateOpen(true)}
+                  className="min-h-11 px-4 bg-[var(--color-ink)] text-[var(--color-paper)] hover:opacity-90 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  <span>Buat Acara</span>
+                </Button>
+              </>
+            ) : calendar.isMember ? (
+              showLeaveConfirm ? (
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={leaveMutation.isPending}
+                    onClick={() => {
+                      leaveMutation.mutate(undefined, {
+                        onSuccess: () => setShowLeaveConfirm(false),
+                      });
+                    }}
+                    className="min-h-11 text-xs font-semibold rounded-xl px-4 cursor-pointer"
+                  >
+                    Konfirmasi Keluar
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowLeaveConfirm(false)}
+                    className="min-h-11 text-xs rounded-xl px-4 border-[var(--color-rule)] cursor-pointer"
+                  >
+                    Batal
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowLeaveConfirm(true)}
+                  className="min-h-11 px-4 text-xs rounded-xl border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-error-soft)] hover:text-[var(--color-error)] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title="Klik untuk keluar dari komunitas"
+                >
+                  <UserCheck
+                    className="size-3.5 text-[var(--color-green)]"
+                    aria-hidden="true"
+                  />
+                  <span>Anggota Terdaftar</span>
+                </Button>
+              )
+            ) : (
+              <Button
+                type="button"
+                disabled={joinMutation.isPending}
+                onClick={() => joinMutation.mutate()}
+                className="min-h-11 px-4 bg-[var(--color-ink)] text-[var(--color-paper)] hover:opacity-90 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <UserPlus className="size-3.5" aria-hidden="true" />
+                <span>Gabung Komunitas</span>
+              </Button>
+            )}
+          </div>
         }
         metrics={[
           {

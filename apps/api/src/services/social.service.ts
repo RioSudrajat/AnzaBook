@@ -18,6 +18,7 @@ import {
   userFollows,
   userShelves,
 } from "../db/schema";
+import { INTERNAL_STAFF_ROLES } from "@starter/shared/permissions";
 import { HttpError } from "../lib/http-error";
 import { incrementAnalyticsRollup } from "./analytics-rollup.service";
 import { toBookSummary } from "./books.service";
@@ -411,6 +412,7 @@ export async function getSocialProfile(
       .where(
         and(
           eq(userShelves.userId, targetUser.id),
+          eq(books.isArchived, false),
           or(
             eq(userShelves.shelfStatus, "reading"),
             eq(userShelves.shelfStatus, "finished"),
@@ -423,7 +425,9 @@ export async function getSocialProfile(
       .select({ review: bookReviews, book: books })
       .from(bookReviews)
       .innerJoin(books, eq(bookReviews.bookId, books.id))
-      .where(eq(bookReviews.userId, targetUser.id))
+      .where(
+        and(eq(bookReviews.userId, targetUser.id), eq(books.isArchived, false)),
+      )
       .orderBy(desc(bookReviews.createdAt))
       .limit(30),
     db
@@ -434,6 +438,7 @@ export async function getSocialProfile(
         and(
           eq(bookHighlights.userId, targetUser.id),
           eq(bookHighlights.isPosted, true),
+          eq(books.isArchived, false),
         ),
       )
       .orderBy(desc(bookHighlights.createdAt))
@@ -446,6 +451,7 @@ export async function getSocialProfile(
         and(
           eq(readingSessions.userId, targetUser.id),
           eq(readingSessions.isPosted, true),
+          eq(books.isArchived, false),
         ),
       )
       .orderBy(desc(readingSessions.createdAt))
@@ -506,11 +512,7 @@ export async function getSocialProfile(
 
   const visibleCommunityRows = isSelf
     ? managedCommunityRows
-    : managedCommunityRows.filter(
-        (c) =>
-          c.verificationStatus === "verified" ||
-          c.verificationStatus === "trusted",
-      );
+    : managedCommunityRows.filter((c) => c.verificationStatus === "verified");
 
   const managedCommunities: ManagedCommunitySummaryDto[] =
     visibleCommunityRows.map((c) => ({
@@ -691,7 +693,6 @@ export async function getSocialProfile(
     locationCity: targetUser.locationCity,
     socialLinks: targetUser.socialLinks ?? null,
     authorStatus: targetUser.authorStatus,
-    authorPenName: targetUser.authorPenName,
     followersCount: Number(followerCountRow?.count || 0),
     followingCount: totalFollowingCount,
     isFollowing,
@@ -736,14 +737,7 @@ export async function updateMySocialProfile(
     const trimmedName = input.name.trim();
     if (trimmedName) {
       updateData.name = trimmedName;
-      if (existingUser.authorStatus !== "none") {
-        updateData.authorPenName = trimmedName;
-      }
     }
-  }
-
-  if (input.authorPenName !== undefined) {
-    updateData.authorPenName = input.authorPenName?.trim() || null;
   }
 
   if (input.username !== undefined) {
@@ -955,49 +949,100 @@ export async function applyOfficialAuthor(
     );
   }
 
-  const resolvedDisplayName =
-    input.displayName?.trim() || input.penName?.trim() || "";
+  const resolvedDisplayName = input.displayName.trim();
 
-  const result = await db.transaction(async (tx) => {
-    const [insertedApp] = await tx
-      .insert(authorApplications)
-      .values({
-        userId,
-        penName: resolvedDisplayName,
-        bio: input.bio,
-        portfolioUrl: input.portfolioUrl || null,
-        avatarUrl: input.avatarImage?.trim() || null,
-        locationCity: input.locationCity?.trim() || null,
-        socialLinks: input.socialLinks ?? null,
-        claimedBookId: input.claimedBookId || null,
-        verificationDocuments: input.verificationDocuments ?? null,
-        status: "pending",
-      })
-      .returning();
+  if (input.claimedBookId) {
+    const [claimedBook] = await db
+      .select({ id: books.id, authorUserId: books.authorUserId })
+      .from(books)
+      .where(eq(books.id, input.claimedBookId))
+      .limit(1);
 
-    // Only mark authorStatus as pending; proposed profile fields are synced upon admin approval.
-    await tx
-      .update(user)
-      .set({ authorStatus: "pending", updatedAt: new Date() })
-      .where(eq(user.id, userId));
+    if (!claimedBook) {
+      throw new HttpError(
+        404,
+        "BOOK_NOT_FOUND",
+        "Buku yang diklaim tidak ditemukan di katalog.",
+      );
+    }
+    if (claimedBook.authorUserId && claimedBook.authorUserId !== userId) {
+      throw new HttpError(
+        409,
+        "BOOK_ALREADY_CLAIMED",
+        "Buku tersebut sudah tertaut ke akun Penulis Resmi lain.",
+      );
+    }
+  }
 
-    return insertedApp;
-  });
+  let result: typeof authorApplications.$inferSelect;
+  try {
+    result = await db.transaction(async (tx) => {
+      const [insertedApp] = await tx
+        .insert(authorApplications)
+        .values({
+          userId,
+          displayName: resolvedDisplayName,
+          bio: input.bio,
+          portfolioUrl: input.portfolioUrl || null,
+          avatarUrl: input.avatarImage?.trim() || null,
+          locationCity: input.locationCity?.trim() || null,
+          socialLinks: input.socialLinks ?? null,
+          claimedBookId: input.claimedBookId || null,
+          verificationDocuments: input.verificationDocuments ?? null,
+          status: "pending",
+        })
+        .returning();
+
+      // Only mark authorStatus as pending; proposed profile fields are synced upon admin approval.
+      await tx
+        .update(user)
+        .set({ authorStatus: "pending", updatedAt: new Date() })
+        .where(eq(user.id, userId));
+
+      return insertedApp;
+    });
+  } catch (err) {
+    const pgErr = err as { code?: string; cause?: { code?: string } };
+    const code = pgErr?.code ?? pgErr?.cause?.code;
+    if (code === "23505") {
+      throw new HttpError(
+        400,
+        "AUTHOR_APPLICATION_ALREADY_EXISTS",
+        "Pengajuan penulis Anda sedang diproses atau sudah diverifikasi.",
+      );
+    }
+    if (code === "23503") {
+      throw new HttpError(
+        404,
+        "BOOK_NOT_FOUND",
+        "Buku yang diklaim tidak ditemukan di katalog.",
+      );
+    }
+    throw err;
+  }
 
   return {
     id: result.id,
     userId: result.userId,
-    penName: result.penName,
+    displayName: result.displayName,
     bio: result.bio,
     portfolioUrl: result.portfolioUrl,
+    avatarUrl: result.avatarUrl,
+    locationCity: result.locationCity,
+    socialLinks: result.socialLinks,
     claimedBookId: result.claimedBookId,
+    verificationDocuments: result.verificationDocuments,
     status: result.status,
     createdAt: result.createdAt.toISOString(),
   };
 }
 
 function nonAdminUserCondition() {
-  return sql`(${user.role} is null or (',' || replace(${user.role}, ' ', '') || ',') not like '%,admin,%')`;
+  const staffChecks = INTERNAL_STAFF_ROLES.map(
+    (staffRole) =>
+      sql`(',' || replace(${user.role}, ' ', '') || ',') not like ${`%,${staffRole},%`}`,
+  );
+  return sql`(${user.role} is null or (${sql.join(staffChecks, sql` and `)}))`;
 }
 
 async function loadUserDirectoryStats(
@@ -1089,12 +1134,12 @@ export async function exploreAuthors(
       bio: user.bio,
       locationCity: user.locationCity,
       authorStatus: user.authorStatus,
-      authorPenName: user.authorPenName,
     })
     .from(user)
     .where(
       and(
         nonAdminUserCondition(),
+        ne(user.authorStatus, "rejected"),
         or(
           eq(user.authorStatus, "verified"),
           sql`exists (select 1 from ${books} where ${books.authorUserId} = ${user.id})`,
@@ -1102,7 +1147,6 @@ export async function exploreAuthors(
         searchPattern
           ? or(
               ilike(user.name, searchPattern),
-              ilike(user.authorPenName, searchPattern),
               ilike(user.username, searchPattern),
             )
           : undefined,
@@ -1118,7 +1162,6 @@ export async function exploreAuthors(
   return authorRows.map((a) => ({
     id: a.id,
     name: a.name,
-    penName: a.authorPenName || a.name,
     username: a.username,
     image: a.image,
     bio: a.bio,
@@ -1282,7 +1325,12 @@ export async function getUserFollowing(
         communityCalendars,
         eq(communityCalendarFollowers.calendarId, communityCalendars.id),
       )
-      .where(eq(communityCalendarFollowers.userId, profile.id))
+      .where(
+        and(
+          eq(communityCalendarFollowers.userId, profile.id),
+          eq(communityCalendars.verificationStatus, "verified"),
+        ),
+      )
       .orderBy(desc(communityCalendarFollowers.createdAt))
       .limit(50),
     db
@@ -1296,7 +1344,12 @@ export async function getUserFollowing(
       })
       .from(publisherFollowers)
       .innerJoin(publishers, eq(publisherFollowers.publisherId, publishers.id))
-      .where(eq(publisherFollowers.userId, profile.id))
+      .where(
+        and(
+          eq(publisherFollowers.userId, profile.id),
+          eq(publishers.verificationStatus, "verified"),
+        ),
+      )
       .orderBy(desc(publisherFollowers.createdAt))
       .limit(50),
   ]);
@@ -1453,7 +1506,7 @@ export async function unifiedExplore(
   }
 
   const commConditions = [
-    sql`${communityCalendars.verificationStatus} in ('verified', 'trusted')`,
+    eq(communityCalendars.verificationStatus, "verified"),
   ];
   if (searchPattern) {
     commConditions.push(
@@ -1479,7 +1532,7 @@ export async function unifiedExplore(
     );
   }
 
-  const reviewConditions = [];
+  const reviewConditions = [eq(books.isArchived, false)];
   if (searchPattern) {
     reviewConditions.push(
       or(
@@ -1490,7 +1543,10 @@ export async function unifiedExplore(
     );
   }
 
-  const quoteConditions = [eq(bookHighlights.isPosted, true)];
+  const quoteConditions = [
+    eq(bookHighlights.isPosted, true),
+    eq(books.isArchived, false),
+  ];
   if (searchPattern) {
     quoteConditions.push(
       or(
@@ -1506,7 +1562,10 @@ export async function unifiedExplore(
     );
   }
 
-  const sessionConditions = [eq(readingSessions.isPosted, true)];
+  const sessionConditions = [
+    eq(readingSessions.isPosted, true),
+    eq(books.isArchived, false),
+  ];
   if (searchPattern) {
     sessionConditions.push(
       or(
@@ -1537,7 +1596,6 @@ export async function unifiedExplore(
         bio: user.bio,
         locationCity: user.locationCity,
         authorStatus: user.authorStatus,
-        authorPenName: user.authorPenName,
       })
       .from(user)
       .where(userCondition)
@@ -1704,41 +1762,57 @@ export async function unifiedExplore(
   const pubIds = pubRows.map((p) => p.id);
 
   // Batch all aggregate counts and viewer follow checks in a single parallel wave.
-  const [userStats, commFollowerCounts, pubFollowerCounts, viewerPubFollows] =
-    await Promise.all([
-      loadUserDirectoryStats(userIds, currentUserId),
-      commIds.length > 0
-        ? db
-            .select({
-              calendarId: communityCalendarFollowers.calendarId,
-              count: sql<number>`count(*)`,
-            })
-            .from(communityCalendarFollowers)
-            .where(inArray(communityCalendarFollowers.calendarId, commIds))
-            .groupBy(communityCalendarFollowers.calendarId)
-        : Promise.resolve([]),
-      pubIds.length > 0
-        ? db
-            .select({
-              publisherId: publisherFollowers.publisherId,
-              count: sql<number>`count(*)`,
-            })
-            .from(publisherFollowers)
-            .where(inArray(publisherFollowers.publisherId, pubIds))
-            .groupBy(publisherFollowers.publisherId)
-        : Promise.resolve([]),
-      currentUserId && pubIds.length > 0
-        ? db
-            .select({ publisherId: publisherFollowers.publisherId })
-            .from(publisherFollowers)
-            .where(
-              and(
-                eq(publisherFollowers.userId, currentUserId),
-                inArray(publisherFollowers.publisherId, pubIds),
-              ),
-            )
-        : Promise.resolve([]),
-    ]);
+  const [
+    userStats,
+    commFollowerCounts,
+    pubFollowerCounts,
+    viewerPubFollows,
+    viewerCommFollows,
+  ] = await Promise.all([
+    loadUserDirectoryStats(userIds, currentUserId),
+    commIds.length > 0
+      ? db
+          .select({
+            calendarId: communityCalendarFollowers.calendarId,
+            count: sql<number>`count(*)`,
+          })
+          .from(communityCalendarFollowers)
+          .where(inArray(communityCalendarFollowers.calendarId, commIds))
+          .groupBy(communityCalendarFollowers.calendarId)
+      : Promise.resolve([]),
+    pubIds.length > 0
+      ? db
+          .select({
+            publisherId: publisherFollowers.publisherId,
+            count: sql<number>`count(*)`,
+          })
+          .from(publisherFollowers)
+          .where(inArray(publisherFollowers.publisherId, pubIds))
+          .groupBy(publisherFollowers.publisherId)
+      : Promise.resolve([]),
+    currentUserId && pubIds.length > 0
+      ? db
+          .select({ publisherId: publisherFollowers.publisherId })
+          .from(publisherFollowers)
+          .where(
+            and(
+              eq(publisherFollowers.userId, currentUserId),
+              inArray(publisherFollowers.publisherId, pubIds),
+            ),
+          )
+      : Promise.resolve([]),
+    currentUserId && commIds.length > 0
+      ? db
+          .select({ calendarId: communityCalendarFollowers.calendarId })
+          .from(communityCalendarFollowers)
+          .where(
+            and(
+              eq(communityCalendarFollowers.userId, currentUserId),
+              inArray(communityCalendarFollowers.calendarId, commIds),
+            ),
+          )
+      : Promise.resolve([]),
+  ]);
 
   const users: ExploreUserItemDto[] = userRows.map((u) => ({
     id: u.id,
@@ -1748,7 +1822,6 @@ export async function unifiedExplore(
     bio: u.bio,
     locationCity: u.locationCity,
     authorStatus: u.authorStatus,
-    authorPenName: u.authorPenName,
     followerCount: userStats.followerCountMap.get(u.id) ?? 0,
     bookCount: userStats.bookCountMap.get(u.id) ?? 0,
     booksReadCount: userStats.finishedCountMap.get(u.id) ?? 0,
@@ -1764,6 +1837,9 @@ export async function unifiedExplore(
   for (const row of commFollowerCounts) {
     commFollowerMap.set(row.calendarId, Number(row.count || 0));
   }
+  const commFollowingSet = new Set(
+    viewerCommFollows.map((row) => row.calendarId),
+  );
   const communities: ManagedCommunitySummaryDto[] = commRows.map((c) => ({
     id: c.id,
     name: c.name,
@@ -1776,6 +1852,7 @@ export async function unifiedExplore(
       c.verificationStatus as ManagedCommunitySummaryDto["verificationStatus"],
     role: "member",
     followerCount: commFollowerMap.get(c.id) ?? 0,
+    isFollowing: commFollowingSet.has(c.id),
   }));
 
   const pubFollowerMap = new Map<string, number>();

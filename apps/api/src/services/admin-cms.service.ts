@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
 import type {
   AdminOverviewDto,
   AdminSpotModerationItemDto,
@@ -41,10 +41,21 @@ import { toSpotSummary } from "./spots.service";
 
 export type AdminCmsActor = {
   id: string;
+  name?: string | null;
+  email?: string | null;
   role: string;
   reqId?: string | null;
   ipAddress?: string | null;
 };
+
+function isCmsUserActivelyBanned(target: {
+  banned: boolean | null;
+  banExpires: Date | null;
+}): boolean {
+  if (!target.banned) return false;
+  if (!target.banExpires) return true;
+  return target.banExpires.getTime() > Date.now();
+}
 
 function generateClaimCode(): string {
   return `ANZ-${randomBytes(6).toString("hex").toUpperCase()}`;
@@ -149,12 +160,14 @@ export async function getAdminOverview(
 }
 
 export async function listAdminCalendars(query: AdminListQueryInput) {
-  const whereClause = query.status
-    ? eq(
-        communityCalendars.verificationStatus,
-        query.status as "pending" | "verified" | "trusted" | "rejected",
-      )
-    : undefined;
+  const validStatuses = new Set(["pending", "verified", "rejected"]);
+  const whereClause =
+    query.status && validStatuses.has(query.status)
+      ? eq(
+          communityCalendars.verificationStatus,
+          query.status as "pending" | "verified" | "rejected",
+        )
+      : undefined;
 
   const rows = await db
     .select({
@@ -180,7 +193,7 @@ export async function listAdminCalendars(query: AdminListQueryInput) {
     .from(communityCalendars)
     .leftJoin(user, eq(communityCalendars.createdByUserId, user.id))
     .where(whereClause)
-    .orderBy(desc(communityCalendars.createdAt))
+    .orderBy(desc(communityCalendars.createdAt), desc(communityCalendars.id))
     .limit(query.limit ?? 50)
     .offset(query.offset ?? 0);
 
@@ -198,11 +211,42 @@ export async function verifyAdminCalendar(
 ) {
   const status = (input.verificationStatus || input.status)!;
   return await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(communityCalendars)
+      .where(eq(communityCalendars.id, id))
+      .for("update")
+      .limit(1);
+
+    if (!existing) {
+      throw new HttpError(
+        404,
+        "NOT_FOUND",
+        "Kalender komunitas tidak ditemukan.",
+      );
+    }
+
+    const effectiveRejectionReason =
+      status === "rejected"
+        ? (input.rejectionReason ?? input.reason ?? "").trim()
+        : null;
+
+    if (
+      status === "rejected" &&
+      (!effectiveRejectionReason || effectiveRejectionReason.length < 5)
+    ) {
+      throw new HttpError(
+        400,
+        "REJECTION_REASON_REQUIRED",
+        "Alasan penolakan komunitas wajib diisi minimal 5 karakter.",
+      );
+    }
+
     const [updated] = await tx
       .update(communityCalendars)
       .set({
         verificationStatus: status,
-        rejectionReason: input.rejectionReason ?? null,
+        rejectionReason: effectiveRejectionReason,
         updatedAt: new Date(),
       })
       .where(eq(communityCalendars.id, id))
@@ -220,13 +264,21 @@ export async function verifyAdminCalendar(
       await recordAdminAudit(
         {
           actorUserId: actor.id,
+          actorName: actor.name ?? null,
+          actorEmail: actor.email ?? null,
           actorRole: actor.role,
           action: "partners.calendar.verify",
           targetType: "community_calendar",
           targetId: id,
           reason:
-            input.rejectionReason ?? `Status komunitas diubah ke ${status}`,
-          metadata: { status, slug: updated.slug },
+            effectiveRejectionReason ??
+            input.reason?.trim() ??
+            `Status komunitas diubah dari ${existing.verificationStatus} ke ${status}`,
+          metadata: {
+            previousStatus: existing.verificationStatus,
+            status,
+            slug: updated.slug,
+          },
           reqId: actor.reqId ?? null,
           ipAddress: actor.ipAddress ?? null,
         },
@@ -243,23 +295,29 @@ export async function verifyAdminCalendar(
 }
 
 export async function listAdminAuthorApplications(query: AdminListQueryInput) {
-  const whereClause = query.status
-    ? eq(
-        authorApplications.status,
-        query.status as "pending" | "verified" | "rejected",
-      )
-    : undefined;
+  const validStatuses = new Set(["pending", "verified", "rejected"]);
+  const whereClause =
+    query.status && validStatuses.has(query.status)
+      ? eq(
+          authorApplications.status,
+          query.status as "pending" | "verified" | "rejected",
+        )
+      : undefined;
 
   const rows = await db
     .select({
       id: authorApplications.id,
       userId: authorApplications.userId,
-      penName: authorApplications.penName,
+      displayName: authorApplications.displayName,
       bio: authorApplications.bio,
       portfolioUrl: authorApplications.portfolioUrl,
+      avatarUrl: authorApplications.avatarUrl,
+      locationCity: authorApplications.locationCity,
+      socialLinks: authorApplications.socialLinks,
       claimedBookId: authorApplications.claimedBookId,
       claimedBookTitle: books.title,
       claimedBookCover: books.coverUrl,
+      claimedBookSlug: books.slug,
       status: authorApplications.status,
       rejectionReason: authorApplications.rejectionReason,
       verificationDocuments: authorApplications.verificationDocuments,
@@ -267,6 +325,7 @@ export async function listAdminAuthorApplications(query: AdminListQueryInput) {
       reviewNotes: authorApplications.reviewNotes,
       userName: user.name,
       userEmail: user.email,
+      userUsername: user.username,
       createdAt: authorApplications.createdAt,
       updatedAt: authorApplications.updatedAt,
     })
@@ -274,12 +333,31 @@ export async function listAdminAuthorApplications(query: AdminListQueryInput) {
     .leftJoin(user, eq(authorApplications.userId, user.id))
     .leftJoin(books, eq(authorApplications.claimedBookId, books.id))
     .where(whereClause)
-    .orderBy(desc(authorApplications.createdAt))
+    .orderBy(desc(authorApplications.createdAt), desc(authorApplications.id))
     .limit(query.limit ?? 50)
     .offset(query.offset ?? 0);
 
+  const reviewerIds = Array.from(
+    new Set(
+      rows
+        .map((r) => r.reviewedByUserId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  const reviewerRows =
+    reviewerIds.length > 0
+      ? await db
+          .select({ id: user.id, name: user.name })
+          .from(user)
+          .where(inArray(user.id, reviewerIds))
+      : [];
+  const reviewerMap = new Map(reviewerRows.map((r) => [r.id, r.name]));
+
   return rows.map((r) => ({
     ...r,
+    reviewerName: r.reviewedByUserId
+      ? (reviewerMap.get(r.reviewedByUserId) ?? null)
+      : null,
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
   }));
@@ -292,42 +370,215 @@ export async function reviewAdminAuthorApplication(
   actor?: AdminCmsActor,
 ) {
   return await db.transaction(async (tx) => {
-    const [app] = await tx
-      .select()
-      .from(authorApplications)
-      .where(eq(authorApplications.id, id));
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        id,
+      );
+    const [app] = isUuid
+      ? await tx
+          .select()
+          .from(authorApplications)
+          .where(eq(authorApplications.id, id))
+          .for("update")
+          .limit(1)
+      : [];
 
     if (!app) {
+      const [directUser] = await tx
+        .select({
+          id: user.id,
+          name: user.name,
+          authorStatus: user.authorStatus,
+          banned: user.banned,
+          banExpires: user.banExpires,
+          createdAt: user.createdAt,
+        })
+        .from(user)
+        .where(
+          and(
+            eq(user.id, id),
+            inArray(user.authorStatus, ["pending", "verified", "rejected"]),
+          ),
+        )
+        .for("update")
+        .limit(1);
+
+      if (!directUser) {
+        throw new HttpError(
+          404,
+          "NOT_FOUND",
+          "Aplikasi penulis tidak ditemukan.",
+        );
+      }
+
+      if (input.status === "verified" && isCmsUserActivelyBanned(directUser)) {
+        throw new HttpError(
+          409,
+          "USER_BANNED",
+          "Akun yang sedang diblokir tidak dapat disetujui sebagai Penulis Resmi.",
+        );
+      }
+
+      const effectiveRejectionReason =
+        input.status === "rejected"
+          ? (input.rejectionReason ?? input.reviewNotes ?? "").trim()
+          : null;
+
+      if (
+        input.status === "rejected" &&
+        (!effectiveRejectionReason || effectiveRejectionReason.length < 5)
+      ) {
+        throw new HttpError(
+          400,
+          "REJECTION_REASON_REQUIRED",
+          "Alasan penolakan atau pencabutan penulis wajib diisi minimal 5 karakter.",
+        );
+      }
+
+      let unlinkedBookCount = 0;
+      const now = new Date();
+      if (input.status === "verified") {
+        await tx
+          .update(user)
+          .set({
+            authorStatus: "verified",
+            updatedAt: now,
+          })
+          .where(eq(user.id, directUser.id));
+      } else {
+        await tx
+          .update(user)
+          .set({
+            authorStatus: "rejected",
+            updatedAt: now,
+          })
+          .where(eq(user.id, directUser.id));
+
+        if (input.unlinkBooks === true) {
+          const unlinked = await tx
+            .update(books)
+            .set({ authorUserId: null, updatedAt: now })
+            .where(eq(books.authorUserId, directUser.id))
+            .returning({ id: books.id });
+          unlinkedBookCount = unlinked.length;
+        }
+      }
+
+      await recordAdminAudit(
+        {
+          actorUserId: actor?.id ?? reviewerUserId,
+          actorName: actor?.name ?? null,
+          actorEmail: actor?.email ?? null,
+          actorRole: actor?.role ?? "editorial_lead",
+          action:
+            directUser.authorStatus === "verified" &&
+            input.status === "rejected"
+              ? "partners.author_application.revoke"
+              : "partners.author_application.review",
+          targetType: "author_application",
+          targetId: directUser.id,
+          reason:
+            effectiveRejectionReason ??
+            input.reviewNotes ??
+            `Status penulis resmi diubah ke ${input.status}`,
+          metadata: {
+            source: "direct_user",
+            previousStatus: directUser.authorStatus,
+            nextStatus: input.status,
+            userId: directUser.id,
+            unlinkBooks: Boolean(input.unlinkBooks),
+            unlinkedBookCount,
+          },
+          reqId: actor?.reqId ?? null,
+          ipAddress: actor?.ipAddress ?? null,
+        },
+        tx,
+      );
+
+      return {
+        id: directUser.id,
+        userId: directUser.id,
+        displayName: directUser.name,
+        status: input.status,
+        rejectionReason: effectiveRejectionReason,
+        reviewedByUserId: reviewerUserId,
+        reviewNotes: input.reviewNotes ?? null,
+        createdAt: directUser.createdAt.toISOString(),
+        updatedAt: now.toISOString(),
+      };
+    }
+
+    const [currentUser] = await tx
+      .select({
+        id: user.id,
+        socialLinks: user.socialLinks,
+        banned: user.banned,
+        banExpires: user.banExpires,
+      })
+      .from(user)
+      .where(eq(user.id, app.userId))
+      .for("update")
+      .limit(1);
+
+    if (!currentUser) {
       throw new HttpError(
         404,
-        "NOT_FOUND",
-        "Aplikasi penulis tidak ditemukan.",
+        "USER_NOT_FOUND",
+        "Akun pengaju penulis tidak ditemukan.",
       );
     }
 
-    const [updatedApp] = await tx
-      .update(authorApplications)
-      .set({
-        status: input.status,
-        rejectionReason: input.rejectionReason ?? null,
-        reviewedByUserId: reviewerUserId,
-        reviewNotes: input.reviewNotes ?? null,
-        updatedAt: new Date(),
-      })
-      .where(eq(authorApplications.id, id))
-      .returning();
+    if (input.status === "verified" && isCmsUserActivelyBanned(currentUser)) {
+      throw new HttpError(
+        409,
+        "USER_BANNED",
+        "Akun yang sedang diblokir tidak dapat disetujui sebagai Penulis Resmi.",
+      );
+    }
+
+    const effectiveRejectionReason =
+      input.status === "rejected"
+        ? (input.rejectionReason ?? input.reviewNotes ?? "").trim()
+        : null;
+
+    if (
+      input.status === "rejected" &&
+      (!effectiveRejectionReason || effectiveRejectionReason.length < 5)
+    ) {
+      throw new HttpError(
+        400,
+        "REJECTION_REASON_REQUIRED",
+        "Alasan penolakan atau pencabutan penulis wajib diisi minimal 5 karakter.",
+      );
+    }
+
+    let unlinkedBookCount = 0;
 
     if (input.status === "verified") {
-      const [currentUser] = await tx
-        .select({ socialLinks: user.socialLinks })
-        .from(user)
-        .where(eq(user.id, app.userId))
-        .limit(1);
+      if (app.claimedBookId) {
+        const [claimedBook] = await tx
+          .select({ id: books.id, authorUserId: books.authorUserId })
+          .from(books)
+          .where(eq(books.id, app.claimedBookId))
+          .for("update")
+          .limit(1);
+
+        if (
+          claimedBook &&
+          claimedBook.authorUserId &&
+          claimedBook.authorUserId !== app.userId
+        ) {
+          throw new HttpError(
+            409,
+            "BOOK_ALREADY_CLAIMED",
+            "Buku yang diklaim pada pengajuan ini sudah tertaut ke akun penulis lain.",
+          );
+        }
+      }
 
       const approvedPatch: Partial<typeof user.$inferInsert> = {
         authorStatus: "verified",
-        authorPenName: app.penName,
-        name: app.penName,
+        name: app.displayName,
         bio: app.bio,
         updatedAt: new Date(),
       };
@@ -339,7 +590,7 @@ export async function reviewAdminAuthorApplication(
       }
       if (app.socialLinks) {
         approvedPatch.socialLinks = {
-          ...(currentUser?.socialLinks ?? {}),
+          ...(currentUser.socialLinks ?? {}),
           ...app.socialLinks,
         };
       }
@@ -356,30 +607,74 @@ export async function reviewAdminAuthorApplication(
           .where(eq(books.id, app.claimedBookId));
       }
     } else if (input.status === "rejected") {
-      await tx
-        .update(user)
-        .set({
-          authorStatus: "rejected",
-          updatedAt: new Date(),
-        })
-        .where(eq(user.id, app.userId));
+      // Guard against an older historical application overwriting a newer verified application.
+      const [otherVerified] = await tx
+        .select({ id: authorApplications.id })
+        .from(authorApplications)
+        .where(
+          and(
+            eq(authorApplications.userId, app.userId),
+            eq(authorApplications.status, "verified"),
+            ne(authorApplications.id, app.id),
+          ),
+        )
+        .limit(1);
+
+      if (!otherVerified) {
+        await tx
+          .update(user)
+          .set({
+            authorStatus: "rejected",
+            updatedAt: new Date(),
+          })
+          .where(eq(user.id, app.userId));
+      }
+
+      if (input.unlinkBooks === true) {
+        const unlinked = await tx
+          .update(books)
+          .set({ authorUserId: null, updatedAt: new Date() })
+          .where(eq(books.authorUserId, app.userId))
+          .returning({ id: books.id });
+        unlinkedBookCount = unlinked.length;
+      }
     }
+
+    const [updatedApp] = await tx
+      .update(authorApplications)
+      .set({
+        status: input.status,
+        rejectionReason: effectiveRejectionReason,
+        reviewedByUserId: reviewerUserId,
+        reviewNotes: input.reviewNotes ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(authorApplications.id, id))
+      .returning();
 
     await recordAdminAudit(
       {
         actorUserId: actor?.id ?? reviewerUserId,
+        actorName: actor?.name ?? null,
+        actorEmail: actor?.email ?? null,
         actorRole: actor?.role ?? "editorial_lead",
-        action: "partners.author_application.review",
+        action:
+          app.status === "verified" && input.status === "rejected"
+            ? "partners.author_application.revoke"
+            : "partners.author_application.review",
         targetType: "author_application",
         targetId: id,
         reason:
+          effectiveRejectionReason ??
           input.reviewNotes ??
-          input.rejectionReason ??
           `Pengajuan penulis ${input.status}`,
         metadata: {
+          previousStatus: app.status,
           status: input.status,
           applicantUserId: app.userId,
           claimedBookId: app.claimedBookId ?? null,
+          unlinkBooks: Boolean(input.unlinkBooks),
+          unlinkedBookCount,
         },
         reqId: actor?.reqId ?? null,
         ipAddress: actor?.ipAddress ?? null,
@@ -398,18 +693,20 @@ export async function reviewAdminAuthorApplication(
 export async function listAdminPublishers(
   query: AdminListQueryInput,
 ): Promise<PublisherDto[]> {
-  const whereClause = query.status
-    ? eq(
-        publishers.verificationStatus,
-        query.status as "pending" | "verified" | "rejected",
-      )
-    : undefined;
+  const validStatuses = new Set(["pending", "verified", "rejected"]);
+  const whereClause =
+    query.status && validStatuses.has(query.status)
+      ? eq(
+          publishers.verificationStatus,
+          query.status as "pending" | "verified" | "rejected",
+        )
+      : undefined;
 
   const rows = await db
     .select()
     .from(publishers)
     .where(whereClause)
-    .orderBy(desc(publishers.createdAt))
+    .orderBy(desc(publishers.createdAt), desc(publishers.id))
     .limit(query.limit ?? 50)
     .offset(query.offset ?? 0);
 
@@ -427,14 +724,44 @@ export async function verifyAdminPublisher(
   actor?: AdminCmsActor,
 ): Promise<PublisherDto> {
   const status = (input.verificationStatus || input.status)!;
-  const verifiedAt = status === "verified" ? new Date() : null;
 
   return await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(publishers)
+      .where(eq(publishers.id, id))
+      .for("update")
+      .limit(1);
+
+    if (!existing) {
+      throw new HttpError(404, "NOT_FOUND", "Penerbit tidak ditemukan.");
+    }
+
+    const effectiveRejectionReason =
+      status === "rejected"
+        ? (input.rejectionReason ?? input.reason ?? "").trim()
+        : null;
+
+    if (
+      status === "rejected" &&
+      (!effectiveRejectionReason || effectiveRejectionReason.length < 5)
+    ) {
+      throw new HttpError(
+        400,
+        "REJECTION_REASON_REQUIRED",
+        "Alasan penolakan penerbit wajib diisi minimal 5 karakter.",
+      );
+    }
+
+    // Preserve original verifiedAt on idempotent re-verification.
+    const verifiedAt =
+      status === "verified" ? (existing.verifiedAt ?? new Date()) : null;
+
     const [updated] = await tx
       .update(publishers)
       .set({
         verificationStatus: status,
-        rejectionReason: input.rejectionReason ?? null,
+        rejectionReason: effectiveRejectionReason,
         verifiedAt,
         updatedAt: new Date(),
       })
@@ -449,13 +776,21 @@ export async function verifyAdminPublisher(
       await recordAdminAudit(
         {
           actorUserId: actor.id,
+          actorName: actor.name ?? null,
+          actorEmail: actor.email ?? null,
           actorRole: actor.role,
           action: "partners.publisher.verify",
           targetType: "publisher",
           targetId: id,
           reason:
-            input.rejectionReason ?? `Status penerbit diubah ke ${status}`,
-          metadata: { status, slug: updated.slug },
+            effectiveRejectionReason ??
+            input.reason?.trim() ??
+            `Status penerbit diubah dari ${existing.verificationStatus} ke ${status}`,
+          metadata: {
+            previousStatus: existing.verificationStatus,
+            status,
+            slug: updated.slug,
+          },
           reqId: actor.reqId ?? null,
           ipAddress: actor.ipAddress ?? null,
         },

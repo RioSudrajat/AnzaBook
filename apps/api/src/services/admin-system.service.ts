@@ -483,19 +483,19 @@ export async function getAdminDashboard(
     makeSla(
       "publishers",
       "Verifikasi Penerbit Mitra",
-      "/admin/partners",
+      "/admin/partners?pillar=publishers&status=pending",
       "partners",
     ),
     makeSla(
       "authors",
       "Pengajuan Penulis Resmi",
-      "/admin/partners",
+      "/admin/partners?pillar=authors&status=pending",
       "partners",
     ),
     makeSla(
       "calendars",
       "Kurasi Komunitas Literasi",
-      "/admin/partners",
+      "/admin/partners?pillar=communities&status=pending",
       "partners",
     ),
     makeSla("spots", "Sudut Baca & Laporan Lokasi", "/admin/spots", "spots"),

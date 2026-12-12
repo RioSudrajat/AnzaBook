@@ -52,6 +52,7 @@ export async function createReadingSession(
       title: books.title,
       coverUrl: books.coverUrl,
       digitalPolicy: books.digitalPolicy,
+      isArchived: books.isArchived,
       authorUserId: books.authorUserId,
       publisherId: books.publisherId,
     })
@@ -59,7 +60,7 @@ export async function createReadingSession(
     .where(eq(books.id, input.bookId))
     .limit(1);
 
-  if (!book)
+  if (!book || book.isArchived)
     throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
 
   const resolvedPagesRead =

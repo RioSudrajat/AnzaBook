@@ -249,7 +249,6 @@ export function PublisherStudioView({
     return [
       item.title,
       item.authorName ?? "",
-      item.authorPenName ?? "",
       item.category ?? "",
       item.synopsis ?? "",
     ]
@@ -612,10 +611,7 @@ export function PublisherStudioView({
                               <BookCover
                                 book={{
                                   title: trimmedTitle || "Naskah Tanpa Judul",
-                                  author:
-                                    item.authorPenName ||
-                                    item.authorName ||
-                                    "Penulis",
+                                  author: item.authorName || "Penulis",
                                   coverUrl: item.coverUrl,
                                   coverColor: item.coverColor,
                                   genres: item.category ? [item.category] : [],
@@ -675,9 +671,7 @@ export function PublisherStudioView({
                               <span>
                                 Penulis:{" "}
                                 <strong className="text-[var(--color-ink)]">
-                                  {item.authorPenName ||
-                                    item.authorName ||
-                                    "Anonim"}
+                                  {item.authorName || "Anonim"}
                                 </strong>
                               </span>
                               {item.category && <span>{item.category}</span>}

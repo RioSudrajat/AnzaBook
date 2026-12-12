@@ -5,6 +5,7 @@ import type {
   AdminBookReviewModerationRowDto,
   AdminCalendarDto,
   AdminCashReconciliationDto,
+  AdminCatalogBookDetailDto,
   AdminCatalogBookRowDto,
   AdminCatalogSummaryDto,
   AdminClaimBatchCodesDto,
@@ -19,9 +20,14 @@ import type {
   AdminOverviewDto,
   AdminPaginatedResponse,
   AdminParagraphCommentModerationRowDto,
+  AdminPartnerAuthorDossierDto,
+  AdminPartnerAuthorRowDto,
+  AdminPartnerCommunityDossierDto,
   AdminPartnerCommunityRowDto,
   AdminPartnerMemberDto,
+  AdminPartnerPublisherDossierDto,
   AdminPartnerPublisherRowDto,
+  AdminPartnersSummaryDto,
   AdminPayoutBankAccountDto,
   AdminPayoutDisbursementDto,
   AdminRoyaltyPreviewDto,
@@ -51,6 +57,7 @@ import type {
   AdminAddPublisherMemberInput,
   AdminAffiliateCampaignsQuery,
   AdminAuditLogQuery,
+  AdminAuthorBookLinkInput,
   AdminBankAccountsQuery,
   AdminCatalogQuery,
   AdminCreateAffiliateCampaignInput,
@@ -63,6 +70,9 @@ import type {
   AdminModerateEventInput,
   AdminModerationQuery,
   AdminModerationReasonInput,
+  AdminPartnerAuthorsQuery,
+  AdminPartnerCommunitiesQuery,
+  AdminPartnerPublishersQuery,
   AdminPartnersQuery,
   AdminPayoutsQuery,
   AdminProcessPayoutInput,
@@ -73,7 +83,10 @@ import type {
   AdminTransactionsSummaryQuery,
   AdminUpdateAffiliateCampaignInput,
   AdminUpdateBookInput,
+  AdminUpdateCommunityMemberRoleInput,
   AdminUpdateEconomicConfigInput,
+  AdminUpdatePublisherLegalityInput,
+  AdminUpdatePublisherMemberRoleInput,
   AdminUpdateStaffRolesInput,
   AdminUserActionReasonInput,
   AdminUserBanInput,
@@ -714,6 +727,17 @@ export async function getAdminCatalogBooks(
   );
 }
 
+export async function getAdminCatalogBookDetail(
+  bookId: string,
+  signal?: AbortSignal,
+): Promise<AdminCatalogBookDetailDto> {
+  const { data } = await apiFetch<DataResponse<AdminCatalogBookDetailDto>>(
+    `/api/admin/catalog/books/${encodeURIComponent(bookId)}`,
+    { signal },
+  );
+  return data;
+}
+
 export async function updateAdminCatalogBook(
   bookId: string,
   input: AdminUpdateBookInput,
@@ -728,16 +752,51 @@ export async function updateAdminCatalogBook(
   return data;
 }
 
-// ---------------- 3-Pillar Partners (Tab 4) ---------------- //
+// ---------------- Partner Ecosystem (Tab 4) ---------------- //
+
+export async function getAdminPartnersSummary(
+  signal?: AbortSignal,
+): Promise<AdminPartnersSummaryDto> {
+  const { data } = await apiFetch<DataResponse<AdminPartnersSummaryDto>>(
+    "/api/admin/partners/summary",
+    { signal },
+  );
+  return data;
+}
 
 export async function getAdminPartnerPublishers(
-  params?: Partial<AdminPartnersQuery>,
+  params?: Partial<AdminPartnerPublishersQuery | AdminPartnersQuery>,
   signal?: AbortSignal,
 ): Promise<AdminPaginatedResponse<AdminPartnerPublisherRowDto>> {
   return apiFetch<AdminPaginatedResponse<AdminPartnerPublisherRowDto>>(
     "/api/admin/partners/publishers",
     { query: params, signal },
   );
+}
+
+export async function getAdminPartnerPublisherDossier(
+  publisherId: string,
+  signal?: AbortSignal,
+): Promise<AdminPartnerPublisherDossierDto> {
+  const { data } = await apiFetch<
+    DataResponse<AdminPartnerPublisherDossierDto>
+  >(`/api/admin/partners/publishers/${encodeURIComponent(publisherId)}`, {
+    signal,
+  });
+  return data;
+}
+
+export async function updateAdminPublisherLegality(
+  publisherId: string,
+  input: AdminUpdatePublisherLegalityInput,
+): Promise<AdminPartnerPublisherDossierDto> {
+  const { data } = await apiFetch<
+    DataResponse<AdminPartnerPublisherDossierDto>
+  >(`/api/admin/partners/publishers/${encodeURIComponent(publisherId)}`, {
+    method: "PATCH",
+    body: input,
+  });
+  return data;
 }
 
 export async function getAdminPublisherMembers(
@@ -765,25 +824,91 @@ export async function addAdminPublisherMember(
   return data;
 }
 
+export async function updateAdminPublisherMemberRole(
+  publisherId: string,
+  memberId: string,
+  input: AdminUpdatePublisherMemberRoleInput,
+): Promise<AdminPartnerMemberDto> {
+  const { data } = await apiFetch<DataResponse<AdminPartnerMemberDto>>(
+    `/api/admin/partners/publishers/${encodeURIComponent(publisherId)}/members/${encodeURIComponent(memberId)}`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
 export async function removeAdminPublisherMember(
   publisherId: string,
   memberId: string,
+  reason?: string,
 ): Promise<{ removed: boolean }> {
   const { data } = await apiFetch<DataResponse<{ removed: boolean }>>(
     `/api/admin/partners/publishers/${encodeURIComponent(publisherId)}/members/${encodeURIComponent(memberId)}`,
-    { method: "DELETE" },
+    {
+      method: "DELETE",
+      body: reason ? { reason } : undefined,
+    },
+  );
+  return data;
+}
+
+export async function getAdminPartnerAuthors(
+  params?: Partial<AdminPartnerAuthorsQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminPartnerAuthorRowDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminPartnerAuthorRowDto>>(
+    "/api/admin/partners/authors",
+    { query: params, signal },
+  );
+}
+
+export async function getAdminPartnerAuthorDossier(
+  applicationId: string,
+  signal?: AbortSignal,
+): Promise<AdminPartnerAuthorDossierDto> {
+  const { data } = await apiFetch<DataResponse<AdminPartnerAuthorDossierDto>>(
+    `/api/admin/partners/authors/${encodeURIComponent(applicationId)}`,
+    { signal },
+  );
+  return data;
+}
+
+export async function updateAdminAuthorBookLink(
+  applicationId: string,
+  input: AdminAuthorBookLinkInput,
+): Promise<AdminPartnerAuthorDossierDto> {
+  const { data } = await apiFetch<DataResponse<AdminPartnerAuthorDossierDto>>(
+    `/api/admin/partners/authors/${encodeURIComponent(applicationId)}/books`,
+    {
+      method: "POST",
+      body: input,
+    },
   );
   return data;
 }
 
 export async function getAdminPartnerCommunities(
-  params?: Partial<AdminPartnersQuery>,
+  params?: Partial<AdminPartnerCommunitiesQuery | AdminPartnersQuery>,
   signal?: AbortSignal,
 ): Promise<AdminPaginatedResponse<AdminPartnerCommunityRowDto>> {
   return apiFetch<AdminPaginatedResponse<AdminPartnerCommunityRowDto>>(
     "/api/admin/partners/communities",
     { query: params, signal },
   );
+}
+
+export async function getAdminPartnerCommunityDossier(
+  calendarId: string,
+  signal?: AbortSignal,
+): Promise<AdminPartnerCommunityDossierDto> {
+  const { data } = await apiFetch<
+    DataResponse<AdminPartnerCommunityDossierDto>
+  >(`/api/admin/partners/communities/${encodeURIComponent(calendarId)}`, {
+    signal,
+  });
+  return data;
 }
 
 export async function getAdminCommunityMembers(
@@ -811,13 +936,32 @@ export async function addAdminCommunityMember(
   return data;
 }
 
+export async function updateAdminCommunityMemberRole(
+  calendarId: string,
+  memberId: string,
+  input: AdminUpdateCommunityMemberRoleInput,
+): Promise<AdminPartnerMemberDto> {
+  const { data } = await apiFetch<DataResponse<AdminPartnerMemberDto>>(
+    `/api/admin/partners/communities/${encodeURIComponent(calendarId)}/members/${encodeURIComponent(memberId)}`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
 export async function removeAdminCommunityMember(
   calendarId: string,
   memberId: string,
+  reason?: string,
 ): Promise<{ removed: boolean }> {
   const { data } = await apiFetch<DataResponse<{ removed: boolean }>>(
     `/api/admin/partners/communities/${encodeURIComponent(calendarId)}/members/${encodeURIComponent(memberId)}`,
-    { method: "DELETE" },
+    {
+      method: "DELETE",
+      body: reason ? { reason } : undefined,
+    },
   );
   return data;
 }

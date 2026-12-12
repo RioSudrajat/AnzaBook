@@ -4,6 +4,7 @@ import type {
   AdminAddPublisherMemberInput,
   AdminAffiliateCampaignsQuery,
   AdminAuditLogQuery,
+  AdminAuthorBookLinkInput,
   AdminBankAccountsQuery,
   AdminCatalogQuery,
   AdminCreateAffiliateCampaignInput,
@@ -16,6 +17,9 @@ import type {
   AdminModerateEventInput,
   AdminModerationQuery,
   AdminModerationReasonInput,
+  AdminPartnerAuthorsQuery,
+  AdminPartnerCommunitiesQuery,
+  AdminPartnerPublishersQuery,
   AdminPartnersQuery,
   AdminPayoutsQuery,
   AdminProcessPayoutInput,
@@ -26,7 +30,10 @@ import type {
   AdminTransactionsSummaryQuery,
   AdminUpdateAffiliateCampaignInput,
   AdminUpdateBookInput,
+  AdminUpdateCommunityMemberRoleInput,
   AdminUpdateEconomicConfigInput,
+  AdminUpdatePublisherLegalityInput,
+  AdminUpdatePublisherMemberRoleInput,
   AdminUpdateStaffRolesInput,
   AdminUserActionReasonInput,
   AdminUserBanInput,
@@ -80,8 +87,12 @@ import {
   unbanAdminUser,
   unpublishAdminModerationPost,
   updateAdminAffiliateCampaign,
+  updateAdminAuthorBookLink,
   updateAdminCatalogBook,
+  updateAdminCommunityMemberRole,
   updateAdminEconomicConfig,
+  updateAdminPublisherLegality,
+  updateAdminPublisherMemberRole,
   updateAdminStaffRoles,
   verifyAdminPayoutBankAccount,
   verifyAdminUserEmail,
@@ -95,6 +106,7 @@ import {
   adminBookPurchasesQuery,
   adminCalendarsQuery,
   adminCashReconciliationQuery,
+  adminCatalogBookDetailQuery,
   adminCatalogBooksQuery,
   adminCatalogSummaryQuery,
   adminClaimBatchCodesQuery,
@@ -112,8 +124,13 @@ import {
   adminModerationPostsQuery,
   adminModerationReviewsQuery,
   adminOverviewQuery,
+  adminPartnerAuthorDossierQuery,
+  adminPartnerAuthorsQuery,
   adminPartnerCommunitiesQuery,
+  adminPartnerCommunityDossierQuery,
+  adminPartnerPublisherDossierQuery,
   adminPartnerPublishersQuery,
+  adminPartnersSummaryQuery,
   adminPayoutBanksQuery,
   adminPayoutDisbursementsQuery,
   adminPublisherMembersQuery,
@@ -656,6 +673,10 @@ export function useAdminCatalogBooks(params?: Partial<AdminCatalogQuery>) {
   return useQuery(adminCatalogBooksQuery(params));
 }
 
+export function useAdminCatalogBookDetail(bookId: string) {
+  return useQuery(adminCatalogBookDetailQuery(bookId));
+}
+
 export function useUpdateAdminCatalogBook() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -666,19 +687,57 @@ export function useUpdateAdminCatalogBook() {
       bookId: string;
       input: AdminUpdateBookInput;
     }) => updateAdminCatalogBook(bookId, input),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.catalogBookDetail(vars.bookId),
+      });
       void queryClient.invalidateQueries({ queryKey: adminKeys.all });
       void queryClient.invalidateQueries({ queryKey: booksKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["publisher"] });
+      void queryClient.invalidateQueries({ queryKey: ["social"] });
     },
   });
 }
 
-// ---------------- 3-Pillar Partners (Tab 4) ---------------- //
+// ---------------- Partner Ecosystem (Tab 4) ---------------- //
+
+export function useAdminPartnersSummary() {
+  return useQuery(adminPartnersSummaryQuery());
+}
 
 export function useAdminPartnerPublishers(
-  params?: Partial<AdminPartnersQuery>,
+  params?: Partial<AdminPartnerPublishersQuery | AdminPartnersQuery>,
+  options?: { enabled?: boolean },
 ) {
-  return useQuery(adminPartnerPublishersQuery(params));
+  return useQuery({
+    ...adminPartnerPublishersQuery(params),
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export function useAdminPartnerPublisherDossier(publisherId: string) {
+  return useQuery(adminPartnerPublisherDossierQuery(publisherId));
+}
+
+export function useUpdateAdminPublisherLegality() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      publisherId,
+      input,
+    }: {
+      publisherId: string;
+      input: AdminUpdatePublisherLegalityInput;
+    }) => updateAdminPublisherLegality(publisherId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.partnerPublisherDossier(vars.publisherId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["publisher"] });
+      void queryClient.invalidateQueries({ queryKey: ["social"] });
+    },
+  });
 }
 
 export function useAdminPublisherMembers(publisherId: string) {
@@ -699,7 +758,38 @@ export function useAddAdminPublisherMember() {
       void queryClient.invalidateQueries({
         queryKey: adminKeys.publisherMembers(vars.publisherId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.partnerPublisherDossier(vars.publisherId),
+      });
       void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["publisher"] });
+      void queryClient.invalidateQueries({ queryKey: ["social"] });
+    },
+  });
+}
+
+export function useUpdateAdminPublisherMemberRole() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      publisherId,
+      memberId,
+      input,
+    }: {
+      publisherId: string;
+      memberId: string;
+      input: AdminUpdatePublisherMemberRoleInput;
+    }) => updateAdminPublisherMemberRole(publisherId, memberId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.publisherMembers(vars.publisherId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.partnerPublisherDossier(vars.publisherId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["publisher"] });
+      void queryClient.invalidateQueries({ queryKey: ["social"] });
     },
   });
 }
@@ -710,23 +800,73 @@ export function useRemoveAdminPublisherMember() {
     mutationFn: ({
       publisherId,
       memberId,
+      reason,
     }: {
       publisherId: string;
       memberId: string;
-    }) => removeAdminPublisherMember(publisherId, memberId),
+      reason?: string;
+    }) => removeAdminPublisherMember(publisherId, memberId, reason),
     onSuccess: (_data, vars) => {
       void queryClient.invalidateQueries({
         queryKey: adminKeys.publisherMembers(vars.publisherId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.partnerPublisherDossier(vars.publisherId),
+      });
       void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["publisher"] });
+      void queryClient.invalidateQueries({ queryKey: ["social"] });
+    },
+  });
+}
+
+export function useAdminPartnerAuthors(
+  params?: Partial<AdminPartnerAuthorsQuery>,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    ...adminPartnerAuthorsQuery(params),
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export function useAdminPartnerAuthorDossier(applicationId: string) {
+  return useQuery(adminPartnerAuthorDossierQuery(applicationId));
+}
+
+export function useUpdateAdminAuthorBookLink() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      applicationId,
+      input,
+    }: {
+      applicationId: string;
+      input: AdminAuthorBookLinkInput;
+    }) => updateAdminAuthorBookLink(applicationId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.partnerAuthorDossier(vars.applicationId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: booksKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["social"] });
     },
   });
 }
 
 export function useAdminPartnerCommunities(
-  params?: Partial<AdminPartnersQuery>,
+  params?: Partial<AdminPartnerCommunitiesQuery | AdminPartnersQuery>,
+  options?: { enabled?: boolean },
 ) {
-  return useQuery(adminPartnerCommunitiesQuery(params));
+  return useQuery({
+    ...adminPartnerCommunitiesQuery(params),
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export function useAdminPartnerCommunityDossier(calendarId: string) {
+  return useQuery(adminPartnerCommunityDossierQuery(calendarId));
 }
 
 export function useAdminCommunityMembers(calendarId: string) {
@@ -747,7 +887,38 @@ export function useAddAdminCommunityMember() {
       void queryClient.invalidateQueries({
         queryKey: adminKeys.communityMembers(vars.calendarId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.partnerCommunityDossier(vars.calendarId),
+      });
       void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["events"] });
+      void queryClient.invalidateQueries({ queryKey: ["social"] });
+    },
+  });
+}
+
+export function useUpdateAdminCommunityMemberRole() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      calendarId,
+      memberId,
+      input,
+    }: {
+      calendarId: string;
+      memberId: string;
+      input: AdminUpdateCommunityMemberRoleInput;
+    }) => updateAdminCommunityMemberRole(calendarId, memberId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.communityMembers(vars.calendarId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.partnerCommunityDossier(vars.calendarId),
+      });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["events"] });
+      void queryClient.invalidateQueries({ queryKey: ["social"] });
     },
   });
 }
@@ -758,15 +929,22 @@ export function useRemoveAdminCommunityMember() {
     mutationFn: ({
       calendarId,
       memberId,
+      reason,
     }: {
       calendarId: string;
       memberId: string;
-    }) => removeAdminCommunityMember(calendarId, memberId),
+      reason?: string;
+    }) => removeAdminCommunityMember(calendarId, memberId, reason),
     onSuccess: (_data, vars) => {
       void queryClient.invalidateQueries({
         queryKey: adminKeys.communityMembers(vars.calendarId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.partnerCommunityDossier(vars.calendarId),
+      });
       void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["events"] });
+      void queryClient.invalidateQueries({ queryKey: ["social"] });
     },
   });
 }
@@ -914,8 +1092,8 @@ export function useVerifyCalendar() {
     onSettled: () => {
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: adminKeys.all }),
-        queryClient.invalidateQueries({ queryKey: ["community"] }),
         queryClient.invalidateQueries({ queryKey: ["events"] }),
+        queryClient.invalidateQueries({ queryKey: ["social"] }),
       ]);
     },
   });
@@ -967,6 +1145,7 @@ export function useVerifyPublisher() {
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: adminKeys.all }),
         queryClient.invalidateQueries({ queryKey: ["publisher"] }),
+        queryClient.invalidateQueries({ queryKey: ["social"] }),
       ]);
     },
   });

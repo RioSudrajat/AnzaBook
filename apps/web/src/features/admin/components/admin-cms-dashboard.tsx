@@ -758,7 +758,7 @@ function AdminReviewDossierModal({
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <h4 className="font-serif text-xl font-bold text-foreground">
-                      {auth.penName}
+                      {auth.displayName}
                     </h4>
                     <span
                       className={`px-2.5 py-0.5 rounded-md text-[10px] font-mono font-semibold uppercase tracking-wider border ${
@@ -978,7 +978,7 @@ function TabCalendars() {
 
   async function handleVerify(
     id: string,
-    status: "verified" | "trusted" | "rejected",
+    status: "verified" | "rejected",
     rejectionReason?: string,
   ) {
     try {
@@ -1011,22 +1011,20 @@ function TabCalendars() {
 
         {/* Filter Badges */}
         <div className="flex flex-wrap items-center gap-2">
-          {["pending", "verified", "trusted", "rejected", "all"].map(
-            (statusKey) => (
-              <button
-                key={statusKey}
-                type="button"
-                onClick={() => setFilter(statusKey)}
-                className={`min-h-[44px] rounded-md px-3.5 py-1.5 text-xs font-semibold capitalize transition focus-visible:outline-2 focus-visible:outline-primary ${
-                  filter === statusKey
-                    ? "bg-primary text-primary-foreground"
-                    : "border border-border bg-card text-foreground hover:bg-muted"
-                }`}
-              >
-                {statusKey === "all" ? "Semua Status" : statusKey}
-              </button>
-            ),
-          )}
+          {["pending", "verified", "rejected", "all"].map((statusKey) => (
+            <button
+              key={statusKey}
+              type="button"
+              onClick={() => setFilter(statusKey)}
+              className={`min-h-[44px] rounded-md px-3.5 py-1.5 text-xs font-semibold capitalize transition focus-visible:outline-2 focus-visible:outline-primary ${
+                filter === statusKey
+                  ? "bg-primary text-primary-foreground"
+                  : "border border-border bg-card text-foreground hover:bg-muted"
+              }`}
+            >
+              {statusKey === "all" ? "Semua Status" : statusKey}
+            </button>
+          ))}
           <Button
             variant="outline"
             size="sm"
@@ -1082,13 +1080,11 @@ function TabCalendars() {
                   </span>
                   <span
                     className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${
-                      cal.verificationStatus === "trusted"
-                        ? "border-border bg-foreground text-background"
-                        : cal.verificationStatus === "verified"
-                          ? "border-border/80 bg-muted text-foreground"
-                          : cal.verificationStatus === "rejected"
-                            ? "border-destructive/30 bg-destructive/10 text-destructive"
-                            : "border-[var(--color-accent)]/30 bg-[var(--color-accent)]/10 text-foreground"
+                      cal.verificationStatus === "verified"
+                        ? "border-[var(--color-verified)]/45 bg-[var(--color-verified-soft)] text-[var(--color-ink)]"
+                        : cal.verificationStatus === "rejected"
+                          ? "border-destructive/30 bg-destructive/10 text-destructive"
+                          : "border-[var(--color-accent)]/30 bg-[var(--color-accent)]/10 text-foreground"
                     }`}
                   >
                     {cal.verificationStatus}
@@ -1199,20 +1195,6 @@ function TabCalendars() {
                 >
                   <CheckCircle2 className="size-4" aria-hidden="true" />
                   Setujui (Verify)
-                </Button>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="min-h-[44px]"
-                  disabled={
-                    verifyMutation.isPending ||
-                    cal.verificationStatus === "trusted"
-                  }
-                  onClick={() => handleVerify(cal.id, "trusted")}
-                >
-                  <ShieldCheck className="size-4" aria-hidden="true" />
-                  Tetapkan Trusted
                 </Button>
 
                 <Button
@@ -1411,7 +1393,7 @@ function AuthorsSection() {
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <h3 className="text-lg font-bold text-foreground">
-                      {app.penName}
+                      {app.displayName}
                     </h3>
                     <span
                       className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${

@@ -332,5 +332,21 @@ describe("Phase 3: Dynamic Economics, Quota Affiliates, Transactions & Escrow/WD
       .where(eq(walletAccounts.id, wallet!.id))
       .limit(1);
     expect(afterWallet?.heldForPayoutIdr).toBe(0);
+
+    // Restore default economic configuration so sibling test files see standard 45%/15% rates.
+    const cfgRestore = await superClient
+      .put("/api/admin/economics/config")
+      .set(originHeader)
+      .send({
+        nakamaPlatformFeeBps: 4500,
+        singlePurchasePlatformFeeBps: 1500,
+        paidEventPlatformFeeBps: 500,
+        defaultPhygitalCodeFeeIdr: 2500,
+        escrowClearanceDaysBook: 3,
+        minPayoutAmountIdr: 50000,
+        makerCheckerThresholdIdr: 5000000,
+        reason: "Pemulihan tarif standar pasca pengujian",
+      });
+    expect(cfgRestore.status).toBe(200);
   });
 });

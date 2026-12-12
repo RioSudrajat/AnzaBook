@@ -35,6 +35,7 @@ import {
 } from "../db/schema";
 import { hasStaffAccess } from "@starter/shared/permissions";
 import { HttpError } from "../lib/http-error";
+import { escapeLikePattern } from "../lib/sql-utils";
 import {
   claimAffiliateCampaignAtomic,
   getActiveEconomicConfig,
@@ -1274,7 +1275,13 @@ export async function getReadableParagraphCount(
     })
     .from(bookChapters)
     .innerJoin(books, eq(bookChapters.bookId, books.id))
-    .where(and(eq(books.slug, slug), eq(bookChapters.id, chapterId)))
+    .where(
+      and(
+        eq(books.slug, slug),
+        eq(books.isArchived, false),
+        eq(bookChapters.id, chapterId),
+      ),
+    )
     .limit(1);
 
   if (!chapter)
@@ -1455,6 +1462,7 @@ export async function listBooks(query: ListBooksQuery) {
           .where(
             and(eq(books.isWeeklyBulletin, true), eq(books.isArchived, false)),
           )
+          .orderBy(desc(books.createdAt), desc(books.id))
           .limit(1)
           .then((r) => r[0] ?? null)
       : Promise.resolve(null),
@@ -1585,6 +1593,7 @@ export async function getBookBySlug(
           and(
             eq(communityEvents.bookId, book.id),
             eq(communityEvents.status, "published"),
+            eq(communityCalendars.verificationStatus, "verified"),
           ),
         )
         .orderBy(communityEvents.startsAt)
@@ -1696,7 +1705,7 @@ export async function getBookStock(
   const [book] = await db
     .select({ id: books.id })
     .from(books)
-    .where(eq(books.slug, slug))
+    .where(and(eq(books.slug, slug), eq(books.isArchived, false)))
     .limit(1);
 
   if (!book)
@@ -1704,7 +1713,9 @@ export async function getBookStock(
 
   const conditions = [eq(storeInventories.bookId, book.id)];
   if (query.city) {
-    conditions.push(ilike(storeBranches.city, `%${query.city}%`));
+    conditions.push(
+      ilike(storeBranches.city, `%${escapeLikePattern(query.city)}%`),
+    );
   }
   if (query.partner && query.partner !== "all") {
     conditions.push(eq(storeBranches.chainName, query.partner));
@@ -1749,7 +1760,7 @@ export async function claimPrintCode(
   const [book] = await db
     .select({ id: books.id })
     .from(books)
-    .where(eq(books.slug, slug))
+    .where(and(eq(books.slug, slug), eq(books.isArchived, false)))
     .limit(1);
 
   if (!book)

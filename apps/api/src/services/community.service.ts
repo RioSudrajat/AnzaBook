@@ -37,7 +37,7 @@ export async function upsertShelf(
   const [book] = await db
     .select()
     .from(books)
-    .where(eq(books.id, input.bookId))
+    .where(and(eq(books.id, input.bookId), eq(books.isArchived, false)))
     .limit(1);
 
   if (!book)

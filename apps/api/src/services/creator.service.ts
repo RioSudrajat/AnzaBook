@@ -1933,12 +1933,7 @@ export async function getHomeRecommendations(
           verificationStatus: communityCalendars.verificationStatus,
         })
         .from(communityCalendars)
-        .where(
-          inArray(communityCalendars.verificationStatus, [
-            "verified",
-            "trusted",
-          ]),
-        )
+        .where(eq(communityCalendars.verificationStatus, "verified"))
         .orderBy(desc(communityCalendars.createdAt))
         .limit(8),
     ]);

@@ -135,7 +135,6 @@ async function resolveAndAuthorizePartnerScope(
       .select({
         id: user.id,
         name: user.name,
-        authorPenName: user.authorPenName,
       })
       .from(user)
       .where(eq(user.id, userId))
@@ -152,7 +151,7 @@ async function resolveAndAuthorizePartnerScope(
     return {
       ownerType: "author",
       ownerId: authorRow.id,
-      ownerLabel: authorRow.authorPenName?.trim() || authorRow.name,
+      ownerLabel: authorRow.name,
     };
   }
 

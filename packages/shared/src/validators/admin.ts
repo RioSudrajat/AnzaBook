@@ -4,43 +4,97 @@ export const uuidParamSchema = z.string().uuid("Format ID tidak valid");
 
 export const adminVerifyCalendarSchema = z
   .object({
-    verificationStatus: z
-      .enum(["pending", "verified", "trusted", "rejected"])
-      .optional(),
-    status: z.enum(["pending", "verified", "trusted", "rejected"]).optional(),
-    rejectionReason: z.string().max(1000).optional().nullable(),
+    verificationStatus: z.enum(["pending", "verified", "rejected"]).optional(),
+    status: z.enum(["pending", "verified", "rejected"]).optional(),
+    rejectionReason: z.string().trim().max(1000).optional().nullable(),
+    reason: z.string().trim().max(500).optional().nullable(),
   })
   .strict()
-  .refine(
-    (data) =>
-      data.verificationStatus !== undefined || data.status !== undefined,
-    {
-      message: "Status verifikasi wajib diisi",
-    },
-  );
+  .superRefine((data, ctx) => {
+    const nextStatus = data.verificationStatus ?? data.status;
+    if (!nextStatus) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["verificationStatus"],
+        message: "Status verifikasi wajib diisi",
+      });
+      return;
+    }
+    if (nextStatus === "rejected") {
+      const effectiveReason = (
+        data.rejectionReason ??
+        data.reason ??
+        ""
+      ).trim();
+      if (effectiveReason.length < 5) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["rejectionReason"],
+          message: "Alasan penolakan komunitas minimal 5 karakter",
+        });
+      }
+    }
+  });
 
 export const adminReviewAuthorApplicationSchema = z
   .object({
     status: z.enum(["verified", "rejected"]),
-    reviewNotes: z.string().max(1000).optional().nullable(),
-    rejectionReason: z.string().max(1000).optional().nullable(),
+    reviewNotes: z.string().trim().max(1000).optional().nullable(),
+    rejectionReason: z.string().trim().max(1000).optional().nullable(),
+    unlinkBooks: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.status === "rejected") {
+      const effectiveReason = (
+        data.rejectionReason ??
+        data.reviewNotes ??
+        ""
+      ).trim();
+      if (effectiveReason.length < 5) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["rejectionReason"],
+          message:
+            "Alasan penolakan atau pencabutan penulis minimal 5 karakter",
+        });
+      }
+    }
+  });
 
 export const adminVerifyPublisherSchema = z
   .object({
     verificationStatus: z.enum(["pending", "verified", "rejected"]).optional(),
     status: z.enum(["pending", "verified", "rejected"]).optional(),
-    rejectionReason: z.string().max(1000).optional().nullable(),
+    rejectionReason: z.string().trim().max(1000).optional().nullable(),
+    reason: z.string().trim().max(500).optional().nullable(),
   })
   .strict()
-  .refine(
-    (data) =>
-      data.verificationStatus !== undefined || data.status !== undefined,
-    {
-      message: "Status verifikasi penerbit wajib diisi",
-    },
-  );
+  .superRefine((data, ctx) => {
+    const nextStatus = data.verificationStatus ?? data.status;
+    if (!nextStatus) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["verificationStatus"],
+        message: "Status verifikasi penerbit wajib diisi",
+      });
+      return;
+    }
+    if (nextStatus === "rejected") {
+      const effectiveReason = (
+        data.rejectionReason ??
+        data.reason ??
+        ""
+      ).trim();
+      if (effectiveReason.length < 5) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["rejectionReason"],
+          message: "Alasan penolakan penerbit minimal 5 karakter",
+        });
+      }
+    }
+  });
 
 export const adminListQuerySchema = z
   .object({
@@ -460,7 +514,22 @@ export const adminProcessPayoutSchema = z
   })
   .strict();
 
-// ---------------- Phase 4: Catalog & 3-Pillar Partners ---------------- //
+// ---------------- Digital Catalog & Partner Ecosystem ---------------- //
+
+export const adminCatalogOrphanFilterSchema = z.enum([
+  "all",
+  "no_publisher",
+  "no_author",
+  "any",
+]);
+
+export const adminCatalogSortBySchema = z.enum([
+  "default",
+  "createdAt",
+  "publishedYear",
+  "readCount",
+  "ratingAvg",
+]);
 
 export const adminCatalogQuerySchema = z
   .object({
@@ -471,6 +540,11 @@ export const adminCatalogQuerySchema = z
     status: z
       .enum(["all", "active", "archived", "bulletin", "orphan"])
       .default("all"),
+    publisherId: z.string().uuid().optional(),
+    isWeeklyBulletin: z.enum(["all", "true", "false"]).default("all"),
+    orphan: adminCatalogOrphanFilterSchema.default("all"),
+    sortBy: adminCatalogSortBySchema.default("default"),
+    sortDir: z.enum(["asc", "desc"]).default("desc"),
     limit: z.coerce.number().int().min(1).max(100).default(25),
     offset: z.coerce.number().int().min(0).max(10_000).default(0),
   })
@@ -478,6 +552,30 @@ export const adminCatalogQuerySchema = z
 
 export const adminUpdateBookSchema = z
   .object({
+    title: z.string().trim().min(1).max(255).optional(),
+    slug: z
+      .string()
+      .trim()
+      .min(2)
+      .max(120)
+      .regex(
+        /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+        "Slug hanya boleh huruf kecil, angka, dan tanda hubung",
+      )
+      .optional(),
+    author: z.string().trim().min(1).max(255).optional(),
+    synopsis: z.string().trim().min(10).max(5000).optional(),
+    categories: z.array(z.string().trim().min(1).max(64)).max(12).optional(),
+    genres: z.array(z.string().trim().min(1).max(64)).max(12).optional(),
+    collectionName: z.string().trim().max(120).optional().nullable(),
+    availableLanguages: z
+      .array(z.enum(["id", "en"]))
+      .min(1)
+      .max(5)
+      .optional(),
+    publishedYear: z.coerce.number().int().min(1900).max(2100).optional(),
+    publisherId: z.string().uuid().optional().nullable(),
+    authorUserId: z.string().trim().min(1).max(128).optional().nullable(),
     digitalPolicy: z
       .enum(["free_open", "nakama_subscription", "single_purchase"])
       .optional(),
@@ -507,13 +605,139 @@ export const adminUpdateBookSchema = z
       .min(5, "Alasan perubahan minimal 5 karakter")
       .max(500),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    const hasMutableField =
+      data.title !== undefined ||
+      data.slug !== undefined ||
+      data.author !== undefined ||
+      data.synopsis !== undefined ||
+      data.categories !== undefined ||
+      data.genres !== undefined ||
+      data.collectionName !== undefined ||
+      data.availableLanguages !== undefined ||
+      data.publishedYear !== undefined ||
+      data.publisherId !== undefined ||
+      data.authorUserId !== undefined ||
+      data.digitalPolicy !== undefined ||
+      data.digitalPriceIdr !== undefined ||
+      data.authorRoyaltyShareBps !== undefined ||
+      data.securityLevel !== undefined ||
+      data.isWeeklyBulletin !== undefined ||
+      data.bulletinExcerpt !== undefined ||
+      data.isArchived !== undefined;
+
+    if (!hasMutableField) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["reason"],
+        message: "Minimal satu perubahan data buku wajib disertakan",
+      });
+    }
+
+    if (data.isArchived === true && data.isWeeklyBulletin === true) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["isWeeklyBulletin"],
+        message: "Buku yang diarsipkan tidak dapat dijadikan Buletin Mingguan",
+      });
+    }
+
+    if (
+      data.digitalPolicy === "single_purchase" &&
+      data.digitalPriceIdr !== undefined &&
+      (data.digitalPriceIdr === null || data.digitalPriceIdr <= 0)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["digitalPriceIdr"],
+        message: "Harga beli putus harus lebih dari Rp0",
+      });
+    }
+  });
+
+export const adminPartnerPublisherStatusSchema = z.enum([
+  "all",
+  "pending",
+  "verified",
+  "rejected",
+]);
+
+export const adminPartnerRegistrationTypeFilterSchema = z.enum([
+  "all",
+  "isbn_prefix",
+  "association_member",
+  "business_entity",
+  "indie_imprint",
+]);
+
+export const adminPartnerCommunityStatusSchema = z.enum([
+  "all",
+  "pending",
+  "verified",
+  "rejected",
+]);
+
+export const adminPartnerCommunityTypeFilterSchema = z.enum([
+  "all",
+  "community",
+  "author",
+  "publisher",
+]);
 
 export const adminPartnersQuerySchema = z
   .object({
     search: z.string().trim().max(120).optional(),
-    status: z.string().trim().max(32).optional(),
-    countryCode: z.string().trim().max(2).optional(),
+    status: z.enum(["all", "pending", "verified", "rejected"]).default("all"),
+    countryCode: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z]{2}$/, "Kode negara harus 2 huruf ISO")
+      .optional(),
+    registrationType: adminPartnerRegistrationTypeFilterSchema.default("all"),
+    type: adminPartnerCommunityTypeFilterSchema.default("all"),
+    sortBy: z.enum(["createdAt", "name"]).default("createdAt"),
+    sortDir: z.enum(["asc", "desc"]).default("desc"),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminPartnerPublishersQuerySchema = z
+  .object({
+    search: z.string().trim().max(120).optional(),
+    status: adminPartnerPublisherStatusSchema.default("all"),
+    countryCode: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z]{2}$/, "Kode negara harus 2 huruf ISO")
+      .optional(),
+    registrationType: adminPartnerRegistrationTypeFilterSchema.default("all"),
+    sortBy: z.enum(["createdAt", "name"]).default("createdAt"),
+    sortDir: z.enum(["asc", "desc"]).default("desc"),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminPartnerAuthorsQuerySchema = z
+  .object({
+    search: z.string().trim().max(120).optional(),
+    status: z.enum(["all", "pending", "verified", "rejected"]).default("all"),
+    sortBy: z.enum(["createdAt", "name"]).default("createdAt"),
+    sortDir: z.enum(["asc", "desc"]).default("desc"),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminPartnerCommunitiesQuerySchema = z
+  .object({
+    search: z.string().trim().max(120).optional(),
+    status: adminPartnerCommunityStatusSchema.default("all"),
+    type: adminPartnerCommunityTypeFilterSchema.default("all"),
+    sortBy: z.enum(["createdAt", "name"]).default("createdAt"),
+    sortDir: z.enum(["asc", "desc"]).default("desc"),
     limit: z.coerce.number().int().min(1).max(100).default(25),
     offset: z.coerce.number().int().min(0).max(10_000).default(0),
   })
@@ -527,11 +751,92 @@ export const adminAddPublisherMemberSchema = z
   })
   .strict();
 
+export const adminUpdatePublisherMemberRoleSchema = z
+  .object({
+    role: z.enum(["owner", "editor", "finance"]),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan perubahan peran minimal 5 karakter")
+      .max(500),
+  })
+  .strict();
+
 export const adminAddCommunityMemberSchema = z
   .object({
     email: z.string().trim().email("Email tidak valid"),
     role: z.enum(["owner", "admin", "checkin_staff", "member"]),
     reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
+
+export const adminUpdateCommunityMemberRoleSchema = z
+  .object({
+    role: z.enum(["owner", "admin", "checkin_staff", "member"]),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan perubahan peran minimal 5 karakter")
+      .max(500),
+  })
+  .strict();
+
+export const adminRemovePartnerMemberSchema = z
+  .object({
+    reason: z.string().trim().min(5).max(500).optional(),
+  })
+  .strict();
+
+export const adminUpdatePublisherLegalitySchema = z
+  .object({
+    countryCode: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z]{2}$/, "Kode negara harus 2 huruf ISO")
+      .transform((v) => v.toUpperCase())
+      .optional(),
+    registrationType: z
+      .enum([
+        "isbn_prefix",
+        "association_member",
+        "business_entity",
+        "indie_imprint",
+      ])
+      .optional()
+      .nullable(),
+    registrationNumber: z.string().trim().max(120).optional().nullable(),
+    ikapiNumber: z.string().trim().max(80).optional().nullable(),
+    city: z.string().trim().max(80).optional().nullable(),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan perubahan legalitas minimal 5 karakter")
+      .max(500),
+  })
+  .strict()
+  .refine(
+    (d) =>
+      d.countryCode !== undefined ||
+      d.registrationType !== undefined ||
+      d.registrationNumber !== undefined ||
+      d.ikapiNumber !== undefined ||
+      d.city !== undefined,
+    {
+      message: "Minimal satu kolom legalitas penerbit wajib diubah",
+      path: ["reason"],
+    },
+  );
+
+export const adminAuthorBookLinkSchema = z
+  .object({
+    bookId: z.string().uuid("ID buku tidak valid"),
+    action: z.enum(["link", "unlink"]),
+    forceTransfer: z.boolean().optional(),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan perubahan tautan buku minimal 5 karakter")
+      .max(500),
   })
   .strict();
 
@@ -667,11 +972,35 @@ export type AdminProcessPayoutInput = z.infer<typeof adminProcessPayoutSchema>;
 export type AdminCatalogQuery = z.infer<typeof adminCatalogQuerySchema>;
 export type AdminUpdateBookInput = z.infer<typeof adminUpdateBookSchema>;
 export type AdminPartnersQuery = z.infer<typeof adminPartnersQuerySchema>;
+export type AdminPartnerPublishersQuery = z.infer<
+  typeof adminPartnerPublishersQuerySchema
+>;
+export type AdminPartnerAuthorsQuery = z.infer<
+  typeof adminPartnerAuthorsQuerySchema
+>;
+export type AdminPartnerCommunitiesQuery = z.infer<
+  typeof adminPartnerCommunitiesQuerySchema
+>;
 export type AdminAddPublisherMemberInput = z.infer<
   typeof adminAddPublisherMemberSchema
 >;
+export type AdminUpdatePublisherMemberRoleInput = z.infer<
+  typeof adminUpdatePublisherMemberRoleSchema
+>;
 export type AdminAddCommunityMemberInput = z.infer<
   typeof adminAddCommunityMemberSchema
+>;
+export type AdminUpdateCommunityMemberRoleInput = z.infer<
+  typeof adminUpdateCommunityMemberRoleSchema
+>;
+export type AdminRemovePartnerMemberInput = z.infer<
+  typeof adminRemovePartnerMemberSchema
+>;
+export type AdminUpdatePublisherLegalityInput = z.infer<
+  typeof adminUpdatePublisherLegalitySchema
+>;
+export type AdminAuthorBookLinkInput = z.infer<
+  typeof adminAuthorBookLinkSchema
 >;
 export type AdminEventsQuery = z.infer<typeof adminEventsQuerySchema>;
 export type AdminModerateEventInput = z.infer<typeof adminModerateEventSchema>;

@@ -145,10 +145,10 @@ function NewAuthorPage() {
     e.preventDefault();
     setFormError(null);
 
-    const trimmedPenName = name.trim();
+    const trimmedName = name.trim();
     const trimmedBio = bio.trim();
 
-    if (trimmedPenName.length < 2) {
+    if (trimmedName.length < 2) {
       setFormError("Nama penulis minimal 2 karakter.");
       return;
     }
@@ -167,8 +167,7 @@ function NewAuthorPage() {
           : undefined;
 
       await applyAuthorMutation.mutateAsync({
-        displayName: trimmedPenName,
-        penName: trimmedPenName,
+        displayName: trimmedName,
         bio: `${trimmedBio}${selectedTopics.length > 0 ? `\n\nTopik Utama: ${selectedTopics.join(", ")}` : ""}`,
         portfolioUrl: portfolioUrl.trim() || undefined,
         claimedBookId: claimedBookId || undefined,
@@ -271,8 +270,7 @@ function NewAuthorPage() {
                   Nama Penulis<span className="text-red-500">*</span>
                 </Label>
                 <p className="text-[11px] text-muted-foreground">
-                  Nama ini tampil di profil, sampul buku, dan katalog. Pakai
-                  nama pena kalau Anda menulis dengan nama pena.
+                  Nama ini tampil di profil, sampul buku, dan katalog publik.
                 </p>
               </div>
 

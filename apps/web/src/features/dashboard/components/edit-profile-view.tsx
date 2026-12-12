@@ -498,7 +498,7 @@ function EditProfileForm({
               required
             />
             <p className="text-[11px] text-muted-foreground">
-              Penulis yang memakai nama pena cukup mengisinya di sini.
+              Nama ini digunakan di profil, ulasan, dan halaman karya Anda.
             </p>
           </div>
 

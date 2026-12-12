@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -47,7 +49,7 @@ export const communityCalendars = pgTable(
       whatsapp?: string;
     }>(),
     verificationStatus: varchar("verification_status", { length: 32 })
-      .$type<"pending" | "verified" | "trusted" | "rejected">()
+      .$type<"pending" | "verified" | "rejected">()
       .notNull()
       .default("pending"),
     rejectionReason: text("rejection_reason"),
@@ -66,9 +68,18 @@ export const communityCalendars = pgTable(
       .notNull(),
   },
   (table) => [
-    index("community_calendars_slug_idx").on(table.slug),
     index("community_calendars_status_idx").on(table.verificationStatus),
+    index("community_calendars_status_created_idx").on(
+      table.verificationStatus,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("community_calendars_type_idx").on(table.type),
     index("community_calendars_creator_idx").on(table.createdByUserId),
+    check(
+      "community_calendars_verification_status_check",
+      sql`${table.verificationStatus} in ('pending', 'verified', 'rejected')`,
+    ),
   ],
 );
 

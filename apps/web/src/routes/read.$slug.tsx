@@ -468,11 +468,7 @@ function ReaderBook() {
         id: manuscript.id,
         slug: `manuscript-${manuscript.id}`,
         title: manuscript.title || "",
-        author:
-          manuscript.authorPenName ||
-          manuscript.authorName ||
-          user?.name ||
-          "Penulis",
+        author: manuscript.authorName || user?.name || "Penulis",
         coverUrl: manuscript.coverUrl ?? null,
         coverColor: manuscript.coverColor || "#181614",
         synopsis: manuscript.synopsis || "",
@@ -4129,10 +4125,7 @@ function ReaderBook() {
               title: isManuscript ? editorialTitle : book.title,
               synopsis: isManuscript ? editorialSynopsis : book.synopsis || "",
               authorName:
-                manuscript?.authorPenName ||
-                manuscript?.authorName ||
-                user?.name ||
-                "Penulis AnzaBook",
+                manuscript?.authorName || user?.name || "Penulis AnzaBook",
               coverUrl: editorialCoverUrl ?? manuscript?.coverUrl ?? null,
               coverColor: editorialCoverColor || manuscript?.coverColor || null,
               chapterCount: displayChapters.length,

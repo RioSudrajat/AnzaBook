@@ -899,10 +899,7 @@ function DashboardProfileContent({
                               <BookCover
                                 book={{
                                   title: displayTitle,
-                                  author:
-                                    item.authorPenName ||
-                                    item.authorName ||
-                                    name,
+                                  author: item.authorName || name,
                                   coverUrl: item.coverUrl,
                                   coverColor: item.coverColor,
                                   genres: item.category

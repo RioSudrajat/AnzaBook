@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   BookOpen,
   Check,
-  CheckCircle2,
   Copy,
   Crown,
   ExternalLink,
@@ -21,7 +20,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Star,
-  UserCheck,
   UserX,
   Wallet,
   X,
@@ -33,6 +31,8 @@ import {
   isSuperAdminRole,
   roleHasPermission,
 } from "@starter/shared/permissions";
+import { EntityAvatar } from "@/components/profile/entity-avatar";
+import { VerifiedBadge } from "@/components/profile/verified-badge";
 import {
   ChartContainer,
   ChartTooltip,
@@ -115,14 +115,6 @@ function formatDuration(seconds: number): string {
   const hours = Math.floor(mins / 60);
   const rem = mins % 60;
   return rem > 0 ? `${hours} jam ${rem} mnt` : `${hours} jam`;
-}
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase() || "U";
 }
 
 function getErrorMessage(err: unknown): string {
@@ -675,22 +667,20 @@ export function AdminUserDossierView({
       <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 sm:p-6">
         <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
           <div className="flex items-start gap-4 min-w-0">
-            {profile.image ? (
-              <img
-                src={profile.image}
-                alt={profile.name}
-                className="size-14 rounded-full object-cover border border-[var(--color-rule)] shrink-0"
-              />
-            ) : (
-              <div className="size-14 rounded-full bg-[var(--color-paper-3)] border border-[var(--color-rule)] flex items-center justify-center text-base font-bold text-foreground shrink-0">
-                {getInitials(profile.name)}
-              </div>
-            )}
+            <EntityAvatar
+              src={profile.image}
+              name={profile.name}
+              size="xl"
+              shape="circle"
+            />
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-serif text-xl font-bold text-foreground truncate">
                   {profile.name}
                 </h2>
+                {profile.authorStatus === "verified" && (
+                  <VerifiedBadge entityType="author" size="sm" />
+                )}
                 {profile.banned && (
                   <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--color-ink)]">
                     <UserX
@@ -722,9 +712,9 @@ export function AdminUserDossierView({
                 ) : null}
                 {profile.email}
                 {profile.emailVerified ? (
-                  <span className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--color-green)]">
-                    <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                    Terverifikasi
+                  <span className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                    <MailCheck className="size-3.5" aria-hidden="true" />
+                    Email terverifikasi
                   </span>
                 ) : (
                   <span className="ml-2 inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-3)] px-1.5 py-0.5 text-xs text-muted-foreground">
@@ -760,11 +750,8 @@ export function AdminUserDossierView({
                 )}
 
                 {profile.authorStatus === "verified" && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-green)]/35 bg-[var(--color-green-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-ink)]">
-                    <UserCheck
-                      className="size-3 text-[var(--color-green)]"
-                      aria-hidden="true"
-                    />
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-verified)]/45 bg-[var(--color-verified-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-ink)]">
+                    <VerifiedBadge entityType="author" size="xs" />
                     Penulis Resmi
                   </span>
                 )}
@@ -965,10 +952,6 @@ export function AdminUserDossierView({
                 </dt>
                 <dd className="text-sm text-foreground mt-0.5">
                   {formatAuthorStatusLabel(profile.authorStatus)}
-                  {profile.authorPenName &&
-                  profile.authorPenName !== profile.name
-                    ? ` (${profile.authorPenName})`
-                    : ""}
                 </dd>
               </div>
               <div className="sm:col-span-2">

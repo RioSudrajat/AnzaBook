@@ -36,7 +36,6 @@ export const user = pgTable(
       .$type<"none" | "pending" | "verified" | "rejected">()
       .notNull()
       .default("none"),
-    authorPenName: varchar("author_pen_name", { length: 160 }),
     // Better Auth admin plugin. `role` holds one name, or several separated by
     // commas. Signup cannot set it; see packages/shared/src/permissions.ts.
     role: text("role"),

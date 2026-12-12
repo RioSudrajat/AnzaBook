@@ -115,7 +115,7 @@ describe("Admin Internal CMS API (/api/admin/*)", () => {
     // Seed pending author application
     await db.insert(authorApplications).values({
       userId: dbCreator.id,
-      penName: "Awan Jingga",
+      displayName: "Awan Jingga",
       bio: "Penulis novel fiksi ilmiah dari Yogyakarta",
       status: "pending",
     });
@@ -164,6 +164,7 @@ describe("Admin Internal CMS API (/api/admin/*)", () => {
         synopsis: "Panduan keuangan sehat.",
         coverUrl: "/covers/fin.jpg",
         digitalPolicy: "single_purchase",
+        digitalPriceIdr: 50_000,
         pageCount: 150,
       })
       .returning();
@@ -292,7 +293,7 @@ describe("Admin Internal CMS API (/api/admin/*)", () => {
       .insert(authorApplications)
       .values({
         userId: dbAuthor.id,
-        penName: "Arya Dwipangga",
+        displayName: "Arya Dwipangga",
         bio: "Penulis fiksi sejarah nusantara dengan 3 novel cetak.",
         portfolioUrl: "https://aryadwipangga.id",
         claimedBookId: unclaimedBook.id,
@@ -321,7 +322,7 @@ describe("Admin Internal CMS API (/api/admin/*)", () => {
       .from(user)
       .where(eq(user.id, dbAuthor.id));
     expect(updatedUser.authorStatus).toBe("verified");
-    expect(updatedUser.authorPenName).toBe("Arya Dwipangga");
+    expect(updatedUser.name).toBe("Arya Dwipangga");
 
     // Verify claimed book linked to author's user ID
     const [updatedBook] = await db

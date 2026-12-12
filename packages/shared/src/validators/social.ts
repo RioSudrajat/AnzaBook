@@ -99,11 +99,6 @@ export const updateProfileBioSchema = z
       .max(80, "Kota maksimal 80 karakter")
       .optional()
       .nullable(),
-    authorPenName: z
-      .string()
-      .max(160, "Nama pena maksimal 160 karakter")
-      .optional()
-      .nullable(),
     socialLinks: socialLinksSchema.optional().nullable(),
   })
   .strict();
@@ -114,14 +109,7 @@ export const applyAuthorSchema = z
       .string()
       .trim()
       .min(2, "Nama penulis minimal 2 karakter")
-      .max(160, "Nama penulis maksimal 160 karakter")
-      .optional(),
-    penName: z
-      .string()
-      .trim()
-      .min(2, "Nama penulis minimal 2 karakter")
-      .max(160, "Nama penulis maksimal 160 karakter")
-      .optional(),
+      .max(160, "Nama penulis maksimal 160 karakter"),
     bio: z
       .string()
       .min(10, "Bio kepenulisan minimal 10 karakter")
@@ -158,11 +146,7 @@ export const applyAuthorSchema = z
     claimedBookId: z.string().uuid("ID buku tidak valid").optional().nullable(),
     verificationDocuments: safeVerificationDocumentsSchema.optional(),
   })
-  .strict()
-  .refine((val) => Boolean(val.displayName?.trim() || val.penName?.trim()), {
-    message: "Nama penulis wajib diisi",
-    path: ["displayName"],
-  });
+  .strict();
 
 export const followUserSchema = z
   .object({

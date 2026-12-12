@@ -92,12 +92,33 @@ export const books = pgTable(
       "books_author_royalty_share_bps_check",
       sql`${table.authorRoyaltyShareBps} IS NULL OR ${table.authorRoyaltyShareBps} BETWEEN 0 AND 10000`,
     ),
+    check(
+      "books_digital_price_non_negative_check",
+      sql`${table.digitalPriceIdr} IS NULL OR ${table.digitalPriceIdr} >= 0`,
+    ),
+    check(
+      "books_single_purchase_price_check",
+      sql`${table.digitalPolicy} <> 'single_purchase' OR (${table.digitalPriceIdr} IS NOT NULL AND ${table.digitalPriceIdr} > 0)`,
+    ),
     index("books_bulletin_idx").on(table.isWeeklyBulletin),
+    index("books_digital_policy_idx").on(table.digitalPolicy),
     index("books_archived_bulletin_created_idx").on(
       table.isArchived,
       table.isWeeklyBulletin,
       table.createdAt.desc(),
     ),
+    index("books_admin_catalog_order_idx").on(
+      table.isWeeklyBulletin.desc(),
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("books_read_count_idx").on(table.readCount.desc(), table.id.desc()),
+    index("books_rating_avg_idx").on(table.ratingAvg.desc(), table.id.desc()),
+    index("books_orphan_idx")
+      .on(table.createdAt.desc())
+      .where(
+        sql`${table.publisherId} IS NULL OR ${table.authorUserId} IS NULL`,
+      ),
     index("books_publisher_idx").on(table.publisherId),
     index("books_author_user_idx").on(table.authorUserId),
   ],

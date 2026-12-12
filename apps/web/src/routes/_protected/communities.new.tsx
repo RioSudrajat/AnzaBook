@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_protected/communities/new")({
   head: () => ({
     meta: [
       {
-        title: "Daftarkan Komunitas Literasi (New Community) | AnzaBook",
+        title: "Daftarkan Komunitas Literasi | AnzaBook",
       },
     ],
   }),

@@ -136,7 +136,7 @@ export const roles = {
       "send-password-reset",
     ],
     catalog: ["read", "takedown"],
-    partners: ["read"],
+    partners: ["read", "verify-community"],
     events: ["read", "manage-any"],
     spots: ["read", "manage-any"],
     moderation: ["read", "manage"],
@@ -205,7 +205,7 @@ export const STAFF_ROLE_METADATA: ReadonlyArray<{
     summary:
       "Kurasi Komunitas Literasi, Agenda Acara, dan Peta Sudut Baca global.",
     capabilities: [
-      "Verifikasi & lencana Trusted komunitas",
+      "Verifikasi komunitas literasi",
       "Kurasi agenda & laporan acara",
       "Kurasi & perbaikan pin Peta Sudut Baca",
     ],
@@ -217,6 +217,7 @@ export const STAFF_ROLE_METADATA: ReadonlyArray<{
       "Penanganan pelanggaran akun, takedown konten, laporan acara/spot & forensik DRM.",
     capabilities: [
       "Ban/unban akun & cabut sesi perangkat",
+      "Takedown buku & kurasi status komunitas bermasalah",
       "Moderasi UGC, laporan acara & sudut baca",
       "Forensik watermark DRM & banding pembekuan",
       "Baca log audit sistem",
@@ -243,6 +244,16 @@ export const DEFAULT_ROLE = "user" satisfies AppRole;
 // (/api/auth/admin/set-role, etc.) MUST stay restricted strictly to
 // "admin" and "super_admin". Never add scoped staff roles here.
 export const ADMIN_ROLES = ["admin", "super_admin"] satisfies AppRole[];
+
+export const INTERNAL_STAFF_ROLES = [
+  "admin",
+  "super_admin",
+  "finance_ops",
+  "editorial_lead",
+  "community_curator",
+  "trust_safety",
+  "support_viewer",
+] as const satisfies readonly StaffRole[];
 
 // The shape accepted by permission checks, e.g. { books: ["manage-any"] }.
 export type Permissions = Partial<{

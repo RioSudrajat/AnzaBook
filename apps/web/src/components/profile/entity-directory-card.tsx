@@ -15,7 +15,7 @@ export type EntityDirectoryCardProps = {
   city?: string | null;
   description?: string | null;
   topics?: string[];
-  verificationStatus?: "pending" | "verified" | "trusted" | "rejected";
+  verificationStatus?: "pending" | "verified" | "rejected";
   rejectionReason?: string | null;
   footerMeta?: string | null;
   actions: ReactNode;
@@ -45,8 +45,7 @@ export function EntityDirectoryCard({
   const showBanner = isUsableAssetUrl(bannerUrl) && failedBanner !== bannerUrl;
   const showAvatar = isUsableAssetUrl(avatarUrl) && failedAvatar !== avatarUrl;
   const initial = (name || "A").slice(0, 1).toUpperCase();
-  const isVerified =
-    verificationStatus === "verified" || verificationStatus === "trusted";
+  const isVerified = verificationStatus === "verified";
   const isRejected = verificationStatus === "rejected";
   const isPending = verificationStatus === "pending";
   const hasExtraTopics = topics.length > 3;

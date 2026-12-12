@@ -9,6 +9,9 @@ import type {
   AdminEventsQuery,
   AdminListQueryInput,
   AdminModerationQuery,
+  AdminPartnerAuthorsQuery,
+  AdminPartnerCommunitiesQuery,
+  AdminPartnerPublishersQuery,
   AdminPartnersQuery,
   AdminPayoutsQuery,
   AdminTransactionsQuery,
@@ -29,6 +32,7 @@ import {
   getAdminBookPurchases,
   getAdminCalendars,
   getAdminCashReconciliation,
+  getAdminCatalogBookDetail,
   getAdminCatalogBooks,
   getAdminCatalogSummary,
   getAdminCommunityMembers,
@@ -43,8 +47,13 @@ import {
   getAdminModerationPosts,
   getAdminModerationReviews,
   getAdminOverview,
+  getAdminPartnerAuthorDossier,
+  getAdminPartnerAuthors,
   getAdminPartnerCommunities,
+  getAdminPartnerCommunityDossier,
+  getAdminPartnerPublisherDossier,
   getAdminPartnerPublishers,
+  getAdminPartnersSummary,
   getAdminPayoutBankAccounts,
   getAdminPayoutDisbursements,
   getAdminPublisherMembers,
@@ -107,12 +116,25 @@ export const adminKeys = {
   catalogSummary: () => [...adminKeys.all, "catalog-summary"] as const,
   catalogBooks: (params?: Partial<AdminCatalogQuery>) =>
     [...adminKeys.all, "catalog-books", params ?? {}] as const,
-  partnerPublishers: (params?: Partial<AdminPartnersQuery>) =>
-    [...adminKeys.all, "partner-publishers", params ?? {}] as const,
+  catalogBookDetail: (bookId: string) =>
+    [...adminKeys.all, "catalog-book-detail", bookId] as const,
+  partnersSummary: () => [...adminKeys.all, "partners-summary"] as const,
+  partnerPublishers: (
+    params?: Partial<AdminPartnerPublishersQuery | AdminPartnersQuery>,
+  ) => [...adminKeys.all, "partner-publishers", params ?? {}] as const,
+  partnerPublisherDossier: (publisherId: string) =>
+    [...adminKeys.all, "partner-publisher-dossier", publisherId] as const,
   publisherMembers: (publisherId: string) =>
     [...adminKeys.all, "publisher-members", publisherId] as const,
-  partnerCommunities: (params?: Partial<AdminPartnersQuery>) =>
-    [...adminKeys.all, "partner-communities", params ?? {}] as const,
+  partnerAuthors: (params?: Partial<AdminPartnerAuthorsQuery>) =>
+    [...adminKeys.all, "partner-authors", params ?? {}] as const,
+  partnerAuthorDossier: (applicationId: string) =>
+    [...adminKeys.all, "partner-author-dossier", applicationId] as const,
+  partnerCommunities: (
+    params?: Partial<AdminPartnerCommunitiesQuery | AdminPartnersQuery>,
+  ) => [...adminKeys.all, "partner-communities", params ?? {}] as const,
+  partnerCommunityDossier: (calendarId: string) =>
+    [...adminKeys.all, "partner-community-dossier", calendarId] as const,
   communityMembers: (calendarId: string) =>
     [...adminKeys.all, "community-members", calendarId] as const,
   events: (params?: Partial<AdminEventsQuery>) =>
@@ -341,12 +363,39 @@ export function adminCatalogBooksQuery(params?: Partial<AdminCatalogQuery>) {
   });
 }
 
+export function adminCatalogBookDetailQuery(bookId: string) {
+  return queryOptions({
+    queryKey: adminKeys.catalogBookDetail(bookId),
+    queryFn: ({ signal }) => getAdminCatalogBookDetail(bookId, signal),
+    enabled: Boolean(bookId),
+    staleTime: 15_000,
+  });
+}
+
+export function adminPartnersSummaryQuery() {
+  return queryOptions({
+    queryKey: adminKeys.partnersSummary(),
+    queryFn: ({ signal }) => getAdminPartnersSummary(signal),
+    staleTime: 30_000,
+  });
+}
+
 export function adminPartnerPublishersQuery(
-  params?: Partial<AdminPartnersQuery>,
+  params?: Partial<AdminPartnerPublishersQuery | AdminPartnersQuery>,
 ) {
   return queryOptions({
     queryKey: adminKeys.partnerPublishers(params),
     queryFn: ({ signal }) => getAdminPartnerPublishers(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminPartnerPublisherDossierQuery(publisherId: string) {
+  return queryOptions({
+    queryKey: adminKeys.partnerPublisherDossier(publisherId),
+    queryFn: ({ signal }) =>
+      getAdminPartnerPublisherDossier(publisherId, signal),
+    enabled: Boolean(publisherId),
     staleTime: 15_000,
   });
 }
@@ -360,12 +409,42 @@ export function adminPublisherMembersQuery(publisherId: string) {
   });
 }
 
+export function adminPartnerAuthorsQuery(
+  params?: Partial<AdminPartnerAuthorsQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.partnerAuthors(params),
+    queryFn: ({ signal }) => getAdminPartnerAuthors(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminPartnerAuthorDossierQuery(applicationId: string) {
+  return queryOptions({
+    queryKey: adminKeys.partnerAuthorDossier(applicationId),
+    queryFn: ({ signal }) =>
+      getAdminPartnerAuthorDossier(applicationId, signal),
+    enabled: Boolean(applicationId),
+    staleTime: 15_000,
+  });
+}
+
 export function adminPartnerCommunitiesQuery(
-  params?: Partial<AdminPartnersQuery>,
+  params?: Partial<AdminPartnerCommunitiesQuery | AdminPartnersQuery>,
 ) {
   return queryOptions({
     queryKey: adminKeys.partnerCommunities(params),
     queryFn: ({ signal }) => getAdminPartnerCommunities(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminPartnerCommunityDossierQuery(calendarId: string) {
+  return queryOptions({
+    queryKey: adminKeys.partnerCommunityDossier(calendarId),
+    queryFn: ({ signal }) =>
+      getAdminPartnerCommunityDossier(calendarId, signal),
+    enabled: Boolean(calendarId),
     staleTime: 15_000,
   });
 }
