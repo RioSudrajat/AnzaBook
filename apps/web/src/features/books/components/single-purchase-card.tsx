@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { BookDetailDto } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
+import { usePublicEconomicRates } from "@/features/partner-finance/hooks";
 import { ApiError } from "@/lib/api/client";
 import { usePurchaseDigitalBook, useStartBookCheckout } from "../hooks";
 import { ClaimCodeDialog } from "./claim-code-dialog";
@@ -27,13 +28,14 @@ function formatRupiahPrice(value: number): string {
 
 const subscribeNoop = () => () => {};
 
-function getAffiliateSnapshot(): string | undefined {
+function getAffiliateCodeSnapshot(): string | undefined {
   if (typeof window === "undefined") return undefined;
   const params = new URLSearchParams(window.location.search);
   const raw =
     params.get("ref") || sessionStorage.getItem("anzabook_affiliate_ref");
-  const normalized = raw?.trim().replace(/^cal_/, "");
-  return normalized || undefined;
+  const normalized = raw?.trim().toUpperCase();
+  if (!normalized || normalized.startsWith("CAL_")) return undefined;
+  return /^[A-Z0-9_-]{3,48}$/.test(normalized) ? normalized : undefined;
 }
 
 type SinglePurchaseCardProps = {
@@ -78,10 +80,14 @@ export function SinglePurchaseCard({
     }
   }, [isSandboxDialogOpen]);
 
-  const affiliateCalendarSlug = useSyncExternalStore(
+  const { data: economicRates } = usePublicEconomicRates(true);
+  const affiliateCode = useSyncExternalStore(
     subscribeNoop,
-    getAffiliateSnapshot,
+    getAffiliateCodeSnapshot,
     () => undefined,
+  );
+  const partnerSharePct = Math.round(
+    (10_000 - (economicRates?.singlePurchasePlatformFeeBps ?? 1500)) / 100,
   );
 
   const checkoutError =
@@ -97,7 +103,7 @@ export function SinglePurchaseCard({
   const formattedPrice = hasPrice
     ? formatRupiahPrice(book.digitalPriceIdr!)
     : null;
-  const hasAffiliateRef = Boolean(affiliateCalendarSlug);
+  const hasAffiliateRef = Boolean(affiliateCode);
 
   const handleCheckout = async () => {
     if (startCheckout.isPending) return;
@@ -108,7 +114,7 @@ export function SinglePurchaseCard({
     try {
       const order = await startCheckout.mutateAsync({
         requestId: requestIdRef.current.id,
-        affiliateCalendarSlug,
+        affiliateCode,
       });
       requestIdRef.current = null;
       await navigate({
@@ -142,7 +148,7 @@ export function SinglePurchaseCard({
     try {
       await purchaseSandbox.mutateAsync({
         bookId: book.id,
-        affiliateCalendarSlug,
+        affiliateCode,
       });
       setSandboxUnlockedSlug(book.slug);
       setIsSandboxDialogOpen(false);
@@ -192,12 +198,12 @@ export function SinglePurchaseCard({
           </p>
         )}
         <p className="font-sans text-xs leading-relaxed text-[var(--color-ink-2)]">
-          Akses penuh semua chapter selamanya + mendukung penulis &amp; penerbit
-          lokal 75%.
+          Akses penuh semua chapter selamanya dan mendukung penulis serta
+          penerbit lokal hingga {partnerSharePct}%.
         </p>
         {hasAffiliateRef && (
           <p className="font-mono text-[11px] text-[var(--color-green)]">
-            10% mendukung kas komunitas literasi
+            Kode kampanye afiliasi aktif: {affiliateCode}
           </p>
         )}
       </div>

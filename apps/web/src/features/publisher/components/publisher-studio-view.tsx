@@ -15,6 +15,7 @@ import {
   Share2,
   Trash2,
   Users,
+  Wallet,
 } from "lucide-react";
 import { EntityProfileHeader } from "@/components/profile/entity-profile-header";
 import { ProfileTabs } from "@/components/profile/profile-tabs";
@@ -61,6 +62,7 @@ import {
 import { isUsableAssetUrl } from "@/lib/media-url";
 import {
   canEditPublishedBooks,
+  canManagePublisherFinance,
   canManagePublisherProfile,
   canManagePublisherTeam,
   canReviewManuscripts,
@@ -68,10 +70,12 @@ import {
   normalizeSocialLinks,
 } from "../publisher-helpers";
 import { StudioAnalyticsPanel } from "@/features/creator/components/studio-analytics-panel";
+import { PartnerFinancePanel } from "@/features/partner-finance/components/partner-finance-panel";
 import { EditPublisherProfileDialog } from "./edit-publisher-profile-dialog";
 import { PublishManuscriptDialog } from "./publish-manuscript-dialog";
 
-export type PublisherStudioTab = "inbox" | "catalog" | "team" | "analytics";
+export type PublisherStudioTab =
+  "inbox" | "catalog" | "team" | "analytics" | "finance";
 export type PublisherCatalogView = "publish" | "unpublish" | "draft";
 
 const STUDIO_TABS: ReadonlyArray<{
@@ -82,6 +86,7 @@ const STUDIO_TABS: ReadonlyArray<{
   { id: "catalog", label: "Katalog Terbit" },
   { id: "team", label: "Tim & Penulis" },
   { id: "analytics", label: "Analitik" },
+  { id: "finance", label: "Keuangan & Afiliasi" },
 ];
 
 const INBOX_STATUS_FILTERS = [
@@ -204,6 +209,7 @@ export function PublisherStudioView({
   const canEditBooks = canEditPublishedBooks(role);
   const canManageTeam = canManagePublisherTeam(role);
   const canEditProfile = canManagePublisherProfile(role);
+  const canManageFinance = canManagePublisherFinance(role);
 
   const currentStudioUrl =
     activeTab === "catalog"
@@ -281,6 +287,8 @@ export function PublisherStudioView({
         <Inbox className="size-4" aria-hidden="true" />
       ) : tab.id === "catalog" ? (
         <BookOpen className="size-4" aria-hidden="true" />
+      ) : tab.id === "finance" ? (
+        <Wallet className="size-4" aria-hidden="true" />
       ) : (
         <Users className="size-4" aria-hidden="true" />
       );
@@ -1409,6 +1417,30 @@ export function PublisherStudioView({
               entityType="publisher"
               entityId={publisher.id}
               heading={`Analitik · ${publisher.name}`}
+            />
+          </section>
+        )}
+
+        {/* Tab 5: Keuangan & Afiliasi Penerbit */}
+        {activeTab === "finance" && (
+          <section
+            role="tabpanel"
+            aria-labelledby="studio-tab-finance"
+            className="space-y-6"
+          >
+            <PartnerFinancePanel
+              ownerType="publisher"
+              ownerId={publisher.id}
+              heading={`Keuangan & Afiliasi · ${publisher.name}`}
+              subtitle="Kelola saldo kliring, saldo siap tarik, rekening bank terverifikasi, pencairan dana, serta kampanye afiliasi buku milik penerbit."
+              books={publishedBooks.map((b) => ({
+                id: b.id,
+                slug: b.slug,
+                title: b.title,
+                digitalPolicy: b.digitalPolicy,
+              }))}
+              canManageFinance={canManageFinance}
+              canManageAffiliates={canEditBooks}
             />
           </section>
         )}

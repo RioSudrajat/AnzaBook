@@ -4,6 +4,7 @@ import type {
   AdminAddPublisherMemberInput,
   AdminAffiliateCampaignsQuery,
   AdminAuditLogQuery,
+  AdminBankAccountsQuery,
   AdminCatalogQuery,
   AdminCreateAffiliateCampaignInput,
   AdminDashboardPeriod,
@@ -22,6 +23,7 @@ import type {
   AdminResolveEventReportInput,
   AdminReviewAuthorApplicationInput,
   AdminTransactionsQuery,
+  AdminTransactionsSummaryQuery,
   AdminUpdateAffiliateCampaignInput,
   AdminUpdateBookInput,
   AdminUpdateEconomicConfigInput,
@@ -35,6 +37,7 @@ import type {
   AdminVerifyCalendarInput,
   AdminVerifyPublisherInput,
   AdminWalletAccountsQuery,
+  AdminWalletEntriesQuery,
 } from "@starter/shared/validators/admin";
 import type {
   AdminDrmEventsQueryInput,
@@ -63,6 +66,8 @@ import {
   moderateAdminSpot,
   mutateAdminUserNakama,
   processAdminPayoutDisbursement,
+  reconcileAdminTransaction,
+  refundAdminBookPurchase,
   refundAdminMembershipOrder,
   releaseAdminMaturedEscrow,
   removeAdminCommunityMember,
@@ -117,6 +122,7 @@ import {
   adminSpotsQuery,
   adminStaffCandidatesQuery,
   adminStaffQuery,
+  adminTransactionDetailQuery,
   adminTransactionsSummaryQuery,
   adminUserDossierQuery,
   adminUsersQuery,
@@ -331,8 +337,8 @@ export function useRevokeAdminUserSessions() {
 
 // ---------------- Economics & Affiliates (Tab 5) ---------------- //
 
-export function useAdminEconomicConfig() {
-  return useQuery(adminEconomicConfigQuery());
+export function useAdminEconomicConfig(enabled = true) {
+  return useQuery({ ...adminEconomicConfigQuery(), enabled });
 }
 
 export function useUpdateAdminEconomicConfig() {
@@ -340,16 +346,21 @@ export function useUpdateAdminEconomicConfig() {
   return useMutation({
     mutationFn: (input: AdminUpdateEconomicConfigInput) =>
       updateAdminEconomicConfig(input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    onSuccess: (updated) => {
+      queryClient.setQueryData(adminKeys.economicConfig(), updated);
+      void queryClient.invalidateQueries({ queryKey: adminKeys.dashboard() });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "royalty-preview"],
+      });
     },
   });
 }
 
 export function useAdminAffiliateCampaigns(
   params?: Partial<AdminAffiliateCampaignsQuery>,
+  enabled = true,
 ) {
-  return useQuery(adminAffiliateCampaignsQuery(params));
+  return useQuery({ ...adminAffiliateCampaignsQuery(params), enabled });
 }
 
 export function useCreateAdminAffiliateCampaign() {
@@ -358,7 +369,9 @@ export function useCreateAdminAffiliateCampaign() {
     mutationFn: (input: AdminCreateAffiliateCampaignInput) =>
       createAdminAffiliateCampaign(input),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "affiliate-campaigns"],
+      });
     },
   });
 }
@@ -374,27 +387,75 @@ export function useUpdateAdminAffiliateCampaign() {
       input: AdminUpdateAffiliateCampaignInput;
     }) => updateAdminAffiliateCampaign(campaignId, input),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "affiliate-campaigns"],
+      });
     },
   });
 }
 
 // ---------------- Transactions & Orders (Tab 6) ---------------- //
 
-export function useAdminTransactionsSummary() {
-  return useQuery(adminTransactionsSummaryQuery());
+export function useAdminTransactionsSummary(
+  params?: Partial<AdminTransactionsSummaryQuery>,
+  enabled = true,
+) {
+  return useQuery({ ...adminTransactionsSummaryQuery(params), enabled });
 }
 
 export function useAdminMembershipOrders(
   params?: Partial<AdminTransactionsQuery>,
+  enabled = true,
 ) {
-  return useQuery(adminMembershipOrdersQuery(params));
+  return useQuery({ ...adminMembershipOrdersQuery(params), enabled });
 }
 
 export function useAdminBookPurchases(
   params?: Partial<AdminTransactionsQuery>,
+  enabled = true,
 ) {
-  return useQuery(adminBookPurchasesQuery(params));
+  return useQuery({ ...adminBookPurchasesQuery(params), enabled });
+}
+
+export function useAdminTransactionDetail(
+  kind: "membership" | "book",
+  orderId: string,
+  enabled = true,
+) {
+  return useQuery({
+    ...adminTransactionDetailQuery(kind, orderId),
+    enabled: Boolean(orderId) && enabled,
+  });
+}
+
+export function useReconcileAdminTransaction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      kind,
+      orderId,
+    }: {
+      kind: "membership" | "book";
+      orderId: string;
+    }) => reconcileAdminTransaction(kind, orderId),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "membership-orders"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "book-purchases"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "transactions-summary"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.transactionDetail(vars.kind, vars.orderId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.cashReconciliation(),
+      });
+    },
+  });
 }
 
 export function useRefundAdminMembershipOrder() {
@@ -407,20 +468,64 @@ export function useRefundAdminMembershipOrder() {
       orderId: string;
       input: AdminRefundTransactionInput;
     }) => refundAdminMembershipOrder(orderId, input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "membership-orders"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "transactions-summary"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.transactionDetail("membership", vars.orderId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.cashReconciliation(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "wallet-accounts"],
+      });
+    },
+  });
+}
+
+export function useRefundAdminBookPurchase() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      purchaseId,
+      input,
+    }: {
+      purchaseId: string;
+      input: AdminRefundTransactionInput;
+    }) => refundAdminBookPurchase(purchaseId, input),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "book-purchases"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "transactions-summary"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.transactionDetail("book", vars.purchaseId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.cashReconciliation(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "wallet-accounts"],
+      });
     },
   });
 }
 
 // ---------------- Escrow, Royalties & Payouts (Tab 7) ---------------- //
 
-export function useAdminCashReconciliation() {
-  return useQuery(adminCashReconciliationQuery());
+export function useAdminCashReconciliation(enabled = true) {
+  return useQuery({ ...adminCashReconciliationQuery(), enabled });
 }
 
-export function useAdminRoyaltyPreview(periodMonth?: string) {
-  return useQuery(adminRoyaltyPreviewQuery(periodMonth));
+export function useAdminRoyaltyPreview(periodMonth?: string, enabled = true) {
+  return useQuery({ ...adminRoyaltyPreviewQuery(periodMonth), enabled });
 }
 
 export function useLockAdminRoyaltyPeriod() {
@@ -428,34 +533,62 @@ export function useLockAdminRoyaltyPeriod() {
   return useMutation({
     mutationFn: (input: AdminLockRoyaltyPeriodInput) =>
       lockAdminRoyaltyPeriod(input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+    onSuccess: (updated) => {
+      queryClient.setQueryData(
+        adminKeys.royaltyPreview(updated.periodMonth),
+        updated,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.cashReconciliation(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "wallet-accounts"],
+      });
     },
   });
 }
 
 export function useAdminWalletAccounts(
   params?: Partial<AdminWalletAccountsQuery>,
+  enabled = true,
 ) {
-  return useQuery(adminWalletAccountsQuery(params));
+  return useQuery({ ...adminWalletAccountsQuery(params), enabled });
 }
 
-export function useAdminWalletEntries(walletId: string) {
-  return useQuery(adminWalletEntriesQuery(walletId));
+export function useAdminWalletEntries(
+  walletId: string,
+  params?: Partial<AdminWalletEntriesQuery>,
+  enabled = true,
+) {
+  return useQuery({
+    ...adminWalletEntriesQuery(walletId, params),
+    enabled: Boolean(walletId) && enabled,
+  });
 }
 
 export function useReleaseAdminMaturedEscrow() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => releaseAdminMaturedEscrow(),
+    mutationFn: (reason?: string) => releaseAdminMaturedEscrow(reason),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.cashReconciliation(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "wallet-accounts"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "wallet-entries"],
+      });
     },
   });
 }
 
-export function useAdminPayoutBanks(status?: string) {
-  return useQuery(adminPayoutBanksQuery(status));
+export function useAdminPayoutBanks(
+  params?: Partial<AdminBankAccountsQuery>,
+  enabled = true,
+) {
+  return useQuery({ ...adminPayoutBanksQuery(params), enabled });
 }
 
 export function useVerifyAdminPayoutBank() {
@@ -469,15 +602,21 @@ export function useVerifyAdminPayoutBank() {
       input: AdminVerifyBankAccountInput;
     }) => verifyAdminPayoutBankAccount(bankId, input),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "payout-banks"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.cashReconciliation(),
+      });
     },
   });
 }
 
 export function useAdminPayoutDisbursements(
   params?: Partial<AdminPayoutsQuery>,
+  enabled = true,
 ) {
-  return useQuery(adminPayoutDisbursementsQuery(params));
+  return useQuery({ ...adminPayoutDisbursementsQuery(params), enabled });
 }
 
 export function useProcessAdminPayoutDisbursement() {
@@ -491,7 +630,18 @@ export function useProcessAdminPayoutDisbursement() {
       input: AdminProcessPayoutInput;
     }) => processAdminPayoutDisbursement(disbursementId, input),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "payout-disbursements"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: adminKeys.cashReconciliation(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "wallet-accounts"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "wallet-entries"],
+      });
     },
   });
 }

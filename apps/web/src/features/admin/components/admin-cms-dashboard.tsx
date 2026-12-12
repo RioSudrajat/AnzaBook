@@ -2136,7 +2136,7 @@ function TabFinancials({
         {/* Card 2: Single Purchase Sales */}
         <div className="rounded-xl border border-border bg-card p-6 space-y-3 shadow-xs">
           <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-            <span>Buku Satuan (75% : 25%)</span>
+            <span>Buku Satuan (Tarif Dinamis)</span>
             <BookOpen className="size-4" aria-hidden="true" />
           </div>
           <div className="text-3xl font-extrabold text-foreground">
@@ -2144,13 +2144,13 @@ function TabFinancials({
           </div>
           <div className="space-y-1 text-xs text-muted-foreground">
             <div className="flex justify-between">
-              <span>Hak Penerbit (75%):</span>
+              <span>Hak Penerbit &amp; Penulis:</span>
               <strong className="text-foreground">
                 {formatIdr(publisherShare)}
               </strong>
             </div>
             <div className="flex justify-between">
-              <span>Net AnzaBook (25%):</span>
+              <span>Biaya Platform AnzaBook:</span>
               <strong className="text-foreground">
                 {formatIdr(anzabookNet)}
               </strong>
@@ -2161,15 +2161,14 @@ function TabFinancials({
         {/* Card 3: Community Affiliate */}
         <div className="rounded-xl border border-border bg-card p-6 space-y-3 shadow-xs">
           <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-            <span>Kas Komunitas Literasi (10%)</span>
+            <span>Komisi Kampanye Afiliasi</span>
             <Users className="size-4" aria-hidden="true" />
           </div>
           <div className="text-3xl font-extrabold text-foreground">
             {formatIdr(affiliateCommissions)}
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Hak bagi hasil 10% untuk kas komunitas buku dan klub baca yang
-            mendatangkan pembaca baru melalui kalender komunitas mereka.
+            Komisi kas komunitas dari kampanye afiliasi terkuota yang aktif.
           </p>
         </div>
       </div>
@@ -2190,10 +2189,10 @@ function TabFinancials({
           </div>
           <div className="border border-border rounded-lg p-4 space-y-1 bg-muted/10">
             <strong className="text-foreground block text-sm">
-              Skema B: Ala Carte (Beli Lepas)
+              Skema B: Beli Satuan Digital
             </strong>
-            Pembaca membeli akses digital penuh per judul buku (75% untuk
-            penerbit, 25% biaya platform AnzaBook).
+            Pembaca membeli akses digital penuh per judul buku dengan bagi hasil
+            mengikuti tarif ekonomi aktif.
           </div>
           <div className="border border-border rounded-lg p-4 space-y-1 bg-muted/10">
             <strong className="text-foreground block text-sm">

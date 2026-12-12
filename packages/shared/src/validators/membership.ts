@@ -48,6 +48,14 @@ export const membershipCheckoutSchema = z.strictObject({
   requestId: z.uuid(),
   recipientUsername: username.optional(),
   bookSlug: bookSlugSchema.shape.slug.optional(),
+  affiliateCode: z
+    .string()
+    .trim()
+    .min(3)
+    .max(48)
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .optional()
+    .nullable(),
   affiliateCalendarId: z.string().uuid().optional().nullable(),
   affiliateCalendarSlug: z.string().optional().nullable(),
 });

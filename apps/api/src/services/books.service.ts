@@ -16,15 +16,15 @@ import {
 import { db } from "../db";
 import { env } from "../config/env";
 import {
-  books,
   bookChapters,
-  bookPrintEditions,
   bookClaimCodes,
+  bookPaymentEvents,
+  bookPrintEditions,
   bookPurchases,
   bookReaders,
+  books,
   communityCalendars,
   communityEvents,
-  communityWalletLedgers,
   eventRsvps,
   publisherMembers,
   publishers,
@@ -35,7 +35,20 @@ import {
 } from "../db/schema";
 import { hasStaffAccess } from "@starter/shared/permissions";
 import { HttpError } from "../lib/http-error";
+import {
+  claimAffiliateCampaignAtomic,
+  getActiveEconomicConfig,
+  resolveActiveAffiliateCampaign,
+  type ClaimedAffiliateCampaign,
+} from "./admin-economics.service";
 import { incrementAnalyticsRollup } from "./analytics-rollup.service";
+import {
+  ensureWalletAccount,
+  lockWalletAccountsOrdered,
+  recordWalletEntry,
+  reverseOrderWalletEntries,
+  type DbOrTx,
+} from "./ledger.service";
 import {
   assertReaderNotSuspended,
   enforceChapterWindowRateLimit,
@@ -153,6 +166,7 @@ export async function hasPurchasedBook(
         eq(bookPurchases.bookId, bookId),
         eq(bookPurchases.userId, userId),
         eq(bookPurchases.status, "paid"),
+        isNull(bookPurchases.accessRevokedAt),
       ),
     )
     .limit(1);
@@ -206,58 +220,224 @@ export async function getBookReadAccess(
   };
 }
 
-export async function resolveCommunityAffiliateAttribution(
-  userId: string,
-  input?: {
-    affiliateCalendarSlug?: string | null;
-    affiliateCalendarId?: string | null;
+export function computeSinglePurchaseSplit(input: {
+  netSubtotalIdr: number;
+  platformFeeBps: number;
+  book: {
+    publisherId: string | null;
+    authorUserId: string | null;
+    authorRoyaltyShareBps: number | null;
+  };
+  campaign: Pick<
+    ClaimedAffiliateCampaign,
+    "commissionBps" | "fundedBy" | "targetCommunityId"
+  > | null;
+}): {
+  anzabookNetIdr: number;
+  affiliateCommissionIdr: number;
+  publisherShareIdr: number;
+  authorShareIdr: number;
+} {
+  const net = Math.max(0, Math.round(input.netSubtotalIdr));
+  const basePlatformFeeIdr = Math.round((net * input.platformFeeBps) / 10_000);
+  const basePartnerPoolIdr = net - basePlatformFeeIdr;
+
+  let anzabookNetIdr = basePlatformFeeIdr;
+  let partnerTotalIdr = basePartnerPoolIdr;
+  let affiliateCommissionIdr = 0;
+
+  if (input.campaign && input.campaign.commissionBps > 0) {
+    const rawCommission = Math.round(
+      (net * input.campaign.commissionBps) / 10_000,
+    );
+    // Founder Decision #2: studio-created campaigns deduct from partner share; platform promos deduct from platform fee.
+    if (input.campaign.fundedBy === "studio") {
+      affiliateCommissionIdr = Math.min(rawCommission, basePartnerPoolIdr);
+      partnerTotalIdr = basePartnerPoolIdr - affiliateCommissionIdr;
+    } else {
+      affiliateCommissionIdr = Math.min(rawCommission, basePlatformFeeIdr);
+      anzabookNetIdr = basePlatformFeeIdr - affiliateCommissionIdr;
+    }
+  }
+
+  let publisherShareIdr = 0;
+  let authorShareIdr = 0;
+
+  if (
+    input.book.publisherId &&
+    input.book.authorUserId &&
+    input.book.authorRoyaltyShareBps !== null &&
+    input.book.authorRoyaltyShareBps > 0
+  ) {
+    authorShareIdr = Math.round(
+      (partnerTotalIdr * input.book.authorRoyaltyShareBps) / 10_000,
+    );
+    publisherShareIdr = partnerTotalIdr - authorShareIdr;
+  } else if (input.book.publisherId) {
+    publisherShareIdr = partnerTotalIdr;
+  } else if (input.book.authorUserId) {
+    authorShareIdr = partnerTotalIdr;
+  } else {
+    anzabookNetIdr += partnerTotalIdr;
+  }
+
+  return {
+    anzabookNetIdr,
+    affiliateCommissionIdr,
+    publisherShareIdr,
+    authorShareIdr,
+  };
+}
+
+async function recordBookPurchaseLedgerEntries(
+  tx: DbOrTx,
+  input: {
+    orderId: string;
+    paidAt: Date;
+    escrowClearanceDays: number;
+    book: {
+      title: string;
+      publisherId: string | null;
+      authorUserId: string | null;
+    };
+    anzabookNetIdr: number;
+    publisherShareIdr: number;
+    authorShareIdr: number;
+    affiliateCalendarId: string | null;
+    affiliateCommissionIdr: number;
   },
-): Promise<string | null> {
-  // Priority 1: Explicit calendar ID
-  if (input?.affiliateCalendarId) {
-    const [cal] = await db
-      .select({ id: communityCalendars.id })
-      .from(communityCalendars)
-      .where(eq(communityCalendars.id, input.affiliateCalendarId))
-      .limit(1);
-    if (cal) return cal.id;
+) {
+  const pubRow =
+    input.book.publisherId && input.publisherShareIdr > 0
+      ? await tx
+          .select({ name: publishers.name })
+          .from(publishers)
+          .where(eq(publishers.id, input.book.publisherId))
+          .limit(1)
+      : [];
+  const authorRow =
+    input.book.authorUserId && input.authorShareIdr > 0
+      ? await tx
+          .select({ name: user.name })
+          .from(user)
+          .where(eq(user.id, input.book.authorUserId))
+          .limit(1)
+      : [];
+  const comRow =
+    input.affiliateCalendarId && input.affiliateCommissionIdr > 0
+      ? await tx
+          .select({ name: communityCalendars.name })
+          .from(communityCalendars)
+          .where(eq(communityCalendars.id, input.affiliateCalendarId))
+          .limit(1)
+      : [];
+
+  const partnerBucket =
+    input.escrowClearanceDays > 0 ? "pending_escrow" : "available_balance";
+  const releaseEligibleAt =
+    input.escrowClearanceDays > 0
+      ? new Date(
+          input.paidAt.getTime() + input.escrowClearanceDays * 86_400_000,
+        )
+      : null;
+
+  const walletsToCredit: Array<{
+    walletId: string;
+    bucket: "pending_escrow" | "available_balance";
+    entryType: "platform_fee" | "sale_credit" | "affiliate_commission";
+    amountIdr: number;
+    idempotencyKey: string;
+    note: string;
+    releaseEligibleAt: Date | null;
+  }> = [];
+
+  if (input.anzabookNetIdr > 0) {
+    const platformWallet = await ensureWalletAccount(tx, {
+      ownerType: "platform",
+      ownerId: "anzabook",
+      ownerLabel: "Pendapatan Platform AnzaBook",
+    });
+    walletsToCredit.push({
+      walletId: platformWallet.id,
+      bucket: "available_balance",
+      entryType: "platform_fee",
+      amountIdr: input.anzabookNetIdr,
+      idempotencyKey: `book_purchase:platform:${input.orderId}`,
+      note: `Fee platform pembelian buku "${input.book.title}"`,
+      releaseEligibleAt: null,
+    });
   }
 
-  // Priority 1 (alt): Explicit calendar slug
-  if (input?.affiliateCalendarSlug) {
-    const [cal] = await db
-      .select({ id: communityCalendars.id })
-      .from(communityCalendars)
-      .where(eq(communityCalendars.slug, input.affiliateCalendarSlug))
-      .limit(1);
-    if (cal) return cal.id;
+  if (input.book.publisherId && input.publisherShareIdr > 0) {
+    const pubWallet = await ensureWalletAccount(tx, {
+      ownerType: "publisher",
+      ownerId: input.book.publisherId,
+      ownerLabel: pubRow[0]?.name ?? "Penerbit Mitra",
+    });
+    walletsToCredit.push({
+      walletId: pubWallet.id,
+      bucket: partnerBucket,
+      entryType: "sale_credit",
+      amountIdr: input.publisherShareIdr,
+      idempotencyKey: `book_purchase:publisher:${input.orderId}`,
+      note: `Penjualan digital buku "${input.book.title}"`,
+      releaseEligibleAt,
+    });
   }
 
-  // Priority 2: Published community events attended by user (status: "going") within last 14 days
-  const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
-  const [recentRsvp] = await db
-    .select({ calendarId: communityEvents.calendarId })
-    .from(eventRsvps)
-    .innerJoin(communityEvents, eq(eventRsvps.eventId, communityEvents.id))
-    .where(
-      and(
-        eq(eventRsvps.userId, userId),
-        eq(eventRsvps.status, "going"),
-        eq(communityEvents.status, "published"),
-        or(
-          gte(communityEvents.startsAt, fourteenDaysAgo),
-          gte(eventRsvps.createdAt, fourteenDaysAgo),
-        ),
-      ),
-    )
-    .orderBy(desc(eventRsvps.createdAt))
-    .limit(1);
-
-  if (recentRsvp?.calendarId) {
-    return recentRsvp.calendarId;
+  if (input.book.authorUserId && input.authorShareIdr > 0) {
+    const authorWallet = await ensureWalletAccount(tx, {
+      ownerType: "author",
+      ownerId: input.book.authorUserId,
+      ownerLabel: authorRow[0]?.name ?? "Penulis",
+    });
+    walletsToCredit.push({
+      walletId: authorWallet.id,
+      bucket: partnerBucket,
+      entryType: "sale_credit",
+      amountIdr: input.authorShareIdr,
+      idempotencyKey: `book_purchase:author:${input.orderId}`,
+      note: `Royalti penjualan buku "${input.book.title}"`,
+      releaseEligibleAt,
+    });
   }
 
-  return null;
+  if (input.affiliateCalendarId && input.affiliateCommissionIdr > 0) {
+    const comWallet = await ensureWalletAccount(tx, {
+      ownerType: "community_calendar",
+      ownerId: input.affiliateCalendarId,
+      ownerLabel: comRow[0]?.name ?? "Komunitas Literasi",
+    });
+    walletsToCredit.push({
+      walletId: comWallet.id,
+      bucket: partnerBucket,
+      entryType: "affiliate_commission",
+      amountIdr: input.affiliateCommissionIdr,
+      idempotencyKey: `book_purchase:affiliate:${input.orderId}`,
+      note: `Komisi afiliasi pembelian buku "${input.book.title}"`,
+      releaseEligibleAt,
+    });
+  }
+
+  if (walletsToCredit.length > 0) {
+    await lockWalletAccountsOrdered(
+      tx,
+      walletsToCredit.map((item) => item.walletId),
+    );
+    for (const item of walletsToCredit) {
+      await recordWalletEntry(tx, {
+        walletAccountId: item.walletId,
+        bucket: item.bucket,
+        entryType: item.entryType,
+        amountIdr: item.amountIdr,
+        referenceType: "book_purchase",
+        referenceId: input.orderId,
+        idempotencyKey: item.idempotencyKey,
+        note: item.note,
+        releaseEligibleAt: item.releaseEligibleAt,
+      });
+    }
+  }
 }
 
 function toBookPurchaseDto(
@@ -283,6 +463,7 @@ function toBookPurchaseDto(
             rateBps: purchase.taxRateBps,
           },
     publisherShareIdr: purchase.publisherShareIdr,
+    authorShareIdr: purchase.authorShareIdr,
     affiliateCalendarId: purchase.affiliateCalendarId,
     affiliateCommissionIdr: purchase.affiliateCommissionIdr,
     anzabookNetIdr: purchase.anzabookNetIdr,
@@ -438,16 +619,30 @@ async function reserveBookCheckoutOrder(
     const grossPriceIdr = tax.subtotalIdr + tax.taxIdr;
     const subtotalForShare = tax.subtotalIdr;
 
-    const affiliateCalendarId = await resolveCommunityAffiliateAttribution(
-      userId,
-      input,
-    );
-    const publisherShareIdr = Math.round(subtotalForShare * 0.75);
-    const affiliateCommissionIdr = affiliateCalendarId
-      ? Math.round(subtotalForShare * 0.1)
-      : 0;
-    const anzabookNetIdr =
-      subtotalForShare - publisherShareIdr - affiliateCommissionIdr;
+    const config = await getActiveEconomicConfig(tx);
+    const campaign = input.affiliateCode
+      ? await resolveActiveAffiliateCampaign(tx, {
+          code: input.affiliateCode,
+          scope: "book",
+          bookId: book.id,
+        })
+      : null;
+
+    if (input.affiliateCode && !campaign) {
+      throw new HttpError(
+        400,
+        "AFFILIATE_CODE_INVALID",
+        "Kode kampanye afiliasi tidak valid, sudah habis kuota, atau tidak berlaku untuk buku ini.",
+      );
+    }
+
+    const affiliateCalendarId = campaign?.targetCommunityId ?? null;
+    const split = computeSinglePurchaseSplit({
+      netSubtotalIdr: subtotalForShare,
+      platformFeeBps: config.singlePurchasePlatformFeeBps,
+      book,
+      campaign,
+    });
 
     const [inserted] = await tx
       .insert(bookPurchases)
@@ -460,10 +655,13 @@ async function reserveBookCheckoutOrder(
         taxIdr: tax.taxIdr,
         taxRateBps: tax.rateBps,
         currency: "IDR",
-        publisherShareIdr,
+        platformFeeBpsSnapshot: config.singlePurchasePlatformFeeBps,
+        publisherShareIdr: split.publisherShareIdr,
+        authorShareIdr: split.authorShareIdr,
+        affiliateCampaignId: campaign?.id ?? null,
         affiliateCalendarId,
-        affiliateCommissionIdr,
-        anzabookNetIdr,
+        affiliateCommissionIdr: split.affiliateCommissionIdr,
+        anzabookNetIdr: split.anzabookNetIdr,
         status: "pending",
         paymentMethod: "qris",
       })
@@ -596,6 +794,17 @@ export async function reconcileBookPurchasePayment(payment: VerifiedPayment) {
       return;
     }
 
+    const [event] = await tx
+      .insert(bookPaymentEvents)
+      .values({
+        purchaseId: order.id,
+        transactionId: payment.transactionId,
+        status: payment.status,
+      })
+      .onConflictDoNothing()
+      .returning({ purchaseId: bookPaymentEvents.purchaseId });
+    if (!event) return;
+
     const status = nextOrderStatus(order.status, payment.status);
     if (status === order.status) return;
 
@@ -609,6 +818,56 @@ export async function reconcileBookPurchasePayment(payment: VerifiedPayment) {
         )
       : order.paidAt;
 
+    const [bookRow] = await tx
+      .select({
+        id: books.id,
+        title: books.title,
+        publisherId: books.publisherId,
+        authorUserId: books.authorUserId,
+        authorRoyaltyShareBps: books.authorRoyaltyShareBps,
+      })
+      .from(books)
+      .where(eq(books.id, order.bookId))
+      .limit(1);
+
+    let finalPublisherShare = order.publisherShareIdr;
+    let finalAuthorShare = order.authorShareIdr;
+    let finalAffiliateCommission = order.affiliateCommissionIdr;
+    let finalAnzabookNet = order.anzabookNetIdr;
+    let finalCampaignId = order.affiliateCampaignId;
+    let finalAffiliateCalendarId = order.affiliateCalendarId;
+
+    const config = await getActiveEconomicConfig(tx);
+
+    if (changedToPaid && bookRow) {
+      const netSubtotal = order.subtotalIdr ?? order.priceIdr;
+      const feeBps =
+        order.platformFeeBpsSnapshot ?? config.singlePurchasePlatformFeeBps;
+      let claimedCampaign: ClaimedAffiliateCampaign | null = null;
+      if (order.affiliateCampaignId) {
+        claimedCampaign = await claimAffiliateCampaignAtomic(tx, {
+          campaignId: order.affiliateCampaignId,
+          scope: "book",
+          bookId: bookRow.id,
+          now: paidAt ?? new Date(),
+        });
+      }
+
+      const split = computeSinglePurchaseSplit({
+        netSubtotalIdr: netSubtotal,
+        platformFeeBps: feeBps,
+        book: bookRow,
+        campaign: claimedCampaign,
+      });
+
+      finalPublisherShare = split.publisherShareIdr;
+      finalAuthorShare = split.authorShareIdr;
+      finalAffiliateCommission = split.affiliateCommissionIdr;
+      finalAnzabookNet = split.anzabookNetIdr;
+      finalCampaignId = claimedCampaign?.id ?? null;
+      finalAffiliateCalendarId = claimedCampaign?.targetCommunityId ?? null;
+    }
+
     await tx
       .update(bookPurchases)
       .set({
@@ -617,63 +876,57 @@ export async function reconcileBookPurchasePayment(payment: VerifiedPayment) {
         paidTransactionId: changedToPaid
           ? payment.transactionId
           : order.paidTransactionId,
+        publisherShareIdr: finalPublisherShare,
+        authorShareIdr: finalAuthorShare,
+        affiliateCampaignId: finalCampaignId,
+        affiliateCalendarId: finalAffiliateCalendarId,
+        affiliateCommissionIdr: finalAffiliateCommission,
+        anzabookNetIdr: finalAnzabookNet,
+        accessRevokedAt:
+          status === "refunded" ? new Date() : order.accessRevokedAt,
       })
       .where(eq(bookPurchases.id, order.id));
 
-    if (changedToPaid) {
-      const [bookRow] = await tx
-        .select({
-          title: books.title,
-          publisherId: books.publisherId,
-          authorUserId: books.authorUserId,
-        })
-        .from(books)
-        .where(eq(books.id, order.bookId))
-        .limit(1);
+    if (changedToPaid && bookRow) {
+      await recordBookPurchaseLedgerEntries(tx, {
+        orderId: order.id,
+        paidAt: paidAt ?? new Date(),
+        escrowClearanceDays: config.escrowClearanceDaysBook,
+        book: bookRow,
+        anzabookNetIdr: finalAnzabookNet,
+        publisherShareIdr: finalPublisherShare,
+        authorShareIdr: finalAuthorShare,
+        affiliateCalendarId: finalAffiliateCalendarId,
+        affiliateCommissionIdr: finalAffiliateCommission,
+      });
 
-      if (bookRow?.publisherId && order.publisherShareIdr > 0) {
+      if (bookRow.publisherId && finalPublisherShare > 0) {
         await incrementAnalyticsRollup(tx, {
           entityType: "publisher",
           entityId: bookRow.publisherId,
-          revenueNetIdr: order.publisherShareIdr,
+          revenueNetIdr: finalPublisherShare,
         });
       }
-      if (bookRow?.authorUserId && order.publisherShareIdr > 0) {
+      if (bookRow.authorUserId && finalAuthorShare > 0) {
         await incrementAnalyticsRollup(tx, {
           entityType: "author",
           entityId: bookRow.authorUserId,
-          revenueNetIdr: order.publisherShareIdr,
+          revenueNetIdr: finalAuthorShare,
         });
       }
-
-      if (order.affiliateCalendarId && order.affiliateCommissionIdr > 0) {
-        const [existingLedger] = await tx
-          .select({ id: communityWalletLedgers.id })
-          .from(communityWalletLedgers)
-          .where(
-            and(
-              eq(communityWalletLedgers.calendarId, order.affiliateCalendarId),
-              eq(communityWalletLedgers.entryType, "affiliate_book_purchase"),
-              eq(communityWalletLedgers.sourceBookPurchaseId, order.id),
-            ),
-          )
-          .limit(1);
-
-        if (!existingLedger) {
-          await tx.insert(communityWalletLedgers).values({
-            calendarId: order.affiliateCalendarId,
-            entryType: "affiliate_book_purchase",
-            amountIdr: order.affiliateCommissionIdr,
-            sourceBookPurchaseId: order.id,
-            description: `Komisi afiliasi pembelian buku "${bookRow?.title ?? "AnzaBook"}"`,
-          });
-          await incrementAnalyticsRollup(tx, {
-            entityType: "community",
-            entityId: order.affiliateCalendarId,
-            revenueNetIdr: order.affiliateCommissionIdr,
-          });
-        }
+      if (finalAffiliateCalendarId && finalAffiliateCommission > 0) {
+        await incrementAnalyticsRollup(tx, {
+          entityType: "community",
+          entityId: finalAffiliateCalendarId,
+          revenueNetIdr: finalAffiliateCommission,
+        });
       }
+    } else if (status === "refunded") {
+      await reverseOrderWalletEntries(tx, {
+        referenceType: "book_purchase",
+        referenceId: order.id,
+        reason: "Refund otomatis melalui notifikasi payment gateway",
+      });
     }
   });
 }
@@ -730,16 +983,10 @@ export async function purchaseDigitalBook(
     );
   }
 
-  const priceIdr = book.digitalPriceIdr;
-  const publisherShareIdr = Math.round(priceIdr * 0.75);
-  const affiliateCalendarId = await resolveCommunityAffiliateAttribution(
-    userId,
-    input,
-  );
-  const affiliateCommissionIdr = affiliateCalendarId
-    ? Math.round(priceIdr * 0.1)
-    : 0;
-  const anzabookNetIdr = priceIdr - publisherShareIdr - affiliateCommissionIdr;
+  const rateBps = env.membershipTaxRateBps ?? 0;
+  const tax = membershipTaxBreakdown(book.digitalPriceIdr, rateBps);
+  const grossPriceIdr = tax.subtotalIdr + tax.taxIdr;
+  const paidAt = new Date();
 
   const purchase = await db.transaction(async (tx) => {
     await tx
@@ -756,6 +1003,7 @@ export async function purchaseDigitalBook(
           eq(bookPurchases.bookId, book.id),
           eq(bookPurchases.userId, userId),
           eq(bookPurchases.status, "paid"),
+          isNull(bookPurchases.accessRevokedAt),
         ),
       );
 
@@ -767,29 +1015,88 @@ export async function purchaseDigitalBook(
       );
     }
 
+    const config = await getActiveEconomicConfig(tx);
+    let claimedCampaign: ClaimedAffiliateCampaign | null = null;
+    if (input?.affiliateCode) {
+      claimedCampaign = await claimAffiliateCampaignAtomic(tx, {
+        code: input.affiliateCode,
+        scope: "book",
+        bookId: book.id,
+        now: paidAt,
+      });
+      if (!claimedCampaign) {
+        throw new HttpError(
+          400,
+          "AFFILIATE_CODE_INVALID",
+          "Kode kampanye afiliasi tidak valid, sudah habis kuota, atau tidak berlaku untuk buku ini.",
+        );
+      }
+    }
+
+    const split = computeSinglePurchaseSplit({
+      netSubtotalIdr: tax.subtotalIdr,
+      platformFeeBps: config.singlePurchasePlatformFeeBps,
+      book,
+      campaign: claimedCampaign,
+    });
+
     const [inserted] = await tx
       .insert(bookPurchases)
       .values({
         userId,
         bookId: book.id,
-        priceIdr,
-        publisherShareIdr,
-        affiliateCalendarId,
-        affiliateCommissionIdr,
-        anzabookNetIdr,
+        priceIdr: grossPriceIdr,
+        subtotalIdr: tax.subtotalIdr,
+        taxIdr: tax.taxIdr,
+        taxRateBps: tax.rateBps,
+        currency: "IDR",
+        platformFeeBpsSnapshot: config.singlePurchasePlatformFeeBps,
+        publisherShareIdr: split.publisherShareIdr,
+        authorShareIdr: split.authorShareIdr,
+        affiliateCampaignId: claimedCampaign?.id ?? null,
+        affiliateCalendarId: claimedCampaign?.targetCommunityId ?? null,
+        affiliateCommissionIdr: split.affiliateCommissionIdr,
+        anzabookNetIdr: split.anzabookNetIdr,
         status: "paid",
-        paidAt: new Date(),
+        paidAt,
         paymentMethod: input?.paymentMethod || "manual_or_midtrans",
       })
       .returning();
 
-    if (affiliateCalendarId && affiliateCommissionIdr > 0) {
-      await tx.insert(communityWalletLedgers).values({
-        calendarId: affiliateCalendarId,
-        entryType: "affiliate_book_purchase",
-        amountIdr: affiliateCommissionIdr,
-        sourceBookPurchaseId: inserted.id,
-        description: `Komisi afiliasi pembelian buku "${book.title}"`,
+    await recordBookPurchaseLedgerEntries(tx, {
+      orderId: inserted.id,
+      paidAt,
+      escrowClearanceDays: config.escrowClearanceDaysBook,
+      book,
+      anzabookNetIdr: split.anzabookNetIdr,
+      publisherShareIdr: split.publisherShareIdr,
+      authorShareIdr: split.authorShareIdr,
+      affiliateCalendarId: claimedCampaign?.targetCommunityId ?? null,
+      affiliateCommissionIdr: split.affiliateCommissionIdr,
+    });
+
+    if (book.publisherId && split.publisherShareIdr > 0) {
+      await incrementAnalyticsRollup(tx, {
+        entityType: "publisher",
+        entityId: book.publisherId,
+        revenueNetIdr: split.publisherShareIdr,
+      });
+    }
+    if (book.authorUserId && split.authorShareIdr > 0) {
+      await incrementAnalyticsRollup(tx, {
+        entityType: "author",
+        entityId: book.authorUserId,
+        revenueNetIdr: split.authorShareIdr,
+      });
+    }
+    if (
+      claimedCampaign?.targetCommunityId &&
+      split.affiliateCommissionIdr > 0
+    ) {
+      await incrementAnalyticsRollup(tx, {
+        entityType: "community",
+        entityId: claimedCampaign.targetCommunityId,
+        revenueNetIdr: split.affiliateCommissionIdr,
       });
     }
 
@@ -1042,6 +1349,7 @@ export function toBookSummary(
     authorUserId: row.authorUserId,
     authorUsername: authorUsername ?? null,
     digitalPriceIdr: row.digitalPriceIdr,
+    authorRoyaltyShareBps: row.authorRoyaltyShareBps,
     isArchived: row.isArchived,
   };
 }

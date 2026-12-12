@@ -284,3 +284,9 @@ export function canEditPublishedBooks(
 ): boolean {
   return role === "owner" || role === "editor";
 }
+
+export function canManagePublisherFinance(
+  role?: PublisherMemberRole | string | null,
+): boolean {
+  return role === "owner" || role === "finance";
+}

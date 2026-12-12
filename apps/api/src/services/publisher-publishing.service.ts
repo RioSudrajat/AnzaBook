@@ -362,6 +362,9 @@ export async function publishPublisherManuscript(
           digitalPolicy,
           accessTier,
           digitalPriceIdr,
+          ...(overrides?.authorRoyaltyShareBps !== undefined
+            ? { authorRoyaltyShareBps: overrides.authorRoyaltyShareBps }
+            : {}),
           totalChapters: chapters.length,
           readingMinutes,
           pageCount,
@@ -455,6 +458,7 @@ export async function publishPublisherManuscript(
           digitalPolicy,
           accessTier,
           digitalPriceIdr,
+          authorRoyaltyShareBps: overrides?.authorRoyaltyShareBps ?? null,
           rakyatPriceIdr,
           standardPriceIdr,
           publisherId: pub.id,
@@ -892,6 +896,9 @@ export async function updatePublisherBook(
   if (input.standardPriceIdr !== undefined)
     patch.standardPriceIdr = input.standardPriceIdr;
   if (input.isArchived !== undefined) patch.isArchived = input.isArchived;
+  if (input.authorRoyaltyShareBps !== undefined) {
+    patch.authorRoyaltyShareBps = input.authorRoyaltyShareBps;
+  }
 
   patch.digitalPolicy = nextPolicy;
   patch.hasPhysical = false;

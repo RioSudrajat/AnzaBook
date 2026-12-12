@@ -245,9 +245,18 @@ export const adminUpdateEconomicConfigSchema = z
       .min(5, "Alasan perubahan minimal 5 karakter")
       .max(500),
   })
-  .strict();
+  .strict()
+  .refine((data) => data.makerCheckerThresholdIdr >= data.minPayoutAmountIdr, {
+    message:
+      "Ambang Maker-Checker tidak boleh lebih kecil dari minimum pencairan dana",
+    path: ["makerCheckerThresholdIdr"],
+  });
 
 export const adminAffiliateCampaignScopeSchema = z.enum(["book", "nakama"]);
+export const adminAffiliateCampaignFundedBySchema = z.enum([
+  "studio",
+  "platform",
+]);
 export const adminAffiliateCampaignStatusSchema = z.enum([
   "active",
   "paused",
@@ -258,7 +267,10 @@ export const adminAffiliateCampaignStatusSchema = z.enum([
 export const adminAffiliateCampaignsQuerySchema = z
   .object({
     scope: adminAffiliateCampaignScopeSchema.optional(),
+    fundedBy: adminAffiliateCampaignFundedBySchema.optional(),
     status: adminAffiliateCampaignStatusSchema.optional(),
+    publisherId: z.string().uuid().optional(),
+    targetCommunityId: z.string().uuid().optional(),
     search: z.string().trim().max(120).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(25),
     offset: z.coerce.number().int().min(0).max(10_000).default(0),
@@ -269,6 +281,7 @@ export const adminCreateAffiliateCampaignSchema = z
   .object({
     name: z.string().trim().min(3).max(160),
     scope: adminAffiliateCampaignScopeSchema,
+    fundedBy: adminAffiliateCampaignFundedBySchema.default("platform"),
     bookId: z.string().uuid().optional().nullable(),
     publisherId: z.string().uuid().optional().nullable(),
     targetCommunityId: z.string().uuid().optional().nullable(),
@@ -280,31 +293,85 @@ export const adminCreateAffiliateCampaignSchema = z
       .regex(/^[A-Za-z0-9_-]+$/, "Kode hanya boleh huruf, angka, - atau _"),
     commissionBps: z.coerce.number().int().min(50).max(5000),
     maxConversions: z.coerce.number().int().min(1).max(100000),
+    startsAt: z.string().datetime().optional().nullable(),
     expiresAt: z.string().datetime().optional().nullable(),
     reason: z.string().trim().min(5).max(500),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.scope === "book" && !data.bookId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["bookId"],
+        message: "Kampanye afiliasi buku wajib memilih buku target",
+      });
+    }
+    if (data.startsAt && data.expiresAt && data.expiresAt <= data.startsAt) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["expiresAt"],
+        message: "Tanggal berakhir harus lebih besar dari tanggal mulai",
+      });
+    }
+  });
 
 export const adminUpdateAffiliateCampaignSchema = z
   .object({
     status: z.enum(["active", "paused", "expired"]).optional(),
+    commissionBps: z.coerce.number().int().min(50).max(5000).optional(),
     maxConversions: z.coerce.number().int().min(1).max(100000).optional(),
+    startsAt: z.string().datetime().optional().nullable(),
     expiresAt: z.string().datetime().optional().nullable(),
     reason: z.string().trim().min(5).max(500),
   })
   .strict();
 
+export const adminTransactionStatusSchema = z.enum([
+  "pending",
+  "paid",
+  "failed",
+  "expired",
+  "canceled",
+  "refunded",
+]);
+
 export const adminTransactionsQuerySchema = z
   .object({
-    status: z.string().trim().max(32).optional(),
+    status: adminTransactionStatusSchema.optional(),
+    type: z.enum(["all", "self", "gift", "affiliate"]).default("all"),
+    from: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal awal harus YYYY-MM-DD")
+      .optional(),
+    to: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal akhir harus YYYY-MM-DD")
+      .optional(),
+    sortBy: z.enum(["created_at", "amount", "paid_at"]).default("created_at"),
+    sortDir: z.enum(["asc", "desc"]).default("desc"),
     search: z.string().trim().max(120).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(25),
     offset: z.coerce.number().int().min(0).max(10_000).default(0),
   })
   .strict();
 
+export const adminTransactionsSummaryQuerySchema = z
+  .object({
+    range: z.enum(["14d", "30d", "90d", "all"]).default("30d"),
+    from: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal awal harus YYYY-MM-DD")
+      .optional(),
+    to: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal akhir harus YYYY-MM-DD")
+      .optional(),
+  })
+  .strict();
+
 export const adminRefundTransactionSchema = z
   .object({
+    requestId: z.string().uuid().optional(),
     reason: z
       .string()
       .trim()
@@ -327,6 +394,7 @@ export const adminLockRoyaltyPeriodSchema = z
     periodMonth: z
       .string()
       .regex(/^\d{4}-\d{2}$/, "Format bulan harus YYYY-MM"),
+    requestId: z.string().uuid().optional(),
     reason: z.string().trim().min(5).max(500),
   })
   .strict();
@@ -348,6 +416,22 @@ export const adminWalletAccountsQuerySchema = z
   })
   .strict();
 
+export const adminWalletEntriesQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminBankAccountsQuerySchema = z
+  .object({
+    status: z.enum(["pending", "verified", "rejected"]).optional(),
+    search: z.string().trim().max(120).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
 export const adminVerifyBankAccountSchema = z
   .object({
     status: z.enum(["verified", "rejected"]),
@@ -360,6 +444,7 @@ export const adminPayoutsQuerySchema = z
     status: z
       .enum(["pending", "approved", "processing", "completed", "rejected"])
       .optional(),
+    search: z.string().trim().max(120).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(25),
     offset: z.coerce.number().int().min(0).max(10_000).default(0),
   })
@@ -367,8 +452,10 @@ export const adminPayoutsQuerySchema = z
 
 export const adminProcessPayoutSchema = z
   .object({
-    action: z.enum(["approve", "complete", "reject"]),
+    action: z.enum(["approve", "complete", "reject", "recover_failed"]),
     referenceNumber: z.string().trim().max(120).optional().nullable(),
+    transferFeeIdr: z.coerce.number().int().min(0).max(1_000_000).optional(),
+    requestId: z.string().uuid().optional(),
     reason: z.string().trim().min(5).max(500),
   })
   .strict();
@@ -551,6 +638,9 @@ export type AdminUpdateAffiliateCampaignInput = z.infer<
 export type AdminTransactionsQuery = z.infer<
   typeof adminTransactionsQuerySchema
 >;
+export type AdminTransactionsSummaryQuery = z.infer<
+  typeof adminTransactionsSummaryQuerySchema
+>;
 export type AdminRefundTransactionInput = z.infer<
   typeof adminRefundTransactionSchema
 >;
@@ -562,6 +652,12 @@ export type AdminLockRoyaltyPeriodInput = z.infer<
 >;
 export type AdminWalletAccountsQuery = z.infer<
   typeof adminWalletAccountsQuerySchema
+>;
+export type AdminWalletEntriesQuery = z.infer<
+  typeof adminWalletEntriesQuerySchema
+>;
+export type AdminBankAccountsQuery = z.infer<
+  typeof adminBankAccountsQuerySchema
 >;
 export type AdminVerifyBankAccountInput = z.infer<
   typeof adminVerifyBankAccountSchema

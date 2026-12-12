@@ -1,10 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { createApp } from "../app";
 import { db } from "../db";
 import {
+  books,
+  membershipOrders,
   payoutBankAccounts,
   payoutDisbursements,
+  readingSessions,
   user,
   walletAccounts,
 } from "../db/schema";
@@ -92,8 +96,23 @@ describe("Phase 3: Dynamic Economics, Quota Affiliates, Transactions & Escrow/WD
       });
     expect(deniedCfgUpdate.status).toBe(403);
 
-    // 2. finance_ops updates dynamic economic config (sets makerCheckerThresholdIdr = 1_000_000).
-    const cfgUpdate = await financeClient
+    // 2. Q1: finance_ops CANNOT update dynamic fees/Maker-Checker threshold (403); super_admin CAN (200).
+    const financeCfgDenied = await financeClient
+      .put("/api/admin/economics/config")
+      .set(originHeader)
+      .send({
+        nakamaPlatformFeeBps: 4000,
+        singlePurchasePlatformFeeBps: 1200,
+        paidEventPlatformFeeBps: 500,
+        defaultPhygitalCodeFeeIdr: 2500,
+        escrowClearanceDaysBook: 3,
+        minPayoutAmountIdr: 50000,
+        makerCheckerThresholdIdr: 1000000,
+        reason: "Finance ops mencoba ubah ambang batas",
+      });
+    expect(financeCfgDenied.status).toBe(403);
+
+    const cfgUpdate = await superClient
       .put("/api/admin/economics/config")
       .set(originHeader)
       .send({
@@ -138,8 +157,56 @@ describe("Phase 3: Dynamic Economics, Quota Affiliates, Transactions & Escrow/WD
     expect(campPause.status).toBe(200);
     expect(campPause.body.data.status).toBe("paused");
 
-    // 4. Monthly Nakama Pool lock is idempotent.
+    // 4. Monthly Nakama Pool lock is idempotent for a closed month with net revenue & reading minutes.
     const periodMonth = "2026-10";
+    const readerClient = agent(app);
+    const readerEmail = await signUp(readerClient, "Reader Royalti Fase 3");
+    const readerId = await setUserRoleByEmail(readerEmail, "user");
+    const authorClient = agent(app);
+    const authorEmail = await signUp(authorClient, "Author Royalti Fase 3");
+    const authorId = await setUserRoleByEmail(authorEmail, "user");
+
+    const [royaltyBook] = await db
+      .insert(books)
+      .values({
+        slug: `royalty-phase3-${randomUUID().slice(0, 8)}`,
+        title: "Buku Uji Royalti Oktober",
+        author: "Author Royalti Fase 3",
+        authorUserId: authorId,
+        synopsis: "Buku uji distribusi royalti Nakama Pool bulanan.",
+        coverUrl: "/covers/royalty.jpg",
+        digitalPolicy: "nakama_subscription",
+        accessTier: "premium",
+        pageCount: 120,
+      })
+      .returning();
+
+    const octDate = new Date("2026-10-15T10:00:00+07:00");
+    await db.insert(membershipOrders).values({
+      buyerId: readerId,
+      beneficiaryId: readerId,
+      requestId: randomUUID(),
+      planId: "quarterly",
+      months: 3,
+      priceIdr: 111_000,
+      subtotalIdr: 100_000,
+      taxIdr: 11_000,
+      taxRateBps: 1100,
+      currency: "IDR",
+      status: "paid",
+      paidAt: octDate,
+      createdAt: octDate,
+    });
+    await db.insert(readingSessions).values({
+      userId: readerId,
+      bookId: royaltyBook!.id,
+      durationSeconds: 1800,
+      pagesRead: 25,
+      avgWpm: 220,
+      isValidForRoyalty: true,
+      createdAt: octDate,
+    });
+
     const lockFirst = await financeClient
       .post("/api/admin/payouts/royalties/lock")
       .set(originHeader)
@@ -148,6 +215,8 @@ describe("Phase 3: Dynamic Economics, Quota Affiliates, Transactions & Escrow/WD
         reason: "Tutup buku royalti Oktober 2026",
       });
     expect(lockFirst.status).toBe(200);
+    expect(lockFirst.body.data.isLocked).toBe(true);
+    expect(lockFirst.body.data.creatorPoolIdr).toBeGreaterThan(0);
 
     // 5. Bank verification & Maker-Checker WD with SELECT ... FOR UPDATE.
     const [wallet] = await db

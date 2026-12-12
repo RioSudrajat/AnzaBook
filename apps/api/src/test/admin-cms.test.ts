@@ -8,11 +8,12 @@ import {
   bookPurchases,
   books,
   communityCalendars,
-  communityWalletLedgers,
   manuscriptSubmissions,
   membershipOrders,
   publishers,
   user,
+  walletAccounts,
+  walletLedgerEntries,
 } from "../db/schema";
 
 describe("Admin Internal CMS API (/api/admin/*)", () => {
@@ -178,11 +179,24 @@ describe("Admin Internal CMS API (/api/admin/*)", () => {
       status: "paid",
     });
 
-    await db.insert(communityWalletLedgers).values({
-      calendarId: seededCal.id,
-      entryType: "affiliate_book_purchase",
+    const [calWallet] = await db
+      .insert(walletAccounts)
+      .values({
+        ownerType: "community_calendar",
+        ownerId: seededCal.id,
+        ownerLabel: seededCal.name,
+        availableBalanceIdr: 5_000,
+      })
+      .returning();
+
+    await db.insert(walletLedgerEntries).values({
+      walletAccountId: calWallet!.id,
+      bucket: "available_balance",
+      entryType: "affiliate_commission",
       amountIdr: 5_000,
-      description: "Komisi penjualan buku satuan",
+      referenceType: "book_purchase",
+      referenceId: randomUUID(),
+      note: "Komisi penjualan buku satuan",
     });
 
     const res = await admin.get("/api/admin/overview");

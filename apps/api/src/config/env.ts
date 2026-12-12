@@ -37,6 +37,11 @@ const schema = z
     BETTER_AUTH_SECRET: z
       .string()
       .min(32, "Run pnpm run setup to generate a secret."),
+    BANK_ENCRYPTION_KEY: z
+      .string()
+      .trim()
+      .min(32, "BANK_ENCRYPTION_KEY must be at least 32 characters.")
+      .optional(),
     GOOGLE_CLIENT_ID: z.string().trim().optional(),
     GOOGLE_CLIENT_SECRET: z.string().trim().optional(),
     BETTER_AUTH_URL: origin(

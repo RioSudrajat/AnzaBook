@@ -139,6 +139,7 @@ export type BookSummaryDto = {
   authorUserId?: string | null;
   authorUsername?: string | null;
   digitalPriceIdr?: number | null;
+  authorRoyaltyShareBps?: number | null;
   isArchived?: boolean;
 };
 
@@ -865,6 +866,7 @@ export type BookPurchaseDto = {
     rateBps: number;
   } | null;
   publisherShareIdr: number;
+  authorShareIdr?: number;
   affiliateCalendarId: string | null;
   affiliateCommissionIdr: number;
   anzabookNetIdr: number;
@@ -1561,7 +1563,8 @@ export type AdminSlaQueueItemDto = {
     over72h: number;
   };
   targetPath: string;
-  requiredPermission: "partners" | "spots" | "events" | "moderation" | "drm";
+  requiredPermission:
+    "partners" | "spots" | "events" | "moderation" | "drm" | "finance";
 };
 
 export type AdminServiceHealthItemDto = {
@@ -1857,6 +1860,16 @@ export type AdminUserDossierDto = {
 
 // ---------------- Phase 3: Economics, Transactions & Escrow/WD DTOs ---------------- //
 
+export type PublicEconomicRatesDto = {
+  nakamaPlatformFeeBps: number;
+  nakamaCreatorPoolBps: number;
+  singlePurchasePlatformFeeBps: number;
+  paidEventPlatformFeeBps: number;
+  escrowClearanceDaysBook: number;
+  minPayoutAmountIdr: number;
+  updatedAt: string;
+};
+
 export type PlatformEconomicConfigDto = {
   id: string;
   nakamaPlatformFeeBps: number;
@@ -1868,6 +1881,7 @@ export type PlatformEconomicConfigDto = {
   minPayoutAmountIdr: number;
   makerCheckerThresholdIdr: number;
   updatedByUserId: string | null;
+  updatedByName?: string | null;
   createdAt: string;
 };
 
@@ -1875,8 +1889,10 @@ export type AffiliateCampaignDto = {
   id: string;
   name: string;
   scope: "book" | "nakama";
+  fundedBy: "studio" | "platform";
   bookId: string | null;
   bookTitle: string | null;
+  bookSlug?: string | null;
   publisherId: string | null;
   publisherName: string | null;
   targetCommunityId: string | null;
@@ -1891,29 +1907,51 @@ export type AffiliateCampaignDto = {
   createdAt: string;
 };
 
+export type AdminTransactionsDailyPointDto = {
+  date: string;
+  nakamaNetIdr: number;
+  bookNetIdr: number;
+  taxIdr: number;
+  issueCount: number;
+};
+
 export type AdminTransactionsSummaryDto = {
   grossIdr: number;
   taxIdr: number;
   netIdr: number;
+  affiliateCommissionIdr: number;
   paidCount: number;
   pendingCount: number;
+  failedCount: number;
+  expiredCount: number;
+  canceledCount: number;
   refundedCount: number;
+  dailySeries: AdminTransactionsDailyPointDto[];
 };
 
 export type AdminMembershipOrderRowDto = {
   id: string;
-  buyerId: string;
+  buyerId: string | null;
   buyerName: string;
   buyerEmail: string;
-  beneficiaryId: string;
+  beneficiaryId: string | null;
+  beneficiaryName: string | null;
+  beneficiaryUsername: string | null;
   isGift: boolean;
   planId: string;
+  months: number;
   priceIdr: number;
   subtotalIdr: number | null;
   taxIdr: number | null;
+  taxRateBps: number | null;
+  platformFeeBpsSnapshot: number | null;
+  affiliateCampaignId: string | null;
+  affiliateCampaignCode: string | null;
+  affiliateCommissionIdr: number;
+  affiliateCalendarId: string | null;
+  affiliateCalendarName: string | null;
   status: string;
   paidTransactionId: string | null;
-  affiliateCalendarId: string | null;
   paidAt: string | null;
   accessRevokedAt: string | null;
   createdAt: string;
@@ -1928,13 +1966,46 @@ export type AdminBookPurchaseRowDto = {
   bookTitle: string;
   bookSlug: string;
   priceIdr: number;
+  subtotalIdr: number | null;
+  taxIdr: number | null;
+  taxRateBps: number | null;
+  platformFeeBpsSnapshot: number | null;
   platformFeeIdr: number;
   affiliateFeeIdr: number;
+  affiliateCampaignId: string | null;
+  affiliateCampaignCode: string | null;
+  affiliateCalendarName: string | null;
   netPublisherIdr: number;
+  authorShareIdr: number;
   status: string;
   paymentMethod: string | null;
+  paidTransactionId: string | null;
   paidAt: string | null;
+  accessRevokedAt: string | null;
   createdAt: string;
+};
+
+export type AdminTransactionDetailDto = {
+  kind: "membership" | "book";
+  order: AdminMembershipOrderRowDto | AdminBookPurchaseRowDto;
+  paymentEvents: Array<{
+    transactionId: string;
+    status: string;
+    createdAt: string;
+  }>;
+  ledgerEntries: Array<{
+    id: string;
+    walletAccountId: string;
+    walletOwnerType: string;
+    walletOwnerLabel: string | null;
+    bucket: "pending_escrow" | "available_balance" | "held_for_payout";
+    entryType: string;
+    amountIdr: number;
+    note: string | null;
+    releaseEligibleAt: string | null;
+    releasedAt: string | null;
+    createdAt: string;
+  }>;
 };
 
 export type AdminRoyaltyAllocationRowDto = {
@@ -1953,10 +2024,13 @@ export type AdminRoyaltyAllocationRowDto = {
 export type AdminRoyaltyPreviewDto = {
   periodMonth: string;
   isLocked: boolean;
+  canLock: boolean;
+  lockBlockedReason: string | null;
   netNakamaRevenueIdr: number;
   nakamaPlatformFeeBps: number;
   creatorPoolIdr: number;
   validMinutesPlatform: number;
+  orphanMinutesExcluded: number;
   allocations: AdminRoyaltyAllocationRowDto[];
 };
 
@@ -2012,12 +2086,16 @@ export type AdminPayoutDisbursementDto = {
   accountHolderName: string;
   amountIdr: number;
   transferFeeIdr: number;
+  requiresMakerChecker: boolean;
   status: "pending" | "approved" | "processing" | "completed" | "rejected";
   executionMode: "manual_ref" | "midtrans_iris" | "xendit_disbursement";
   referenceNumber: string | null;
+  gatewayTransactionId: string | null;
   rejectionReason: string | null;
+  requestedByUserId: string | null;
   approvedByUserId: string | null;
   processedByUserId: string | null;
+  processingStartedAt: string | null;
   processedAt: string | null;
   createdAt: string;
 };
@@ -2029,6 +2107,26 @@ export type AdminCashReconciliationDto = {
   partnerAvailableBalanceIdr: number;
   partnerHeldForPayoutIdr: number;
   totalCustodyIdr: number;
+  escrowMaturity: {
+    maturedNowIdr: number;
+    maturedNowCount: number;
+    dueWithin24hIdr: number;
+    dueLaterIdr: number;
+  };
+  pendingCounts: {
+    pendingBankAccounts: number;
+    pendingDisbursements: number;
+    processingDisbursements: number;
+  };
+};
+
+export type PartnerFinanceOverviewDto = {
+  wallet: AdminWalletAccountDto;
+  rates: PublicEconomicRatesDto;
+  bankAccounts: AdminPayoutBankAccountDto[];
+  disbursements: AdminPayoutDisbursementDto[];
+  entries: AdminWalletLedgerEntryDto[];
+  entriesMeta: AdminPageMeta;
 };
 
 // ---------------- Phase 4: Catalog & 3-Pillar Partners DTOs ---------------- //

@@ -27,6 +27,7 @@ import type {
   AdminRoyaltyPreviewDto,
   AdminSpotModerationItemDto,
   AdminStaffMemberDto,
+  AdminTransactionDetailDto,
   AdminTransactionsSummaryDto,
   AdminUserDossierDto,
   AdminUserListItemDto,
@@ -50,6 +51,7 @@ import type {
   AdminAddPublisherMemberInput,
   AdminAffiliateCampaignsQuery,
   AdminAuditLogQuery,
+  AdminBankAccountsQuery,
   AdminCatalogQuery,
   AdminCreateAffiliateCampaignInput,
   AdminDashboardPeriod,
@@ -68,6 +70,7 @@ import type {
   AdminResolveEventReportInput,
   AdminReviewAuthorApplicationInput,
   AdminTransactionsQuery,
+  AdminTransactionsSummaryQuery,
   AdminUpdateAffiliateCampaignInput,
   AdminUpdateBookInput,
   AdminUpdateEconomicConfigInput,
@@ -82,6 +85,7 @@ import type {
   AdminVerifyCalendarInput,
   AdminVerifyPublisherInput,
   AdminWalletAccountsQuery,
+  AdminWalletEntriesQuery,
 } from "@starter/shared/validators/admin";
 import type { CreateClaimBatchInput } from "@starter/shared/validators/publisher";
 import type {
@@ -385,11 +389,12 @@ export async function updateAdminAffiliateCampaign(
 // ---------------- Transactions & Orders (Tab 6) ---------------- //
 
 export async function getAdminTransactionsSummary(
+  params?: Partial<AdminTransactionsSummaryQuery>,
   signal?: AbortSignal,
 ): Promise<AdminTransactionsSummaryDto> {
   const { data } = await apiFetch<DataResponse<AdminTransactionsSummaryDto>>(
     "/api/admin/transactions/summary",
-    { signal },
+    { query: params, signal },
   );
   return data;
 }
@@ -414,12 +419,61 @@ export async function getAdminBookPurchases(
   );
 }
 
+export async function getAdminTransactionDetail(
+  kind: "membership" | "book",
+  orderId: string,
+  signal?: AbortSignal,
+): Promise<AdminTransactionDetailDto> {
+  const segment = kind === "book" ? "books" : "memberships";
+  const { data } = await apiFetch<DataResponse<AdminTransactionDetailDto>>(
+    `/api/admin/transactions/${segment}/${encodeURIComponent(orderId)}`,
+    { signal },
+  );
+  return data;
+}
+
+export async function reconcileAdminTransaction(
+  kind: "membership" | "book",
+  orderId: string,
+): Promise<{
+  orderId: string;
+  previousStatus: string;
+  currentStatus: string;
+  reconciled: boolean;
+}> {
+  const segment = kind === "book" ? "books" : "memberships";
+  const { data } = await apiFetch<
+    DataResponse<{
+      orderId: string;
+      previousStatus: string;
+      currentStatus: string;
+      reconciled: boolean;
+    }>
+  >(
+    `/api/admin/transactions/${segment}/${encodeURIComponent(orderId)}/reconcile`,
+    { method: "POST" },
+  );
+  return data;
+}
+
 export async function refundAdminMembershipOrder(
   orderId: string,
   input: AdminRefundTransactionInput,
-): Promise<{ orderId: string; status: string; accessRevokedAt: string }> {
+): Promise<{
+  orderId: string;
+  status: string;
+  accessRevokedAt: string;
+  reversedAmountIdr?: number;
+  clawbackShortfallIdr?: number;
+}> {
   const { data } = await apiFetch<
-    DataResponse<{ orderId: string; status: string; accessRevokedAt: string }>
+    DataResponse<{
+      orderId: string;
+      status: string;
+      accessRevokedAt: string;
+      reversedAmountIdr?: number;
+      clawbackShortfallIdr?: number;
+    }>
   >(
     `/api/admin/transactions/memberships/${encodeURIComponent(orderId)}/refund`,
     {
@@ -428,6 +482,79 @@ export async function refundAdminMembershipOrder(
     },
   );
   return data;
+}
+
+export async function refundAdminBookPurchase(
+  purchaseId: string,
+  input: AdminRefundTransactionInput,
+): Promise<{
+  purchaseId: string;
+  status: string;
+  accessRevokedAt: string;
+  reversedAmountIdr?: number;
+  clawbackShortfallIdr?: number;
+}> {
+  const { data } = await apiFetch<
+    DataResponse<{
+      purchaseId: string;
+      status: string;
+      accessRevokedAt: string;
+      reversedAmountIdr?: number;
+      clawbackShortfallIdr?: number;
+    }>
+  >(`/api/admin/transactions/books/${encodeURIComponent(purchaseId)}/refund`, {
+    method: "POST",
+    body: input,
+  });
+  return data;
+}
+
+async function fetchAdminCsvBlob(
+  path: string,
+  query?: Record<string, string | number | boolean | undefined>,
+): Promise<Blob> {
+  const { API_URL } = await import("@/lib/env");
+  const url = new URL(path, API_URL);
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value !== undefined && value !== "") {
+      url.searchParams.set(key, String(value));
+    }
+  }
+  const res = await fetch(url.toString(), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    throw new Error(`Gagal mengunduh CSV (${res.status}).`);
+  }
+  return res.blob();
+}
+
+export function exportAdminTransactionsCsv(
+  params?: Partial<AdminTransactionsQuery> & { kind?: "membership" | "book" },
+): Promise<Blob> {
+  const { kind, ...rest } = params ?? {};
+  const segment = kind === "book" ? "books" : "memberships";
+  return fetchAdminCsvBlob(
+    `/api/admin/transactions/${segment}/export.csv`,
+    rest,
+  );
+}
+
+export function exportAdminRoyaltiesCsv(periodMonth?: string): Promise<Blob> {
+  return fetchAdminCsvBlob(
+    "/api/admin/payouts/royalties/export.csv",
+    periodMonth ? { periodMonth } : undefined,
+  );
+}
+
+export function exportAdminDisbursementsCsv(
+  params?: Partial<AdminPayoutsQuery>,
+): Promise<Blob> {
+  return fetchAdminCsvBlob(
+    "/api/admin/payouts/disbursements/export.csv",
+    params,
+  );
 }
 
 // ---------------- Escrow, Royalties & Payouts (Tab 7) ---------------- //
@@ -478,34 +605,41 @@ export async function getAdminWalletAccounts(
 
 export async function getAdminWalletEntries(
   walletId: string,
+  params?: Partial<AdminWalletEntriesQuery>,
   signal?: AbortSignal,
-): Promise<AdminWalletLedgerEntryDto[]> {
-  const { data } = await apiFetch<DataResponse<AdminWalletLedgerEntryDto[]>>(
+): Promise<AdminPaginatedResponse<AdminWalletLedgerEntryDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminWalletLedgerEntryDto>>(
     `/api/admin/payouts/wallets/${encodeURIComponent(walletId)}/entries`,
-    { signal },
+    { query: params, signal },
   );
-  return data;
 }
 
-export async function releaseAdminMaturedEscrow(): Promise<{
+export async function releaseAdminMaturedEscrow(reason?: string): Promise<{
   releasedEntriesCount: number;
   releasedAmountIdr: number;
+  hasMore: boolean;
 }> {
   const { data } = await apiFetch<
-    DataResponse<{ releasedEntriesCount: number; releasedAmountIdr: number }>
-  >("/api/admin/payouts/escrow/release", { method: "POST" });
+    DataResponse<{
+      releasedEntriesCount: number;
+      releasedAmountIdr: number;
+      hasMore: boolean;
+    }>
+  >("/api/admin/payouts/escrow/release", {
+    method: "POST",
+    body: reason ? { reason } : {},
+  });
   return data;
 }
 
 export async function getAdminPayoutBankAccounts(
-  status?: string,
+  params?: Partial<AdminBankAccountsQuery>,
   signal?: AbortSignal,
-): Promise<AdminPayoutBankAccountDto[]> {
-  const { data } = await apiFetch<DataResponse<AdminPayoutBankAccountDto[]>>(
+): Promise<AdminPaginatedResponse<AdminPayoutBankAccountDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminPayoutBankAccountDto>>(
     "/api/admin/payouts/bank-accounts",
-    { query: status ? { status } : undefined, signal },
+    { query: params, signal },
   );
-  return data;
 }
 
 export async function verifyAdminPayoutBankAccount(
@@ -535,9 +669,19 @@ export async function getAdminPayoutDisbursements(
 export async function processAdminPayoutDisbursement(
   disbursementId: string,
   input: AdminProcessPayoutInput,
-): Promise<{ id: string; status: string; referenceNumber?: string }> {
+): Promise<{
+  id: string;
+  status: string;
+  referenceNumber?: string;
+  gatewayTransactionId?: string;
+}> {
   const { data } = await apiFetch<
-    DataResponse<{ id: string; status: string; referenceNumber?: string }>
+    DataResponse<{
+      id: string;
+      status: string;
+      referenceNumber?: string;
+      gatewayTransactionId?: string;
+    }>
   >(
     `/api/admin/payouts/disbursements/${encodeURIComponent(disbursementId)}/process`,
     {

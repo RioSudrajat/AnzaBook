@@ -740,6 +740,7 @@ function DashboardProfileContent({
             className="space-y-6"
           >
             <CreatorWorkspace
+              userId={profile?.id}
               canCreateBook={canAccessAuthorStudio}
               canUsePaidTier={canAccessAuthorStudio || isPublisher}
               onStartBookManuscript={

@@ -276,6 +276,10 @@ export async function getAdminDashboard(
         SELECT 'content_reports'::text, created_at FROM creator_content_reports WHERE status = 'open'
         UNION ALL
         SELECT 'drm_appeals'::text, COALESCE(appealed_at, suspended_at) FROM drm_reader_suspensions WHERE status = 'appeal_pending'
+        UNION ALL
+        SELECT 'payout_banks'::text, created_at FROM payout_bank_accounts WHERE verification_status = 'pending'
+        UNION ALL
+        SELECT 'payout_disbursements'::text, created_at FROM payout_disbursements WHERE status IN ('pending', 'approved', 'processing')
       ) sla_items
       GROUP BY queue_key
     `),
@@ -373,10 +377,13 @@ export async function getAdminDashboard(
           ),
           comm_daily AS (
             SELECT
-              date_trunc(${bucketTrunc}, created_at AT TIME ZONE 'Asia/Jakarta') AS b,
-              COALESCE(SUM(GREATEST(amount_idr, 0)), 0)::int AS inflow_idr
-            FROM community_wallet_ledgers
-            WHERE created_at >= ${startIso}::timestamptz
+              date_trunc(${bucketTrunc}, wle.created_at AT TIME ZONE 'Asia/Jakarta') AS b,
+              COALESCE(SUM(GREATEST(wle.amount_idr, 0)), 0)::int AS inflow_idr
+            FROM wallet_ledger_entries wle
+            INNER JOIN wallet_accounts wa ON wa.id = wle.wallet_account_id
+            WHERE wa.owner_type = 'community_calendar'
+              AND wle.entry_type = 'affiliate_commission'
+              AND wle.created_at >= ${startIso}::timestamptz
             GROUP BY 1
           ),
           series_rows AS (
@@ -397,7 +404,7 @@ export async function getAdminDashboard(
             (SELECT count(*)::int FROM membership_orders WHERE status = 'paid' AND COALESCE(paid_at, created_at) >= ${startIso}::timestamptz) AS nakama_paid_count,
             (SELECT COALESCE(SUM(COALESCE(subtotal_idr, price_idr)), 0)::int FROM book_purchases WHERE status = 'paid' AND COALESCE(paid_at, created_at) >= ${startIso}::timestamptz) AS single_purchase_net_idr,
             (SELECT count(*)::int FROM book_purchases WHERE status = 'paid' AND COALESCE(paid_at, created_at) >= ${startIso}::timestamptz) AS single_purchase_paid_count,
-            (SELECT GREATEST(COALESCE(SUM(amount_idr), 0), 0)::int FROM community_wallet_ledgers) AS unpaid_community_ledger_idr,
+            (SELECT GREATEST(COALESCE(SUM(pending_escrow_idr + available_balance_idr + held_for_payout_idr), 0), 0)::int FROM wallet_accounts WHERE owner_type = 'community_calendar') AS unpaid_community_ledger_idr,
             (SELECT COALESCE(SUM(COALESCE(subtotal_idr, price_idr)), 0)::int FROM membership_orders WHERE status = 'paid' AND COALESCE(paid_at, created_at) >= ${prevStartIso}::timestamptz AND COALESCE(paid_at, created_at) < ${prevEndIso}::timestamptz) AS prev_net_nakama_idr,
             (SELECT COALESCE(SUM(COALESCE(subtotal_idr, price_idr)), 0)::int FROM book_purchases WHERE status = 'paid' AND COALESCE(paid_at, created_at) >= ${prevStartIso}::timestamptz AND COALESCE(paid_at, created_at) < ${prevEndIso}::timestamptz) AS prev_single_purchase_net_idr,
             (
@@ -505,6 +512,18 @@ export async function getAdminDashboard(
       "moderation",
     ),
     makeSla("drm_appeals", "Banding Pembekuan DRM", "/admin/drm", "drm"),
+    makeSla(
+      "payout_banks",
+      "Verifikasi Rekening Bank Mitra",
+      "/admin/payouts?subtab=banks",
+      "finance",
+    ),
+    makeSla(
+      "payout_disbursements",
+      "Antrean Pencairan Dana (WD)",
+      "/admin/payouts?subtab=disbursements",
+      "finance",
+    ),
   ];
 
   const finRow = financeResult?.rows[0] ?? null;

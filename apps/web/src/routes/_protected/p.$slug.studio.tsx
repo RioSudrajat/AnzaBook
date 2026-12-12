@@ -17,7 +17,7 @@ import { ApiError } from "@/lib/api/client";
 
 const studioSearchSchema = z.object({
   tab: z
-    .enum(["inbox", "catalog", "team", "analytics"])
+    .enum(["inbox", "catalog", "team", "analytics", "finance"])
     .optional()
     .catch(undefined),
   catalogView: z
@@ -55,7 +55,9 @@ function PublisherStudioPage() {
 
   const { data: publisher, isLoading, isError } = usePublisher(slug);
 
-  const activeTab: PublisherStudioTab = search.tab ?? "inbox";
+  const activeTab: PublisherStudioTab =
+    search.tab ??
+    (publisher?.currentUserRole === "finance" ? "finance" : "inbox");
   const catalogView: PublisherCatalogView = search.catalogView ?? "publish";
 
   const handleTabChange = (tab: PublisherStudioTab) => {

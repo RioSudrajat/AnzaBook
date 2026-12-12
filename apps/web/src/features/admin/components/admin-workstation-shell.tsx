@@ -13,6 +13,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import {
+  ArrowUpRight,
   BookOpen,
   Calendar,
   ChevronRight,
@@ -307,130 +308,168 @@ export function AdminWorkstationShell({
   const renderSidebarNav = (
     onSelect?: () => void,
     navRef?: React.RefObject<HTMLElement | null>,
+    isMobileDrawer = false,
   ) => (
-    <div className="relative flex-1 min-h-0 flex flex-col">
-      <nav
-        ref={navRef}
-        aria-label="Navigasi Konsol Admin"
-        className="flex-1 overflow-y-auto px-3 py-3 space-y-3"
-      >
-        {visibleGroups.map((group) => (
-          <div key={group.label} className="space-y-0.5">
-            <p className="px-2.5 pb-0.5 text-[11px] font-semibold text-muted-foreground">
-              {group.label}
-            </p>
-            <ul className="space-y-0.5">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const isActive =
-                  item.to === "/admin"
-                    ? pathname === "/admin" || pathname === "/admin/"
-                    : pathname.startsWith(item.to);
-                return (
-                  <li key={item.id}>
-                    <Link
-                      to={item.to as "/admin"}
-                      onClick={onSelect}
-                      aria-current={isActive ? "page" : undefined}
-                      className={`flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${
-                        isActive
-                          ? "bg-foreground text-background font-semibold"
-                          : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-                      }`}
-                    >
-                      <Icon className="size-4 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{item.label}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </nav>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-[var(--color-paper-2)] to-transparent"
-      />
-    </div>
-  );
-
-  const renderSidebarFooter = (onSelect?: () => void) => (
-    <div className="border-t border-[var(--color-rule)] p-3 space-y-2 shrink-0">
-      <div className="flex items-center justify-between gap-2 px-1.5">
-        {canAccessEditorialStudioShortcut ? (
-          <Link
-            to="/p/$slug/studio"
-            params={{ slug: studioShortcutSlug }}
-            onClick={onSelect}
-            className="inline-flex min-h-11 items-center text-xs font-medium text-muted-foreground hover:text-foreground hover:underline truncate"
+    <nav
+      ref={navRef}
+      aria-label="Navigasi Konsol Admin"
+      className={`flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+        isMobileDrawer ? "px-3 py-3 space-y-3" : "px-3 py-2.5 space-y-2.5"
+      }`}
+    >
+      {visibleGroups.map((group) => (
+        <div key={group.label} className="space-y-0.5">
+          <p
+            className={`px-2.5 font-semibold text-muted-foreground/80 ${
+              isMobileDrawer
+                ? "pb-1 text-[11px]"
+                : "pb-0.5 text-[10px] uppercase tracking-[0.06em]"
+            }`}
           >
-            {studioShortcutLabel}
-          </Link>
-        ) : (
-          <span className="text-[11px] text-muted-foreground/70">
-            Konsol Internal
-          </span>
-        )}
-        <Link
-          to="/app"
-          search={{ tab: "home" }}
-          onClick={onSelect}
-          className="inline-flex min-h-11 items-center text-xs font-medium text-muted-foreground hover:text-foreground hover:underline shrink-0"
-        >
-          Kembali ke App
-        </Link>
-      </div>
-
-      <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 py-2">
-        <div className="min-w-0">
-          <p className="text-xs font-semibold text-foreground truncate">
-            {user.name}
+            {group.label}
           </p>
-          <p className="text-[11px] text-muted-foreground truncate">
-            {formattedRole}
-          </p>
+          <ul className="space-y-0.5">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const isActive =
+                item.to === "/admin"
+                  ? pathname === "/admin" || pathname === "/admin/"
+                  : pathname.startsWith(item.to);
+              return (
+                <li key={item.id}>
+                  <Link
+                    to={item.to as "/admin"}
+                    onClick={onSelect}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`flex items-center gap-2.5 rounded-lg px-2.5 font-medium transition-colors ${
+                      isMobileDrawer
+                        ? "min-h-11 py-2 text-xs rounded-xl"
+                        : "h-8 text-[12.5px]"
+                    } ${
+                      isActive
+                        ? "bg-foreground text-background font-semibold shadow-2xs"
+                        : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                    }`}
+                  >
+                    <Icon
+                      className={
+                        isMobileDrawer ? "size-4 shrink-0" : "size-3.5 shrink-0"
+                      }
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            onSelect?.();
-            void handleSignOut();
-          }}
-          disabled={isSigningOut}
-          aria-label="Keluar dari akun staf"
-          title="Keluar"
-          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer disabled:opacity-50"
-        >
-          <LogOut className="size-4" aria-hidden="true" />
-        </button>
-      </div>
-    </div>
+      ))}
+    </nav>
   );
+
+  const renderSidebarFooter = (
+    onSelect?: () => void,
+    isMobileDrawer = false,
+  ) => {
+    const initial = (user.name || "A").slice(0, 1).toUpperCase();
+    return (
+      <div
+        className={`border-t border-[var(--color-rule)] shrink-0 ${
+          isMobileDrawer ? "p-3 space-y-2" : "px-3 py-2.5"
+        }`}
+      >
+        {isMobileDrawer && (
+          <div className="flex items-center justify-between gap-2 px-1">
+            {canAccessEditorialStudioShortcut ? (
+              <Link
+                to="/p/$slug/studio"
+                params={{ slug: studioShortcutSlug }}
+                onClick={onSelect}
+                className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline truncate"
+              >
+                <span>{studioShortcutLabel}</span>
+                <ArrowUpRight
+                  className="size-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+              </Link>
+            ) : (
+              <span className="text-[11px] text-muted-foreground/70">
+                Konsol Internal
+              </span>
+            )}
+            <Link
+              to="/app"
+              search={{ tab: "home" }}
+              onClick={onSelect}
+              className="inline-flex min-h-11 items-center text-xs font-medium text-muted-foreground hover:text-foreground hover:underline shrink-0"
+            >
+              Kembali ke App
+            </Link>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-1.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              aria-hidden="true"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--color-paper-3)] border border-[var(--color-rule)] font-serif text-xs font-bold text-foreground"
+            >
+              {initial}
+            </span>
+            <div className="min-w-0 leading-tight">
+              <p className="text-xs font-semibold text-foreground truncate">
+                {user.name}
+              </p>
+              <p className="text-[10.5px] text-muted-foreground truncate">
+                {formattedRole}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onSelect?.();
+              void handleSignOut();
+            }}
+            disabled={isSigningOut}
+            aria-label="Keluar dari akun staf"
+            title="Keluar"
+            className={`inline-flex shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer disabled:opacity-50 ${
+              isMobileDrawer ? "size-11" : "size-8"
+            }`}
+          >
+            <LogOut className="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <div className="min-h-screen bg-[var(--color-paper)] text-[var(--color-ink)] flex flex-col md:grid md:grid-cols-[260px_minmax(0,1fr)] overflow-x-clip">
-      <aside className="hidden md:flex sticky top-0 h-dvh flex-col border-r border-[var(--color-rule)] bg-[var(--color-paper-2)] select-none">
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--color-rule)] px-4 py-3 shrink-0">
+    <div className="min-h-screen bg-[var(--color-paper)] text-[var(--color-ink)] flex flex-col md:grid md:grid-cols-[248px_minmax(0,1fr)] overflow-x-clip">
+      <aside className="hidden md:flex sticky top-0 h-dvh flex-col border-r border-[var(--color-rule)] bg-[var(--color-paper-2)] select-none overscroll-contain">
+        <div className="flex h-14 items-center justify-between gap-2 border-b border-[var(--color-rule)] px-4 shrink-0">
           <Link to="/admin" className="flex items-center gap-2.5 min-w-0">
-            <AnzaLogoMark className="size-7 text-foreground shrink-0" />
+            <AnzaLogoMark className="size-6 text-foreground shrink-0" />
             <div className="min-w-0 leading-tight">
               <p className="font-serif text-sm font-bold text-foreground truncate">
                 AnzaBook Admin
               </p>
-              <p className="text-[11px] text-muted-foreground truncate">
+              <p className="text-[10.5px] text-muted-foreground truncate">
                 Konsol Operasional
               </p>
             </div>
           </Link>
         </div>
 
-        {renderSidebarNav(undefined, desktopNavRef)}
-        {renderSidebarFooter()}
+        {renderSidebarNav(undefined, desktopNavRef, false)}
+        {renderSidebarFooter(undefined, false)}
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[var(--color-rule)] bg-[var(--color-paper-2)]/95 backdrop-blur-md px-4 sm:px-6 py-2.5">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[var(--color-rule)] bg-[var(--color-paper-2)]/95 backdrop-blur-md px-4 sm:px-6 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -440,65 +479,95 @@ export function AdminWorkstationShell({
             >
               <Menu className="size-5" aria-hidden="true" />
             </button>
-            <div className="min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <nav
                 aria-label="Breadcrumb"
-                className="flex items-center gap-1 text-[11px] text-muted-foreground"
+                className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground shrink-0"
               >
                 <Link
                   to="/admin"
-                  className="hover:text-foreground hover:underline"
+                  className="hover:text-foreground transition-colors"
                 >
                   Admin
                 </Link>
                 {activeItem && activeItem.to !== "/admin" && (
                   <>
                     <ChevronRight
-                      className="size-3 shrink-0"
+                      className="size-3.5 text-muted-foreground/60 shrink-0"
                       aria-hidden="true"
                     />
-                    {isNestedUserDossier ? (
+                    {isNestedUserDossier && (
                       <>
                         <Link
                           to="/admin/users"
-                          className="hover:text-foreground hover:underline truncate"
+                          className="hover:text-foreground transition-colors truncate"
                         >
                           {activeItem.label}
                         </Link>
                         <ChevronRight
-                          className="size-3 shrink-0"
+                          className="size-3.5 text-muted-foreground/60 shrink-0"
                           aria-hidden="true"
                         />
-                        <span className="text-foreground font-medium truncate max-w-[200px]">
-                          {dossierBreadcrumbLabel}
-                        </span>
                       </>
-                    ) : (
-                      <span className="text-foreground font-medium truncate">
-                        {activeItem.label}
-                      </span>
                     )}
                   </>
                 )}
               </nav>
-              <h1 className="font-serif text-lg sm:text-xl font-bold text-foreground truncate leading-tight">
+              <h1 className="font-serif text-base sm:text-[17px] font-bold text-foreground truncate leading-none">
                 {isNestedUserDossier
                   ? dossierHeaderTitle
                   : (activeItem?.label ?? "Dashboard")}
               </h1>
+              {isNestedUserDossier && dossierBreadcrumbLabel && (
+                <span className="hidden lg:inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 font-mono text-[11px] text-muted-foreground truncate max-w-40">
+                  {dossierBreadcrumbLabel}
+                </span>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {canAccessEditorialStudioShortcut && (
+              <Link
+                to="/p/$slug/studio"
+                params={{ slug: studioShortcutSlug }}
+                className="hidden xl:inline-flex h-9 items-center gap-1 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-[var(--color-paper-3)] transition-colors"
+              >
+                <span className="truncate max-w-36">{studioShortcutLabel}</span>
+                <ArrowUpRight
+                  className="size-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+              </Link>
+            )}
+
+            <Link
+              to="/app"
+              search={{ tab: "home" }}
+              className="hidden lg:inline-flex h-9 items-center rounded-lg px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
+            >
+              Kembali ke App
+            </Link>
+
+            <span
+              aria-hidden="true"
+              className="hidden lg:block h-4 w-px bg-[var(--color-rule)]"
+            />
+
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
               aria-label="Cari atau lompat ke modul admin"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center sm:justify-start gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+              className="inline-flex h-11 md:h-9 min-w-11 md:min-w-0 items-center justify-center sm:justify-between gap-3 rounded-xl md:rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs text-muted-foreground hover:text-foreground hover:border-foreground/25 transition-colors cursor-pointer sm:w-52"
             >
-              <Search className="size-4 sm:size-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Lompat ke modul…</span>
-              <kbd className="hidden sm:inline-flex items-center rounded border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-1.5 py-0.5 font-mono text-[10px]">
+              <span className="inline-flex items-center gap-2 truncate">
+                <Search
+                  className="size-4 sm:size-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline truncate">Cari modul…</span>
+              </span>
+              <kbd className="hidden sm:inline-flex items-center rounded border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-1.5 py-0.5 font-mono text-[10px] leading-none">
                 {shortcutLabel}
               </kbd>
             </button>
@@ -509,7 +578,8 @@ export function AdminWorkstationShell({
               aria-label={
                 isDark ? "Ganti ke Mode Terang" : "Ganti ke Mode Gelap"
               }
-              className="inline-flex size-11 items-center justify-center rounded-xl border border-[var(--color-rule)] text-muted-foreground hover:text-foreground cursor-pointer"
+              title={isDark ? "Mode Terang" : "Mode Gelap"}
+              className="inline-flex size-11 md:size-9 items-center justify-center rounded-xl md:rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] text-muted-foreground hover:text-foreground hover:border-foreground/25 transition-colors cursor-pointer"
             >
               {isDark ? (
                 <Sun className="size-4" aria-hidden="true" />
@@ -522,7 +592,7 @@ export function AdminWorkstationShell({
 
         <main
           id="main-content"
-          className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-6"
+          className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-5"
         >
           {children}
         </main>
@@ -543,7 +613,7 @@ export function AdminWorkstationShell({
         className="md:hidden m-0 h-dvh max-h-dvh w-72 max-w-[85vw] border-r border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-2xl overscroll-contain backdrop:bg-black/55"
       >
         <div className="flex h-full flex-col">
-          <div className="flex items-center justify-between border-b border-[var(--color-rule)] px-4 py-3 shrink-0">
+          <div className="flex h-14 items-center justify-between border-b border-[var(--color-rule)] px-4 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <AnzaLogoMark className="size-6 text-foreground shrink-0" />
               <span className="font-serif text-sm font-bold truncate">
@@ -559,8 +629,8 @@ export function AdminWorkstationShell({
               <X className="size-4" aria-hidden="true" />
             </button>
           </div>
-          {renderSidebarNav(() => setMobileNavOpen(false))}
-          {renderSidebarFooter(() => setMobileNavOpen(false))}
+          {renderSidebarNav(() => setMobileNavOpen(false), undefined, true)}
+          {renderSidebarFooter(() => setMobileNavOpen(false), true)}
         </div>
       </dialog>
 

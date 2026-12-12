@@ -9,6 +9,7 @@ import {
   MessageSquare,
   Pencil,
   Trash2,
+  Wallet,
   X,
 } from "lucide-react";
 import type { CreatorPostDto, CreatorPostStatus } from "@starter/shared/types";
@@ -25,23 +26,28 @@ import {
 } from "../hooks";
 import { ComposerMenu } from "./composer-menu";
 import { StudioAnalyticsPanel } from "./studio-analytics-panel";
+import { PartnerFinancePanel } from "@/features/partner-finance/components/partner-finance-panel";
 
 type CreatorWorkspaceProps = {
+  userId?: string;
   canCreateBook: boolean;
   canUsePaidTier: boolean;
   onStartBookManuscript?: () => void;
 };
 
-type WorkspaceTab = "published" | "draft" | "unpublished" | "analytics";
+type WorkspaceTab =
+  "published" | "draft" | "unpublished" | "analytics" | "finance";
 
 const WORKSPACE_TABS: ReadonlyArray<{ id: WorkspaceTab; label: string }> = [
   { id: "published", label: "Diterbitkan" },
   { id: "draft", label: "Draf" },
   { id: "unpublished", label: "Disembunyikan" },
   { id: "analytics", label: "Analitik" },
+  { id: "finance", label: "Keuangan" },
 ];
 
 export function CreatorWorkspace({
+  userId,
   canCreateBook,
   canUsePaidTier,
   onStartBookManuscript,
@@ -63,11 +69,14 @@ export function CreatorWorkspace({
 
   const postsQuery = useMyCreatorPosts(
     {
-      status: activeTab === "analytics" ? "all" : activeTab,
+      status:
+        activeTab === "analytics" || activeTab === "finance"
+          ? "all"
+          : activeTab,
       postType: typeFilter,
       limit: 30,
     },
-    activeTab !== "analytics",
+    activeTab !== "analytics" && activeTab !== "finance",
   );
   const updateMutation = useUpdateCreatorPost();
   const deleteMutation = useDeleteCreatorPost();
@@ -210,14 +219,16 @@ export function CreatorWorkspace({
           aria-label="Status karya kreator"
           className="flex flex-nowrap overflow-x-auto gap-1.5"
         >
-          {WORKSPACE_TABS.map((tab) => (
+          {WORKSPACE_TABS.filter(
+            (tab) => tab.id !== "finance" || Boolean(userId),
+          ).map((tab) => (
             <button
               key={tab.id}
               type="button"
               role="tab"
               aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 activeTab === tab.id
                   ? "bg-foreground text-background"
                   : "border border-[var(--color-rule)] bg-[var(--color-paper-2)] text-muted-foreground hover:text-foreground"
@@ -226,12 +237,15 @@ export function CreatorWorkspace({
               {tab.id === "analytics" && (
                 <BarChart3 className="size-3.5" aria-hidden="true" />
               )}
+              {tab.id === "finance" && (
+                <Wallet className="size-3.5" aria-hidden="true" />
+              )}
               <span>{tab.label}</span>
             </button>
           ))}
         </div>
 
-        {activeTab !== "analytics" && (
+        {activeTab !== "analytics" && activeTab !== "finance" && (
           <div className="inline-flex gap-1 text-xs">
             {(["all", "note", "article"] as const).map((filter) => (
               <button
@@ -262,6 +276,14 @@ export function CreatorWorkspace({
           heading={
             canCreateBook ? "Analitik Studio Penulis" : "Analitik Ruang Karya"
           }
+        />
+      ) : activeTab === "finance" && userId ? (
+        <PartnerFinancePanel
+          ownerType="author"
+          ownerId={userId}
+          heading="Dompet & Royalti Penulis"
+          subtitle="Pantau royalti Nakama, bagi hasil penjualan buku, rekening tujuan, dan pengajuan pencairan dana."
+          canManageAffiliates={false}
         />
       ) : postsQuery.isLoading ? (
         <div className="space-y-3">

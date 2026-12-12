@@ -7,9 +7,10 @@ import {
   bookHighlights,
   books,
   communityCalendars,
-  communityWalletLedgers,
   publishers,
   user,
+  walletAccounts,
+  walletLedgerEntries,
 } from "../db/schema";
 
 describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio API", () => {
@@ -343,19 +344,35 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
     expect(joinAgainRes.status).toBe(400);
     expect(joinAgainRes.body.error.code).toBe("ALREADY_A_MEMBER");
 
-    // Seed some wallet ledger entries for this community
-    await db.insert(communityWalletLedgers).values([
+    // Seed wallet account & ledger entries in Single Source of Truth
+    const [calWallet] = await db
+      .insert(walletAccounts)
+      .values({
+        ownerType: "community_calendar",
+        ownerId: calendarId,
+        ownerLabel: "Komunitas Uji",
+        availableBalanceIdr: 65_000,
+      })
+      .returning();
+
+    await db.insert(walletLedgerEntries).values([
       {
-        calendarId,
-        entryType: "affiliate_nakama",
+        walletAccountId: calWallet!.id,
+        bucket: "available_balance",
+        entryType: "affiliate_commission",
         amountIdr: 50_000,
-        description: "Komisi Nakama 1 bulan",
+        referenceType: "membership_order",
+        referenceId: randomUUID(),
+        note: "Komisi Nakama 1 bulan",
       },
       {
-        calendarId,
-        entryType: "affiliate_book_purchase",
+        walletAccountId: calWallet!.id,
+        bucket: "available_balance",
+        entryType: "affiliate_commission",
         amountIdr: 15_000,
-        description: "Komisi penjualan buku satuan",
+        referenceType: "book_purchase",
+        referenceId: randomUUID(),
+        note: "Komisi penjualan buku satuan",
       },
     ]);
 

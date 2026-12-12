@@ -26,15 +26,16 @@ import {
   bookPurchases,
   books,
   communityCalendars,
-  communityWalletLedgers,
   membershipOrders,
   publishers,
   readingSpotReports,
   readingSpots,
   user,
+  walletLedgerEntries,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
 import { recordAdminAudit } from "./admin-audit.service";
+import { getActiveEconomicConfig } from "./admin-economics.service";
 import { countRecentHighRiskDrmEvents24h } from "./drm.service";
 import { toSpotSummary } from "./spots.service";
 
@@ -49,16 +50,18 @@ function generateClaimCode(): string {
   return `ANZ-${randomBytes(6).toString("hex").toUpperCase()}`;
 }
 
-export async function getAdminOverview(): Promise<AdminOverviewDto> {
+export async function getAdminOverview(
+  options: { includeFinance?: boolean } = { includeFinance: true },
+): Promise<AdminOverviewDto> {
+  const includeFinance = options.includeFinance ?? true;
+
   const [
     [pendingCalRow],
     [pendingAuthorRow],
     [pendingPubRow],
     [pendingSpotsRow],
     [openSpotReportsRow],
-    [membershipRevRow],
-    [singlePurchaseRevRow],
-    [affiliateRow],
+    financeBundle,
     highRiskDrmEvents24hCount,
   ] = await Promise.all([
     db
@@ -81,32 +84,54 @@ export async function getAdminOverview(): Promise<AdminOverviewDto> {
       .select({ count: sql<number>`count(*)` })
       .from(readingSpotReports)
       .where(eq(readingSpotReports.status, "open")),
-    db
-      .select({ total: sql<number>`COALESCE(SUM(price_idr), 0)` })
-      .from(membershipOrders)
-      .where(eq(membershipOrders.status, "paid")),
-    db
-      .select({
-        totalSales: sql<number>`COALESCE(SUM(price_idr), 0)`,
-        totalPublisherShare: sql<number>`COALESCE(SUM(publisher_share_idr), 0)`,
-        totalNetAnzabook: sql<number>`COALESCE(SUM(anzabook_net_idr), 0)`,
-      })
-      .from(bookPurchases)
-      .where(eq(bookPurchases.status, "paid")),
-    db
-      .select({ totalAffiliate: sql<number>`COALESCE(SUM(amount_idr), 0)` })
-      .from(communityWalletLedgers)
-      .where(
-        inArray(communityWalletLedgers.entryType, [
-          "affiliate_nakama",
-          "affiliate_book_purchase",
-        ]),
-      ),
+    includeFinance
+      ? Promise.all([
+          getActiveEconomicConfig(),
+          db
+            .select({
+              total: sql<number>`COALESCE(SUM(COALESCE(subtotal_idr, price_idr)), 0)`,
+            })
+            .from(membershipOrders)
+            .where(eq(membershipOrders.status, "paid")),
+          db
+            .select({
+              totalSales: sql<number>`COALESCE(SUM(COALESCE(subtotal_idr, price_idr)), 0)`,
+              totalPublisherShare: sql<number>`COALESCE(SUM(publisher_share_idr + author_share_idr), 0)`,
+              totalNetAnzabook: sql<number>`COALESCE(SUM(anzabook_net_idr), 0)`,
+            })
+            .from(bookPurchases)
+            .where(eq(bookPurchases.status, "paid")),
+          db
+            .select({
+              totalAffiliate: sql<number>`COALESCE(SUM(GREATEST(amount_idr, 0)), 0)`,
+            })
+            .from(walletLedgerEntries)
+            .where(eq(walletLedgerEntries.entryType, "affiliate_commission")),
+        ])
+      : Promise.resolve(null),
     countRecentHighRiskDrmEvents24h(),
   ]);
 
-  const membershipTotal = Number(membershipRevRow?.total ?? 0);
-  const estimatedNakamaRoyaltyPoolIdr = Math.round(membershipTotal * 0.55);
+  let estimatedNakamaRoyaltyPoolIdr = 0;
+  let totalSinglePurchaseSalesIdr = 0;
+  let totalPublisherShareIdr = 0;
+  let totalAffiliateCommissionsIdr = 0;
+  let totalNetAnzabookIdr = 0;
+
+  if (financeBundle) {
+    const [config, [membershipRevRow], [singlePurchaseRevRow], [affiliateRow]] =
+      financeBundle;
+    const membershipNetTotal = Number(membershipRevRow?.total ?? 0);
+    estimatedNakamaRoyaltyPoolIdr = Math.round(
+      (membershipNetTotal * config.nakamaCreatorPoolBps) / 10_000,
+    );
+    totalSinglePurchaseSalesIdr = Number(singlePurchaseRevRow?.totalSales ?? 0);
+    totalPublisherShareIdr = Number(
+      singlePurchaseRevRow?.totalPublisherShare ?? 0,
+    );
+    totalAffiliateCommissionsIdr = Number(affiliateRow?.totalAffiliate ?? 0);
+    totalNetAnzabookIdr = Number(singlePurchaseRevRow?.totalNetAnzabook ?? 0);
+  }
 
   return {
     pendingCalendarsCount: Number(pendingCalRow?.count ?? 0),
@@ -116,12 +141,10 @@ export async function getAdminOverview(): Promise<AdminOverviewDto> {
     openSpotReportsCount: Number(openSpotReportsRow?.count ?? 0),
     highRiskDrmEvents24hCount,
     estimatedNakamaRoyaltyPoolIdr,
-    totalSinglePurchaseSalesIdr: Number(singlePurchaseRevRow?.totalSales ?? 0),
-    totalPublisherShareIdr: Number(
-      singlePurchaseRevRow?.totalPublisherShare ?? 0,
-    ),
-    totalAffiliateCommissionsIdr: Number(affiliateRow?.totalAffiliate ?? 0),
-    totalNetAnzabookIdr: Number(singlePurchaseRevRow?.totalNetAnzabook ?? 0),
+    totalSinglePurchaseSalesIdr,
+    totalPublisherShareIdr,
+    totalAffiliateCommissionsIdr,
+    totalNetAnzabookIdr,
   };
 }
 

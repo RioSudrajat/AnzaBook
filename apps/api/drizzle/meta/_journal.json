@@ -260,6 +260,13 @@
       "when": 1797011247675,
       "tag": "0036_wet_sway",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797014963056,
+      "tag": "0037_tidy_vision",
+      "breakpoints": true
     }
   ]
 }

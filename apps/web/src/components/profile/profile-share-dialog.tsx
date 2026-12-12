@@ -37,14 +37,12 @@ export function ProfileShareDialog({
   handle,
   avatarUrl,
   sharePath,
-  affiliateSlug,
 }: ProfileShareDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressedOutsideRef = useRef(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const titleId = useId();
 
-  const [includeAffiliate, setIncludeAffiliate] = useState(true);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">(
     "idle",
   );
@@ -85,11 +83,8 @@ export function ProfileShareDialog({
       ? sharePath
       : `/${sharePath}`;
     const url = new URL(normalizedPath, origin);
-    if (entityType === "community" && affiliateSlug && includeAffiliate) {
-      url.searchParams.set("ref", `cal_${affiliateSlug}`);
-    }
     return url.toString();
-  }, [affiliateSlug, entityType, includeAffiliate, sharePath]);
+  }, [sharePath]);
 
   const shareText = useMemo(() => {
     switch (entityType) {
@@ -226,26 +221,6 @@ export function ProfileShareDialog({
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>
-
-        {entityType === "community" && affiliateSlug && (
-          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-3 text-xs">
-            <input
-              type="checkbox"
-              checked={includeAffiliate}
-              onChange={(e) => setIncludeAffiliate(e.target.checked)}
-              className="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)] cursor-pointer"
-            />
-            <span className="space-y-0.5">
-              <span className="block font-semibold text-[var(--color-ink)]">
-                Sertakan tautan kas komunitas 10%
-              </span>
-              <span className="block text-[var(--color-muted)] leading-relaxed">
-                Transaksi buku atau langganan dari tautan ini otomatis mendukung
-                kas komunitas.
-              </span>
-            </span>
-          </label>
-        )}
 
         <div className="space-y-2">
           <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--color-muted)]">

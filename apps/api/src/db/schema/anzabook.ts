@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -87,6 +88,10 @@ export const books = pgTable(
       .notNull(),
   },
   (table) => [
+    check(
+      "books_author_royalty_share_bps_check",
+      sql`${table.authorRoyaltyShareBps} IS NULL OR ${table.authorRoyaltyShareBps} BETWEEN 0 AND 10000`,
+    ),
     index("books_bulletin_idx").on(table.isWeeklyBulletin),
     index("books_archived_bulletin_created_idx").on(
       table.isArchived,

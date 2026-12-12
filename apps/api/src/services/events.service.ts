@@ -17,12 +17,13 @@ import {
   communityCalendarFollowers,
   communityCalendarMembers,
   communityEvents,
-  communityWalletLedgers,
   eventReports,
   eventRsvps,
   publishers,
   storeBranches,
   user,
+  walletAccounts,
+  walletLedgerEntries,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
 import { incrementAnalyticsRollup } from "./analytics-rollup.service";
@@ -2336,53 +2337,88 @@ export async function getCommunityWallet(
     );
   }
 
-  const ledgers = await db
+  const [wallet] = await db
     .select()
-    .from(communityWalletLedgers)
-    .where(eq(communityWalletLedgers.calendarId, cal.id))
-    .orderBy(desc(communityWalletLedgers.createdAt));
+    .from(walletAccounts)
+    .where(
+      and(
+        eq(walletAccounts.ownerType, "community_calendar"),
+        eq(walletAccounts.ownerId, cal.id),
+      ),
+    )
+    .limit(1);
 
-  let balanceIdr = 0;
-  let totalAffiliateNakamaIdr = 0;
-  let totalAffiliateBookPurchasesIdr = 0;
-  let totalPaidEventTicketsIdr = 0;
-  let totalPayoutsWithdrawnIdr = 0;
-
-  for (const item of ledgers) {
-    balanceIdr += item.amountIdr;
-    if (item.entryType === "affiliate_nakama") {
-      totalAffiliateNakamaIdr += item.amountIdr;
-    } else if (item.entryType === "affiliate_book_purchase") {
-      totalAffiliateBookPurchasesIdr += item.amountIdr;
-    } else if (item.entryType === "paid_event_ticket") {
-      totalPaidEventTicketsIdr += item.amountIdr;
-    } else if (item.entryType === "payout_withdrawal") {
-      totalPayoutsWithdrawnIdr += Math.abs(item.amountIdr);
-    }
+  if (!wallet) {
+    return {
+      calendarId: cal.id,
+      calendarName: cal.name,
+      balanceIdr: 0,
+      totalAffiliateNakamaIdr: 0,
+      totalAffiliateBookPurchasesIdr: 0,
+      totalPaidEventTicketsIdr: 0,
+      totalPayoutsWithdrawnIdr: 0,
+      recentLedgers: [],
+    };
   }
 
-  const recentLedgers: CommunityWalletLedgerDto[] = ledgers
-    .slice(0, 20)
-    .map((l) => ({
-      id: l.id,
-      calendarId: l.calendarId,
-      entryType: l.entryType,
-      amountIdr: l.amountIdr,
-      sourceOrderId: l.sourceOrderId,
-      sourceEventId: l.sourceEventId,
-      sourceBookPurchaseId: l.sourceBookPurchaseId,
-      description: l.description,
-      createdAt: l.createdAt.toISOString(),
-    }));
+  const [aggRows, recentRows] = await Promise.all([
+    db
+      .select({
+        totalAffiliateNakamaIdr: sql<number>`COALESCE(SUM(CASE WHEN ${walletLedgerEntries.entryType} = 'affiliate_commission' AND ${walletLedgerEntries.referenceType} = 'membership_order' AND ${walletLedgerEntries.amountIdr} > 0 THEN ${walletLedgerEntries.amountIdr} ELSE 0 END), 0)::int`,
+        totalAffiliateBookPurchasesIdr: sql<number>`COALESCE(SUM(CASE WHEN ${walletLedgerEntries.entryType} = 'affiliate_commission' AND ${walletLedgerEntries.referenceType} = 'book_purchase' AND ${walletLedgerEntries.amountIdr} > 0 THEN ${walletLedgerEntries.amountIdr} ELSE 0 END), 0)::int`,
+        totalPaidEventTicketsIdr: sql<number>`COALESCE(SUM(CASE WHEN ${walletLedgerEntries.referenceType} = 'event_order' AND ${walletLedgerEntries.amountIdr} > 0 THEN ${walletLedgerEntries.amountIdr} ELSE 0 END), 0)::int`,
+        totalPayoutsWithdrawnIdr: sql<number>`COALESCE(SUM(CASE WHEN ${walletLedgerEntries.entryType} = 'payout_settled' THEN ABS(${walletLedgerEntries.amountIdr}) ELSE 0 END), 0)::int`,
+      })
+      .from(walletLedgerEntries)
+      .where(eq(walletLedgerEntries.walletAccountId, wallet.id)),
+    db
+      .select()
+      .from(walletLedgerEntries)
+      .where(eq(walletLedgerEntries.walletAccountId, wallet.id))
+      .orderBy(
+        desc(walletLedgerEntries.createdAt),
+        desc(walletLedgerEntries.id),
+      )
+      .limit(20),
+  ]);
+
+  const agg = aggRows[0];
+  const recentLedgers: CommunityWalletLedgerDto[] = recentRows.map((entry) => {
+    const mappedType: CommunityWalletLedgerDto["entryType"] =
+      entry.entryType === "payout_settled" || entry.entryType === "payout_hold"
+        ? "payout_withdrawal"
+        : entry.referenceType === "membership_order"
+          ? "affiliate_nakama"
+          : entry.referenceType === "event_order"
+            ? "paid_event_ticket"
+            : "affiliate_book_purchase";
+    return {
+      id: entry.id,
+      calendarId: cal.id,
+      entryType: mappedType,
+      amountIdr: entry.amountIdr,
+      sourceOrderId:
+        entry.referenceType === "membership_order" ? entry.referenceId : null,
+      sourceEventId:
+        entry.referenceType === "event_order" ? entry.referenceId : null,
+      sourceBookPurchaseId:
+        entry.referenceType === "book_purchase" ? entry.referenceId : null,
+      description: entry.note ?? entry.entryType,
+      createdAt: entry.createdAt.toISOString(),
+    };
+  });
 
   return {
     calendarId: cal.id,
     calendarName: cal.name,
-    balanceIdr,
-    totalAffiliateNakamaIdr,
-    totalAffiliateBookPurchasesIdr,
-    totalPaidEventTicketsIdr,
-    totalPayoutsWithdrawnIdr,
+    balanceIdr:
+      wallet.pendingEscrowIdr +
+      wallet.availableBalanceIdr +
+      wallet.heldForPayoutIdr,
+    totalAffiliateNakamaIdr: agg?.totalAffiliateNakamaIdr ?? 0,
+    totalAffiliateBookPurchasesIdr: agg?.totalAffiliateBookPurchasesIdr ?? 0,
+    totalPaidEventTicketsIdr: agg?.totalPaidEventTicketsIdr ?? 0,
+    totalPayoutsWithdrawnIdr: agg?.totalPayoutsWithdrawnIdr ?? 0,
     recentLedgers,
   };
 }

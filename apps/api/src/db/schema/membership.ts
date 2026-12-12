@@ -16,6 +16,7 @@ import type {
 } from "@starter/shared/validators/membership";
 import { user } from "./user";
 import { communityCalendars, communityEvents } from "./events";
+import { affiliateCampaigns } from "./finance";
 
 export const membershipOrders = pgTable(
   "membership_orders",
@@ -44,6 +45,14 @@ export const membershipOrders = pgTable(
     checkoutUrl: text("checkout_url"),
     checkoutCreatedAt: timestamp("checkout_created_at", { withTimezone: true }),
     paidTransactionId: text("paid_transaction_id").unique(),
+    platformFeeBpsSnapshot: integer("platform_fee_bps_snapshot"),
+    affiliateCampaignId: uuid("affiliate_campaign_id").references(
+      () => affiliateCampaigns.id,
+      { onDelete: "set null" },
+    ),
+    affiliateCommissionIdr: integer("affiliate_commission_idr")
+      .notNull()
+      .default(0),
     affiliateCalendarId: uuid("affiliate_calendar_id").references(
       () => communityCalendars.id,
       { onDelete: "set null" },
@@ -87,7 +96,19 @@ export const membershipOrders = pgTable(
     ),
     index("membership_orders_affiliate_cal_idx").on(table.affiliateCalendarId),
     index("membership_orders_affiliate_event_idx").on(table.affiliateEventId),
+    index("membership_orders_affiliate_campaign_idx").on(
+      table.affiliateCampaignId,
+    ),
     index("membership_orders_status_paid_idx").on(table.status, table.paidAt),
+    index("membership_orders_created_idx").on(
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("membership_orders_status_created_idx").on(
+      table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
   ],
 );
 

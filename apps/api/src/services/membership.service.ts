@@ -12,7 +12,6 @@ import { db } from "../db";
 import {
   books,
   communityCalendars,
-  communityWalletLedgers,
   membershipAdjustments,
   membershipOrders,
   membershipPaymentEvents,
@@ -21,8 +20,18 @@ import {
   user,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
+import {
+  claimAffiliateCampaignAtomic,
+  getActiveEconomicConfig,
+  resolveActiveAffiliateCampaign,
+} from "./admin-economics.service";
 import { incrementAnalyticsRollup } from "./analytics-rollup.service";
-import { resolveCommunityAffiliateAttribution } from "./books.service";
+import {
+  ensureWalletAccount,
+  lockWalletAccountsOrdered,
+  recordWalletEntry,
+  reverseOrderWalletEntries,
+} from "./ledger.service";
 import {
   createMidtransGateway,
   type VerifiedPayment,
@@ -337,18 +346,21 @@ async function reserveOrder(buyerId: string, input: MembershipCheckoutInput) {
       ? await findRecipient(tx, buyerId, input.recipientUsername)
       : null;
     const tax = membershipTaxBreakdown(plan.subtotalIdr, requireTaxRate());
+    const config = await getActiveEconomicConfig(tx);
 
-    let affiliateCalendarId = input.affiliateCalendarId ?? null;
-    if (!affiliateCalendarId && input.affiliateCalendarSlug) {
-      const [cal] = await tx
-        .select({ id: communityCalendars.id })
-        .from(communityCalendars)
-        .where(eq(communityCalendars.slug, input.affiliateCalendarSlug))
-        .limit(1);
-      if (cal) affiliateCalendarId = cal.id;
-    }
-    if (!affiliateCalendarId) {
-      affiliateCalendarId = await resolveCommunityAffiliateAttribution(buyerId);
+    const campaign = input.affiliateCode
+      ? await resolveActiveAffiliateCampaign(tx, {
+          code: input.affiliateCode,
+          scope: "nakama",
+        })
+      : null;
+
+    if (input.affiliateCode && !campaign) {
+      throw new HttpError(
+        400,
+        "AFFILIATE_CODE_INVALID",
+        "Kode kampanye afiliasi Nakama tidak valid, sudah habis kuota, atau telah kedaluwarsa.",
+      );
     }
 
     const [order] = await tx
@@ -365,7 +377,10 @@ async function reserveOrder(buyerId: string, input: MembershipCheckoutInput) {
         subtotalIdr: tax.subtotalIdr,
         taxIdr: tax.taxIdr,
         taxRateBps: tax.rateBps,
-        affiliateCalendarId,
+        platformFeeBpsSnapshot: config.nakamaPlatformFeeBps,
+        affiliateCampaignId: campaign?.id ?? null,
+        affiliateCalendarId: campaign?.targetCommunityId ?? null,
+        affiliateCommissionIdr: 0,
       })
       .returning({ id: membershipOrders.id });
     return order.id;
@@ -508,41 +523,39 @@ export async function recalculateMembershipEntitlement(
   isNakamaActive: boolean;
 }> {
   const now = options.now ?? new Date();
-  const [orders, adjustments] = await Promise.all([
-    tx
-      .select({
-        id: membershipOrders.id,
-        months: membershipOrders.months,
-        paidAt: membershipOrders.paidAt,
-      })
-      .from(membershipOrders)
-      .where(
-        and(
-          eq(membershipOrders.beneficiaryId, userId),
-          eq(membershipOrders.status, "paid"),
-          isNotNull(membershipOrders.paidAt),
-          isNull(membershipOrders.accessRevokedAt),
-        ),
-      )
-      .orderBy(asc(membershipOrders.paidAt), asc(membershipOrders.id)),
-    tx
-      .select({
-        id: membershipAdjustments.id,
-        days: membershipAdjustments.days,
-        grantedAt: membershipAdjustments.grantedAt,
-      })
-      .from(membershipAdjustments)
-      .where(
-        and(
-          eq(membershipAdjustments.userId, userId),
-          isNull(membershipAdjustments.revokedAt),
-        ),
-      )
-      .orderBy(
-        asc(membershipAdjustments.grantedAt),
-        asc(membershipAdjustments.id),
+  const orders = await tx
+    .select({
+      id: membershipOrders.id,
+      months: membershipOrders.months,
+      paidAt: membershipOrders.paidAt,
+    })
+    .from(membershipOrders)
+    .where(
+      and(
+        eq(membershipOrders.beneficiaryId, userId),
+        eq(membershipOrders.status, "paid"),
+        isNotNull(membershipOrders.paidAt),
+        isNull(membershipOrders.accessRevokedAt),
       ),
-  ]);
+    )
+    .orderBy(asc(membershipOrders.paidAt), asc(membershipOrders.id));
+  const adjustments = await tx
+    .select({
+      id: membershipAdjustments.id,
+      days: membershipAdjustments.days,
+      grantedAt: membershipAdjustments.grantedAt,
+    })
+    .from(membershipAdjustments)
+    .where(
+      and(
+        eq(membershipAdjustments.userId, userId),
+        isNull(membershipAdjustments.revokedAt),
+      ),
+    )
+    .orderBy(
+      asc(membershipAdjustments.grantedAt),
+      asc(membershipAdjustments.id),
+    );
 
   const paidOrders = orders.flatMap(({ id, months, paidAt }) =>
     paidAt ? [{ id, months, paidAt }] : [],
@@ -725,6 +738,42 @@ export async function reconcileMembershipPayment(payment: VerifiedPayment) {
           ),
         )
       : order.paidAt;
+    const config = await getActiveEconomicConfig(tx);
+    const netSubtotalIdr = order.subtotalIdr ?? order.priceIdr;
+    const platformFeeBps =
+      order.platformFeeBpsSnapshot ?? config.nakamaPlatformFeeBps;
+    const basePlatformFeeIdr = Math.round(
+      (netSubtotalIdr * platformFeeBps) / 10_000,
+    );
+    const creatorPoolIdr = netSubtotalIdr - basePlatformFeeIdr;
+
+    let affiliateCommissionIdr = order.affiliateCommissionIdr ?? 0;
+    let finalCampaignId = order.affiliateCampaignId;
+    let finalAffiliateCalendarId = order.affiliateCalendarId;
+
+    if (changedToPaid) {
+      const claimedCampaign = order.affiliateCampaignId
+        ? await claimAffiliateCampaignAtomic(tx, {
+            campaignId: order.affiliateCampaignId,
+            scope: "nakama",
+            now: paidAt ?? new Date(),
+          })
+        : null;
+
+      if (claimedCampaign) {
+        const rawComm = Math.round(
+          (netSubtotalIdr * claimedCampaign.commissionBps) / 10_000,
+        );
+        affiliateCommissionIdr = Math.min(rawComm, basePlatformFeeIdr);
+        finalCampaignId = claimedCampaign.id;
+        finalAffiliateCalendarId = claimedCampaign.targetCommunityId;
+      } else {
+        affiliateCommissionIdr = 0;
+        finalCampaignId = null;
+        finalAffiliateCalendarId = null;
+      }
+    }
+
     await tx
       .update(membershipOrders)
       .set({
@@ -733,6 +782,14 @@ export async function reconcileMembershipPayment(payment: VerifiedPayment) {
         paidTransactionId: changedToPaid
           ? payment.transactionId
           : order.paidTransactionId,
+        platformFeeBpsSnapshot: changedToPaid
+          ? platformFeeBps
+          : order.platformFeeBpsSnapshot,
+        affiliateCampaignId: finalCampaignId,
+        affiliateCalendarId: finalAffiliateCalendarId,
+        affiliateCommissionIdr,
+        accessRevokedAt:
+          status === "refunded" ? new Date() : order.accessRevokedAt,
       })
       .where(eq(membershipOrders.id, order.id));
 
@@ -740,37 +797,121 @@ export async function reconcileMembershipPayment(payment: VerifiedPayment) {
       await refreshEntitlement(tx, order.beneficiaryId);
     }
 
-    // Idempotent 10% community affiliate commission on paid Nakama membership
-    if (order.affiliateCalendarId && changedToPaid) {
-      const [existingLedger] = await tx
-        .select({ id: communityWalletLedgers.id })
-        .from(communityWalletLedgers)
-        .where(
-          and(
-            eq(communityWalletLedgers.calendarId, order.affiliateCalendarId),
-            eq(communityWalletLedgers.entryType, "affiliate_nakama"),
-            eq(communityWalletLedgers.sourceOrderId, order.id),
-          ),
-        )
-        .limit(1);
+    if (changedToPaid) {
+      const platformNetIdr = basePlatformFeeIdr - affiliateCommissionIdr;
+      const effectivePaidAt = paidAt ?? new Date();
+      const affiliateBucket =
+        config.escrowClearanceDaysBook > 0
+          ? "pending_escrow"
+          : "available_balance";
+      const affiliateReleaseAt =
+        config.escrowClearanceDaysBook > 0
+          ? new Date(
+              effectivePaidAt.getTime() +
+                config.escrowClearanceDaysBook * 86_400_000,
+            )
+          : null;
 
-      if (!existingLedger) {
-        const commissionIdr = Math.round(order.priceIdr * 0.1);
-        if (commissionIdr > 0) {
-          await tx.insert(communityWalletLedgers).values({
-            calendarId: order.affiliateCalendarId,
-            entryType: "affiliate_nakama",
-            amountIdr: commissionIdr,
-            sourceOrderId: order.id,
-            description: "Komisi afiliasi langganan Nakama",
-          });
-          await incrementAnalyticsRollup(tx, {
-            entityType: "community",
-            entityId: order.affiliateCalendarId,
-            revenueNetIdr: commissionIdr,
+      const ledgerWrites: Array<{
+        walletId: string;
+        bucket: "pending_escrow" | "available_balance";
+        entryType:
+          "platform_fee" | "nakama_settlement" | "affiliate_commission";
+        amountIdr: number;
+        idempotencyKey: string;
+        note: string;
+        releaseEligibleAt: Date | null;
+      }> = [];
+
+      if (platformNetIdr > 0) {
+        const platformWallet = await ensureWalletAccount(tx, {
+          ownerType: "platform",
+          ownerId: "anzabook",
+          ownerLabel: "Pendapatan Platform AnzaBook",
+        });
+        ledgerWrites.push({
+          walletId: platformWallet.id,
+          bucket: "available_balance",
+          entryType: "platform_fee",
+          amountIdr: platformNetIdr,
+          idempotencyKey: `membership_order:platform:${order.id}`,
+          note: `Porsi platform langganan Nakama (${order.planId})`,
+          releaseEligibleAt: null,
+        });
+      }
+
+      if (creatorPoolIdr > 0) {
+        const poolWallet = await ensureWalletAccount(tx, {
+          ownerType: "nakama_pool",
+          ownerId: "nakama_pool",
+          ownerLabel: "Cadangan Nakama Creator Pool",
+        });
+        ledgerWrites.push({
+          walletId: poolWallet.id,
+          bucket: "available_balance",
+          entryType: "nakama_settlement",
+          amountIdr: creatorPoolIdr,
+          idempotencyKey: `membership_order:nakama_pool:${order.id}`,
+          note: `Alokasi Creator Pool langganan Nakama (${order.planId})`,
+          releaseEligibleAt: null,
+        });
+      }
+
+      if (finalAffiliateCalendarId && affiliateCommissionIdr > 0) {
+        const [comRow] = await tx
+          .select({ name: communityCalendars.name })
+          .from(communityCalendars)
+          .where(eq(communityCalendars.id, finalAffiliateCalendarId))
+          .limit(1);
+        const comWallet = await ensureWalletAccount(tx, {
+          ownerType: "community_calendar",
+          ownerId: finalAffiliateCalendarId,
+          ownerLabel: comRow?.name ?? "Komunitas Literasi",
+        });
+        ledgerWrites.push({
+          walletId: comWallet.id,
+          bucket: affiliateBucket,
+          entryType: "affiliate_commission",
+          amountIdr: affiliateCommissionIdr,
+          idempotencyKey: `membership_order:affiliate:${order.id}`,
+          note: "Komisi afiliasi langganan Nakama (non-PPN)",
+          releaseEligibleAt: affiliateReleaseAt,
+        });
+      }
+
+      if (ledgerWrites.length > 0) {
+        await lockWalletAccountsOrdered(
+          tx,
+          ledgerWrites.map((item) => item.walletId),
+        );
+        for (const item of ledgerWrites) {
+          await recordWalletEntry(tx, {
+            walletAccountId: item.walletId,
+            bucket: item.bucket,
+            entryType: item.entryType,
+            amountIdr: item.amountIdr,
+            referenceType: "membership_order",
+            referenceId: order.id,
+            idempotencyKey: item.idempotencyKey,
+            note: item.note,
+            releaseEligibleAt: item.releaseEligibleAt,
           });
         }
       }
+
+      if (finalAffiliateCalendarId && affiliateCommissionIdr > 0) {
+        await incrementAnalyticsRollup(tx, {
+          entityType: "community",
+          entityId: finalAffiliateCalendarId,
+          revenueNetIdr: affiliateCommissionIdr,
+        });
+      }
+    } else if (status === "refunded") {
+      await reverseOrderWalletEntries(tx, {
+        referenceType: "membership_order",
+        referenceId: order.id,
+        reason: "Refund otomatis melalui notifikasi payment gateway",
+      });
     }
   });
 }

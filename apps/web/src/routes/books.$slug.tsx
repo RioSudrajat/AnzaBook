@@ -309,12 +309,12 @@ function BookDetailPage() {
     existingShelf?.shelfStatus === "want_to_read";
   const createReviewMutation = useCreateReview(slug);
 
-  // Capture Affiliate Referral ref=cal_<slug> to sessionStorage
+  // Capture opt-in affiliate campaign code (?ref=CODE) to sessionStorage
   useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      const ref = params.get("ref");
-      if (ref) {
+      const ref = params.get("ref")?.trim().toUpperCase();
+      if (ref && !ref.startsWith("CAL_") && /^[A-Z0-9_-]{3,48}$/.test(ref)) {
         sessionStorage.setItem("anzabook_affiliate_ref", ref);
       }
     }

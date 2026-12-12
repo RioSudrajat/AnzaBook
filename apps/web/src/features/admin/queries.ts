@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import type {
   AdminAffiliateCampaignsQuery,
   AdminAuditLogQuery,
+  AdminBankAccountsQuery,
   AdminCatalogQuery,
   AdminDashboardPeriod,
   AdminEventReportsQuery,
@@ -11,8 +12,10 @@ import type {
   AdminPartnersQuery,
   AdminPayoutsQuery,
   AdminTransactionsQuery,
+  AdminTransactionsSummaryQuery,
   AdminUsersListQuery,
   AdminWalletAccountsQuery,
+  AdminWalletEntriesQuery,
 } from "@starter/shared/validators/admin";
 import type {
   AdminDrmEventsQueryInput,
@@ -49,6 +52,7 @@ import {
   getAdminRoyaltyPreview,
   getAdminSpots,
   getAdminStaff,
+  getAdminTransactionDetail,
   getAdminTransactionsSummary,
   getAdminUserDossier,
   getAdminUsers,
@@ -79,8 +83,10 @@ export const adminKeys = {
   economicConfig: () => [...adminKeys.all, "economic-config"] as const,
   affiliateCampaigns: (params?: Partial<AdminAffiliateCampaignsQuery>) =>
     [...adminKeys.all, "affiliate-campaigns", params ?? {}] as const,
-  transactionsSummary: () =>
-    [...adminKeys.all, "transactions-summary"] as const,
+  transactionsSummary: (params?: Partial<AdminTransactionsSummaryQuery>) =>
+    [...adminKeys.all, "transactions-summary", params ?? {}] as const,
+  transactionDetail: (kind: "membership" | "book", orderId: string) =>
+    [...adminKeys.all, "transaction-detail", kind, orderId] as const,
   membershipOrders: (params?: Partial<AdminTransactionsQuery>) =>
     [...adminKeys.all, "membership-orders", params ?? {}] as const,
   bookPurchases: (params?: Partial<AdminTransactionsQuery>) =>
@@ -90,10 +96,12 @@ export const adminKeys = {
     [...adminKeys.all, "royalty-preview", periodMonth ?? "current"] as const,
   walletAccounts: (params?: Partial<AdminWalletAccountsQuery>) =>
     [...adminKeys.all, "wallet-accounts", params ?? {}] as const,
-  walletEntries: (walletId: string) =>
-    [...adminKeys.all, "wallet-entries", walletId] as const,
-  payoutBanks: (status?: string) =>
-    [...adminKeys.all, "payout-banks", status ?? "all"] as const,
+  walletEntries: (
+    walletId: string,
+    params?: Partial<AdminWalletEntriesQuery>,
+  ) => [...adminKeys.all, "wallet-entries", walletId, params ?? {}] as const,
+  payoutBanks: (params?: Partial<AdminBankAccountsQuery>) =>
+    [...adminKeys.all, "payout-banks", params ?? {}] as const,
   payoutDisbursements: (params?: Partial<AdminPayoutsQuery>) =>
     [...adminKeys.all, "payout-disbursements", params ?? {}] as const,
   catalogSummary: () => [...adminKeys.all, "catalog-summary"] as const,
@@ -217,11 +225,25 @@ export function adminAffiliateCampaignsQuery(
   });
 }
 
-export function adminTransactionsSummaryQuery() {
+export function adminTransactionsSummaryQuery(
+  params?: Partial<AdminTransactionsSummaryQuery>,
+) {
   return queryOptions({
-    queryKey: adminKeys.transactionsSummary(),
-    queryFn: ({ signal }) => getAdminTransactionsSummary(signal),
+    queryKey: adminKeys.transactionsSummary(params),
+    queryFn: ({ signal }) => getAdminTransactionsSummary(params, signal),
     staleTime: 30_000,
+  });
+}
+
+export function adminTransactionDetailQuery(
+  kind: "membership" | "book",
+  orderId: string,
+) {
+  return queryOptions({
+    queryKey: adminKeys.transactionDetail(kind, orderId),
+    queryFn: ({ signal }) => getAdminTransactionDetail(kind, orderId, signal),
+    enabled: Boolean(orderId),
+    staleTime: 15_000,
   });
 }
 
@@ -271,19 +293,24 @@ export function adminWalletAccountsQuery(
   });
 }
 
-export function adminWalletEntriesQuery(walletId: string) {
+export function adminWalletEntriesQuery(
+  walletId: string,
+  params?: Partial<AdminWalletEntriesQuery>,
+) {
   return queryOptions({
-    queryKey: adminKeys.walletEntries(walletId),
-    queryFn: ({ signal }) => getAdminWalletEntries(walletId, signal),
+    queryKey: adminKeys.walletEntries(walletId, params),
+    queryFn: ({ signal }) => getAdminWalletEntries(walletId, params, signal),
     enabled: Boolean(walletId),
     staleTime: 15_000,
   });
 }
 
-export function adminPayoutBanksQuery(status?: string) {
+export function adminPayoutBanksQuery(
+  params?: Partial<AdminBankAccountsQuery>,
+) {
   return queryOptions({
-    queryKey: adminKeys.payoutBanks(status),
-    queryFn: ({ signal }) => getAdminPayoutBankAccounts(status, signal),
+    queryKey: adminKeys.payoutBanks(params),
+    queryFn: ({ signal }) => getAdminPayoutBankAccounts(params, signal),
     staleTime: 15_000,
   });
 }

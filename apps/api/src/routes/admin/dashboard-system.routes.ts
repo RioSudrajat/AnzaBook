@@ -39,8 +39,13 @@ adminDashboardSystemRouter.get(
 adminDashboardSystemRouter.get(
   "/overview",
   requirePermission({ dashboard: ["read"] }),
-  async (_req, res) => {
-    const overview = await getAdminOverview();
+  async (req, res) => {
+    const userRole = getAuth(req).user.role;
+    const overview = await getAdminOverview({
+      includeFinance: roleHasPermission(userRole, {
+        finance: ["read-summary"],
+      }),
+    });
     res.json({ data: overview });
   },
 );

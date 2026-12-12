@@ -35,6 +35,7 @@ import {
   useAdminStaffCandidates,
   useUpdateAdminStaffRoles,
 } from "../hooks";
+import { buildCsvBlob, triggerFileDownload } from "../admin-finance-formatters";
 import { AdminDataTable, type AdminTableColumn } from "./admin-data-table";
 
 type SystemSubTab = "team" | "audit";
@@ -345,18 +346,11 @@ export function AdminSystemView({
           r.reqId ?? "",
         ]),
       ];
-      const csv = csvRows
-        .map((cols) =>
-          cols.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","),
-        )
-        .join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `anzabook-audit-logs${auditFrom ? `-${auditFrom}` : ""}.csv`;
-      link.click();
-      URL.revokeObjectURL(url);
+      const blob = buildCsvBlob(csvRows);
+      triggerFileDownload(
+        blob,
+        `anzabook-audit-logs${auditFrom ? `-${auditFrom}` : ""}.csv`,
+      );
     } finally {
       setExportingCsv(false);
     }

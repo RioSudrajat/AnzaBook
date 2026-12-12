@@ -15,6 +15,7 @@
     "./validators/publisher": "./src/validators/publisher.ts",
     "./validators/social": "./src/validators/social.ts",
     "./validators/admin": "./src/validators/admin.ts",
+    "./validators/partner-finance": "./src/validators/partner-finance.ts",
     "./validators/drm": "./src/validators/drm.ts",
     "./validators/spots": "./src/validators/spots.ts",
     "./validators/creator": "./src/validators/creator.ts",

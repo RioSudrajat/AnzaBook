@@ -43,6 +43,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { useAdminDashboard } from "../hooks";
+import { buildCsvBlob, triggerFileDownload } from "../admin-finance-formatters";
 
 const PERIOD_OPTIONS: ReadonlyArray<{
   value: AdminDashboardPeriod;
@@ -185,6 +186,8 @@ function canViewSlaQueue(
   if (perm === "moderation")
     return roleHasPermission(role, { moderation: ["read"] });
   if (perm === "drm") return roleHasPermission(role, { drm: ["read"] });
+  if (perm === "finance")
+    return roleHasPermission(role, { finance: ["read-summary"] });
   return false;
 }
 
@@ -329,16 +332,11 @@ export function AdminDashboardView({
         ],
       );
     }
-    const csv = rows
-      .map((cols) => cols.map((c) => `"${c.replace(/"/g, '""')}"`).join(","))
-      .join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `anzabook-ringkasan-dashboard-${data.period}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const blob = buildCsvBlob(rows);
+    triggerFileDownload(
+      blob,
+      `anzabook-ringkasan-dashboard-${data.period}.csv`,
+    );
   };
 
   const readingSpark = useMemo(
