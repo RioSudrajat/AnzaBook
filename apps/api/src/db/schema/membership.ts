@@ -109,6 +109,9 @@ export const membershipOrders = pgTable(
       table.createdAt.desc(),
       table.id.desc(),
     ),
+    index("membership_orders_paid_effective_at_idx")
+      .on(sql`COALESCE(${table.paidAt}, ${table.createdAt})`)
+      .where(sql`${table.status} = 'paid'`),
   ],
 );
 

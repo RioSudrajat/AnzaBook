@@ -18,7 +18,7 @@ export function setRequestUser(userId: string) {
   if (store) store.userId = userId;
 }
 
-const SAFE_REQUEST_ID = /^[\w-]{1,128}$/;
+const SAFE_REQUEST_ID = /^[\w-]{1,80}$/;
 
 // Reuse a well-formed X-Request-Id (the web server forwards its own, so one ID
 // traces an SSR render through both servers); otherwise mint a new one.

@@ -1,28 +1,15 @@
-import { useEffect, useState } from "react";
 import { findCountryByCode } from "@starter/shared/geo/countries";
 import type { BookDistributionModel } from "@starter/shared/types";
 import { EntityAvatar } from "@/components/profile/entity-avatar";
 import { VerifiedBadge } from "@/components/profile/verified-badge";
 import { FlagIcon, countryCodeToFlagEmoji } from "@/components/ui/flag-icon";
+import { usePrefersReducedMotion } from "@/hooks/use-prefers-reduced-motion";
 import {
   adminBadgeToneClass,
   type AdminBadgeTone,
 } from "./admin-finance-formatters";
 
-export function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const mql = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReduced(mql.matches);
-    update();
-    mql.addEventListener("change", update);
-    return () => mql.removeEventListener("change", update);
-  }, []);
-
-  return reduced;
-}
+export { usePrefersReducedMotion };
 
 export function formatBookPolicyLabel(policy: BookDistributionModel): string {
   switch (policy) {

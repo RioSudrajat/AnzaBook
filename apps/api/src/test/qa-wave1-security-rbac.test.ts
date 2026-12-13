@@ -436,12 +436,32 @@ describe("Wave 1 Security, Data Isolation, Granular RBAC & Audit Forensics", () 
     const curatorEmail = await signUp(curatorClient, "Community Curator W1");
     await setUserRoleByEmail(curatorEmail, "community_curator");
 
-    // 1. support_viewer must NOT see finance summary on /dashboard or manage economics/payouts.
+    // 1. support_viewer must NOT see finance summary on /dashboard or manage economics/payouts (read-only economics allowed).
     const supportDash = await supportClient.get("/api/admin/dashboard");
     expect(supportDash.status).toBe(200);
     expect(supportDash.body.data.finance).toBeNull();
-    const supportEcon = await supportClient.get("/api/admin/economics/config");
-    expect(supportEcon.status).toBe(403);
+    const supportEconRead = await supportClient.get(
+      "/api/admin/economics/config",
+    );
+    expect(supportEconRead.status).toBe(200);
+    const supportEconWrite = await supportClient
+      .put("/api/admin/economics/config")
+      .set(originHeader)
+      .send({
+        nakamaPlatformFeeBps: 4000,
+        singlePurchasePlatformFeeBps: 1500,
+        paidEventPlatformFeeBps: 500,
+        defaultPhygitalCodeFeeIdr: 2000,
+        escrowClearanceDaysBook: 3,
+        minPayoutAmountIdr: 50000,
+        makerCheckerThresholdIdr: 5000000,
+        reason: "Support viewer mencoba mengubah tarif",
+      });
+    expect(supportEconWrite.status).toBe(403);
+    const supportPayoutDenied = await supportClient.get(
+      "/api/admin/payouts/reconciliation",
+    );
+    expect(supportPayoutDenied.status).toBe(403);
 
     // 2. trust_safety cannot ban or revoke sessions of another staff member.
     const banStaffRes = await tsClient

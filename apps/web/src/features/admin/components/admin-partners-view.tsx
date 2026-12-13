@@ -137,6 +137,9 @@ export function AdminPartnersView({
   const canManageCommunity = roleHasPermission(currentUserRole, {
     partners: ["verify-community"],
   });
+  const canManageCommunityMembers = roleHasPermission(currentUserRole, {
+    partners: ["manage-community-members"],
+  });
   const reducedMotion = usePrefersReducedMotion();
 
   const pillar: AdminPartnerPillar = search.pillar ?? defaultPillar;
@@ -1695,6 +1698,7 @@ export function AdminPartnersView({
               key={communityDossierQuery.data.id}
               dossier={communityDossierQuery.data}
               canManage={canManageCommunity}
+              canManageMembers={canManageCommunityMembers}
               isMutating={isAnyMutating}
               onApprove={() =>
                 void handleQuickApproveCommunity(

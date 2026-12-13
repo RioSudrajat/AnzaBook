@@ -295,6 +295,13 @@
       "when": 1797114062936,
       "tag": "0041_great_gamora",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797124654625,
+      "tag": "0042_young_loki",
+      "breakpoints": true
     }
   ]
 }

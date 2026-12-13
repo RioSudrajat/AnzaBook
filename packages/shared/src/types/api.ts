@@ -1569,6 +1569,7 @@ export type AdminAuditLogDto = {
   actorUserId: string | null;
   actorName: string;
   actorEmail: string;
+  actorImage?: string | null;
   actorRole: string;
   action: string;
   targetType: string;
@@ -1578,6 +1579,14 @@ export type AdminAuditLogDto = {
   reqId: string | null;
   ipAddress: string | null;
   createdAt: string;
+};
+
+export type AdminAuditActorOptionDto = {
+  id: string;
+  name: string;
+  email: string;
+  image: string | null;
+  role: string;
 };
 
 export type AdminAuditDailyVolumePointDto = {
@@ -1593,6 +1602,7 @@ export type AdminAuditDailyVolumePointDto = {
 export type AdminAuditLogsResponseDto =
   AdminPaginatedResponse<AdminAuditLogDto> & {
     dailyVolume: AdminAuditDailyVolumePointDto[];
+    availableActors?: AdminAuditActorOptionDto[];
   };
 
 export type AdminStaffMemberDto = {
@@ -1603,6 +1613,11 @@ export type AdminStaffMemberDto = {
   image: string | null;
   role: string;
   roles: string[];
+  emailVerified?: boolean;
+  banned?: boolean;
+  banExpires?: string | null;
+  activeSessionsCount?: number;
+  lastSessionAt?: string | null;
   updatedAt: string;
   createdAt: string;
 };

@@ -44,16 +44,17 @@ describe("Phase 3: Dynamic Economics, Quota Affiliates, Transactions & Escrow/WD
     const supportEmail = await signUp(supportClient, "Support Viewer Phase3");
     await setUserRoleByEmail(supportEmail, "support_viewer");
 
-    // 1. support_viewer can read orders list, but CANNOT read economics/summary/payouts or mutate.
+    // 1. support_viewer can read orders list & economics config (read-only),
+    //    but CANNOT read financial summaries/payouts or mutate economics.
     const supportOrdersRead = await supportClient.get(
       "/api/admin/transactions/memberships",
     );
     expect(supportOrdersRead.status).toBe(200);
 
-    const supportCfgDenied = await supportClient.get(
+    const supportCfgRead = await supportClient.get(
       "/api/admin/economics/config",
     );
-    expect(supportCfgDenied.status).toBe(403);
+    expect(supportCfgRead.status).toBe(200);
 
     const supportSummaryDenied = await supportClient.get(
       "/api/admin/transactions/summary",

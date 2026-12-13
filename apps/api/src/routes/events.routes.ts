@@ -331,7 +331,7 @@ eventsRouter.get("/:slug", optionalAuth, async (req, res) => {
   res.json({ data: event });
 });
 
-// Update event details (host only)
+// Update event details (host or staff moderator)
 eventsRouter.patch(
   "/:slug",
   requireAuth,
@@ -346,12 +346,18 @@ eventsRouter.patch(
       user.id,
       user.role || "user",
       input,
+      {
+        actorName: user.name ?? null,
+        actorEmail: user.email ?? null,
+        reqId: req.id ? String(req.id).slice(0, 80) : null,
+        ipAddress: req.ip ?? null,
+      },
     );
     res.json({ data: updated });
   },
 );
 
-// Delete event (host only)
+// Delete event (host or staff moderator)
 eventsRouter.delete(
   "/:slug",
   requireAuth,
@@ -359,7 +365,12 @@ eventsRouter.delete(
   async (req, res) => {
     const user = getAuth(req).user;
     const slug = String(req.params.slug);
-    const result = await deleteEvent(slug, user.id, user.role || "user");
+    const result = await deleteEvent(slug, user.id, user.role || "user", {
+      actorName: user.name ?? null,
+      actorEmail: user.email ?? null,
+      reqId: req.id ? String(req.id).slice(0, 80) : null,
+      ipAddress: req.ip ?? null,
+    });
     res.json({ data: result });
   },
 );

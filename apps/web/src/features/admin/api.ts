@@ -60,6 +60,7 @@ import type {
   AdminAddCommunityMemberInput,
   AdminAddPublisherMemberInput,
   AdminAffiliateCampaignsQuery,
+  AdminAuditLogExportQuery,
   AdminAuditLogQuery,
   AdminAuthorBookLinkInput,
   AdminBankAccountsQuery,
@@ -189,6 +190,55 @@ export async function getAdminAuditLogs(
     query: params,
     signal,
   });
+}
+
+export async function exportAdminAuditLogsCsv(
+  params?: Partial<AdminAuditLogExportQuery>,
+): Promise<{
+  blob: Blob;
+  filename: string;
+  truncated: boolean;
+  total: number;
+}> {
+  const qs = new URLSearchParams();
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== null && String(v).trim() !== "") {
+        qs.set(k, String(v));
+      }
+    }
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const response = await fetch(
+    `${API_URL}/api/admin/audit-logs/export.csv${suffix}`,
+    {
+      method: "GET",
+      credentials: "include",
+    },
+  );
+  if (!response.ok) {
+    let message = "Gagal mengekspor CSV log audit.";
+    let code = "EXPORT_FAILED";
+    try {
+      const json = (await response.json()) as {
+        error?: { code?: string; message?: string };
+      };
+      if (json.error?.message) message = json.error.message;
+      if (json.error?.code) code = json.error.code;
+    } catch {
+      // keep default error message
+    }
+    throw new ApiError(response.status, code, message);
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = disposition.match(/filename="([^"]+)"/);
+  const filename =
+    match?.[1] ??
+    `anzabook-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+  const truncated = response.headers.get("X-Export-Truncated") === "true";
+  const total = Number(response.headers.get("X-Total-Count") ?? 0);
+  return { blob, filename, truncated, total };
 }
 
 // ---------------- Users & Customers 360° (Tab 2) ---------------- //

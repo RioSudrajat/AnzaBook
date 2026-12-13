@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import type {
   AdminAddCommunityMemberInput,
   AdminAddPublisherMemberInput,
@@ -169,8 +174,15 @@ export function useAdminOverview() {
   return useQuery(adminOverviewQuery());
 }
 
-export function useAdminDashboard(period: AdminDashboardPeriod = "30d") {
-  return useQuery(adminDashboardQuery(period));
+export function useAdminDashboard(
+  period: AdminDashboardPeriod = "30d",
+  enabled = true,
+) {
+  return useQuery({
+    ...adminDashboardQuery(period),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useAdminStaff(enabled = true) {
@@ -210,6 +222,7 @@ export function useAdminAuditLogs(
   return useQuery({
     ...adminAuditLogsQuery(params),
     enabled,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -284,6 +297,12 @@ export function useSendAdminUserPasswordReset() {
     onSuccess: (_data, vars) => {
       void queryClient.invalidateQueries({
         queryKey: adminKeys.userDossier(vars.userId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "audit-logs"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "dashboard"],
       });
     },
   });
@@ -380,7 +399,12 @@ export function useUpdateAdminEconomicConfig() {
       updateAdminEconomicConfig(input),
     onSuccess: (updated) => {
       queryClient.setQueryData(adminKeys.economicConfig(), updated);
-      void queryClient.invalidateQueries({ queryKey: adminKeys.dashboard() });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "dashboard"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "audit-logs"],
+      });
       void queryClient.invalidateQueries({
         queryKey: [...adminKeys.all, "royalty-preview"],
       });
@@ -404,6 +428,12 @@ export function useCreateAdminAffiliateCampaign() {
       void queryClient.invalidateQueries({
         queryKey: [...adminKeys.all, "affiliate-campaigns"],
       });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "audit-logs"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "dashboard"],
+      });
     },
   });
 }
@@ -421,6 +451,12 @@ export function useUpdateAdminAffiliateCampaign() {
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: [...adminKeys.all, "affiliate-campaigns"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "audit-logs"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "dashboard"],
       });
     },
   });
@@ -486,6 +522,12 @@ export function useReconcileAdminTransaction() {
       void queryClient.invalidateQueries({
         queryKey: adminKeys.cashReconciliation(),
       });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "audit-logs"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "dashboard"],
+      });
     },
   });
 }
@@ -515,6 +557,12 @@ export function useRefundAdminMembershipOrder() {
       });
       void queryClient.invalidateQueries({
         queryKey: [...adminKeys.all, "wallet-accounts"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "audit-logs"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "dashboard"],
       });
     },
   });
@@ -546,6 +594,12 @@ export function useRefundAdminBookPurchase() {
       void queryClient.invalidateQueries({
         queryKey: [...adminKeys.all, "wallet-accounts"],
       });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "audit-logs"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "dashboard"],
+      });
     },
   });
 }
@@ -575,6 +629,12 @@ export function useLockAdminRoyaltyPeriod() {
       });
       void queryClient.invalidateQueries({
         queryKey: [...adminKeys.all, "wallet-accounts"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "audit-logs"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "dashboard"],
       });
     },
   });
@@ -612,6 +672,12 @@ export function useReleaseAdminMaturedEscrow() {
       void queryClient.invalidateQueries({
         queryKey: [...adminKeys.all, "wallet-entries"],
       });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "audit-logs"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "dashboard"],
+      });
     },
   });
 }
@@ -639,6 +705,12 @@ export function useVerifyAdminPayoutBank() {
       });
       void queryClient.invalidateQueries({
         queryKey: adminKeys.cashReconciliation(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "audit-logs"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "dashboard"],
       });
     },
   });
@@ -673,6 +745,12 @@ export function useProcessAdminPayoutDisbursement() {
       });
       void queryClient.invalidateQueries({
         queryKey: [...adminKeys.all, "wallet-entries"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "audit-logs"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...adminKeys.all, "dashboard"],
       });
     },
   });

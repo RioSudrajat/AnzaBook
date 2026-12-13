@@ -242,6 +242,8 @@ export async function releaseMaturedEscrow(
   now = new Date(),
   actor?: {
     id: string;
+    name?: string | null;
+    email?: string | null;
     role: string;
     reqId?: string | null;
     ipAddress?: string | null;
@@ -335,6 +337,8 @@ export async function releaseMaturedEscrow(
       await recordAdminAudit(
         {
           actorUserId: actor.id,
+          actorName: actor.name ?? null,
+          actorEmail: actor.email ?? null,
           actorRole: actor.role,
           action: "finance.escrow.release",
           targetType: "escrow",

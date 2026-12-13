@@ -283,6 +283,45 @@ export class R2StorageProvider implements StorageProvider {
   }
 }
 
+export function getStorageDriverHealth(): {
+  driver: "s3" | "local";
+  isConfigured: boolean;
+  status: "healthy" | "dev_fallback" | "degraded";
+  detail: string;
+} {
+  const hasAllR2Credentials = Boolean(
+    env.R2_ACCOUNT_ID &&
+    env.R2_ACCESS_KEY_ID &&
+    env.R2_SECRET_ACCESS_KEY &&
+    env.R2_BUCKET_NAME,
+  );
+  if (env.STORAGE_DRIVER === "s3" && hasAllR2Credentials) {
+    return {
+      driver: "s3",
+      isConfigured: true,
+      status: "healthy",
+      detail: "Cloudflare R2 aktif",
+    };
+  }
+  if (env.STORAGE_DRIVER === "s3" || env.NODE_ENV === "production") {
+    return {
+      driver: "local",
+      isConfigured: false,
+      status: "degraded",
+      detail:
+        env.STORAGE_DRIVER === "s3"
+          ? "Kredensial Cloudflare R2 belum lengkap (fallback lokal)"
+          : "Penyimpanan lokal aktif di produksi",
+    };
+  }
+  return {
+    driver: "local",
+    isConfigured: false,
+    status: "dev_fallback",
+    detail: "Penyimpanan lokal",
+  };
+}
+
 let cachedStorage: StorageProvider | null = null;
 
 export function getStorageService(): StorageProvider {

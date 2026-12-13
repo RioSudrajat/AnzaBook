@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Activity,
@@ -30,20 +30,30 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { roleHasPermission } from "@starter/shared/permissions";
-import type {
-  AdminServiceHealthItemDto,
-  AdminSlaQueueItemDto,
-} from "@starter/shared/types";
+import {
+  canViewSlaQueueKey,
+  roleHasPermission,
+} from "@starter/shared/permissions";
+import type { AdminServiceHealthItemDto } from "@starter/shared/types";
 import type { AdminDashboardPeriod } from "@starter/shared/validators/admin";
+import { EntityAvatar } from "@/components/profile/entity-avatar";
 import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
+import { usePrefersReducedMotion } from "@/hooks/use-prefers-reduced-motion";
 import { useAdminDashboard } from "../hooks";
-import { buildCsvBlob, triggerFileDownload } from "../admin-finance-formatters";
+import {
+  adminBadgeToneClass,
+  buildCsvBlob,
+  triggerFileDownload,
+} from "../admin-finance-formatters";
+import {
+  formatAuditActionLabel,
+  formatAuditTargetLabel,
+} from "../admin-user-formatters";
 
 const PERIOD_OPTIONS: ReadonlyArray<{
   value: AdminDashboardPeriod;
@@ -174,51 +184,25 @@ function computeDeltaPercent(current: number, previous: number): number | null {
   return Math.round(((current - previous) / previous) * 100);
 }
 
-function canViewSlaQueue(
-  role: string | null | undefined,
-  perm: AdminSlaQueueItemDto["requiredPermission"],
-): boolean {
-  if (!role) return true;
-  if (perm === "partners")
-    return roleHasPermission(role, { partners: ["read"] });
-  if (perm === "spots") return roleHasPermission(role, { spots: ["read"] });
-  if (perm === "events") return roleHasPermission(role, { events: ["read"] });
-  if (perm === "moderation")
-    return roleHasPermission(role, { moderation: ["read"] });
-  if (perm === "drm") return roleHasPermission(role, { drm: ["read"] });
-  if (perm === "finance")
-    return roleHasPermission(role, { finance: ["read-summary"] });
-  return false;
-}
-
-function subscribeReducedMotion(callback: () => void) {
-  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-  mq.addEventListener("change", callback);
-  return () => mq.removeEventListener("change", callback);
-}
-
-function getReducedMotionSnapshot() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function getReducedMotionServerSnapshot() {
-  return false;
-}
-
-function usePrefersReducedMotion(): boolean {
-  return useSyncExternalStore(
-    subscribeReducedMotion,
-    getReducedMotionSnapshot,
-    getReducedMotionServerSnapshot,
-  );
-}
-
 export function AdminDashboardView({
   currentUserRole,
+  period: controlledPeriod,
+  onPeriodChange,
 }: {
   currentUserRole?: string | null;
+  period?: AdminDashboardPeriod;
+  onPeriodChange?: (next: AdminDashboardPeriod) => void;
 }) {
-  const [period, setPeriod] = useState<AdminDashboardPeriod>("30d");
+  const [uncontrolledPeriod, setUncontrolledPeriod] =
+    useState<AdminDashboardPeriod>("30d");
+  const period = controlledPeriod ?? uncontrolledPeriod;
+  const setPeriod = (next: AdminDashboardPeriod) => {
+    if (onPeriodChange) {
+      onPeriodChange(next);
+    } else {
+      setUncontrolledPeriod(next);
+    }
+  };
   const [visibleReadingSeries, setVisibleReadingSeries] = useState({
     activeReaders: true,
     validSessions: true,
@@ -237,12 +221,12 @@ export function AdminDashboardView({
 
   const canReadAudit = currentUserRole
     ? roleHasPermission(currentUserRole, { audit: ["read"] })
-    : true;
+    : false;
 
   const permittedSlaQueues = useMemo(
     () =>
       (data?.slaQueues ?? []).filter((q) =>
-        canViewSlaQueue(currentUserRole, q.requiredPermission),
+        canViewSlaQueueKey(currentUserRole, q.key),
       ),
     [data?.slaQueues, currentUserRole],
   );
@@ -391,7 +375,7 @@ export function AdminDashboardView({
               role="tab"
               aria-selected={period === opt.value}
               onClick={() => setPeriod(opt.value)}
-              className={`min-h-9 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`min-h-11 rounded-lg px-3.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 period === opt.value
                   ? "bg-foreground text-background"
                   : "text-muted-foreground hover:text-foreground"
@@ -403,11 +387,19 @@ export function AdminDashboardView({
         </div>
 
         <div className="flex items-center gap-2">
+          {dashboardQuery.isFetching && data && (
+            <span
+              role="status"
+              className="text-[11px] font-medium text-muted-foreground"
+            >
+              Memperbarui…
+            </span>
+          )}
           <button
             type="button"
             onClick={() => void dashboardQuery.refetch()}
             disabled={dashboardQuery.isFetching}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
           >
             <RefreshCw
               className={`size-3.5 ${dashboardQuery.isFetching ? "animate-spin motion-reduce:animate-none" : ""}`}
@@ -420,7 +412,7 @@ export function AdminDashboardView({
             type="button"
             onClick={handleExportCsv}
             disabled={!data}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
           >
             <Download className="size-3.5" aria-hidden="true" />
             <span>Ekspor CSV</span>
@@ -456,7 +448,7 @@ export function AdminDashboardView({
         <h2 className="text-xs font-semibold text-muted-foreground">
           Metrik Pertumbuhan Pembaca
         </h2>
-        <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           <MetricCard
             label="Total Pembaca"
             value={
@@ -783,7 +775,7 @@ export function AdminDashboardView({
                   dataKey="nakamaNetIdr"
                   stackId={revenueMode === "all" ? "rev" : undefined}
                   fill="var(--color-nakamaNetIdr)"
-                  radius={[3, 3, 0, 0]}
+                  radius={revenueMode === "all" ? [0, 0, 0, 0] : [3, 3, 0, 0]}
                   isAnimationActive={!reducedMotion}
                 />
                 {revenueMode === "nakama_pool" ? (
@@ -884,7 +876,7 @@ export function AdminDashboardView({
                 dataKey="label"
                 tickLine={false}
                 axisLine={false}
-                width={132}
+                width={116}
               />
               <ChartTooltip
                 content={
@@ -913,11 +905,11 @@ export function AdminDashboardView({
             </BarChart>
           </ChartContainer>
 
-          <ul className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1 text-[11px]">
+          <ul className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[var(--color-rule)] border-t border-[var(--color-rule)] pt-3 text-[11px]">
             {(data?.funnel ?? []).map((step) => (
               <li
                 key={step.step}
-                className="rounded-xl bg-[var(--color-paper)] px-2.5 py-2 border border-[var(--color-rule)]"
+                className="py-1.5 sm:py-0 sm:px-2.5 first:sm:pl-0 last:sm:pr-0"
               >
                 <p className="text-muted-foreground truncate">{step.label}</p>
                 <p className="font-mono font-bold text-foreground tabular-nums">
@@ -975,64 +967,56 @@ export function AdminDashboardView({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-[190px_minmax(0,1fr)] items-center gap-4">
-            <ChartContainer
-              config={CATALOG_CHART_CONFIG}
-              className="h-48 w-full aspect-auto"
-            >
-              <PieChart>
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent
-                      formatter={(value, _name, item) => (
-                        <div className="flex w-full items-center justify-between gap-4">
-                          <span className="text-muted-foreground">
-                            {item.payload?.label}
-                          </span>
-                          <span className="font-mono font-semibold tabular-nums text-foreground">
-                            {Number(value).toLocaleString("id-ID")}{" "}
-                            {catalogMetric === "bookCount" ? "buku" : "mnt"}
-                          </span>
-                        </div>
-                      )}
-                    />
-                  }
-                />
-                <Pie
-                  data={
-                    catalogTotal > 0
-                      ? (data?.catalogBreakdown ?? [])
-                      : [
-                          {
-                            policy: "free_open",
-                            label: "Belum ada data",
-                            bookCount: 1,
-                            validReadMinutes: 1,
-                          },
-                        ]
-                  }
-                  dataKey={catalogMetric}
-                  nameKey="label"
-                  innerRadius={48}
-                  outerRadius={76}
-                  paddingAngle={2}
-                  isAnimationActive={!reducedMotion}
-                >
-                  {(catalogTotal > 0
-                    ? (data?.catalogBreakdown ?? [])
-                    : [{ policy: "empty" }]
-                  ).map((entry) => (
-                    <Cell
-                      key={entry.policy}
-                      fill={
-                        entry.policy === "empty"
-                          ? "var(--color-rule)"
-                          : `var(--color-${entry.policy})`
-                      }
-                    />
-                  ))}
-                </Pie>
-              </PieChart>
-            </ChartContainer>
+            {catalogTotal > 0 ? (
+              <ChartContainer
+                config={CATALOG_CHART_CONFIG}
+                className="h-48 w-full aspect-auto"
+              >
+                <PieChart>
+                  <ChartTooltip
+                    content={
+                      <ChartTooltipContent
+                        formatter={(value, _name, item) => (
+                          <div className="flex w-full items-center justify-between gap-4">
+                            <span className="text-muted-foreground">
+                              {item.payload?.label}
+                            </span>
+                            <span className="font-mono font-semibold tabular-nums text-foreground">
+                              {Number(value).toLocaleString("id-ID")}{" "}
+                              {catalogMetric === "bookCount" ? "buku" : "mnt"}
+                            </span>
+                          </div>
+                        )}
+                      />
+                    }
+                  />
+                  <Pie
+                    data={data?.catalogBreakdown ?? []}
+                    dataKey={catalogMetric}
+                    nameKey="label"
+                    innerRadius={48}
+                    outerRadius={76}
+                    paddingAngle={2}
+                    isAnimationActive={!reducedMotion}
+                  >
+                    {(data?.catalogBreakdown ?? []).map((entry) => (
+                      <Cell
+                        key={entry.policy}
+                        fill={`var(--color-${entry.policy})`}
+                      />
+                    ))}
+                  </Pie>
+                </PieChart>
+              </ChartContainer>
+            ) : (
+              <div className="flex h-48 items-center justify-center rounded-xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper)] px-4 text-center text-xs text-muted-foreground">
+                Belum ada{" "}
+                {catalogMetric === "bookCount"
+                  ? "judul tayang"
+                  : "menit baca valid"}{" "}
+                pada periode ini.
+              </div>
+            )}
 
             <ul className="divide-y divide-[var(--color-rule)]">
               {(data?.catalogBreakdown ?? []).map((row) => {
@@ -1145,7 +1129,7 @@ export function AdminDashboardView({
                     dataKey="name"
                     tickLine={false}
                     axisLine={false}
-                    width={140}
+                    width={118}
                   />
                   <ChartTooltip content={<ChartTooltipContent />} />
                   <Bar
@@ -1303,24 +1287,42 @@ export function AdminDashboardView({
               {data?.recentAuditLogs.length ? (
                 <ul className="divide-y divide-[var(--color-rule)]">
                   {data.recentAuditLogs.map((log) => (
-                    <li key={log.id} className="py-2.5 text-xs space-y-0.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-semibold text-foreground">
-                          {log.action}
-                        </span>
-                        <span className="text-[11px] text-muted-foreground font-mono">
-                          {new Date(log.createdAt).toLocaleString("id-ID", {
-                            timeZone: "Asia/Jakarta",
-                            day: "2-digit",
-                            month: "short",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      </div>
-                      <p className="text-muted-foreground truncate">
-                        {log.actorName} · {log.reason || log.targetType}
-                      </p>
+                    <li key={log.id}>
+                      <Link
+                        to="/admin/system"
+                        search={{
+                          tab: "audit",
+                          q: log.reqId || log.targetId || log.action,
+                        }}
+                        className="flex items-start gap-2.5 py-2.5 -mx-2 px-2 rounded-xl hover:bg-muted/40 transition-colors min-h-11 text-xs"
+                      >
+                        <EntityAvatar
+                          name={log.actorName}
+                          src={log.actorImage}
+                          size="xs"
+                        />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-foreground truncate">
+                              {formatAuditActionLabel(log.action)}
+                            </span>
+                            <span className="text-[11px] text-muted-foreground font-mono shrink-0">
+                              {new Date(log.createdAt).toLocaleString("id-ID", {
+                                timeZone: "Asia/Jakarta",
+                                day: "2-digit",
+                                month: "short",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          </div>
+                          <p className="text-muted-foreground truncate">
+                            {log.actorName} ·{" "}
+                            {log.reason ||
+                              formatAuditTargetLabel(log.targetType)}
+                          </p>
+                        </div>
+                      </Link>
                     </li>
                   ))}
                 </ul>
@@ -1344,7 +1346,9 @@ function ServiceHealthBadge({
 }) {
   if (status === "healthy") {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+      <span
+        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold ${adminBadgeToneClass("success")}`}
+      >
         <CheckCircle2 className="size-3" aria-hidden="true" />
         <span>Sehat</span>
       </span>
@@ -1352,14 +1356,18 @@ function ServiceHealthBadge({
   }
   if (status === "degraded") {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-destructive/15 px-2.5 py-0.5 font-semibold text-destructive">
+      <span
+        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold ${adminBadgeToneClass("danger")}`}
+      >
         <XCircle className="size-3" aria-hidden="true" />
         <span>Terganggu</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 font-semibold text-amber-800 dark:text-amber-300">
+    <span
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold ${adminBadgeToneClass("warning")}`}
+    >
       <AlertTriangle className="size-3" aria-hidden="true" />
       <span>
         {status === "unconfigured" ? "Belum Dikonfigurasi" : "Mode Lokal"}
@@ -1411,7 +1419,7 @@ function MetricCard({
             <span
               className={`inline-flex items-center gap-0.5 font-mono text-[11px] font-semibold tabular-nums shrink-0 ${
                 numericDelta > 0
-                  ? "text-emerald-700 dark:text-emerald-400"
+                  ? "text-[var(--color-green)]"
                   : numericDelta < 0
                     ? "text-destructive"
                     : "text-muted-foreground"
@@ -1441,7 +1449,11 @@ function MetricCard({
 
       {sparkRows.length >= 2 && (
         <div className="h-7 w-full" aria-hidden="true">
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer
+            width="100%"
+            height="100%"
+            initialDimension={{ width: 160, height: 28 }}
+          >
             <LineChart data={sparkRows}>
               <Line
                 type="monotone"

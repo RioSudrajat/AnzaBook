@@ -35,6 +35,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  canViewSlaQueueKey,
   formatStaffRolesSummary,
   roleHasPermission,
   type Permissions,
@@ -56,6 +57,7 @@ type AdminNavItem = {
   to: string;
   icon: typeof LayoutDashboard;
   requiredPermission?: Permissions;
+  requiredAnyPermissions?: readonly Permissions[];
 };
 
 type AdminNavGroup = {
@@ -169,7 +171,7 @@ export const ADMIN_NAV_GROUPS: ReadonlyArray<AdminNavGroup> = [
         label: "Tim Internal & Audit",
         to: "/admin/system",
         icon: Shield,
-        requiredPermission: { audit: ["read"] },
+        requiredAnyPermissions: [{ audit: ["read"] }, { team: ["read"] }],
       },
     ],
   },
@@ -253,13 +255,32 @@ export function AdminWorkstationShell({
     activeLink?.scrollIntoView({ block: "nearest" });
   }, [pathname]);
 
+  const canManageTeam = roleHasPermission(user.role, { team: ["read"] });
+  const canReadCatalog = roleHasPermission(user.role, { catalog: ["read"] });
+  const canReadOrders = roleHasPermission(user.role, {
+    finance: ["read-orders"],
+  });
+  const canReadAudit = roleHasPermission(user.role, { audit: ["read"] });
+
   const visibleGroups = ADMIN_NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter(
-      (item) =>
-        !item.requiredPermission ||
-        roleHasPermission(user.role, item.requiredPermission),
-    ),
+    items: group.items
+      .filter((item) => {
+        if (item.requiredAnyPermissions?.length) {
+          return item.requiredAnyPermissions.some((perm) =>
+            roleHasPermission(user.role, perm),
+          );
+        }
+        return (
+          !item.requiredPermission ||
+          roleHasPermission(user.role, item.requiredPermission)
+        );
+      })
+      .map((item) =>
+        item.id === "system" && !canManageTeam
+          ? { ...item, label: "Log Audit Sistem" }
+          : item,
+      ),
   })).filter((group) => group.items.length > 0);
 
   const flatItems = visibleGroups.flatMap((g) => g.items);
@@ -283,9 +304,11 @@ export function AdminWorkstationShell({
   const canReadDashboard = roleHasPermission(user.role, {
     dashboard: ["read"],
   });
-  const slaDashboardQuery = useAdminDashboard("30d");
+  const slaDashboardQuery = useAdminDashboard("30d", canReadDashboard);
   const slaQueues = canReadDashboard
-    ? (slaDashboardQuery.data?.slaQueues ?? [])
+    ? (slaDashboardQuery.data?.slaQueues ?? []).filter((queue) =>
+        canViewSlaQueueKey(user.role, queue.key),
+      )
     : [];
 
   const badgeCountByNavId: Record<string, number> = {};
@@ -367,7 +390,7 @@ export function AdminWorkstationShell({
             className={`px-2.5 font-semibold text-muted-foreground/80 ${
               isMobileDrawer
                 ? "pb-1 text-[11px]"
-                : "pb-0.5 text-[10px] uppercase tracking-[0.06em]"
+                : "pb-0.5 text-[11px] tracking-normal"
             }`}
           >
             {group.label}
@@ -438,36 +461,39 @@ export function AdminWorkstationShell({
           isMobileDrawer ? "p-3 space-y-2" : "px-3 py-2.5"
         }`}
       >
-        {isMobileDrawer && (
-          <div className="flex items-center justify-between gap-2 px-1">
-            {canAccessEditorialStudioShortcut ? (
-              <Link
-                to="/p/$slug/studio"
-                params={{ slug: studioShortcutSlug }}
-                onClick={onSelect}
-                className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline truncate"
-              >
-                <span>{studioShortcutLabel}</span>
-                <ArrowUpRight
-                  className="size-3.5 shrink-0"
-                  aria-hidden="true"
-                />
-              </Link>
-            ) : (
-              <span className="text-[11px] text-muted-foreground/70">
-                Konsol Internal
-              </span>
-            )}
+        <div
+          className={`flex items-center justify-between gap-2 px-1 ${
+            isMobileDrawer ? "" : "xl:hidden pb-1.5"
+          }`}
+        >
+          {canAccessEditorialStudioShortcut ? (
             <Link
-              to="/app"
-              search={{ tab: "home" }}
+              to="/p/$slug/studio"
+              params={{ slug: studioShortcutSlug }}
               onClick={onSelect}
-              className="inline-flex min-h-11 items-center text-xs font-medium text-muted-foreground hover:text-foreground hover:underline shrink-0"
+              className={`inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline truncate ${
+                isMobileDrawer ? "min-h-11" : "min-h-9"
+              }`}
             >
-              Kembali ke App
+              <span>{studioShortcutLabel}</span>
+              <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
             </Link>
-          </div>
-        )}
+          ) : (
+            <span className="text-[11px] text-muted-foreground/70">
+              Konsol Internal
+            </span>
+          )}
+          <Link
+            to="/app"
+            search={{ tab: "home" }}
+            onClick={onSelect}
+            className={`inline-flex items-center text-xs font-medium text-muted-foreground hover:text-foreground hover:underline shrink-0 ${
+              isMobileDrawer ? "min-h-11" : "min-h-9 lg:hidden"
+            }`}
+          >
+            Kembali ke App
+          </Link>
+        </div>
 
         <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-1.5">
           <div className="flex items-center gap-2 min-w-0">
@@ -548,7 +574,7 @@ export function AdminWorkstationShell({
                 >
                   Admin
                 </Link>
-                {activeItem && activeItem.to !== "/admin" && (
+                {activeItem && (
                   <>
                     <ChevronRight
                       className="size-3.5 text-muted-foreground/60 shrink-0"
@@ -709,6 +735,9 @@ export function AdminWorkstationShell({
         <AdminCommandDialog
           items={flatItems}
           canReadUsers={canReadUsers}
+          canReadCatalog={canReadCatalog}
+          canReadOrders={canReadOrders}
+          canReadAudit={canReadAudit}
           canTraceDrm={canTraceDrm}
           query={commandQuery}
           onQueryChange={setCommandQuery}
@@ -735,15 +764,22 @@ type CommandEntry = {
   id: string;
   label: string;
   subtitle?: string;
+  avatarSrc?: string | null;
+  isUserEntity?: boolean;
   to: string;
   params?: Record<string, string>;
   search?: Record<string, string>;
   icon: typeof LayoutDashboard;
 };
 
+const UUID_LIKE_REGEX = /^[0-9a-f]{8}-[0-9a-f-]{4,}$/i;
+
 function AdminCommandDialog({
   items,
   canReadUsers,
+  canReadCatalog,
+  canReadOrders,
+  canReadAudit,
   canTraceDrm,
   query,
   onQueryChange,
@@ -752,6 +788,9 @@ function AdminCommandDialog({
 }: {
   items: ReadonlyArray<AdminNavItem>;
   canReadUsers: boolean;
+  canReadCatalog: boolean;
+  canReadOrders: boolean;
+  canReadAudit: boolean;
   canTraceDrm: boolean;
   query: string;
   onQueryChange: (val: string) => void;
@@ -796,47 +835,83 @@ function AdminCommandDialog({
     }));
 
   const matchedUsers: CommandEntry[] =
-    canReadUsers && debouncedQuery.length >= 2
+    canReadUsers && effectiveUserQuery.length >= 2
       ? (userPreviewQuery.data?.data ?? []).map((u) => ({
           id: `user-${u.id}`,
           label: u.name,
           subtitle: u.username ? `@${u.username} · ${u.email}` : u.email,
+          avatarSrc: u.image,
+          isUserEntity: true,
           to: "/admin/users/$userId",
           params: { userId: u.id },
           icon: Users,
         }))
       : [];
 
-  const drmWatermarkJump: CommandEntry[] =
-    canTraceDrm && /^ANZ-[A-Za-z0-9]{4,}$/i.test(trimmed)
-      ? [
-          {
-            id: "drm-watermark-jump",
-            label: `Lacak Watermark ${trimmed.toUpperCase()}`,
-            subtitle: "Buka Forensik Keamanan DRM",
-            to: "/admin/drm",
-            search: { trace: trimmed.toUpperCase() },
-            icon: ShieldCheck,
-          },
-        ]
-      : [];
+  const contextualJumps: CommandEntry[] = [];
+  if (canTraceDrm && /^ANZ-[A-Za-z0-9]{4,}$/i.test(trimmed)) {
+    contextualJumps.push({
+      id: "drm-watermark-jump",
+      label: `Lacak Watermark ${trimmed.toUpperCase()}`,
+      subtitle: "Buka Forensik Keamanan DRM",
+      to: "/admin/drm",
+      search: { trace: trimmed.toUpperCase() },
+      icon: ShieldCheck,
+    });
+  }
+  if (UUID_LIKE_REGEX.test(trimmed)) {
+    if (canReadOrders) {
+      contextualJumps.push({
+        id: "uuid-tx-jump",
+        label: `Cari ID "${trimmed.slice(0, 18)}…" di Transaksi`,
+        subtitle: "Transaksi & Order",
+        to: "/admin/transactions",
+        search: { q: trimmed },
+        icon: CreditCard,
+      });
+    }
+    if (canReadAudit) {
+      contextualJumps.push({
+        id: "uuid-audit-jump",
+        label: `Lacak Request / Target ID di Log Audit`,
+        subtitle: "Log Audit Sistem",
+        to: "/admin/system",
+        search: { tab: "audit", q: trimmed },
+        icon: Shield,
+      });
+    }
+  }
 
-  const entries: CommandEntry[] =
-    canReadUsers && trimmed.length >= 2
-      ? [
-          ...drmWatermarkJump,
-          ...matchedUsers,
-          ...matchedModules,
-          {
-            id: "search-users-jump",
-            label: `Cari semua pengguna "${trimmed}"`,
-            subtitle: "Buka di Pengguna & Pelanggan",
-            to: "/admin/users",
-            search: { q: trimmed },
-            icon: Search,
-          },
-        ]
-      : [...drmWatermarkJump, ...matchedModules];
+  const quickSearchJumps: CommandEntry[] = [];
+  if (trimmed.length >= 2) {
+    if (canReadUsers) {
+      quickSearchJumps.push({
+        id: "search-users-jump",
+        label: `Cari semua pengguna "${trimmed}"`,
+        subtitle: "Pengguna & Pelanggan",
+        to: "/admin/users",
+        search: { q: trimmed },
+        icon: Search,
+      });
+    }
+    if (canReadCatalog) {
+      quickSearchJumps.push({
+        id: "search-catalog-jump",
+        label: `Cari buku "${trimmed}" di Katalog`,
+        subtitle: "Katalog Buku & Buletin",
+        to: "/admin/catalog",
+        search: { q: trimmed },
+        icon: BookOpen,
+      });
+    }
+  }
+
+  const entries: CommandEntry[] = [
+    ...contextualJumps,
+    ...matchedUsers,
+    ...matchedModules,
+    ...quickSearchJumps,
+  ];
 
   const clampedActiveIndex =
     entries.length > 0 ? Math.min(activeIndex, entries.length - 1) : 0;
@@ -859,16 +934,21 @@ function AdminCommandDialog({
   return (
     <dialog
       ref={dialogRef}
-      aria-label="Pencarian cepat konsol admin"
+      aria-labelledby="admin-command-dialog-title"
       onCancel={onClose}
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}
       className="m-auto w-[min(92vw,32rem)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-2xl overscroll-contain backdrop:bg-black/55"
     >
+      <h2 id="admin-command-dialog-title" className="sr-only">
+        Pencarian cepat konsol admin
+      </h2>
       <div className="flex items-center gap-2 border-b border-[var(--color-rule)] px-4 py-2.5">
         <Search className="size-4 text-muted-foreground" aria-hidden="true" />
         <input
+          id="admin-command-search-input"
+          name="adminCommandSearch"
           autoFocus
           value={query}
           onChange={(e) => {
@@ -876,8 +956,8 @@ function AdminCommandDialog({
             setActiveIndex(0);
           }}
           onKeyDown={handleInputKeyDown}
-          aria-label="Cari modul admin, pengguna, atau kode watermark"
-          placeholder="Cari modul, @username, email, atau ANZ-…"
+          aria-label="Cari modul admin, pengguna, buku, ID transaksi, atau kode watermark"
+          placeholder="Cari modul, @username, buku, ID, atau ANZ-…"
           className="min-h-11 w-full bg-transparent text-sm focus-visible:outline-none placeholder:text-muted-foreground"
         />
         <button
@@ -889,13 +969,13 @@ function AdminCommandDialog({
           <X className="size-4" aria-hidden="true" />
         </button>
       </div>
-      <div className="max-h-80 overflow-y-auto p-2">
+      <div className="max-h-80 overflow-y-auto overscroll-contain p-2">
         {entries.length === 0 ? (
           <p className="py-6 text-center text-xs text-muted-foreground">
             Modul atau pengguna tidak ditemukan.
           </p>
         ) : (
-          <ul
+          <div
             role="listbox"
             aria-label="Hasil pencarian cepat"
             className="space-y-0.5"
@@ -904,20 +984,27 @@ function AdminCommandDialog({
               const Icon = entry.icon;
               const isSelected = idx === clampedActiveIndex;
               return (
-                <li key={entry.id} role="option" aria-selected={isSelected}>
-                  <button
-                    type="button"
-                    onMouseEnter={() => setActiveIndex(idx)}
-                    onClick={() =>
-                      onSelect(entry.to, entry.search, entry.params)
-                    }
-                    className={`flex w-full min-h-11 items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-sm cursor-pointer transition-colors ${
-                      isSelected
-                        ? "bg-foreground text-background"
-                        : "hover:bg-muted/70 text-foreground"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
+                <button
+                  key={entry.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => onSelect(entry.to, entry.search, entry.params)}
+                  className={`flex w-full min-h-11 items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-sm cursor-pointer transition-colors ${
+                    isSelected
+                      ? "bg-foreground text-background"
+                      : "hover:bg-muted/70 text-foreground"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    {entry.isUserEntity ? (
+                      <EntityAvatar
+                        name={entry.label}
+                        src={entry.avatarSrc}
+                        size="xs"
+                      />
+                    ) : (
                       <Icon
                         className={`size-4 shrink-0 ${
                           isSelected
@@ -926,26 +1013,24 @@ function AdminCommandDialog({
                         }`}
                         aria-hidden="true"
                       />
-                      <span className="font-medium truncate">
-                        {entry.label}
-                      </span>
-                    </span>
-                    {entry.subtitle && (
-                      <span
-                        className={`text-[11px] shrink-0 truncate max-w-[190px] ${
-                          isSelected
-                            ? "text-background/80"
-                            : "text-muted-foreground"
-                        }`}
-                      >
-                        {entry.subtitle}
-                      </span>
                     )}
-                  </button>
-                </li>
+                    <span className="font-medium truncate">{entry.label}</span>
+                  </span>
+                  {entry.subtitle && (
+                    <span
+                      className={`text-[11px] shrink-0 truncate max-w-[190px] ${
+                        isSelected
+                          ? "text-background/80"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      {entry.subtitle}
+                    </span>
+                  )}
+                </button>
               );
             })}
-          </ul>
+          </div>
         )}
       </div>
       <div className="flex items-center justify-between gap-2 border-t border-[var(--color-rule)] bg-[var(--color-paper)] px-4 py-2 text-[11px] text-muted-foreground">

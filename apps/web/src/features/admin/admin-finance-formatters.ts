@@ -255,7 +255,10 @@ export function formatCampaignFundedBy(fundedBy: string): string {
 }
 
 export function neutralizeCsvCell(value: unknown): string {
-  const raw = value === null || value === undefined ? "" : String(value);
+  const raw =
+    value === null || value === undefined
+      ? ""
+      : String(value).replace(/\r\n|\r|\n/g, " ");
   const safe = /^[\s]*[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return `"${safe.replace(/"/g, '""')}"`;
 }

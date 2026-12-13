@@ -37,7 +37,7 @@ import { HttpError } from "../lib/http-error";
 import { escapeLikePattern } from "../lib/sql-utils";
 import { isUserActivelyBanned } from "../middleware/auth";
 import { createUserWindowLimiter } from "../middleware/user-rate-limit";
-import { recordAdminAudit } from "./admin-audit.service";
+import { maskAuditIpAddress, recordAdminAudit } from "./admin-audit.service";
 import { membershipExpiresAt } from "./membership-policy";
 import {
   computePaidMembershipExpiresAt,
@@ -57,6 +57,8 @@ const passwordResetPerTargetLimiter = createUserWindowLimiter({
 
 type ActorContext = {
   id: string;
+  name?: string | null;
+  email?: string | null;
   role: string;
   reqId?: string | null;
   ipAddress?: string | null;
@@ -192,17 +194,7 @@ function maskIpForNonSuperAdmin(
   ip: string | null | undefined,
   canViewRawIp: boolean,
 ): string | null {
-  if (!ip) return null;
-  if (canViewRawIp) return ip;
-  if (ip.includes(".")) {
-    const parts = ip.split(".");
-    if (parts.length === 4) return `${parts[0]}.${parts[1]}.x.x`;
-  }
-  if (ip.includes(":")) {
-    const parts = ip.split(":");
-    return `${parts.slice(0, 2).join(":")}:xxxx`;
-  }
-  return "[disamarkan]";
+  return maskAuditIpAddress(ip, canViewRawIp);
 }
 
 export async function getAdminUsersSummary(
@@ -1416,6 +1408,8 @@ export async function verifyUserEmailManually(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action: "user.email.verify_manual",
         targetType: "user",
@@ -1525,6 +1519,8 @@ export async function changeUserEmailManually(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action: "user.email.change_manual",
         targetType: "user",
@@ -1602,6 +1598,8 @@ export async function sendUserPasswordReset(
 
   await recordAdminAudit({
     actorUserId: actor.id,
+    actorName: actor.name ?? null,
+    actorEmail: actor.email ?? null,
     actorRole: actor.role,
     action: "user.password.send_reset",
     targetType: "user",
@@ -1702,6 +1700,8 @@ export async function mutateUserNakama(
           await recordAdminAudit(
             {
               actorUserId: actor.id,
+              actorName: actor.name ?? null,
+              actorEmail: actor.email ?? null,
               actorRole: actor.role,
               action: "user.nakama.revoke",
               targetType: "user",
@@ -1757,6 +1757,8 @@ export async function mutateUserNakama(
       await recordAdminAudit(
         {
           actorUserId: actor.id,
+          actorName: actor.name ?? null,
+          actorEmail: actor.email ?? null,
           actorRole: actor.role,
           action: "user.nakama.revoke",
           targetType: "user",
@@ -1867,6 +1869,8 @@ export async function mutateUserNakama(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action: "user.nakama.grant_extend",
         targetType: "user",
@@ -1931,6 +1935,8 @@ export async function banUserAccount(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action: "user.ban",
         targetType: "user",
@@ -1985,6 +1991,8 @@ export async function unbanUserAccount(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action: "user.unban",
         targetType: "user",
@@ -2045,6 +2053,8 @@ export async function revokeUserSession(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action: sessionId ? "user.session.revoke" : "user.sessions.revoke_all",
         targetType: "user",

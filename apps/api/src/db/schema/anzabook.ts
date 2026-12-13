@@ -319,6 +319,14 @@ export const readingSessions = pgTable(
       table.createdAt.desc(),
     ),
     index("reading_sessions_book_idx").on(table.bookId),
+    index("reading_sessions_created_user_idx").on(
+      table.createdAt.desc(),
+      table.userId,
+    ),
+    index("reading_sessions_book_created_idx").on(
+      table.bookId,
+      table.createdAt.desc(),
+    ),
     index("reading_sessions_royalty_created_idx")
       .on(table.createdAt)
       .where(sql`${table.isValidForRoyalty} = true`),

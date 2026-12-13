@@ -17,24 +17,13 @@ import {
   authorApplications,
   bookClaimBatches,
   bookClaimCodes,
-  bookPurchases,
   books,
   communityCalendars,
-  communityEvents,
-  creatorContentReports,
-  drmReaderSuspensions,
-  eventReports,
-  membershipOrders,
   publishers,
-  readingSpotReports,
-  readingSpots,
   user,
-  walletLedgerEntries,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
 import { recordAdminAudit } from "./admin-audit.service";
-import { getActiveEconomicConfig } from "./admin-economics.service";
-import { countRecentHighRiskDrmEvents24h } from "./drm.service";
 export { listAdminSpots, moderateAdminSpot } from "./admin-spots.service";
 
 export type AdminCmsActor = {
@@ -64,82 +53,80 @@ export async function getAdminOverview(
 ): Promise<AdminOverviewDto> {
   const includeFinance = options.includeFinance ?? true;
 
-  const [
-    [pendingCalRow],
-    [pendingAuthorRow],
-    [pendingPubRow],
-    [pendingSpotsRow],
-    [openSpotReportsRow],
-    [pendingEventsRow],
-    [openEventReportsRow],
-    [openContentReportsRow],
-    [pendingDrmAppealsRow],
-    financeBundle,
-    highRiskDrmEvents24hCount,
-  ] = await Promise.all([
-    db
-      .select({ count: sql<number>`count(*)` })
-      .from(communityCalendars)
-      .where(eq(communityCalendars.verificationStatus, "pending")),
-    db
-      .select({ count: sql<number>`count(*)` })
-      .from(authorApplications)
-      .where(eq(authorApplications.status, "pending")),
-    db
-      .select({ count: sql<number>`count(*)` })
-      .from(publishers)
-      .where(eq(publishers.verificationStatus, "pending")),
-    db
-      .select({ count: sql<number>`count(*)` })
-      .from(readingSpots)
-      .where(eq(readingSpots.status, "pending_review")),
-    db
-      .select({ count: sql<number>`count(*)` })
-      .from(readingSpotReports)
-      .where(eq(readingSpotReports.status, "open")),
-    db
-      .select({ count: sql<number>`count(*)` })
-      .from(communityEvents)
-      .where(eq(communityEvents.status, "pending_review")),
-    db
-      .select({ count: sql<number>`count(*)` })
-      .from(eventReports)
-      .where(eq(eventReports.status, "open")),
-    db
-      .select({ count: sql<number>`count(*)` })
-      .from(creatorContentReports)
-      .where(eq(creatorContentReports.status, "open")),
-    db
-      .select({ count: sql<number>`count(*)` })
-      .from(drmReaderSuspensions)
-      .where(eq(drmReaderSuspensions.status, "appeal_pending")),
+  const [countsResult, financeResult] = await Promise.all([
+    db.execute<{ queue_key: string; cnt: number }>(sql`
+      SELECT 'calendars'::text AS queue_key, count(*)::int AS cnt FROM community_calendars WHERE verification_status = 'pending'
+      UNION ALL
+      SELECT 'authors'::text, count(*)::int FROM author_applications WHERE status = 'pending'
+      UNION ALL
+      SELECT 'publishers'::text, count(*)::int FROM publishers WHERE verification_status = 'pending'
+      UNION ALL
+      SELECT 'spots'::text, count(*)::int FROM reading_spots WHERE status = 'pending_review'
+      UNION ALL
+      SELECT 'spot_reports'::text, count(*)::int FROM reading_spot_reports WHERE status = 'open'
+      UNION ALL
+      SELECT 'events'::text, count(*)::int FROM community_events WHERE status = 'pending_review'
+      UNION ALL
+      SELECT 'event_reports'::text, count(*)::int FROM event_reports WHERE status = 'open'
+      UNION ALL
+      SELECT 'content_reports'::text, count(*)::int FROM creator_content_reports WHERE status = 'open'
+      UNION ALL
+      SELECT 'drm_appeals'::text, count(*)::int FROM drm_reader_suspensions WHERE status = 'appeal_pending'
+      UNION ALL
+      SELECT 'drm_high_24h'::text, count(*)::int FROM drm_security_events WHERE risk_level = 'high' AND created_at >= NOW() - interval '24 hours'
+    `),
     includeFinance
-      ? Promise.all([
-          getActiveEconomicConfig(),
-          db
-            .select({
-              total: sql<number>`COALESCE(SUM(COALESCE(subtotal_idr, price_idr)), 0)`,
-            })
-            .from(membershipOrders)
-            .where(eq(membershipOrders.status, "paid")),
-          db
-            .select({
-              totalSales: sql<number>`COALESCE(SUM(COALESCE(subtotal_idr, price_idr)), 0)`,
-              totalPublisherShare: sql<number>`COALESCE(SUM(publisher_share_idr + author_share_idr), 0)`,
-              totalNetAnzabook: sql<number>`COALESCE(SUM(anzabook_net_idr), 0)`,
-            })
-            .from(bookPurchases)
-            .where(eq(bookPurchases.status, "paid")),
-          db
-            .select({
-              totalAffiliate: sql<number>`COALESCE(SUM(GREATEST(amount_idr, 0)), 0)`,
-            })
-            .from(walletLedgerEntries)
-            .where(eq(walletLedgerEntries.entryType, "affiliate_commission")),
-        ])
+      ? db.execute<{
+          nakama_platform_fee_bps: number;
+          membership_net_total: string | number;
+          single_total_sales: string | number;
+          single_publisher_share: string | number;
+          single_net_anzabook: string | number;
+          net_affiliate_commissions: string | number;
+        }>(sql`
+          SELECT
+            COALESCE(
+              (SELECT nakama_platform_fee_bps FROM platform_economic_configs WHERE is_active = true ORDER BY created_at DESC LIMIT 1),
+              4500
+            )::int AS nakama_platform_fee_bps,
+            (SELECT COALESCE(SUM(COALESCE(subtotal_idr, price_idr)), 0)::bigint FROM membership_orders WHERE status = 'paid') AS membership_net_total,
+            (SELECT COALESCE(SUM(COALESCE(subtotal_idr, price_idr)), 0)::bigint FROM book_purchases WHERE status = 'paid') AS single_total_sales,
+            (SELECT COALESCE(SUM(publisher_share_idr + author_share_idr), 0)::bigint FROM book_purchases WHERE status = 'paid') AS single_publisher_share,
+            (SELECT COALESCE(SUM(anzabook_net_idr), 0)::bigint FROM book_purchases WHERE status = 'paid') AS single_net_anzabook,
+            (
+              SELECT GREATEST(
+                COALESCE(
+                  SUM(
+                    CASE
+                      WHEN wle.entry_type = 'affiliate_commission' THEN wle.amount_idr
+                      WHEN wle.entry_type = 'refund_reversal'
+                        AND EXISTS (
+                          SELECT 1
+                          FROM wallet_ledger_entries orig
+                          WHERE orig.wallet_account_id = wle.wallet_account_id
+                            AND orig.reference_type = wle.reference_type
+                            AND orig.reference_id = wle.reference_id
+                            AND orig.entry_type = 'affiliate_commission'
+                        )
+                      THEN -ABS(wle.amount_idr)
+                      ELSE 0
+                    END
+                  ),
+                  0
+                ),
+                0
+              )::bigint
+              FROM wallet_ledger_entries wle
+              WHERE wle.entry_type IN ('affiliate_commission', 'refund_reversal')
+            ) AS net_affiliate_commissions
+        `)
       : Promise.resolve(null),
-    countRecentHighRiskDrmEvents24h(),
   ]);
+
+  const countMap = new Map<string, number>();
+  for (const row of countsResult.rows) {
+    countMap.set(row.queue_key, Number(row.cnt ?? 0));
+  }
 
   let estimatedNakamaRoyaltyPoolIdr = 0;
   let totalSinglePurchaseSalesIdr = 0;
@@ -147,32 +134,36 @@ export async function getAdminOverview(
   let totalAffiliateCommissionsIdr = 0;
   let totalNetAnzabookIdr = 0;
 
-  if (financeBundle) {
-    const [config, [membershipRevRow], [singlePurchaseRevRow], [affiliateRow]] =
-      financeBundle;
-    const membershipNetTotal = Number(membershipRevRow?.total ?? 0);
+  const finRow = financeResult?.rows[0];
+  if (finRow) {
+    const platformFeeBps = Number(finRow.nakama_platform_fee_bps ?? 4500);
+    const creatorPoolBps = Math.max(0, 10_000 - platformFeeBps);
+    const membershipNetTotal = Number(finRow.membership_net_total ?? 0);
     estimatedNakamaRoyaltyPoolIdr = Math.round(
-      (membershipNetTotal * config.nakamaCreatorPoolBps) / 10_000,
+      (membershipNetTotal * creatorPoolBps) / 10_000,
     );
-    totalSinglePurchaseSalesIdr = Number(singlePurchaseRevRow?.totalSales ?? 0);
-    totalPublisherShareIdr = Number(
-      singlePurchaseRevRow?.totalPublisherShare ?? 0,
+    const nakamaPlatformFeeIdr =
+      membershipNetTotal - estimatedNakamaRoyaltyPoolIdr;
+    totalSinglePurchaseSalesIdr = Number(finRow.single_total_sales ?? 0);
+    totalPublisherShareIdr = Number(finRow.single_publisher_share ?? 0);
+    totalAffiliateCommissionsIdr = Number(
+      finRow.net_affiliate_commissions ?? 0,
     );
-    totalAffiliateCommissionsIdr = Number(affiliateRow?.totalAffiliate ?? 0);
-    totalNetAnzabookIdr = Number(singlePurchaseRevRow?.totalNetAnzabook ?? 0);
+    totalNetAnzabookIdr =
+      Number(finRow.single_net_anzabook ?? 0) + nakamaPlatformFeeIdr;
   }
 
   return {
-    pendingCalendarsCount: Number(pendingCalRow?.count ?? 0),
-    pendingAuthorsCount: Number(pendingAuthorRow?.count ?? 0),
-    pendingPublishersCount: Number(pendingPubRow?.count ?? 0),
-    pendingSpotsCount: Number(pendingSpotsRow?.count ?? 0),
-    openSpotReportsCount: Number(openSpotReportsRow?.count ?? 0),
-    pendingEventsCount: Number(pendingEventsRow?.count ?? 0),
-    openEventReportsCount: Number(openEventReportsRow?.count ?? 0),
-    openContentReportsCount: Number(openContentReportsRow?.count ?? 0),
-    pendingDrmAppealsCount: Number(pendingDrmAppealsRow?.count ?? 0),
-    highRiskDrmEvents24hCount,
+    pendingCalendarsCount: countMap.get("calendars") ?? 0,
+    pendingAuthorsCount: countMap.get("authors") ?? 0,
+    pendingPublishersCount: countMap.get("publishers") ?? 0,
+    pendingSpotsCount: countMap.get("spots") ?? 0,
+    openSpotReportsCount: countMap.get("spot_reports") ?? 0,
+    pendingEventsCount: countMap.get("events") ?? 0,
+    openEventReportsCount: countMap.get("event_reports") ?? 0,
+    openContentReportsCount: countMap.get("content_reports") ?? 0,
+    pendingDrmAppealsCount: countMap.get("drm_appeals") ?? 0,
+    highRiskDrmEvents24hCount: countMap.get("drm_high_24h") ?? 0,
     estimatedNakamaRoyaltyPoolIdr,
     totalSinglePurchaseSalesIdr,
     totalPublisherShareIdr,
@@ -854,6 +845,13 @@ export async function createAdminClaimBatch(
     if (!book) {
       throw new HttpError(404, "NOT_FOUND", "Buku tidak ditemukan.");
     }
+    if (book.publisherId && book.publisherId !== input.publisherId) {
+      throw new HttpError(
+        400,
+        "BOOK_PUBLISHER_MISMATCH",
+        "Buku yang dipilih tidak terdaftar di bawah penerbit tersebut.",
+      );
+    }
 
     // Check existing batches for this book
     const [existingCountRow] = await tx
@@ -909,6 +907,8 @@ export async function createAdminClaimBatch(
       await recordAdminAudit(
         {
           actorUserId: actor.id,
+          actorName: actor.name ?? null,
+          actorEmail: actor.email ?? null,
           actorRole: actor.role,
           action: "finance.claim_batch.create",
           targetType: "claim_batch",

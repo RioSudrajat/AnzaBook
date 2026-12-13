@@ -204,6 +204,8 @@ export async function updateEconomicConfig(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action: "economics.config.update",
         targetType: "economic_config",
@@ -502,6 +504,8 @@ export async function createAffiliateCampaign(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action: "economics.affiliate.create",
         targetType: "affiliate_campaign",
@@ -623,6 +627,8 @@ export async function updateAffiliateCampaign(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action: "economics.affiliate.update",
         targetType: "affiliate_campaign",

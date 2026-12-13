@@ -26,6 +26,7 @@ import { FlagIcon } from "@/components/ui/flag-icon";
 import { BookCover } from "@/features/books/components/book-cover";
 import { ApiError } from "@/lib/api/client";
 import { isUsableAssetUrl } from "@/lib/media-url";
+import { formatAuditActionLabel } from "../admin-user-formatters";
 import {
   safeExternalHref,
   safeSocialHref,
@@ -176,8 +177,8 @@ function AuditTrailBlock({
           {logs.map((log) => (
             <li key={log.id} className="py-2 space-y-0.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-semibold text-foreground">
-                  {log.action}
+                <span className="text-[11px] font-semibold text-foreground">
+                  {formatAuditActionLabel(log.action)}
                 </span>
                 <span className="font-mono text-[11px] text-muted-foreground">
                   {formatDateTimeId(log.createdAt)}
@@ -1449,6 +1450,7 @@ export function AuthorDossierBody({
 export function CommunityDossierBody({
   dossier,
   canManage,
+  canManageMembers = canManage,
   isMutating,
   onApprove,
   onOpenReject,
@@ -1459,6 +1461,7 @@ export function CommunityDossierBody({
 }: {
   dossier: AdminPartnerCommunityDossierDto;
   canManage: boolean;
+  canManageMembers?: boolean;
   isMutating: boolean;
   onApprove: () => void;
   onOpenReject: () => void;
@@ -1616,7 +1619,7 @@ export function CommunityDossierBody({
         <MemberRosterSection
           kind="community"
           members={dossier.members}
-          canManage={canManage}
+          canManage={canManageMembers}
           isMutating={isMutating}
           onAddMember={onAddMember}
           onUpdateRole={onUpdateMemberRole}

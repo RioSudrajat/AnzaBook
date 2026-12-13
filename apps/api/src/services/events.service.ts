@@ -35,6 +35,7 @@ import {
   roleHasPermission,
 } from "@starter/shared/permissions";
 import type { AdminVerifyCalendarInput } from "@starter/shared/validators/admin";
+import { recordAdminAudit } from "./admin-audit.service";
 import { verifyAdminCalendar, type AdminCmsActor } from "./admin-cms.service";
 import type {
   CommunityCalendarDto,
@@ -90,14 +91,11 @@ function toCalendarDto(
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function isCalendarManager(
+async function isDirectCalendarManager(
   calendarId: string,
   userId?: string,
-  userRole?: string,
 ): Promise<boolean> {
   if (!userId) return false;
-  if (canManageEventsRole(userRole)) return true;
-
   const [membership] = await db
     .select({ id: communityCalendarMembers.id })
     .from(communityCalendarMembers)
@@ -111,6 +109,17 @@ export async function isCalendarManager(
     .limit(1);
 
   return !!membership;
+}
+
+export async function isCalendarManager(
+  calendarId: string,
+  userId?: string,
+  userRole?: string,
+): Promise<boolean> {
+  if (!userId) return false;
+  if (canManageEventsRole(userRole)) return true;
+
+  return isDirectCalendarManager(calendarId, userId);
 }
 
 export async function canCheckInEvent(
@@ -1801,6 +1810,12 @@ export async function updateEvent(
   hostUserId: string,
   userRole: string = "user",
   input: UpdateEventInput,
+  reqMeta?: {
+    actorName?: string | null;
+    actorEmail?: string | null;
+    reqId?: string | null;
+    ipAddress?: string | null;
+  },
 ): Promise<CommunityEventDetailDto> {
   const [event] = await db
     .select()
@@ -1975,10 +1990,40 @@ export async function updateEvent(
   if (input.allowWaitlist !== undefined)
     patch.allowWaitlist = input.allowWaitlist;
 
-  await db
-    .update(communityEvents)
-    .set(patch)
-    .where(eq(communityEvents.id, event.id));
+  const isActingAsStaffModerator =
+    canManageEventsRole(userRole) &&
+    !(await isDirectCalendarManager(event.calendarId, hostUserId));
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(communityEvents)
+      .set(patch)
+      .where(eq(communityEvents.id, event.id));
+
+    if (isActingAsStaffModerator) {
+      await recordAdminAudit(
+        {
+          actorUserId: hostUserId,
+          actorName: reqMeta?.actorName ?? null,
+          actorEmail: reqMeta?.actorEmail ?? null,
+          actorRole: userRole,
+          action: "events.staff.update",
+          targetType: "community_event",
+          targetId: event.id,
+          reason: `Staf memperbarui detail acara ${event.slug}`,
+          metadata: {
+            eventSlug: event.slug,
+            updatedFields: Object.keys(patch).filter((k) => k !== "updatedAt"),
+            beforeStatus: event.status,
+            afterStatus: patch.status ?? event.status,
+          },
+          reqId: reqMeta?.reqId ?? null,
+          ipAddress: reqMeta?.ipAddress ?? null,
+        },
+        tx,
+      );
+    }
+  });
 
   return (await getEventBySlug(slug, hostUserId, userRole))!;
 }
@@ -1987,10 +2032,18 @@ export async function deleteEvent(
   slug: string,
   hostUserId: string,
   userRole: string = "user",
+  reqMeta?: {
+    actorName?: string | null;
+    actorEmail?: string | null;
+    reqId?: string | null;
+    ipAddress?: string | null;
+  },
 ): Promise<{ success: boolean; message: string; softCanceled?: boolean }> {
   const [event] = await db
     .select({
       id: communityEvents.id,
+      slug: communityEvents.slug,
+      title: communityEvents.title,
       calendarId: communityEvents.calendarId,
       status: communityEvents.status,
     })
@@ -2015,7 +2068,9 @@ export async function deleteEvent(
     );
   }
 
-  const isStaffModerator = canManageEventsRole(userRole);
+  const isActingAsStaffModerator =
+    canManageEventsRole(userRole) &&
+    !(await isDirectCalendarManager(event.calendarId, hostUserId));
 
   return db.transaction(async (tx) => {
     const [locked] = await tx
@@ -2029,44 +2084,90 @@ export async function deleteEvent(
       throw new HttpError(404, "EVENT_NOT_FOUND", "Acara tidak ditemukan.");
     }
 
-    if (!isStaffModerator) {
-      const [reportRow] = await tx
-        .select({ id: eventReports.id })
-        .from(eventReports)
-        .where(eq(eventReports.eventId, event.id))
-        .limit(1);
+    const [reportRow] = await tx
+      .select({ id: eventReports.id })
+      .from(eventReports)
+      .where(eq(eventReports.eventId, event.id))
+      .limit(1);
 
-      const [activeRsvp] = await tx
-        .select({ id: eventRsvps.id })
-        .from(eventRsvps)
-        .where(
-          and(
-            eq(eventRsvps.eventId, event.id),
-            inArray(eventRsvps.status, [
-              "going",
-              "pending_approval",
-              "waitlisted",
-            ]),
-          ),
-        )
-        .limit(1);
+    const [activeRsvp] = await tx
+      .select({ id: eventRsvps.id })
+      .from(eventRsvps)
+      .where(
+        and(
+          eq(eventRsvps.eventId, event.id),
+          inArray(eventRsvps.status, [
+            "going",
+            "pending_approval",
+            "waitlisted",
+          ]),
+        ),
+      )
+      .limit(1);
 
-      if (reportRow || activeRsvp) {
-        await tx
-          .update(communityEvents)
-          .set({ status: "canceled", updatedAt: new Date() })
-          .where(eq(communityEvents.id, event.id));
+    if (reportRow || activeRsvp) {
+      await tx
+        .update(communityEvents)
+        .set({ status: "canceled", updatedAt: new Date() })
+        .where(eq(communityEvents.id, event.id));
 
-        return {
-          success: true,
-          softCanceled: true,
-          message:
-            "Acara dibatalkan dan diarsipkan agar riwayat peserta serta laporan tetap terjaga.",
-        };
+      if (isActingAsStaffModerator) {
+        await recordAdminAudit(
+          {
+            actorUserId: hostUserId,
+            actorName: reqMeta?.actorName ?? null,
+            actorEmail: reqMeta?.actorEmail ?? null,
+            actorRole: userRole,
+            action: "events.staff.cancel",
+            targetType: "community_event",
+            targetId: event.id,
+            reason: `Staf membatalkan acara ${event.slug} (mempertahankan riwayat laporan/peserta)`,
+            metadata: {
+              eventSlug: event.slug,
+              eventTitle: event.title,
+              hasReports: Boolean(reportRow),
+              hasActiveRsvp: Boolean(activeRsvp),
+              softCanceled: true,
+            },
+            reqId: reqMeta?.reqId ?? null,
+            ipAddress: reqMeta?.ipAddress ?? null,
+          },
+          tx,
+        );
       }
+
+      return {
+        success: true,
+        softCanceled: true,
+        message:
+          "Acara dibatalkan dan diarsipkan agar riwayat peserta serta laporan tetap terjaga.",
+      };
     }
 
     await tx.delete(communityEvents).where(eq(communityEvents.id, event.id));
+
+    if (isActingAsStaffModerator) {
+      await recordAdminAudit(
+        {
+          actorUserId: hostUserId,
+          actorName: reqMeta?.actorName ?? null,
+          actorEmail: reqMeta?.actorEmail ?? null,
+          actorRole: userRole,
+          action: "events.staff.delete",
+          targetType: "community_event",
+          targetId: event.id,
+          reason: `Staf menghapus acara ${event.slug}`,
+          metadata: {
+            eventSlug: event.slug,
+            eventTitle: event.title,
+            softCanceled: false,
+          },
+          reqId: reqMeta?.reqId ?? null,
+          ipAddress: reqMeta?.ipAddress ?? null,
+        },
+        tx,
+      );
+    }
 
     return {
       success: true,

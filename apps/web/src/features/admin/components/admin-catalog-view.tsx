@@ -55,6 +55,7 @@ import {
   formatDateTimeId,
   formatIdr,
 } from "../admin-finance-formatters";
+import { formatAuditActionLabel } from "../admin-user-formatters";
 import {
   useAdminCatalogBookDetail,
   useAdminCatalogBooks,
@@ -1013,8 +1014,8 @@ function CatalogBookInspectorBody({
                   {detail.recentAuditLogs.map((log) => (
                     <li key={log.id} className="py-2 space-y-0.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] font-semibold text-foreground">
-                          {log.action}
+                        <span className="text-[11px] font-semibold text-foreground">
+                          {formatAuditActionLabel(log.action)}
                         </span>
                         <span className="font-mono text-[11px] text-muted-foreground">
                           {formatDateTimeId(log.createdAt)}

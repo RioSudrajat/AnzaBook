@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   index,
   jsonb,
@@ -34,16 +35,32 @@ export const adminAuditLogs = pgTable(
       .notNull(),
   },
   (table) => [
-    index("admin_audit_logs_created_idx").on(table.createdAt),
-    index("admin_audit_logs_actor_created_idx").on(
+    index("admin_audit_logs_created_id_idx").on(
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("admin_audit_logs_actor_created_id_idx").on(
       table.actorUserId,
       table.createdAt.desc(),
+      table.id.desc(),
     ),
-    index("admin_audit_logs_action_idx").on(table.action),
+    index("admin_audit_logs_action_created_id_idx").on(
+      table.action,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("admin_audit_logs_target_type_created_id_idx").on(
+      table.targetType,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
     index("admin_audit_logs_target_created_idx").on(
       table.targetType,
       table.targetId,
       table.createdAt.desc(),
     ),
+    index("admin_audit_logs_req_id_idx")
+      .on(table.reqId)
+      .where(sql`${table.reqId} IS NOT NULL`),
   ],
 );

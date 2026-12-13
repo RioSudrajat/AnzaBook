@@ -964,6 +964,8 @@ export async function reconcileAdminOrderGateway(
 
   await recordAdminAudit({
     actorUserId: actor.id,
+    actorName: actor.name ?? null,
+    actorEmail: actor.email ?? null,
     actorRole: actor.role,
     action: "finance.order.reconcile",
     targetType: kind === "membership" ? "membership_order" : "book_purchase",
@@ -1061,6 +1063,8 @@ export async function refundAdminMembershipOrder(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action: "finance.order.refund",
         targetType: "membership_order",
@@ -1146,6 +1150,8 @@ export async function refundAdminBookPurchase(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action: "finance.book_order.refund",
         targetType: "book_purchase",
@@ -1659,6 +1665,8 @@ export async function lockMonthlyRoyaltySettlement(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action: "finance.royalty.lock",
         targetType: "royalty_settlement",
@@ -1971,6 +1979,8 @@ export async function verifyPayoutBankAccount(
     await recordAdminAudit(
       {
         actorUserId: actor.id,
+        actorName: actor.name ?? null,
+        actorEmail: actor.email ?? null,
         actorRole: actor.role,
         action:
           input.status === "verified"
@@ -2213,6 +2223,8 @@ export async function processPayoutDisbursement(
       await recordAdminAudit(
         {
           actorUserId: actor.id,
+          actorName: actor.name ?? null,
+          actorEmail: actor.email ?? null,
           actorRole: actor.role,
           action: "finance.payout.recover",
           targetType: "payout_disbursement",
@@ -2311,6 +2323,8 @@ export async function processPayoutDisbursement(
         await recordAdminAudit(
           {
             actorUserId: actor.id,
+            actorName: actor.name ?? null,
+            actorEmail: actor.email ?? null,
             actorRole: actor.role,
             action: "finance.payout.approve",
             targetType: "payout_disbursement",
@@ -2371,6 +2385,8 @@ export async function processPayoutDisbursement(
       await recordAdminAudit(
         {
           actorUserId: actor.id,
+          actorName: actor.name ?? null,
+          actorEmail: actor.email ?? null,
           actorRole: actor.role,
           action: "finance.payout.reject",
           targetType: "payout_disbursement",
@@ -2672,6 +2688,8 @@ export async function processPayoutDisbursement(
       await recordAdminAudit(
         {
           actorUserId: actor.id,
+          actorName: actor.name ?? null,
+          actorEmail: actor.email ?? null,
           actorRole: actor.role,
           action: "finance.payout.complete",
           targetType: "payout_disbursement",

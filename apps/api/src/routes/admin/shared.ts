@@ -1,5 +1,8 @@
 import { hasStaffAccess } from "@starter/shared/permissions";
-import { uuidParamSchema } from "@starter/shared/validators/admin";
+import {
+  adminUserIdParamSchema,
+  uuidParamSchema,
+} from "@starter/shared/validators/admin";
 import type { Request, RequestHandler } from "express";
 import { HttpError } from "../../lib/http-error";
 import { getRequestContext } from "../../lib/request-context";
@@ -23,9 +26,14 @@ export function parseUuidParam(raw: unknown): string {
   return uuidParamSchema.parse(String(raw ?? ""));
 }
 
+export function parseUserIdParam(raw: unknown): string {
+  return adminUserIdParamSchema.parse(String(raw ?? ""));
+}
+
 export function createAdminRateLimiters(domainLabel: string): {
   read: RequestHandler;
   mutation: RequestHandler;
+  exportCsv: RequestHandler;
 } {
   const readLimiter = createUserWindowLimiter({
     limit: 120,
@@ -39,16 +47,30 @@ export function createAdminRateLimiters(domainLabel: string): {
     code: "ADMIN_MUTATION_RATE_LIMIT",
     message: `Terlalu banyak tindakan ${domainLabel}. Tunggu sebentar sebelum mencoba lagi.`,
   });
+  const exportLimiter = createUserWindowLimiter({
+    limit: 15,
+    windowMs: 60_000,
+    code: "ADMIN_EXPORT_RATE_LIMIT",
+    message: `Terlalu banyak permintaan ekspor ${domainLabel}. Tunggu sebentar sebelum mencoba lagi.`,
+  });
+
+  const wrap =
+    (limiter: (userId: string) => void): RequestHandler =>
+    (req, _res, next) => {
+      const isTest = process.env.NODE_ENV === "test";
+      const forceTestCheck = req.headers["x-test-rate-limit"] === "true";
+      if (isTest && !forceTestCheck) {
+        next();
+        return;
+      }
+      limiter(getAuth(req).user.id);
+      next();
+    };
 
   return {
-    read: (req, _res, next) => {
-      readLimiter(getAuth(req).user.id);
-      next();
-    },
-    mutation: (req, _res, next) => {
-      mutationLimiter(getAuth(req).user.id);
-      next();
-    },
+    read: wrap(readLimiter),
+    mutation: wrap(mutationLimiter),
+    exportCsv: wrap(exportLimiter),
   };
 }
 

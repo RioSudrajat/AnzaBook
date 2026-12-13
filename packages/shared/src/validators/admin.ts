@@ -145,24 +145,72 @@ export const adminStaffSearchQuerySchema = z
   })
   .strict();
 
+export const adminAuditCategorySchema = z.enum([
+  "users",
+  "catalog",
+  "partners",
+  "economics",
+  "finance",
+  "events",
+  "spots",
+  "moderation",
+  "drm",
+  "team",
+  "audit",
+]);
+
+export type AdminAuditCategory = z.infer<typeof adminAuditCategorySchema>;
+
+function isValidIsoCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [yStr, mStr, dStr] = value.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const probe = new Date(Date.UTC(y, m - 1, d));
+  return (
+    probe.getUTCFullYear() === y &&
+    probe.getUTCMonth() === m - 1 &&
+    probe.getUTCDate() === d
+  );
+}
+
+const isoCalendarDateField = (label: string) =>
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, `Format ${label} harus YYYY-MM-DD`)
+    .refine(isValidIsoCalendarDate, `${label} tidak valid secara kalender`);
+
+const adminAuditLogFilterFields = {
+  actorUserId: z.string().trim().max(120).optional(),
+  category: adminAuditCategorySchema.optional(),
+  action: z.string().trim().max(80).optional(),
+  targetType: z.string().trim().max(40).optional(),
+  search: z.string().trim().max(120).optional(),
+  from: isoCalendarDateField("tanggal awal").optional(),
+  to: isoCalendarDateField("tanggal akhir").optional(),
+};
+
 export const adminAuditLogQuerySchema = z
   .object({
-    actorUserId: z.string().trim().max(120).optional(),
-    action: z.string().trim().max(80).optional(),
-    targetType: z.string().trim().max(40).optional(),
-    search: z.string().trim().max(120).optional(),
-    from: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal awal harus YYYY-MM-DD")
-      .optional(),
-    to: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal akhir harus YYYY-MM-DD")
-      .optional(),
-    limit: z.coerce.number().int().min(1).max(500).default(30),
+    ...adminAuditLogFilterFields,
+    limit: z.coerce.number().int().min(1).max(100).default(30),
     offset: z.coerce.number().int().min(0).max(10_000).default(0),
   })
-  .strict();
+  .strict()
+  .refine((data) => !data.from || !data.to || data.from <= data.to, {
+    message: "Tanggal awal tidak boleh lebih besar dari tanggal akhir",
+    path: ["to"],
+  });
+
+export const adminAuditLogExportQuerySchema = z
+  .object(adminAuditLogFilterFields)
+  .strict()
+  .refine((data) => !data.from || !data.to || data.from <= data.to, {
+    message: "Tanggal awal tidak boleh lebih besar dari tanggal akhir",
+    path: ["to"],
+  });
 
 export const adminUserIdParamSchema = z
   .string()
@@ -987,6 +1035,9 @@ export type AdminUpdateStaffRolesInput = z.infer<
   typeof adminUpdateStaffRolesSchema
 >;
 export type AdminAuditLogQuery = z.infer<typeof adminAuditLogQuerySchema>;
+export type AdminAuditLogExportQuery = z.infer<
+  typeof adminAuditLogExportQuerySchema
+>;
 export type AdminUsersFilter = z.infer<typeof adminUsersFilterSchema>;
 export type AdminUsersSortBy = z.infer<typeof adminUsersSortBySchema>;
 export type AdminUsersSortDir = z.infer<typeof adminUsersSortDirSchema>;

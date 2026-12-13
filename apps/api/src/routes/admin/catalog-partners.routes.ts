@@ -173,6 +173,12 @@ adminCatalogPartnersRouter.patch(
     const input = adminUpdateBookSchema.parse(req.body);
     if (!canManage) {
       assertTrustSafetyTakedownOnly(input);
+    } else if (input.isArchived === true && !canTakedown) {
+      throw new HttpError(
+        403,
+        "FORBIDDEN",
+        "Hanya Super Admin atau Trust & Safety yang dapat melakukan takedown buku.",
+      );
     }
     const updated = await updateAdminCatalogBook(actor, bookId, input);
     res.json({ data: updated });
@@ -390,7 +396,7 @@ adminCatalogPartnersRouter.get(
 
 adminCatalogPartnersRouter.post(
   "/partners/communities/:calendarId/members",
-  requirePermission({ partners: ["verify-community"] }),
+  requirePermission({ partners: ["manage-community-members"] }),
   limitMutation,
   jsonBody,
   async (req, res) => {
@@ -407,7 +413,7 @@ adminCatalogPartnersRouter.post(
 
 adminCatalogPartnersRouter.patch(
   "/partners/communities/:calendarId/members/:memberId",
-  requirePermission({ partners: ["verify-community"] }),
+  requirePermission({ partners: ["manage-community-members"] }),
   limitMutation,
   jsonBody,
   async (req, res) => {
@@ -426,7 +432,7 @@ adminCatalogPartnersRouter.patch(
 
 adminCatalogPartnersRouter.delete(
   "/partners/communities/:calendarId/members/:memberId",
-  requirePermission({ partners: ["verify-community"] }),
+  requirePermission({ partners: ["manage-community-members"] }),
   limitMutation,
   optionalJsonBody,
   async (req, res) => {

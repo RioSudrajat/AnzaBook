@@ -21,6 +21,7 @@ import { z } from "zod";
 import { getAuth, requirePermission } from "../../middleware/auth";
 import { jsonBody } from "../../middleware/body";
 import { createUserWindowLimiter } from "../../middleware/user-rate-limit";
+import { recordAdminAudit } from "../../services/admin-audit.service";
 import {
   createAdminClaimBatch,
   getAdminClaimBatchCodes,
@@ -89,8 +90,17 @@ function staffRateLimit(limiter: (key: string) => void): RequestHandler {
   };
 }
 
+const checkFinanceExportLimit = createUserWindowLimiter({
+  limit: 15,
+  windowMs: 60_000,
+  code: "ADMIN_FINANCE_EXPORT_RATE_LIMIT",
+  message:
+    "Terlalu banyak permintaan ekspor CSV keuangan dalam 1 menit. Tunggu sebentar lalu coba lagi.",
+});
+
 const limitFinanceRead = staffRateLimit(checkFinanceReadLimit);
 const limitFinanceMutation = staffRateLimit(checkFinanceMutationLimit);
+const limitFinanceExport = staffRateLimit(checkFinanceExportLimit);
 
 const escrowReleaseBodySchema = z
   .object({
@@ -190,10 +200,30 @@ adminFinanceRouter.get(
 adminFinanceRouter.get(
   "/transactions/memberships/export.csv",
   requirePermission({ finance: ["read-summary"] }),
-  limitFinanceRead,
+  limitFinanceExport,
   async (req, res) => {
+    const actor = getAdminActor(req);
     const query = adminTransactionsQuerySchema.parse(req.query);
     const csv = await exportAdminTransactionsCsv("membership", query);
+    await recordAdminAudit({
+      actorUserId: actor.id,
+      actorName: actor.name,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "finance.transactions.export",
+      targetType: "membership_order",
+      targetId: null,
+      reason: "Ekspor CSV transaksi langganan Nakama",
+      metadata: {
+        kind: "membership",
+        status: query.status ?? null,
+        from: query.from ?? null,
+        to: query.to ?? null,
+        search: query.search ?? null,
+      },
+      reqId: actor.reqId,
+      ipAddress: actor.ipAddress,
+    });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader(
       "Content-Disposition",
@@ -260,10 +290,30 @@ adminFinanceRouter.get(
 adminFinanceRouter.get(
   "/transactions/books/export.csv",
   requirePermission({ finance: ["read-summary"] }),
-  limitFinanceRead,
+  limitFinanceExport,
   async (req, res) => {
+    const actor = getAdminActor(req);
     const query = adminTransactionsQuerySchema.parse(req.query);
     const csv = await exportAdminTransactionsCsv("book", query);
+    await recordAdminAudit({
+      actorUserId: actor.id,
+      actorName: actor.name,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "finance.transactions.export",
+      targetType: "book_purchase",
+      targetId: null,
+      reason: "Ekspor CSV transaksi pembelian buku satuan",
+      metadata: {
+        kind: "book",
+        status: query.status ?? null,
+        from: query.from ?? null,
+        to: query.to ?? null,
+        search: query.search ?? null,
+      },
+      reqId: actor.reqId,
+      ipAddress: actor.ipAddress,
+    });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader(
       "Content-Disposition",
@@ -342,10 +392,24 @@ adminFinanceRouter.get(
 adminFinanceRouter.get(
   "/payouts/royalties/export.csv",
   requirePermission({ finance: ["read-summary"] }),
-  limitFinanceRead,
+  limitFinanceExport,
   async (req, res) => {
+    const actor = getAdminActor(req);
     const query = adminRoyaltyPeriodQuerySchema.parse(req.query);
     const csv = await exportRoyaltySettlementCsv(query.periodMonth);
+    await recordAdminAudit({
+      actorUserId: actor.id,
+      actorName: actor.name,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "finance.royalties.export",
+      targetType: "royalty_settlement",
+      targetId: query.periodMonth ?? null,
+      reason: `Ekspor CSV penyelesaian royalti (${query.periodMonth ?? "terkini"})`,
+      metadata: { periodMonth: query.periodMonth ?? null },
+      reqId: actor.reqId,
+      ipAddress: actor.ipAddress,
+    });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader(
       "Content-Disposition",
@@ -451,10 +515,27 @@ adminFinanceRouter.get(
 adminFinanceRouter.get(
   "/payouts/disbursements/export.csv",
   requirePermission({ finance: ["read-summary"] }),
-  limitFinanceRead,
+  limitFinanceExport,
   async (req, res) => {
+    const actor = getAdminActor(req);
     const query = adminPayoutsQuerySchema.parse(req.query);
     const csv = await exportPayoutDisbursementsCsv(query);
+    await recordAdminAudit({
+      actorUserId: actor.id,
+      actorName: actor.name,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "finance.disbursements.export",
+      targetType: "payout_disbursement",
+      targetId: null,
+      reason: "Ekspor CSV daftar pencairan dana mitra",
+      metadata: {
+        status: query.status ?? null,
+        search: query.search ?? null,
+      },
+      reqId: actor.reqId,
+      ipAddress: actor.ipAddress,
+    });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader(
       "Content-Disposition",

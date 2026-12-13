@@ -17,7 +17,10 @@ async function setUserRoleByEmail(
     .where(eq(user.email, email))
     .limit(1);
   if (!row) throw new Error(`User not found: ${email}`);
-  await db.update(user).set({ role }).where(eq(user.id, row.id));
+  await db
+    .update(user)
+    .set({ role, emailVerified: true })
+    .where(eq(user.id, row.id));
   return row.id;
 }
 
@@ -74,8 +77,18 @@ describe("Phase 1: 6-Role RBAC, Executive Dashboard, Team Management & Audit Log
       "/api/admin/audit-logs?limit=10",
     );
     expect(finAudit.status).toBe(200);
+    // Privacy policy: non-super_admin (finance_ops) cannot view team.* actions.
     expect(
-      finAudit.body.data.some(
+      finAudit.body.data.some((log: { action: string }) =>
+        log.action.startsWith("team."),
+      ),
+    ).toBe(false);
+
+    // Super admin sees the recorded team.roles.update audit entry.
+    const superAudit = await superClient.get("/api/admin/audit-logs?limit=10");
+    expect(superAudit.status).toBe(200);
+    expect(
+      superAudit.body.data.some(
         (log: { action: string; targetId: string | null }) =>
           log.action === "team.roles.update" && log.targetId === candidateId,
       ),

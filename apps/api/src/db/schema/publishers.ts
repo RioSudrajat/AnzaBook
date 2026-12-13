@@ -374,6 +374,9 @@ export const bookPurchases = pgTable(
       table.id.desc(),
     ),
     index("book_purchases_status_paid_idx").on(table.status, table.paidAt),
+    index("book_purchases_paid_effective_at_idx")
+      .on(sql`COALESCE(${table.paidAt}, ${table.createdAt})`)
+      .where(sql`${table.status} = 'paid'`),
   ],
 );
 

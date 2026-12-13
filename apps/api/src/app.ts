@@ -83,7 +83,13 @@ export function createApp({
       origin: env.trustedOrigins,
       credentials: true,
       methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      exposedHeaders: ["X-Request-Id", "Location"],
+      exposedHeaders: [
+        "X-Request-Id",
+        "Location",
+        "Content-Disposition",
+        "X-Export-Truncated",
+        "X-Total-Count",
+      ],
       maxAge: 600,
     }),
   );
@@ -96,8 +102,29 @@ export function createApp({
     next();
   });
 
-  // Block Better Auth's built-in admin HTTP endpoints so all staff user
-  // mutations and session lookups route through audited /api/admin/* endpoints.
+  // Block Better Auth's built-in admin HTTP endpoints (including collapsed slashes
+  // or percent-encoded path variations) so all staff mutations stay audited.
+  app.use((req, res, next) => {
+    if (req.path.toLowerCase().includes("auth")) {
+      let decoded = req.path;
+      try {
+        decoded = decodeURIComponent(req.path);
+      } catch {
+        notFound(req, res, next);
+        return;
+      }
+      const normalized = decoded.replace(/\/+/g, "/").toLowerCase();
+      if (
+        normalized === "/api/auth/admin" ||
+        normalized.startsWith("/api/auth/admin/")
+      ) {
+        notFound(req, res, next);
+        return;
+      }
+    }
+    next();
+  });
+
   app.all("/api/auth/admin", notFound);
   app.all("/api/auth/admin/*splat", notFound);
 
