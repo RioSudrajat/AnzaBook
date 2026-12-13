@@ -553,7 +553,12 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await expect(adminPage.getByText(readerEmail).first()).toBeVisible();
 
     // Approve reader appeal in Suspensions queue via confirmation dialog
-    const suspensionRow = adminPage.locator("tr", { hasText: readerEmail });
+    const suspensionsTable = adminPage.getByRole("table", {
+      name: "Daftar pembekuan dan banding E-Reader",
+    });
+    const suspensionRow = suspensionsTable.locator("tr", {
+      hasText: readerEmail,
+    });
     await expect(suspensionRow).toBeVisible();
     await suspensionRow.getByRole("button", { name: "Pulihkan Akses" }).click();
     const reviewDialog = adminPage.locator("dialog[open]");
@@ -564,7 +569,10 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await reviewDialog
       .getByRole("button", { name: "Pulihkan Akses Baca" })
       .click();
-    await expect(adminPage.getByText("Dipulihkan").first()).toBeVisible();
+    await expect(reviewDialog).not.toBeVisible();
+    await expect(
+      suspensionRow.getByText("Dipulihkan", { exact: true }),
+    ).toBeVisible();
     await adminContext.close();
 
     // 4. Reader verifies access is restored, then commits 7 MORE strikes -> Cycle 2 re-ban!
