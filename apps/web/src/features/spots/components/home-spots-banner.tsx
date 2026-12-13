@@ -58,11 +58,12 @@ export function HomeSpotsBanner() {
     lat: viewerRegion.latitude,
     lng: viewerRegion.longitude,
     sort: "nearest",
-    limit: 80,
+    limit: 1000,
   });
 
   const spots = spotsResponse?.data ?? [];
   const totalMatches = spotsResponse?.meta?.total ?? spots.length;
+  const isTruncated = spots.length > 0 && spots.length < totalMatches;
   const selectedSpot = spots.find((item) => item.slug === selectedSlug) ?? null;
 
   const initialCenter = {
@@ -84,8 +85,8 @@ export function HomeSpotsBanner() {
           initialBounds={countryBounds}
           boundsPadding={(w) =>
             w < 640
-              ? { top: 44, right: 10, bottom: 10, left: 10 }
-              : { top: 56, right: 24, bottom: 18, left: 24 }
+              ? { top: 58, right: 44, bottom: 14, left: 12 }
+              : { top: 82, right: 56, bottom: 20, left: 24 }
           }
           boundsRequest={regionBoundsRequest}
           onSelectSpot={(slug) => setSelectedSlug(slug)}
@@ -118,9 +119,11 @@ export function HomeSpotsBanner() {
             <p className="mt-0.5 truncate font-mono text-[9.5px] sm:text-xs text-muted-foreground">
               {isPending && totalMatches === 0
                 ? "Memuat titik sudut baca..."
-                : totalMatches > 0
-                  ? `${totalMatches} titik sudut baca di ${countryLabel}`
-                  : `Jelajahi kafe buku, perpus & TBM di ${countryLabel}`}
+                : isTruncated
+                  ? `Menampilkan ${spots.length} dari ${totalMatches} sudut baca di ${countryLabel}`
+                  : totalMatches > 0
+                    ? `${totalMatches} titik sudut baca di ${countryLabel}`
+                    : `Jelajahi kafe buku, perpus & TBM di ${countryLabel}`}
             </p>
           </div>
 

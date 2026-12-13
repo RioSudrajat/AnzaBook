@@ -925,6 +925,10 @@ export type AdminOverviewDto = {
   pendingPublishersCount: number;
   pendingSpotsCount?: number;
   openSpotReportsCount?: number;
+  pendingEventsCount?: number;
+  openEventReportsCount?: number;
+  openContentReportsCount?: number;
+  pendingDrmAppealsCount?: number;
   highRiskDrmEvents24hCount: number;
   estimatedNakamaRoyaltyPoolIdr: number;
   totalSinglePurchaseSalesIdr: number;
@@ -954,10 +958,12 @@ export type DrmSecurityEventDto = {
   userName: string;
   username: string | null;
   userEmail: string;
+  userAvatarUrl?: string | null;
   watermarkCode: string;
   bookId: string | null;
   bookSlug: string;
   bookTitle: string | null;
+  bookCoverUrl?: string | null;
   chapterNumber: number | null;
   eventType: DrmSecurityEventType;
   riskLevel: DrmSecurityRiskLevel;
@@ -975,9 +981,10 @@ export type AdminDrmEventsSummaryDto = {
   uniqueFlaggedUsersCount: number;
 };
 
-export type AdminDrmEventsListResponse = Paginated<DrmSecurityEventDto> & {
-  summary: AdminDrmEventsSummaryDto;
-};
+export type AdminDrmEventsListResponse =
+  AdminPaginatedResponse<DrmSecurityEventDto> & {
+    summary: AdminDrmEventsSummaryDto;
+  };
 
 export type DrmWatermarkTraceDto = {
   watermarkCode: string;
@@ -985,9 +992,12 @@ export type DrmWatermarkTraceDto = {
   userName: string;
   username: string | null;
   userEmail: string;
+  userAvatarUrl?: string | null;
   bookId: string;
   bookSlug: string;
   bookTitle: string;
+  bookCoverUrl?: string | null;
+  activeSuspensionStatus?: DrmSuspensionStatus | null;
   createdAt: string;
   lastSeenAt: string;
   recentEvents: DrmSecurityEventDto[];
@@ -996,13 +1006,18 @@ export type DrmWatermarkTraceDto = {
 export type DrmSuspensionStatus =
   "suspended" | "appeal_pending" | "reinstated" | "rejected";
 
+export type DrmSuspensionSource = "auto" | "manual";
+
 export type DrmReaderSuspensionDto = {
   id: string;
   userId: string;
   userName: string;
   username: string | null;
   userEmail: string;
+  userAvatarUrl?: string | null;
   status: DrmSuspensionStatus;
+  suspensionSource?: DrmSuspensionSource;
+  freezeReason?: string | null;
   cycleNumber: number;
   triggerCount: number;
   lastEventType: DrmSecurityEventType;
@@ -1033,7 +1048,7 @@ export type RecordDrmEventResultDto = {
 };
 
 export type AdminDrmSuspensionsListResponse =
-  Paginated<DrmReaderSuspensionDto> & {
+  AdminPaginatedResponse<DrmReaderSuspensionDto> & {
     summary: {
       activeSuspendedCount: number;
       appealPendingCount: number;
@@ -1285,6 +1300,10 @@ export type ReadingSpotReportDto = {
   reasonType: SpotReportReason;
   details: string;
   status: "open" | "resolved" | "dismissed";
+  resolvedByUserId?: string | null;
+  resolvedByName?: string | null;
+  resolutionNote?: string | null;
+  resolvedAt?: string | null;
   createdAt: string;
 };
 
@@ -1292,10 +1311,43 @@ export type AdminSpotModerationItemDto = ReadingSpotDetailDto & {
   submittedByUserId: string | null;
   submitterName: string | null;
   submitterEmail: string | null;
+  submitterAvatarUrl?: string | null;
+  reviewsCount?: number;
   openReportsCount: number;
   recentReports: ReadingSpotReportDto[];
   createdAt: string;
   updatedAt: string;
+};
+
+export type AdminSpotsSummaryDto = {
+  pendingCount: number;
+  openReportsCount: number;
+  publishedCount: number;
+  rejectedCount: number;
+  closedCount: number;
+  categoryBreakdown: Array<{ category: SpotCategory; count: number }>;
+  countryBreakdown: Array<{ countryCode: string; count: number }>;
+};
+
+export type AdminSpotsListResponse =
+  AdminPaginatedResponse<AdminSpotModerationItemDto> & {
+    summary: AdminSpotsSummaryDto;
+  };
+
+export type AdminSpotReviewModerationRowDto = {
+  id: string;
+  spotId: string;
+  userId: string;
+  userName: string;
+  userUsername: string | null;
+  userEmail: string;
+  userAvatarUrl: string | null;
+  rating: number;
+  content: string;
+  tags: SpotReviewTag[];
+  helpfulCount: number;
+  openReportsCount: number;
+  createdAt: string;
 };
 
 export type CreatorPostType = "note" | "article";
@@ -2383,7 +2435,7 @@ export type AdminPartnerCommunityDossierDto = AdminPartnerCommunityRowDto & {
   recentAuditLogs: AdminAuditLogDto[];
 };
 
-// ---------------- Phase 5: Events, UGC Moderation & DRM DTOs ---------------- //
+// Events, UGC Moderation & DRM DTOs
 
 export type AdminEventRowDto = {
   id: string;
@@ -2392,6 +2444,13 @@ export type AdminEventRowDto = {
   calendarId: string;
   calendarName: string;
   calendarSlug: string;
+  calendarAvatarUrl?: string | null;
+  calendarVerificationStatus?: string;
+  bookId?: string | null;
+  bookTitle?: string | null;
+  bookSlug?: string | null;
+  bookCoverUrl?: string | null;
+  visibility?: string;
   status: string;
   format: string;
   locationCity: string | null;
@@ -2402,18 +2461,36 @@ export type AdminEventRowDto = {
   createdAt: string;
 };
 
+export type AdminEventsSummaryDto = {
+  totalEvents: number;
+  pendingReviewCount: number;
+  publishedCount: number;
+  canceledCount: number;
+  openReportsCount: number;
+};
+
+export type AdminEventsListResponse =
+  AdminPaginatedResponse<AdminEventRowDto> & {
+    summary?: AdminEventsSummaryDto;
+  };
+
 export type AdminEventReportRowDto = {
   id: string;
   eventId: string;
   eventTitle: string;
   eventSlug: string;
   eventStatus: string;
+  calendarId?: string;
+  calendarName?: string;
   reporterUserId: string;
   reporterName: string;
+  reporterUsername?: string | null;
   reporterEmail: string;
+  reporterAvatarUrl?: string | null;
   reason: string;
   status: "open" | "resolved" | "dismissed";
   resolutionNote: string | null;
+  resolvedByName?: string | null;
   resolvedAt: string | null;
   createdAt: string;
 };
@@ -2423,37 +2500,92 @@ export type AdminBookReviewModerationRowDto = {
   bookId: string;
   bookTitle: string;
   bookSlug: string;
+  bookCoverUrl?: string | null;
   userId: string;
   userName: string;
+  userUsername?: string | null;
   userEmail: string;
+  userAvatarUrl?: string | null;
   ratingHalfSteps: number;
+  editionTierReviewed?: string;
+  isVerifiedReader?: boolean;
   content: string;
   createdAt: string;
 };
 
 export type AdminParagraphCommentModerationRowDto = {
   id: string;
+  bookId?: string;
+  bookSlug?: string;
+  bookCoverUrl?: string | null;
   chapterId: string;
+  chapterNumber?: number;
   chapterTitle: string;
   bookTitle: string;
   paragraphIndex: number;
   userId: string;
   userName: string;
+  userUsername?: string | null;
   userEmail: string;
+  userAvatarUrl?: string | null;
   content: string;
   createdAt: string;
 };
 
+export type AdminFeedModerationKind = "creator_post" | "quote" | "session";
+export type AdminFeedModerationPostType =
+  "note" | "article" | "quote" | "session";
+
 export type AdminCreatorPostModerationRowDto = {
   id: string;
-  postType: "note" | "article";
+  kind?: AdminFeedModerationKind;
+  postType: AdminFeedModerationPostType;
   status: "draft" | "published" | "unpublished";
   title: string | null;
   excerpt: string | null;
+  bodyText?: string | null;
+  hasSpoiler?: boolean;
+  bookId?: string | null;
+  bookTitle?: string | null;
+  bookSlug?: string | null;
+  bookCoverUrl?: string | null;
   authorUserId: string;
   authorName: string;
   authorUsername: string | null;
+  authorAvatarUrl?: string | null;
+  authorIsVerified?: boolean;
   createdAt: string;
+};
+
+export type AdminContentReportRowDto = {
+  id: string;
+  targetType: "post" | "reply" | "quote" | "session";
+  targetId: string;
+  targetPreview: string | null;
+  targetStatus: string | null;
+  targetAuthorUserId: string | null;
+  targetAuthorName: string | null;
+  targetAuthorUsername: string | null;
+  targetAuthorAvatarUrl: string | null;
+  reporterUserId: string;
+  reporterName: string;
+  reporterUsername: string | null;
+  reporterEmail: string;
+  reporterAvatarUrl: string | null;
+  reason: string;
+  details: string | null;
+  status: "open" | "resolved" | "dismissed";
+  resolutionNote: string | null;
+  resolvedByName: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+};
+
+export type AdminModerationSummaryDto = {
+  openReportsCount: number;
+  reviewsCount: number;
+  commentsCount: number;
+  publishedFeedCount: number;
 };
 
 export type {

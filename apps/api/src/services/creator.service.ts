@@ -414,7 +414,12 @@ export async function updateCreatorPost(
     );
   }
 
-  if (existing.status === "unpublished" && input.status === "published") {
+  const attemptingPublishOrEscapeModeration =
+    input.status !== undefined &&
+    (input.status === "published" ||
+      (existing.status === "unpublished" && input.status !== "unpublished"));
+
+  if (attemptingPublishOrEscapeModeration) {
     if (existing.moderatedAt) {
       throw new HttpError(
         403,

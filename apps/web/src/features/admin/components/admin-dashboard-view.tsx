@@ -1177,36 +1177,43 @@ export function AdminDashboardView({
 
           {activeSlaQueues.length > 0 ? (
             <div className="divide-y divide-[var(--color-rule)]">
-              {activeSlaQueues.map((item) => (
-                <Link
-                  key={item.key}
-                  to={item.targetPath as "/admin"}
-                  className="flex items-center justify-between gap-3 py-3 hover:bg-muted/40 -mx-2 px-2 rounded-xl transition-colors"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-foreground truncate">
-                      {item.label}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatQueueAge(item.oldestCreatedAt)}
-                      {item.ageBuckets.over72h > 0 && (
-                        <span className="ml-2 font-semibold text-destructive">
-                          · {item.ageBuckets.over72h} lewat 72 jam
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="inline-flex min-w-8 items-center justify-center rounded-full bg-[var(--color-accent-soft)] px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums text-[var(--color-accent-text)]">
-                      {item.pendingCount}
-                    </span>
-                    <ArrowRight
-                      className="size-4 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                  </div>
-                </Link>
-              ))}
+              {activeSlaQueues.map((item) => {
+                const [toPath, queryString] = item.targetPath.split("?");
+                const searchParams = queryString
+                  ? Object.fromEntries(new URLSearchParams(queryString))
+                  : undefined;
+                return (
+                  <Link
+                    key={item.key}
+                    to={toPath as "/admin"}
+                    search={searchParams as never}
+                    className="flex items-center justify-between gap-3 py-3 hover:bg-muted/40 -mx-2 px-2 rounded-xl transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground truncate">
+                        {item.label}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatQueueAge(item.oldestCreatedAt)}
+                        {item.ageBuckets.over72h > 0 && (
+                          <span className="ml-2 font-semibold text-destructive">
+                            · {item.ageBuckets.over72h} lewat 72 jam
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="inline-flex min-w-8 items-center justify-center rounded-full bg-[var(--color-accent-soft)] px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums text-[var(--color-accent-text)]">
+                        {item.pendingCount}
+                      </span>
+                      <ArrowRight
+                        className="size-4 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
           ) : (
             <p className="rounded-xl bg-[var(--color-paper)] border border-[var(--color-rule)] px-4 py-4 text-xs text-muted-foreground">
@@ -1221,21 +1228,28 @@ export function AdminDashboardView({
                 {cleanSlaQueues.length} antrean lainnya sudah bersih (0 item)
               </summary>
               <div className="mt-2 divide-y divide-[var(--color-rule)]">
-                {cleanSlaQueues.map((item) => (
-                  <Link
-                    key={item.key}
-                    to={item.targetPath as "/admin"}
-                    className="flex items-center justify-between gap-3 py-2.5 hover:bg-muted/40 -mx-2 px-2 rounded-xl transition-colors"
-                  >
-                    <span className="text-xs font-medium text-muted-foreground truncate">
-                      {item.label}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground shrink-0">
-                      <span>0</span>
-                      <ArrowRight className="size-3.5" aria-hidden="true" />
-                    </span>
-                  </Link>
-                ))}
+                {cleanSlaQueues.map((item) => {
+                  const [toPath, queryString] = item.targetPath.split("?");
+                  const searchParams = queryString
+                    ? Object.fromEntries(new URLSearchParams(queryString))
+                    : undefined;
+                  return (
+                    <Link
+                      key={item.key}
+                      to={toPath as "/admin"}
+                      search={searchParams as never}
+                      className="flex items-center justify-between gap-3 py-2.5 hover:bg-muted/40 -mx-2 px-2 rounded-xl transition-colors"
+                    >
+                      <span className="text-xs font-medium text-muted-foreground truncate">
+                        {item.label}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground shrink-0">
+                        <span>0</span>
+                        <ArrowRight className="size-3.5" aria-hidden="true" />
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
             </details>
           )}

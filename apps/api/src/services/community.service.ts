@@ -176,67 +176,95 @@ export async function getUserShelves(userId: string): Promise<ShelfItemDto[]> {
   });
 }
 
+type BookRatingExecutor = Pick<typeof db, "select" | "update">;
+
+/**
+ * Recomputes a book's ratingAvg (rounded to 1 decimal) and ratingCount atomically.
+ * Callers must hold a row lock on `books` inside the enclosing transaction.
+ */
+export async function recalculateBookRating(
+  tx: BookRatingExecutor,
+  bookId: string,
+): Promise<{ ratingAvg: number; ratingCount: number }> {
+  const [agg] = await tx
+    .select({
+      count: sql<number>`COUNT(*)::int`,
+      avgHalf: sql<number>`COALESCE(AVG(${bookReviews.ratingHalfSteps}), 0)::real`,
+    })
+    .from(bookReviews)
+    .where(eq(bookReviews.bookId, bookId));
+
+  const ratingCount = agg?.count ?? 0;
+  const ratingAvg =
+    ratingCount > 0 ? Math.round(((agg?.avgHalf ?? 0) / 2) * 10) / 10 : 0;
+
+  await tx
+    .update(books)
+    .set({ ratingAvg, ratingCount })
+    .where(eq(books.id, bookId));
+
+  return { ratingAvg, ratingCount };
+}
+
 export async function createReview(
   userId: string,
   userName: string,
-  userRole: string,
+  _userRole: string,
   input: CreateReviewInput,
 ): Promise<BookReviewDto> {
-  // Check verified reader status
-  const [shelf] = await db
-    .select({ progressPercent: userShelves.progressPercent })
-    .from(userShelves)
-    .where(
-      and(eq(userShelves.userId, userId), eq(userShelves.bookId, input.bookId)),
-    )
-    .limit(1);
-
-  const [claim] = await db
-    .select({ id: bookClaimCodes.id })
-    .from(bookClaimCodes)
-    .where(
-      and(
-        eq(bookClaimCodes.bookId, input.bookId),
-        eq(bookClaimCodes.claimedByUserId, userId),
-      ),
-    )
-    .limit(1);
-
-  const isVerifiedReader = (shelf?.progressPercent ?? 0) >= 70 || !!claim;
   const ratingHalfSteps = Math.round(input.rating * 2);
 
-  const [review] = await db
-    .insert(bookReviews)
-    .values({
-      userId,
-      bookId: input.bookId,
-      ratingHalfSteps,
-      content: input.content,
-      editionTierReviewed: input.editionTierReviewed,
-      isVerifiedReader,
-    })
-    .returning();
+  const review = await db.transaction(async (tx) => {
+    const [lockedBook] = await tx
+      .select({ id: books.id })
+      .from(books)
+      .where(eq(books.id, input.bookId))
+      .for("update")
+      .limit(1);
 
-  // Recalculate book average rating
-  const allBookReviews = await db
-    .select({ ratingHalfSteps: bookReviews.ratingHalfSteps })
-    .from(bookReviews)
-    .where(eq(bookReviews.bookId, input.bookId));
+    if (!lockedBook) {
+      throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
+    }
 
-  const totalReviews = allBookReviews.length;
-  const avg =
-    totalReviews > 0
-      ? allBookReviews.reduce((sum, r) => sum + r.ratingHalfSteps / 2, 0) /
-        totalReviews
-      : input.rating;
+    const [shelf] = await tx
+      .select({ progressPercent: userShelves.progressPercent })
+      .from(userShelves)
+      .where(
+        and(
+          eq(userShelves.userId, userId),
+          eq(userShelves.bookId, input.bookId),
+        ),
+      )
+      .limit(1);
 
-  await db
-    .update(books)
-    .set({
-      ratingAvg: Math.round(avg * 10) / 10,
-      ratingCount: totalReviews,
-    })
-    .where(eq(books.id, input.bookId));
+    const [claim] = await tx
+      .select({ id: bookClaimCodes.id })
+      .from(bookClaimCodes)
+      .where(
+        and(
+          eq(bookClaimCodes.bookId, input.bookId),
+          eq(bookClaimCodes.claimedByUserId, userId),
+        ),
+      )
+      .limit(1);
+
+    const isVerifiedReader = (shelf?.progressPercent ?? 0) >= 70 || !!claim;
+
+    const [inserted] = await tx
+      .insert(bookReviews)
+      .values({
+        userId,
+        bookId: input.bookId,
+        ratingHalfSteps,
+        content: input.content,
+        editionTierReviewed: input.editionTierReviewed,
+        isVerifiedReader,
+      })
+      .returning();
+
+    await recalculateBookRating(tx, input.bookId);
+    return inserted!;
+  });
 
   return {
     id: review.id,

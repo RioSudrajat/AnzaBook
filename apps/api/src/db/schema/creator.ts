@@ -220,11 +220,20 @@ export const creatorContentReports = pgTable(
     reason: varchar("reason", { length: 40 }).notNull(),
     details: text("details"),
     status: varchar("status", { length: 24 }).notNull().default("open"),
+    resolvedByUserId: text("resolved_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    resolutionNote: text("resolution_note"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
   (table) => [
+    check(
+      "creator_content_reports_status_check",
+      sql`${table.status} IN ('open', 'resolved', 'dismissed')`,
+    ),
     uniqueIndex("creator_content_reports_reporter_target_unique").on(
       table.reporterUserId,
       table.targetType,
@@ -233,6 +242,11 @@ export const creatorContentReports = pgTable(
     index("creator_content_reports_status_idx").on(
       table.status,
       table.createdAt,
+    ),
+    index("creator_content_reports_status_created_id_idx").on(
+      table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
     ),
     index("creator_content_reports_target_idx").on(
       table.targetType,

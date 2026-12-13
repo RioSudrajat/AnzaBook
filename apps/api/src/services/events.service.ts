@@ -1086,6 +1086,13 @@ export async function getEventBySlug(
     currentUserRole,
   );
 
+  if (
+    !canManage &&
+    (event.status === "draft" || event.status === "pending_review")
+  ) {
+    return null;
+  }
+
   let userRsvp: EventRsvpDto | null = null;
   if (currentUserId) {
     const [r] = await db
@@ -1141,10 +1148,11 @@ export async function getEventBySlug(
     )
     .limit(8);
 
+  const isCanceled = event.status === "canceled";
   const isGoing = userRsvp?.status === "going";
-  const canSeeMeetingUrl = canManage || isGoing;
+  const canSeeMeetingUrl = canManage || (!isCanceled && isGoing);
   const isAddressHidden =
-    event.hideAddressUntilApproved && !isGoing && !canManage;
+    !canManage && (isCanceled || (event.hideAddressUntilApproved && !isGoing));
 
   return {
     id: event.id,
@@ -1204,6 +1212,14 @@ export async function rsvpEvent(
 
   if (!event) {
     throw new HttpError(404, "EVENT_NOT_FOUND", "Acara tidak ditemukan.");
+  }
+
+  if (event.status !== "published") {
+    throw new HttpError(
+      409,
+      "EVENT_NOT_OPEN",
+      "Pendaftaran hanya tersedia untuk acara yang sedang tayang.",
+    );
   }
 
   // Count current going RSVPs
@@ -1344,13 +1360,25 @@ export async function approveRsvp(
   userRole: string = "user",
 ): Promise<EventRsvpDto> {
   const [event] = await db
-    .select({ id: communityEvents.id, calendarId: communityEvents.calendarId })
+    .select({
+      id: communityEvents.id,
+      calendarId: communityEvents.calendarId,
+      status: communityEvents.status,
+    })
     .from(communityEvents)
     .where(eq(communityEvents.slug, slug))
     .limit(1);
 
   if (!event) {
     throw new HttpError(404, "EVENT_NOT_FOUND", "Acara tidak ditemukan.");
+  }
+
+  if (event.status !== "published") {
+    throw new HttpError(
+      409,
+      "EVENT_NOT_OPEN",
+      "Persetujuan peserta tidak tersedia karena acara tidak sedang tayang.",
+    );
   }
 
   const canManage = await isCalendarManager(
@@ -1421,13 +1449,25 @@ export async function checkInRsvp(
   userRole: string = "user",
 ): Promise<EventRsvpDto> {
   const [event] = await db
-    .select({ id: communityEvents.id, calendarId: communityEvents.calendarId })
+    .select({
+      id: communityEvents.id,
+      calendarId: communityEvents.calendarId,
+      status: communityEvents.status,
+    })
     .from(communityEvents)
     .where(eq(communityEvents.slug, slug))
     .limit(1);
 
   if (!event) {
     throw new HttpError(404, "EVENT_NOT_FOUND", "Acara tidak ditemukan.");
+  }
+
+  if (event.status !== "published") {
+    throw new HttpError(
+      409,
+      "EVENT_NOT_OPEN",
+      "Check-in hanya tersedia untuk acara yang sedang tayang.",
+    );
   }
 
   const canCheckIn = await canCheckInEvent(
@@ -1519,7 +1559,7 @@ export async function reportEvent(
   reason: string,
 ): Promise<{ success: boolean }> {
   const [event] = await db
-    .select({ id: communityEvents.id })
+    .select({ id: communityEvents.id, status: communityEvents.status })
     .from(communityEvents)
     .where(eq(communityEvents.slug, slug))
     .limit(1);
@@ -1528,11 +1568,53 @@ export async function reportEvent(
     throw new HttpError(404, "EVENT_NOT_FOUND", "Acara tidak ditemukan.");
   }
 
-  await db.insert(eventReports).values({
-    eventId: event.id,
-    reporterUserId,
-    reason,
-  });
+  if (event.status === "canceled" || event.status === "draft") {
+    throw new HttpError(
+      409,
+      "EVENT_NOT_REPORTABLE",
+      "Acara ini tidak dapat dilaporkan karena belum tayang atau sudah dibatalkan.",
+    );
+  }
+
+  const [existingOpen] = await db
+    .select({ id: eventReports.id })
+    .from(eventReports)
+    .where(
+      and(
+        eq(eventReports.eventId, event.id),
+        eq(eventReports.reporterUserId, reporterUserId),
+        eq(eventReports.status, "open"),
+      ),
+    )
+    .limit(1);
+
+  if (existingOpen) {
+    throw new HttpError(
+      409,
+      "DUPLICATE_OPEN_REPORT",
+      "Anda sudah mengirimkan laporan untuk acara ini yang masih dalam peninjauan.",
+    );
+  }
+
+  try {
+    await db.insert(eventReports).values({
+      eventId: event.id,
+      reporterUserId,
+      reason: reason.trim(),
+    });
+  } catch (err) {
+    const code =
+      (err as { code?: string; cause?: { code?: string } })?.code ??
+      (err as { cause?: { code?: string } })?.cause?.code;
+    if (code === "23505") {
+      throw new HttpError(
+        409,
+        "DUPLICATE_OPEN_REPORT",
+        "Anda sudah mengirimkan laporan untuk acara ini yang masih dalam peninjauan.",
+      );
+    }
+    throw err;
+  }
 
   return { success: true };
 }
@@ -1743,6 +1825,14 @@ export async function updateEvent(
     );
   }
 
+  if (event.status === "canceled" && !canManageEventsRole(userRole)) {
+    throw new HttpError(
+      409,
+      "EVENT_CANCELED",
+      "Acara yang telah dibatalkan tidak dapat disunting kembali.",
+    );
+  }
+
   if (input.visibility === "public" && !canManageEventsRole(userRole)) {
     const [calendar] = await db
       .select({ verificationStatus: communityCalendars.verificationStatus })
@@ -1897,9 +1987,13 @@ export async function deleteEvent(
   slug: string,
   hostUserId: string,
   userRole: string = "user",
-): Promise<{ success: boolean; message: string }> {
+): Promise<{ success: boolean; message: string; softCanceled?: boolean }> {
   const [event] = await db
-    .select({ id: communityEvents.id, calendarId: communityEvents.calendarId })
+    .select({
+      id: communityEvents.id,
+      calendarId: communityEvents.calendarId,
+      status: communityEvents.status,
+    })
     .from(communityEvents)
     .where(eq(communityEvents.slug, slug))
     .limit(1);
@@ -1921,9 +2015,65 @@ export async function deleteEvent(
     );
   }
 
-  await db.delete(communityEvents).where(eq(communityEvents.id, event.id));
+  const isStaffModerator = canManageEventsRole(userRole);
 
-  return { success: true, message: "Acara berhasil dihapus." };
+  return db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select({ id: communityEvents.id, status: communityEvents.status })
+      .from(communityEvents)
+      .where(eq(communityEvents.id, event.id))
+      .for("update")
+      .limit(1);
+
+    if (!locked) {
+      throw new HttpError(404, "EVENT_NOT_FOUND", "Acara tidak ditemukan.");
+    }
+
+    if (!isStaffModerator) {
+      const [reportRow] = await tx
+        .select({ id: eventReports.id })
+        .from(eventReports)
+        .where(eq(eventReports.eventId, event.id))
+        .limit(1);
+
+      const [activeRsvp] = await tx
+        .select({ id: eventRsvps.id })
+        .from(eventRsvps)
+        .where(
+          and(
+            eq(eventRsvps.eventId, event.id),
+            inArray(eventRsvps.status, [
+              "going",
+              "pending_approval",
+              "waitlisted",
+            ]),
+          ),
+        )
+        .limit(1);
+
+      if (reportRow || activeRsvp) {
+        await tx
+          .update(communityEvents)
+          .set({ status: "canceled", updatedAt: new Date() })
+          .where(eq(communityEvents.id, event.id));
+
+        return {
+          success: true,
+          softCanceled: true,
+          message:
+            "Acara dibatalkan dan diarsipkan agar riwayat peserta serta laporan tetap terjaga.",
+        };
+      }
+    }
+
+    await tx.delete(communityEvents).where(eq(communityEvents.id, event.id));
+
+    return {
+      success: true,
+      softCanceled: false,
+      message: "Acara berhasil dihapus.",
+    };
+  });
 }
 
 export async function joinCalendar(

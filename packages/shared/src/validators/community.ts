@@ -619,6 +619,7 @@ export const reportEventSchema = z
   .object({
     reason: z
       .string()
+      .trim()
       .min(5, "Alasan pelaporan minimal 5 karakter")
       .max(1000, "Alasan pelaporan maksimal 1000 karakter"),
   })

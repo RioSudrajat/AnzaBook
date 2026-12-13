@@ -445,6 +445,8 @@ function syncSpotsSourceAndLayers(
         "text-field": ["get", "point_count_abbreviated"],
         "text-font": ["Noto Sans Regular"],
         "text-size": 12,
+        "text-allow-overlap": true,
+        "text-ignore-placement": true,
       },
       paint: {
         "text-color": clusterText,

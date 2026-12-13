@@ -7,9 +7,12 @@ const ZW_TO_DIGIT = new Map<string, number>(
 );
 
 const FRAME_PATTERN = new RegExp(
-  `${ZW_SENTINEL}((?:${ZW_ALPHABET.join("|")})+)${ZW_SENTINEL}`,
+  `${ZW_SENTINEL}((?:${ZW_ALPHABET.join("|")}){16,256})(?=${ZW_SENTINEL})`,
   "g",
 );
+
+const MAX_SCAN_LENGTH = 512_000;
+const ANZ_WATERMARK_REGEX = /^ANZ-[A-F0-9]{12}$/;
 
 /** Encodes a DRM session code into an invisible zero-width Unicode payload framed by U+2063 sentinels. */
 export function encodeZeroWidthFingerprint(watermarkCode: string): string {
@@ -33,9 +36,14 @@ export function encodeZeroWidthFingerprint(watermarkCode: string): string {
 export function decodeZeroWidthFingerprint(text: string): string | null {
   if (!text) return null;
 
-  for (const match of text.matchAll(FRAME_PATTERN)) {
+  const bounded =
+    text.length > MAX_SCAN_LENGTH ? text.slice(0, MAX_SCAN_LENGTH) : text;
+  let fallbackCandidate: string | null = null;
+
+  for (const match of bounded.matchAll(FRAME_PATTERN)) {
     const body = match[1];
-    if (!body || body.length < 16 || body.length % 4 !== 0) continue;
+    if (!body || body.length < 16 || body.length > 256 || body.length % 4 !== 0)
+      continue;
 
     let decoded = "";
     let valid = true;
@@ -61,12 +69,17 @@ export function decodeZeroWidthFingerprint(text: string): string | null {
       decoded += String.fromCharCode(charCode);
     }
 
-    if (valid && /^[A-Z0-9 _:-]{4,64}$/.test(decoded)) {
+    if (!valid) continue;
+
+    if (ANZ_WATERMARK_REGEX.test(decoded)) {
       return decoded;
+    }
+    if (!fallbackCandidate && /^[A-Z0-9 _:-]{4,64}$/.test(decoded)) {
+      fallbackCandidate = decoded;
     }
   }
 
-  return null;
+  return fallbackCandidate;
 }
 
 /** Removes invisible zero-width fingerprint characters before text highlight matching. */

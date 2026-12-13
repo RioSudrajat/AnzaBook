@@ -1,17 +1,104 @@
-import { useState } from "react";
-import { createFileRoute, notFound } from "@tanstack/react-router";
-import { ShieldAlert } from "lucide-react";
+import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
+import { z } from "zod";
 import { roleHasPermission } from "@starter/shared/permissions";
 import { siteConfig } from "@/config/site";
-import { ApiError } from "@/lib/api/client";
-import { AdminCmsDashboard } from "@/features/admin/components/admin-cms-dashboard";
-import { useManualFreezeAdminDrmReader } from "@/features/admin/hooks";
+import {
+  adminDrmEventsQuery,
+  adminDrmSuspensionsQuery,
+  adminDrmTraceQuery,
+} from "@/features/admin/queries";
+import {
+  AdminDrmView,
+  type AdminDrmSearchState,
+} from "@/features/admin/components/admin-drm-view";
+
+const drmSearchSchema = z.object({
+  trace: z.string().optional().catch(undefined),
+  suspensionStatus: z
+    .enum(["all", "suspended", "appeal_pending", "reinstated", "rejected"])
+    .optional()
+    .catch(undefined),
+  suspensionSearch: z.string().optional().catch(undefined),
+  suspensionOffset: z.coerce.number().int().min(0).optional().catch(undefined),
+  riskLevel: z
+    .enum(["all", "high", "medium", "low"])
+    .optional()
+    .catch(undefined),
+  eventType: z
+    .enum([
+      "all",
+      "screenshot_shortcut",
+      "clipboard_copy",
+      "devtools_attempt",
+      "dom_tampering",
+      "print_save_attempt",
+      "api_scrape_anomaly",
+      "context_menu",
+      "drag_attempt",
+      "window_blur",
+      "visibility_hidden",
+      "multi_touch",
+    ])
+    .optional()
+    .catch(undefined),
+  q: z.string().optional().catch(undefined),
+  offset: z.coerce.number().int().min(0).optional().catch(undefined),
+});
 
 export const Route = createFileRoute("/_protected/admin/drm")({
+  validateSearch: drmSearchSchema,
   beforeLoad: ({ context }) => {
     if (!roleHasPermission(context.session?.user.role, { drm: ["read"] })) {
       throw notFound();
     }
+  },
+  loaderDeps: ({ search }) => ({
+    trace: search.trace?.trim().toUpperCase() || undefined,
+    suspensionStatus: search.suspensionStatus ?? "all",
+    suspensionSearch: search.suspensionSearch,
+    suspensionOffset: search.suspensionOffset ?? 0,
+    riskLevel: search.riskLevel ?? "all",
+    eventType: search.eventType ?? "all",
+    q: search.q,
+    offset: search.offset ?? 0,
+  }),
+  loader: async ({ context, deps }) => {
+    const tasks: Array<Promise<unknown>> = [
+      context.queryClient
+        .ensureQueryData(
+          adminDrmEventsQuery({
+            riskLevel: deps.riskLevel,
+            eventType: deps.eventType,
+            search: deps.q || undefined,
+            limit: 25,
+            offset: deps.offset,
+          }),
+        )
+        .catch(() => undefined),
+      context.queryClient
+        .ensureQueryData(
+          adminDrmSuspensionsQuery({
+            status: deps.suspensionStatus,
+            search: deps.suspensionSearch || undefined,
+            limit: 25,
+            offset: deps.suspensionOffset,
+          }),
+        )
+        .catch(() => undefined),
+    ];
+
+    if (
+      deps.trace &&
+      roleHasPermission(context.session?.user.role, { drm: ["trace"] })
+    ) {
+      tasks.push(
+        context.queryClient
+          .ensureQueryData(adminDrmTraceQuery(deps.trace))
+          .catch(() => undefined),
+      );
+    }
+
+    await Promise.all(tasks);
   },
   head: () => ({
     meta: [{ title: `Keamanan DRM | ${siteConfig.name}` }],
@@ -21,84 +108,24 @@ export const Route = createFileRoute("/_protected/admin/drm")({
 
 function AdminDrmRoute() {
   const { user } = Route.useRouteContext().session;
-  const canManage = roleHasPermission(user.role, { drm: ["manage"] });
-  const freezeMutation = useManualFreezeAdminDrmReader();
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
 
-  const [targetUserId, setTargetUserId] = useState("");
-  const [reason, setReason] = useState("");
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-
-  const handleFreeze = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setStatusMsg(null);
-    try {
-      await freezeMutation.mutateAsync({
-        userId: targetUserId.trim(),
-        reason: reason.trim(),
-      });
-      setTargetUserId("");
-      setReason("");
-      setStatusMsg("Akses E-Reader akun tersebut berhasil dibekukan.");
-    } catch (err) {
-      setStatusMsg(
-        err instanceof ApiError ? err.message : "Gagal membekukan akun.",
-      );
-    }
+  const handleSearchChange = (patch: Partial<AdminDrmSearchState>) => {
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        ...patch,
+      }),
+      replace: true,
+    });
   };
 
   return (
-    <div className="space-y-5">
-      {canManage && (
-        <form
-          onSubmit={handleFreeze}
-          className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 sm:p-5 space-y-3"
-        >
-          <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <ShieldAlert
-              className="size-4 text-orange-600"
-              aria-hidden="true"
-            />
-            Pembekuan E-Reader Manual
-          </div>
-          <div className="grid gap-2.5 sm:grid-cols-3">
-            <input
-              required
-              value={targetUserId}
-              onChange={(e) => setTargetUserId(e.target.value)}
-              placeholder="ID Pengguna (dari hasil lacak watermark)"
-              aria-label="ID Pengguna target DRM"
-              className="min-h-9 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-mono"
-            />
-            <input
-              required
-              minLength={5}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Alasan pembekuan manual (min 5 karakter)"
-              aria-label="Alasan pembekuan DRM"
-              className="min-h-9 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs"
-            />
-            <button
-              type="submit"
-              disabled={freezeMutation.isPending}
-              className="min-h-9 rounded-xl bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer disabled:opacity-50"
-            >
-              {freezeMutation.isPending
-                ? "Membekukan..."
-                : "Bekukan Akses Baca"}
-            </button>
-          </div>
-          {statusMsg && (
-            <p className="text-xs text-muted-foreground">{statusMsg}</p>
-          )}
-        </form>
-      )}
-
-      <AdminCmsDashboard
-        currentUser={user}
-        activeTabProp="drm-security"
-        embedded
-      />
-    </div>
+    <AdminDrmView
+      currentUserRole={user.role}
+      search={search}
+      onSearchChange={handleSearchChange}
+    />
   );
 }

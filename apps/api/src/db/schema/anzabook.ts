@@ -301,6 +301,10 @@ export const readingSessions = pgTable(
     note: text("note"),
     postConfig: jsonb("post_config").$type<SessionPostConfig>(),
     postedAt: timestamp("posted_at", { withTimezone: true }),
+    moderatedAt: timestamp("moderated_at", { withTimezone: true }),
+    moderatedByUserId: text("moderated_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -368,6 +372,10 @@ export const bookReviews = pgTable(
       .notNull(),
   },
   (table) => [
+    check(
+      "book_reviews_rating_half_steps_check",
+      sql`${table.ratingHalfSteps} >= 1 AND ${table.ratingHalfSteps} <= 10`,
+    ),
     index("book_reviews_book_created_idx").on(
       table.bookId,
       table.createdAt.desc(),
@@ -398,6 +406,10 @@ export const paragraphComments = pgTable(
       table.chapterId,
       table.paragraphIndex,
     ),
+    index("paragraph_comments_created_id_idx").on(
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
     index("paragraph_comments_user_idx").on(table.userId),
   ],
 );
@@ -427,6 +439,10 @@ export const bookHighlights = pgTable(
     postConfig: jsonb("post_config").$type<QuotePostConfig>(),
     isPosted: boolean("is_posted").notNull().default(false),
     postedAt: timestamp("posted_at", { withTimezone: true }),
+    moderatedAt: timestamp("moderated_at", { withTimezone: true }),
+    moderatedByUserId: text("moderated_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

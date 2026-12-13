@@ -32,7 +32,7 @@ export const statement = {
     "manage",
   ],
   moderation: ["read", "manage"],
-  drm: ["read", "manage"],
+  drm: ["read", "trace", "manage"],
   team: ["read", "manage"],
   audit: ["read"],
 } as const;
@@ -68,7 +68,7 @@ const fullAdminPermissions = {
     "manage",
   ],
   moderation: ["read", "manage"],
-  drm: ["read", "manage"],
+  drm: ["read", "trace", "manage"],
   team: ["read", "manage"],
   audit: ["read"],
 } as const;
@@ -140,7 +140,7 @@ export const roles = {
     events: ["read", "manage-any"],
     spots: ["read", "manage-any"],
     moderation: ["read", "manage"],
-    drm: ["read", "manage"],
+    drm: ["read", "trace", "manage"],
     audit: ["read"],
   }),
   support_viewer: ac.newRole({
@@ -150,7 +150,6 @@ export const roles = {
     partners: ["read"],
     finance: ["read-orders", "reconcile"],
     events: ["read"],
-    spots: ["read"],
     drm: ["read"],
   }),
 } as const;

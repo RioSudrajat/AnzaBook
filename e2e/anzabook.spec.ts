@@ -429,9 +429,9 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await setRole(readerEmail, "admin");
     await page.goto("/admin?tab=drm-security");
     await expect(
-      page.getByRole("heading", { name: /Monitor Keamanan DRM/i, level: 2 }),
+      page.getByRole("heading", { name: /Keamanan DRM/i, level: 1 }),
     ).toBeVisible();
-    await expect(page.getByText("HIGH RISK").first()).toBeVisible();
+    await expect(page.getByText("Risiko Tinggi").first()).toBeVisible();
     await expect(page.getByText(watermarkCode!).first()).toBeVisible();
 
     // Use Watermark Session ID tracer
@@ -535,8 +535,8 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await adminPage.goto("/admin?tab=drm-security");
     await expect(
       adminPage.getByRole("heading", {
-        name: /Monitor Keamanan DRM/i,
-        level: 2,
+        name: /Keamanan DRM/i,
+        level: 1,
       }),
     ).toBeVisible();
 
@@ -552,16 +552,17 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     ).toBeVisible();
     await expect(adminPage.getByText(readerEmail).first()).toBeVisible();
 
-    // Approve reader appeal in Suspensions queue
-    const reviewNoteInput = adminPage.getByLabel(
-      `Catatan tinjauan untuk ${readerEmail}`,
-    );
-    await reviewNoteInput.fill(
-      "Akses dipulihkan untuk pengetesan siklus ke-2.",
-    );
-    await adminPage
+    // Approve reader appeal in Suspensions queue via confirmation dialog
+    const suspensionRow = adminPage.locator("tr", { hasText: readerEmail });
+    await expect(suspensionRow).toBeVisible();
+    await suspensionRow.getByRole("button", { name: "Pulihkan Akses" }).click();
+    const reviewDialog = adminPage.locator("dialog[open]");
+    await expect(reviewDialog).toBeVisible();
+    await reviewDialog
+      .getByLabel(`Catatan tinjauan untuk ${readerEmail}`)
+      .fill("Akses dipulihkan untuk pengetesan siklus ke-2.");
+    await reviewDialog
       .getByRole("button", { name: "Pulihkan Akses Baca" })
-      .first()
       .click();
     await expect(adminPage.getByText("Dipulihkan").first()).toBeVisible();
     await adminContext.close();

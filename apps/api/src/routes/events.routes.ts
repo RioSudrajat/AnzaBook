@@ -24,7 +24,7 @@ import { jsonBody } from "../middleware/body";
 import { publicEdgeCache } from "../middleware/no-store";
 import { requireTrustedOrigin } from "../middleware/origin";
 import { createUserWindowLimiter } from "../middleware/user-rate-limit";
-import { getAdminActor } from "./admin/shared";
+import { getAdminActor, parseUuidParam } from "./admin/shared";
 import {
   addCalendarMember,
   approveRsvp,
@@ -398,6 +398,14 @@ eventsRouter.delete(
   },
 );
 
+const limitEventReports = createUserWindowLimiter({
+  limit: 10,
+  windowMs: 24 * 60 * 60 * 1000,
+  code: "EVENT_REPORT_RATE_LIMIT",
+  message:
+    "Batas laporan acara harian tercapai (maksimal 10 laporan per 24 jam).",
+});
+
 // Host approves pending RSVP
 eventsRouter.post(
   "/:slug/rsvp/:rsvpId/approve",
@@ -406,7 +414,7 @@ eventsRouter.post(
   async (req, res) => {
     const user = getAuth(req).user;
     const slug = String(req.params.slug);
-    const rsvpId = String(req.params.rsvpId);
+    const rsvpId = parseUuidParam(req.params.rsvpId);
     const rsvp = await approveRsvp(slug, rsvpId, user.id, user.role || "user");
     res.json({ data: rsvp });
   },
@@ -420,7 +428,7 @@ eventsRouter.post(
   async (req, res) => {
     const user = getAuth(req).user;
     const slug = String(req.params.slug);
-    const rsvpId = String(req.params.rsvpId);
+    const rsvpId = parseUuidParam(req.params.rsvpId);
     const rsvp = await rejectRsvp(slug, rsvpId, user.id, user.role || "user");
     res.json({ data: rsvp });
   },
@@ -448,9 +456,11 @@ eventsRouter.post(
   requireTrustedOrigin,
   jsonBody,
   async (req, res) => {
+    const reporterUserId = getAuth(req).user.id;
+    limitEventReports(reporterUserId);
     const slug = String(req.params.slug);
     const input = reportEventSchema.parse(req.body);
-    const report = await reportEvent(slug, getAuth(req).user.id, input.reason);
+    const report = await reportEvent(slug, reporterUserId, input.reason);
     res.status(201).json({ data: report });
   },
 );

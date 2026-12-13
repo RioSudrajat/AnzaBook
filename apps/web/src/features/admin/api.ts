@@ -9,14 +9,16 @@ import type {
   AdminCatalogBookRowDto,
   AdminCatalogSummaryDto,
   AdminClaimBatchCodesDto,
+  AdminContentReportRowDto,
   AdminCreateClaimBatchResultDto,
   AdminCreatorPostModerationRowDto,
   AdminDashboardDto,
   AdminDrmEventsListResponse,
   AdminDrmSuspensionsListResponse,
   AdminEventReportRowDto,
-  AdminEventRowDto,
+  AdminEventsListResponse,
   AdminMembershipOrderRowDto,
+  AdminModerationSummaryDto,
   AdminOverviewDto,
   AdminPaginatedResponse,
   AdminParagraphCommentModerationRowDto,
@@ -32,6 +34,8 @@ import type {
   AdminPayoutDisbursementDto,
   AdminRoyaltyPreviewDto,
   AdminSpotModerationItemDto,
+  AdminSpotReviewModerationRowDto,
+  AdminSpotsListResponse,
   AdminStaffMemberDto,
   AdminTransactionDetailDto,
   AdminTransactionsSummaryDto,
@@ -60,6 +64,7 @@ import type {
   AdminAuthorBookLinkInput,
   AdminBankAccountsQuery,
   AdminCatalogQuery,
+  AdminContentReportsQuery,
   AdminCreateAffiliateCampaignInput,
   AdminDashboardPeriod,
   AdminDrmManualFreezeInput,
@@ -77,10 +82,12 @@ import type {
   AdminPayoutsQuery,
   AdminProcessPayoutInput,
   AdminRefundTransactionInput,
+  AdminResolveContentReportInput,
   AdminResolveEventReportInput,
   AdminReviewAuthorApplicationInput,
   AdminTransactionsQuery,
   AdminTransactionsSummaryQuery,
+  AdminUnpublishFeedItemInput,
   AdminUpdateAffiliateCampaignInput,
   AdminUpdateBookInput,
   AdminUpdateCommunityMemberRoleInput,
@@ -102,10 +109,15 @@ import type {
 } from "@starter/shared/validators/admin";
 import type { CreateClaimBatchInput } from "@starter/shared/validators/publisher";
 import type {
+  AdminCreateSpotInput,
+  AdminDeleteSpotReviewInput,
+  AdminResolveSpotReportInput,
+  AdminSpotReviewsQuery,
   ListAdminSpotsQueryInput,
   ModerateSpotInput,
 } from "@starter/shared/validators/spots";
-import { apiFetch } from "@/lib/api/client";
+import { ApiError, apiFetch } from "@/lib/api/client";
+import { API_URL } from "@/lib/env";
 
 // Cross-account & admin-only endpoints. The API answers 403 unless the caller's stored role
 // grants admin access; the web app's role check only decides what to show.
@@ -971,11 +983,11 @@ export async function removeAdminCommunityMember(
 export async function getAdminEvents(
   params?: Partial<AdminEventsQuery>,
   signal?: AbortSignal,
-): Promise<AdminPaginatedResponse<AdminEventRowDto>> {
-  return apiFetch<AdminPaginatedResponse<AdminEventRowDto>>(
-    "/api/admin/events",
-    { query: params, signal },
-  );
+): Promise<AdminEventsListResponse> {
+  return apiFetch<AdminEventsListResponse>("/api/admin/events", {
+    query: params,
+    signal,
+  });
 }
 
 export async function moderateAdminEvent(
@@ -1012,7 +1024,40 @@ export async function resolveAdminEventReport(
   return data;
 }
 
-// ---------------- UGC Content Moderation (Tab 10) ---------------- //
+// UGC Content Moderation (Tab 10)
+
+export async function getAdminModerationSummary(
+  signal?: AbortSignal,
+): Promise<AdminModerationSummaryDto> {
+  const { data } = await apiFetch<DataResponse<AdminModerationSummaryDto>>(
+    "/api/admin/moderation/summary",
+    { signal },
+  );
+  return data;
+}
+
+export async function getAdminModerationReports(
+  params?: Partial<AdminContentReportsQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminContentReportRowDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminContentReportRowDto>>(
+    "/api/admin/moderation/reports",
+    { query: params, signal },
+  );
+}
+
+export async function resolveAdminModerationReport(
+  reportId: string,
+  input: AdminResolveContentReportInput,
+): Promise<{ id: string; status: string; targetActionTaken: boolean }> {
+  const { data } = await apiFetch<
+    DataResponse<{ id: string; status: string; targetActionTaken: boolean }>
+  >(`/api/admin/moderation/reports/${encodeURIComponent(reportId)}/resolve`, {
+    method: "PATCH",
+    body: input,
+  });
+  return data;
+}
 
 export async function getAdminModerationReviews(
   params?: Partial<AdminModerationQuery>,
@@ -1075,6 +1120,19 @@ export async function unpublishAdminModerationPost(
     `/api/admin/moderation/posts/${encodeURIComponent(postId)}/unpublish`,
     { method: "POST", body: input },
   );
+  return data;
+}
+
+export async function unpublishAdminFeedItem(
+  itemId: string,
+  input: AdminUnpublishFeedItemInput,
+): Promise<{ id: string; kind: string; status: string }> {
+  const { data } = await apiFetch<
+    DataResponse<{ id: string; kind: string; status: string }>
+  >(`/api/admin/moderation/feed/${encodeURIComponent(itemId)}/unpublish`, {
+    method: "POST",
+    body: input,
+  });
   return data;
 }
 
@@ -1256,26 +1314,67 @@ export async function reviewAdminDrmSuspension(
   return data;
 }
 
-// ---------------- Reading Spots Moderation ---------------- //
+export async function downloadAdminDrmForensicBundle(
+  watermarkCode: string,
+  format: "json" | "csv",
+): Promise<{ filename: string; blob: Blob }> {
+  const url = `${API_URL}/api/admin/drm-events/trace/${encodeURIComponent(watermarkCode)}/export?format=${encodeURIComponent(format)}`;
+  const res = await fetch(url, {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    let message = "Gagal mengunduh paket bukti forensik.";
+    let code = "EXPORT_FAILED";
+    try {
+      const parsed = (await res.json()) as {
+        error?: { code?: string; message?: string };
+      };
+      if (parsed.error?.message) message = parsed.error.message;
+      if (parsed.error?.code) code = parsed.error.code;
+    } catch {
+      // Ignore non-JSON error body
+    }
+    throw new ApiError(res.status, code, message);
+  }
+  const blob = await res.blob();
+  const ext = format === "csv" ? "csv" : "json";
+  const filename = `anzabook-drm-forensic-${watermarkCode.trim().toLowerCase()}.${ext}`;
+  return { filename, blob };
+}
+
+// Reading Spots Moderation
 
 export async function getAdminSpots(
   params?: ListAdminSpotsQueryInput,
   signal?: AbortSignal,
-): Promise<AdminSpotModerationItemDto[]> {
-  const { data } = await apiFetch<DataResponse<AdminSpotModerationItemDto[]>>(
+): Promise<AdminSpotsListResponse> {
+  return apiFetch<AdminSpotsListResponse>("/api/admin/spots", {
+    query: {
+      status: params?.status,
+      hasOpenReports: params?.hasOpenReports,
+      countryCode: params?.countryCode || undefined,
+      city: params?.city?.trim() || undefined,
+      category: params?.category || undefined,
+      q: params?.q?.trim() || undefined,
+      limit: params?.limit,
+      offset: params?.offset,
+    },
+    signal,
+  });
+}
+
+export async function createAdminSpot(
+  input: AdminCreateSpotInput,
+): Promise<AdminSpotModerationItemDto> {
+  const { data } = await apiFetch<DataResponse<AdminSpotModerationItemDto>>(
     "/api/admin/spots",
     {
-      query: {
-        status: params?.status,
-        hasOpenReports: params?.hasOpenReports,
-        q: params?.q?.trim() || undefined,
-        limit: params?.limit,
-        offset: params?.offset,
-      },
-      signal,
+      method: "POST",
+      body: input,
     },
   );
-  return Array.isArray(data) ? data : [];
+  return data;
 }
 
 export async function moderateAdminSpot(
@@ -1286,6 +1385,67 @@ export async function moderateAdminSpot(
     `/api/admin/spots/${encodeURIComponent(id)}/moderate`,
     {
       method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function resolveAdminSpotReport(
+  spotId: string,
+  reportId: string,
+  input: AdminResolveSpotReportInput,
+): Promise<{ id: string; spotId: string; status: "resolved" | "dismissed" }> {
+  const { data } = await apiFetch<
+    DataResponse<{
+      id: string;
+      spotId: string;
+      status: "resolved" | "dismissed";
+    }>
+  >(
+    `/api/admin/spots/${encodeURIComponent(spotId)}/reports/${encodeURIComponent(reportId)}/resolve`,
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return data;
+}
+
+export async function getAdminSpotReviews(
+  spotId: string,
+  params?: Partial<AdminSpotReviewsQuery>,
+  signal?: AbortSignal,
+): Promise<AdminPaginatedResponse<AdminSpotReviewModerationRowDto>> {
+  return apiFetch<AdminPaginatedResponse<AdminSpotReviewModerationRowDto>>(
+    `/api/admin/spots/${encodeURIComponent(spotId)}/reviews`,
+    { query: params, signal },
+  );
+}
+
+export async function deleteAdminSpotReview(
+  spotId: string,
+  reviewId: string,
+  input: AdminDeleteSpotReviewInput,
+): Promise<{
+  deleted: boolean;
+  spotId: string;
+  ratingAvg: number;
+  ratingCount: number;
+  resolvedReportsCount: number;
+}> {
+  const { data } = await apiFetch<
+    DataResponse<{
+      deleted: boolean;
+      spotId: string;
+      ratingAvg: number;
+      ratingCount: number;
+      resolvedReportsCount: number;
+    }>
+  >(
+    `/api/admin/spots/${encodeURIComponent(spotId)}/reviews/${encodeURIComponent(reviewId)}/delete`,
+    {
+      method: "POST",
       body: input,
     },
   );

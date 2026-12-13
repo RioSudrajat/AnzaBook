@@ -1961,6 +1961,7 @@ export async function togglePostHighlight(
       postCaption: bookHighlights.postCaption,
       postConfig: bookHighlights.postConfig,
       postedAt: bookHighlights.postedAt,
+      moderatedAt: bookHighlights.moderatedAt,
     })
     .from(bookHighlights)
     .where(
@@ -1977,6 +1978,14 @@ export async function togglePostHighlight(
 
   const nextStatus =
     input.isPosted !== undefined ? input.isPosted : !existing.isPosted;
+
+  if (nextStatus && existing.moderatedAt) {
+    throw new HttpError(
+      403,
+      "POST_MODERATED",
+      "Kutipan ini telah diturunkan oleh tim moderasi dan tidak dapat dibagikan ulang ke feed publik.",
+    );
+  }
 
   // DRM-05 public excerpt cap
   if (
@@ -2037,6 +2046,7 @@ export async function togglePostSession(
       note: readingSessions.note,
       postConfig: readingSessions.postConfig,
       postedAt: readingSessions.postedAt,
+      moderatedAt: readingSessions.moderatedAt,
     })
     .from(readingSessions)
     .where(
@@ -2057,6 +2067,14 @@ export async function togglePostSession(
 
   const nextStatus =
     input.isPosted !== undefined ? input.isPosted : !existing.isPosted;
+
+  if (nextStatus && existing.moderatedAt) {
+    throw new HttpError(
+      403,
+      "POST_MODERATED",
+      "Sesi membaca ini telah diturunkan oleh tim moderasi dan tidak dapat dibagikan ulang ke feed publik.",
+    );
+  }
   const nextTitle =
     input.title !== undefined ? input.title || null : existing.title;
   const nextNote =

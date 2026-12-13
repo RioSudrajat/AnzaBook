@@ -28,8 +28,13 @@ import {
   user,
 } from "../db/schema";
 import { isSuperAdminRole } from "@starter/shared/permissions";
+import { buildCsvDocument } from "../lib/csv";
 import { HttpError } from "../lib/http-error";
+import { escapeLikePattern } from "../lib/sql-utils";
 import { recordAdminAudit } from "./admin-audit.service";
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DEDUP_WINDOW_MS = 1500;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -232,7 +237,10 @@ const drmSuspensionSelection = {
   userName: user.name,
   username: user.username,
   userEmail: user.email,
+  userAvatarUrl: user.image,
   status: drmReaderSuspensions.status,
+  suspensionSource: drmReaderSuspensions.suspensionSource,
+  freezeReason: drmReaderSuspensions.freezeReason,
   cycleNumber: drmReaderSuspensions.cycleNumber,
   triggerCount: drmReaderSuspensions.triggerCount,
   lastEventType: drmReaderSuspensions.lastEventType,
@@ -251,7 +259,10 @@ function mapSuspensionRow(row: {
   userName: string;
   username: string | null;
   userEmail: string;
+  userAvatarUrl: string | null;
   status: DrmReaderSuspensionDto["status"];
+  suspensionSource: "auto" | "manual";
+  freezeReason: string | null;
   cycleNumber: number;
   triggerCount: number;
   lastEventType: DrmReaderSuspensionDto["lastEventType"];
@@ -269,7 +280,10 @@ function mapSuspensionRow(row: {
     userName: row.userName,
     username: row.username,
     userEmail: row.userEmail,
+    userAvatarUrl: row.userAvatarUrl,
     status: row.status,
+    suspensionSource: row.suspensionSource,
+    freezeReason: row.freezeReason,
     cycleNumber: row.cycleNumber,
     triggerCount: row.triggerCount,
     lastEventType: row.lastEventType,
@@ -367,6 +381,13 @@ export async function recordDrmSecurityEvent(params: {
     const manuscriptId = input.bookSlug
       .replace(/^manuscript-/, "")
       .replace(/^manu-/, "");
+    if (!UUID_PATTERN.test(manuscriptId)) {
+      throw new HttpError(
+        404,
+        "MANUSCRIPT_NOT_FOUND",
+        "Naskah tidak ditemukan.",
+      );
+    }
     const [manuscript] = await db
       .select({ id: manuscriptSubmissions.id })
       .from(manuscriptSubmissions)
@@ -393,15 +414,21 @@ export async function recordDrmSecurityEvent(params: {
 
   const normalizedWatermark = input.watermarkCode.trim().toUpperCase();
   const [wmSession] = await db
-    .select({ id: drmWatermarkSessions.id })
+    .select({
+      id: drmWatermarkSessions.id,
+      userId: drmWatermarkSessions.userId,
+    })
     .from(drmWatermarkSessions)
-    .where(
-      and(
-        eq(drmWatermarkSessions.watermarkCode, normalizedWatermark),
-        eq(drmWatermarkSessions.userId, userId),
-      ),
-    )
+    .where(eq(drmWatermarkSessions.watermarkCode, normalizedWatermark))
     .limit(1);
+
+  // Prevent evidence poisoning when a client submits another reader's watermark session code.
+  const ownedWmSessionId =
+    wmSession && wmSession.userId === userId ? wmSession.id : null;
+  const recordedWatermarkCode =
+    wmSession && wmSession.userId !== userId
+      ? "UNVERIFIED_FOREIGN_CODE"
+      : normalizedWatermark;
 
   const latest = await getLatestUserSuspension(userId);
   const alreadySuspended = latest !== null && latest.status !== "reinstated";
@@ -453,8 +480,8 @@ export async function recordDrmSecurityEvent(params: {
     .insert(drmSecurityEvents)
     .values({
       userId,
-      watermarkSessionId: wmSession?.id ?? null,
-      watermarkCode: normalizedWatermark,
+      watermarkSessionId: ownedWmSessionId,
+      watermarkCode: recordedWatermarkCode,
       bookId: resolvedBookId,
       bookSlug: input.bookSlug,
       chapterNumber: input.chapterNumber ?? null,
@@ -487,10 +514,18 @@ export async function recordDrmSecurityEvent(params: {
     highRiskCount >= DRM_HIGH_RISK_SUSPEND_THRESHOLD
   ) {
     const insertedSuspension = await db.transaction(async (tx) => {
+      await tx
+        .select({ id: user.id })
+        .from(user)
+        .where(eq(user.id, userId))
+        .for("no key update")
+        .limit(1);
+
       const [active] = await tx
         .select({
           id: drmReaderSuspensions.id,
           status: drmReaderSuspensions.status,
+          cycleNumber: drmReaderSuspensions.cycleNumber,
         })
         .from(drmReaderSuspensions)
         .where(eq(drmReaderSuspensions.userId, userId))
@@ -504,19 +539,28 @@ export async function recordDrmSecurityEvent(params: {
         return null;
       }
 
-      const nextCycle = (latest?.cycleNumber ?? 0) + 1;
-      const [createdSuspension] = await tx
-        .insert(drmReaderSuspensions)
-        .values({
-          userId,
-          status: "suspended",
-          cycleNumber: nextCycle,
-          triggerCount: highRiskCount,
-          lastEventType: input.eventType,
-          lastBookSlug: input.bookSlug,
-        })
-        .returning({ status: drmReaderSuspensions.status });
-      return createdSuspension ?? null;
+      const nextCycle = (active?.cycleNumber ?? 0) + 1;
+      try {
+        const [createdSuspension] = await tx
+          .insert(drmReaderSuspensions)
+          .values({
+            userId,
+            status: "suspended",
+            suspensionSource: "auto",
+            cycleNumber: nextCycle,
+            triggerCount: highRiskCount,
+            lastEventType: input.eventType,
+            lastBookSlug: input.bookSlug,
+          })
+          .returning({ status: drmReaderSuspensions.status });
+        return createdSuspension ?? null;
+      } catch (err) {
+        const code =
+          (err as { code?: string; cause?: { code?: string } })?.code ??
+          (err as { cause?: { code?: string } })?.cause?.code;
+        if (code === "23505") return null;
+        throw err;
+      }
     });
 
     if (insertedSuspension) {
@@ -556,10 +600,12 @@ function mapEventRow(row: {
   userName: string;
   username: string | null;
   userEmail: string;
+  userAvatarUrl: string | null;
   watermarkCode: string;
   bookId: string | null;
   bookSlug: string;
   bookTitle: string | null;
+  bookCoverUrl: string | null;
   chapterNumber: number | null;
   eventType: DrmSecurityEventDto["eventType"];
   riskLevel: DrmSecurityEventDto["riskLevel"];
@@ -579,10 +625,12 @@ const drmEventSelection = {
   userName: user.name,
   username: user.username,
   userEmail: user.email,
+  userAvatarUrl: user.image,
   watermarkCode: drmSecurityEvents.watermarkCode,
   bookId: drmSecurityEvents.bookId,
   bookSlug: drmSecurityEvents.bookSlug,
   bookTitle: books.title,
+  bookCoverUrl: books.coverUrl,
   chapterNumber: drmSecurityEvents.chapterNumber,
   eventType: drmSecurityEvents.eventType,
   riskLevel: drmSecurityEvents.riskLevel,
@@ -602,7 +650,7 @@ export async function listAdminDrmEvents(
     filters.push(eq(drmSecurityEvents.eventType, query.eventType));
   }
   if (query.search) {
-    const pattern = `%${query.search}%`;
+    const pattern = `%${escapeLikePattern(query.search)}%`;
     filters.push(
       or(
         ilike(user.username, pattern),
@@ -611,22 +659,28 @@ export async function listAdminDrmEvents(
         ilike(drmSecurityEvents.watermarkCode, pattern),
         ilike(drmSecurityEvents.bookSlug, pattern),
         ilike(drmSecurityEvents.triggerDetail, pattern),
-      ),
+      )!,
     );
   }
 
   const whereClause = filters.length > 0 ? and(...filters) : undefined;
   const since24h = new Date(Date.now() - DAY_MS);
 
-  const [rows, [summaryRow]] = await Promise.all([
+  const [countRows, rows, [summaryRow]] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(drmSecurityEvents)
+      .innerJoin(user, eq(drmSecurityEvents.userId, user.id))
+      .leftJoin(books, eq(drmSecurityEvents.bookId, books.id))
+      .where(whereClause),
     db
       .select(drmEventSelection)
       .from(drmSecurityEvents)
       .innerJoin(user, eq(drmSecurityEvents.userId, user.id))
       .leftJoin(books, eq(drmSecurityEvents.bookId, books.id))
       .where(whereClause)
-      .orderBy(desc(drmSecurityEvents.createdAt))
-      .limit(query.limit + 1)
+      .orderBy(desc(drmSecurityEvents.createdAt), desc(drmSecurityEvents.id))
+      .limit(query.limit)
       .offset(query.offset),
     db
       .select({
@@ -640,15 +694,16 @@ export async function listAdminDrmEvents(
       .from(drmSecurityEvents),
   ]);
 
-  const hasMore = rows.length > query.limit;
-  const items = rows.slice(0, query.limit).map(mapEventRow);
+  const total = Number(countRows[0]?.count ?? 0);
+  const items = rows.map(mapEventRow);
 
   return {
     data: items,
     meta: {
+      total,
       limit: query.limit,
       offset: query.offset,
-      hasMore,
+      hasMore: query.offset + items.length < total,
     },
     summary: {
       totalEvents: Number(summaryRow?.totalEvents ?? 0),
@@ -663,19 +718,23 @@ export async function listAdminDrmEvents(
 
 export async function traceDrmWatermarkSession(
   watermarkCode: string,
+  eventLimit = 25,
 ): Promise<DrmWatermarkTraceDto> {
   const normalizedCode = watermarkCode.trim().toUpperCase();
 
   const [sessionRow] = await db
     .select({
+      sessionId: drmWatermarkSessions.id,
       watermarkCode: drmWatermarkSessions.watermarkCode,
       userId: drmWatermarkSessions.userId,
       userName: user.name,
       username: user.username,
       userEmail: user.email,
+      userAvatarUrl: user.image,
       bookId: drmWatermarkSessions.bookId,
       bookSlug: books.slug,
       bookTitle: books.title,
+      bookCoverUrl: books.coverUrl,
       createdAt: drmWatermarkSessions.createdAt,
       lastSeenAt: drmWatermarkSessions.lastSeenAt,
     })
@@ -693,14 +752,25 @@ export async function traceDrmWatermarkSession(
     );
   }
 
-  const eventRows = await db
-    .select(drmEventSelection)
-    .from(drmSecurityEvents)
-    .innerJoin(user, eq(drmSecurityEvents.userId, user.id))
-    .leftJoin(books, eq(drmSecurityEvents.bookId, books.id))
-    .where(eq(drmSecurityEvents.watermarkCode, normalizedCode))
-    .orderBy(desc(drmSecurityEvents.createdAt))
-    .limit(25);
+  const [eventRows, latestSusp] = await Promise.all([
+    db
+      .select(drmEventSelection)
+      .from(drmSecurityEvents)
+      .innerJoin(user, eq(drmSecurityEvents.userId, user.id))
+      .leftJoin(books, eq(drmSecurityEvents.bookId, books.id))
+      .where(
+        or(
+          eq(drmSecurityEvents.watermarkSessionId, sessionRow.sessionId),
+          and(
+            eq(drmSecurityEvents.watermarkCode, normalizedCode),
+            eq(drmSecurityEvents.userId, sessionRow.userId),
+          ),
+        )!,
+      )
+      .orderBy(desc(drmSecurityEvents.createdAt), desc(drmSecurityEvents.id))
+      .limit(eventLimit),
+    getLatestUserSuspension(sessionRow.userId),
+  ]);
 
   return {
     watermarkCode: sessionRow.watermarkCode,
@@ -708,12 +778,161 @@ export async function traceDrmWatermarkSession(
     userName: sessionRow.userName,
     username: sessionRow.username,
     userEmail: sessionRow.userEmail,
+    userAvatarUrl: sessionRow.userAvatarUrl ?? null,
     bookId: sessionRow.bookId,
     bookSlug: sessionRow.bookSlug,
     bookTitle: sessionRow.bookTitle,
+    bookCoverUrl: sessionRow.bookCoverUrl ?? null,
+    activeSuspensionStatus:
+      latestSusp && latestSusp.status !== "reinstated"
+        ? latestSusp.status
+        : null,
     createdAt: sessionRow.createdAt.toISOString(),
     lastSeenAt: sessionRow.lastSeenAt.toISOString(),
     recentEvents: eventRows.map(mapEventRow),
+  };
+}
+
+export async function exportDrmForensicBundle(
+  actor: {
+    id: string;
+    name?: string | null;
+    email?: string | null;
+    role: string;
+    reqId?: string | null;
+    ipAddress?: string | null;
+  },
+  watermarkCode: string,
+  format: "json" | "csv",
+): Promise<{
+  filename: string;
+  contentType: string;
+  body: string;
+}> {
+  const trace = await traceDrmWatermarkSession(watermarkCode, 200);
+  const exportedAt = new Date().toISOString();
+
+  await recordAdminAudit({
+    actorUserId: actor.id,
+    actorName: actor.name ?? null,
+    actorEmail: actor.email ?? null,
+    actorRole: actor.role,
+    action: "drm.forensic.export",
+    targetType: "drm_watermark",
+    targetId: trace.watermarkCode,
+    reason: `Ekspor paket bukti forensik DRM (${format.toUpperCase()})`,
+    metadata: {
+      format,
+      targetUserId: trace.userId,
+      bookSlug: trace.bookSlug,
+      eventsCount: trace.recentEvents.length,
+    },
+    reqId: actor.reqId ?? null,
+    ipAddress: actor.ipAddress ?? null,
+  });
+
+  if (format === "csv") {
+    const headers = [
+      "watermark_code",
+      "user_id",
+      "user_name",
+      "username",
+      "user_email",
+      "book_slug",
+      "book_title",
+      "session_created_at",
+      "session_last_seen_at",
+      "active_suspension_status",
+      "event_id",
+      "event_created_at",
+      "risk_level",
+      "event_type",
+      "chapter_number",
+      "client_os",
+      "trigger_detail",
+    ];
+    const rows =
+      trace.recentEvents.length > 0
+        ? trace.recentEvents.map((ev) => [
+            trace.watermarkCode,
+            trace.userId,
+            trace.userName,
+            trace.username ?? "",
+            trace.userEmail,
+            trace.bookSlug,
+            trace.bookTitle,
+            trace.createdAt,
+            trace.lastSeenAt,
+            trace.activeSuspensionStatus ?? "active",
+            ev.id,
+            ev.createdAt,
+            ev.riskLevel,
+            ev.eventType,
+            ev.chapterNumber ?? "",
+            ev.clientOs,
+            ev.triggerDetail,
+          ])
+        : [
+            [
+              trace.watermarkCode,
+              trace.userId,
+              trace.userName,
+              trace.username ?? "",
+              trace.userEmail,
+              trace.bookSlug,
+              trace.bookTitle,
+              trace.createdAt,
+              trace.lastSeenAt,
+              trace.activeSuspensionStatus ?? "active",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+            ],
+          ];
+
+    return {
+      filename: `anzabook-drm-forensic-${trace.watermarkCode.toLowerCase()}.csv`,
+      contentType: "text/csv; charset=utf-8",
+      body: buildCsvDocument(headers, rows),
+    };
+  }
+
+  const bundle = {
+    schema: "anzabook.drm.forensic.v1",
+    exportedAt,
+    exportedBy: {
+      id: actor.id,
+      name: actor.name ?? null,
+      role: actor.role,
+    },
+    watermarkSession: {
+      watermarkCode: trace.watermarkCode,
+      createdAt: trace.createdAt,
+      lastSeenAt: trace.lastSeenAt,
+      activeSuspensionStatus: trace.activeSuspensionStatus ?? "active",
+    },
+    reader: {
+      userId: trace.userId,
+      name: trace.userName,
+      username: trace.username,
+      email: trace.userEmail,
+    },
+    book: {
+      bookId: trace.bookId,
+      slug: trace.bookSlug,
+      title: trace.bookTitle,
+    },
+    securityEvents: trace.recentEvents,
+  };
+
+  return {
+    filename: `anzabook-drm-forensic-${trace.watermarkCode.toLowerCase()}.json`,
+    contentType: "application/json; charset=utf-8",
+    body: JSON.stringify(bundle, null, 2),
   };
 }
 
@@ -721,30 +940,62 @@ export async function submitReaderDrmAppeal(
   userId: string,
   appealMessage: string,
 ): Promise<DrmReaderSuspensionDto> {
-  const latest = await getLatestUserSuspension(userId);
-  if (!latest || latest.status === "reinstated") {
-    throw new HttpError(
-      409,
-      "NO_ACTIVE_SUSPENSION",
-      "Akses membaca akun Anda saat ini sedang aktif.",
-    );
-  }
-  if (latest.status === "appeal_pending") {
-    throw new HttpError(
-      409,
-      "APPEAL_ALREADY_PENDING",
-      "Permintaan peninjauan Anda sudah diterima dan sedang menunggu keputusan Admin.",
-    );
-  }
+  await db.transaction(async (tx) => {
+    const [latest] = await tx
+      .select({
+        id: drmReaderSuspensions.id,
+        status: drmReaderSuspensions.status,
+      })
+      .from(drmReaderSuspensions)
+      .where(eq(drmReaderSuspensions.userId, userId))
+      .orderBy(
+        desc(drmReaderSuspensions.suspendedAt),
+        desc(drmReaderSuspensions.cycleNumber),
+      )
+      .for("update")
+      .limit(1);
 
-  await db
-    .update(drmReaderSuspensions)
-    .set({
-      status: "appeal_pending",
-      appealMessage,
-      appealedAt: sql`now()`,
-    })
-    .where(eq(drmReaderSuspensions.id, latest.id));
+    if (!latest || latest.status === "reinstated") {
+      throw new HttpError(
+        409,
+        "NO_ACTIVE_SUSPENSION",
+        "Akses membaca akun Anda saat ini sedang aktif.",
+      );
+    }
+    if (latest.status === "appeal_pending") {
+      throw new HttpError(
+        409,
+        "APPEAL_ALREADY_PENDING",
+        "Permintaan peninjauan Anda sudah diterima dan sedang menunggu keputusan Admin.",
+      );
+    }
+
+    const [updatedRow] = await tx
+      .update(drmReaderSuspensions)
+      .set({
+        status: "appeal_pending",
+        appealMessage,
+        appealedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(drmReaderSuspensions.id, latest.id),
+          or(
+            eq(drmReaderSuspensions.status, "suspended"),
+            eq(drmReaderSuspensions.status, "rejected"),
+          )!,
+        ),
+      )
+      .returning({ id: drmReaderSuspensions.id });
+
+    if (!updatedRow) {
+      throw new HttpError(
+        409,
+        "SUSPENSION_STATE_CHANGED",
+        "Status pembekuan berubah. Muat ulang halaman untuk melihat status terbaru.",
+      );
+    }
+  });
 
   const updated = await getLatestUserSuspension(userId);
   if (!updated) {
@@ -765,27 +1016,35 @@ export async function listAdminDrmSuspensions(
     filters.push(eq(drmReaderSuspensions.status, query.status));
   }
   if (query.search) {
-    const pattern = `%${query.search}%`;
+    const pattern = `%${escapeLikePattern(query.search)}%`;
     filters.push(
       or(
         ilike(user.username, pattern),
         ilike(user.name, pattern),
         ilike(user.email, pattern),
         ilike(drmReaderSuspensions.lastBookSlug, pattern),
-      ),
+      )!,
     );
   }
 
   const whereClause = filters.length > 0 ? and(...filters) : undefined;
 
-  const [rows, [summaryRow]] = await Promise.all([
+  const [countRows, rows, [summaryRow]] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(drmReaderSuspensions)
+      .innerJoin(user, eq(drmReaderSuspensions.userId, user.id))
+      .where(whereClause),
     db
       .select(drmSuspensionSelection)
       .from(drmReaderSuspensions)
       .innerJoin(user, eq(drmReaderSuspensions.userId, user.id))
       .where(whereClause)
-      .orderBy(desc(drmReaderSuspensions.suspendedAt))
-      .limit(query.limit + 1)
+      .orderBy(
+        desc(drmReaderSuspensions.suspendedAt),
+        desc(drmReaderSuspensions.id),
+      )
+      .limit(query.limit)
       .offset(query.offset),
     db
       .select({
@@ -797,15 +1056,16 @@ export async function listAdminDrmSuspensions(
       .from(drmReaderSuspensions),
   ]);
 
-  const hasMore = rows.length > query.limit;
-  const items = rows.slice(0, query.limit).map(mapSuspensionRow);
+  const total = Number(countRows[0]?.count ?? 0);
+  const items = rows.map(mapSuspensionRow);
 
   return {
     data: items,
     meta: {
+      total,
       limit: query.limit,
       offset: query.offset,
-      hasMore,
+      hasMore: query.offset + items.length < total,
     },
     summary: {
       activeSuspendedCount: Number(summaryRow?.activeSuspendedCount ?? 0),
@@ -821,33 +1081,13 @@ export async function reviewDrmSuspension(
   adminUserId: string,
   input: AdminReviewDrmAppealOutput,
   actor?: {
+    name?: string | null;
+    email?: string | null;
     role: string;
     reqId?: string | null;
     ipAddress?: string | null;
   },
 ): Promise<DrmReaderSuspensionDto> {
-  const [existing] = await db
-    .select(drmSuspensionSelection)
-    .from(drmReaderSuspensions)
-    .innerJoin(user, eq(drmReaderSuspensions.userId, user.id))
-    .where(eq(drmReaderSuspensions.id, suspensionId))
-    .limit(1);
-
-  if (!existing) {
-    throw new HttpError(
-      404,
-      "SUSPENSION_NOT_FOUND",
-      "Data suspensi DRM tidak ditemukan.",
-    );
-  }
-  if (existing.status === "reinstated") {
-    throw new HttpError(
-      409,
-      "ALREADY_REINSTATED",
-      "Akses E-Reader akun ini sudah dipulihkan sebelumnya.",
-    );
-  }
-
   const nextStatus = input.action === "approve" ? "reinstated" : "rejected";
   const defaultNote =
     input.action === "approve"
@@ -855,6 +1095,60 @@ export async function reviewDrmSuspension(
       : "Permintaan peninjauan ditolak karena indikasi pelanggaran hak cipta.";
 
   await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        id: drmReaderSuspensions.id,
+        userId: drmReaderSuspensions.userId,
+        status: drmReaderSuspensions.status,
+        cycleNumber: drmReaderSuspensions.cycleNumber,
+      })
+      .from(drmReaderSuspensions)
+      .where(eq(drmReaderSuspensions.id, suspensionId))
+      .for("update")
+      .limit(1);
+
+    if (!existing) {
+      throw new HttpError(
+        404,
+        "SUSPENSION_NOT_FOUND",
+        "Data suspensi DRM tidak ditemukan.",
+      );
+    }
+
+    if (existing.status === "reinstated") {
+      throw new HttpError(
+        409,
+        "ALREADY_REINSTATED",
+        "Akses E-Reader akun ini sudah dipulihkan sebelumnya.",
+      );
+    }
+
+    if (input.action === "reject" && existing.status === "rejected") {
+      throw new HttpError(
+        409,
+        "ALREADY_REJECTED",
+        "Banding pembekuan DRM ini sudah ditolak sebelumnya.",
+      );
+    }
+
+    const [latestForUser] = await tx
+      .select({ id: drmReaderSuspensions.id })
+      .from(drmReaderSuspensions)
+      .where(eq(drmReaderSuspensions.userId, existing.userId))
+      .orderBy(
+        desc(drmReaderSuspensions.suspendedAt),
+        desc(drmReaderSuspensions.cycleNumber),
+      )
+      .limit(1);
+
+    if (latestForUser && latestForUser.id !== existing.id) {
+      throw new HttpError(
+        409,
+        "STALE_SUSPENSION_CYCLE",
+        "Hanya siklus pembekuan terbaru yang dapat ditinjau.",
+      );
+    }
+
     await tx
       .update(drmReaderSuspensions)
       .set({
@@ -869,13 +1163,19 @@ export async function reviewDrmSuspension(
     await recordAdminAudit(
       {
         actorUserId: adminUserId,
+        actorName: actor?.name ?? null,
+        actorEmail: actor?.email ?? null,
         actorRole: actor?.role ?? "super_admin",
-        action: "drm.suspension.review",
+        action:
+          input.action === "approve"
+            ? "drm.appeal.approve"
+            : "drm.appeal.reject",
         targetType: "drm_suspension",
         targetId: existing.id,
         reason: input.reviewNote ?? defaultNote,
         metadata: {
           decision: input.action,
+          previousStatus: existing.status,
           targetUserId: existing.userId,
           nextStatus,
         },
@@ -890,8 +1190,8 @@ export async function reviewDrmSuspension(
     .select(drmSuspensionSelection)
     .from(drmReaderSuspensions)
     .innerJoin(user, eq(drmReaderSuspensions.userId, user.id))
-    .where(eq(drmReaderSuspensions.id, existing.id))
+    .where(eq(drmReaderSuspensions.id, suspensionId))
     .limit(1);
 
-  return mapSuspensionRow(updated);
+  return mapSuspensionRow(updated!);
 }

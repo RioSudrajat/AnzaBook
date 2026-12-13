@@ -7,6 +7,7 @@ import type {
   AdminAuthorBookLinkInput,
   AdminBankAccountsQuery,
   AdminCatalogQuery,
+  AdminContentReportsQuery,
   AdminCreateAffiliateCampaignInput,
   AdminDashboardPeriod,
   AdminDrmManualFreezeInput,
@@ -24,10 +25,12 @@ import type {
   AdminPayoutsQuery,
   AdminProcessPayoutInput,
   AdminRefundTransactionInput,
+  AdminResolveContentReportInput,
   AdminResolveEventReportInput,
   AdminReviewAuthorApplicationInput,
   AdminTransactionsQuery,
   AdminTransactionsSummaryQuery,
+  AdminUnpublishFeedItemInput,
   AdminUpdateAffiliateCampaignInput,
   AdminUpdateBookInput,
   AdminUpdateCommunityMemberRoleInput,
@@ -53,6 +56,10 @@ import type {
 } from "@starter/shared/validators/drm";
 import type { CreateClaimBatchInput } from "@starter/shared/validators/publisher";
 import type {
+  AdminCreateSpotInput,
+  AdminDeleteSpotReviewInput,
+  AdminResolveSpotReportInput,
+  AdminSpotReviewsQuery,
   ListAdminSpotsQueryInput,
   ModerateSpotInput,
 } from "@starter/shared/validators/spots";
@@ -64,9 +71,11 @@ import {
   banAdminUser,
   changeAdminUserEmail,
   createAdminAffiliateCampaign,
+  createAdminSpot,
   createClaimBatch,
   deleteAdminModerationComment,
   deleteAdminModerationReview,
+  deleteAdminSpotReview,
   lockAdminRoyaltyPeriod,
   manualFreezeAdminDrmReader,
   moderateAdminEvent,
@@ -80,11 +89,14 @@ import {
   removeAdminCommunityMember,
   removeAdminPublisherMember,
   resolveAdminEventReport,
+  resolveAdminModerationReport,
+  resolveAdminSpotReport,
   reviewAdminDrmSuspension,
   reviewAuthorApplication,
   revokeAdminUserSessions,
   sendAdminUserPasswordReset,
   unbanAdminUser,
+  unpublishAdminFeedItem,
   unpublishAdminModerationPost,
   updateAdminAffiliateCampaign,
   updateAdminAuthorBookLink,
@@ -122,7 +134,9 @@ import {
   adminMembershipOrdersQuery,
   adminModerationCommentsQuery,
   adminModerationPostsQuery,
+  adminModerationReportsQuery,
   adminModerationReviewsQuery,
+  adminModerationSummaryQuery,
   adminOverviewQuery,
   adminPartnerAuthorDossierQuery,
   adminPartnerAuthorsQuery,
@@ -136,6 +150,7 @@ import {
   adminPublisherMembersQuery,
   adminPublishersQuery,
   adminRoyaltyPreviewQuery,
+  adminSpotReviewsQuery,
   adminSpotsQuery,
   adminStaffCandidatesQuery,
   adminStaffQuery,
@@ -949,10 +964,16 @@ export function useRemoveAdminCommunityMember() {
   });
 }
 
-// ---------------- Events & Event Reports (Tab 8) ---------------- //
+// Events & Event Reports (Tab 8)
 
-export function useAdminEvents(params?: Partial<AdminEventsQuery>) {
-  return useQuery(adminEventsQuery(params));
+export function useAdminEvents(
+  params?: Partial<AdminEventsQuery>,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    ...adminEventsQuery(params),
+    enabled: options?.enabled ?? true,
+  });
 }
 
 export function useModerateAdminEvent() {
@@ -967,12 +988,19 @@ export function useModerateAdminEvent() {
     }) => moderateAdminEvent(eventId, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["events"] });
     },
   });
 }
 
-export function useAdminEventReports(params?: Partial<AdminEventReportsQuery>) {
-  return useQuery(adminEventReportsQuery(params));
+export function useAdminEventReports(
+  params?: Partial<AdminEventReportsQuery>,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    ...adminEventReportsQuery(params),
+    enabled: options?.enabled ?? true,
+  });
 }
 
 export function useResolveAdminEventReport() {
@@ -987,16 +1015,57 @@ export function useResolveAdminEventReport() {
     }) => resolveAdminEventReport(reportId, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["events"] });
     },
   });
 }
 
-// ---------------- UGC Content Moderation (Tab 10) ---------------- //
+// UGC Content Moderation (Tab 10)
+
+export function useAdminModerationSummary(options?: { enabled?: boolean }) {
+  return useQuery({
+    ...adminModerationSummaryQuery(),
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export function useAdminModerationReports(
+  params?: Partial<AdminContentReportsQuery>,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    ...adminModerationReportsQuery(params),
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export function useResolveAdminModerationReport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      reportId,
+      input,
+    }: {
+      reportId: string;
+      input: AdminResolveContentReportInput;
+    }) => resolveAdminModerationReport(reportId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["creator"] });
+      void queryClient.invalidateQueries({ queryKey: ["social"] });
+      void queryClient.invalidateQueries({ queryKey: booksKeys.all });
+    },
+  });
+}
 
 export function useAdminModerationReviews(
   params?: Partial<AdminModerationQuery>,
+  options?: { enabled?: boolean },
 ) {
-  return useQuery(adminModerationReviewsQuery(params));
+  return useQuery({
+    ...adminModerationReviewsQuery(params),
+    enabled: options?.enabled ?? true,
+  });
 }
 
 export function useDeleteAdminModerationReview() {
@@ -1018,8 +1087,12 @@ export function useDeleteAdminModerationReview() {
 
 export function useAdminModerationComments(
   params?: Partial<AdminModerationQuery>,
+  options?: { enabled?: boolean },
 ) {
-  return useQuery(adminModerationCommentsQuery(params));
+  return useQuery({
+    ...adminModerationCommentsQuery(params),
+    enabled: options?.enabled ?? true,
+  });
 }
 
 export function useDeleteAdminModerationComment() {
@@ -1041,8 +1114,12 @@ export function useDeleteAdminModerationComment() {
 
 export function useAdminModerationPosts(
   params?: Partial<AdminModerationQuery>,
+  options?: { enabled?: boolean },
 ) {
-  return useQuery(adminModerationPostsQuery(params));
+  return useQuery({
+    ...adminModerationPostsQuery(params),
+    enabled: options?.enabled ?? true,
+  });
 }
 
 export function useUnpublishAdminModerationPost() {
@@ -1058,6 +1135,27 @@ export function useUnpublishAdminModerationPost() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminKeys.all });
       void queryClient.invalidateQueries({ queryKey: ["creator"] });
+      void queryClient.invalidateQueries({ queryKey: ["social"] });
+      void queryClient.invalidateQueries({ queryKey: booksKeys.all });
+    },
+  });
+}
+
+export function useUnpublishAdminFeedItem() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      itemId,
+      input,
+    }: {
+      itemId: string;
+      input: AdminUnpublishFeedItemInput;
+    }) => unpublishAdminFeedItem(itemId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["creator"] });
+      void queryClient.invalidateQueries({ queryKey: ["social"] });
+      void queryClient.invalidateQueries({ queryKey: booksKeys.all });
     },
   });
 }
@@ -1069,6 +1167,8 @@ export function useManualFreezeAdminDrmReader() {
       manualFreezeAdminDrmReader(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      void queryClient.invalidateQueries({ queryKey: booksKeys.drmStatus() });
+      void queryClient.invalidateQueries({ queryKey: booksKeys.readers() });
     },
   });
 }
@@ -1170,21 +1270,36 @@ export function useClaimBatchCodes(batchId: string) {
   });
 }
 
-// ---------------- DRM Security Audit Monitoring ---------------- //
+// DRM Security Audit Monitoring
 
-export function useAdminDrmEvents(params?: AdminDrmEventsQueryInput) {
-  return useQuery(adminDrmEventsQuery(params));
-}
-
-export function useAdminDrmTrace(watermarkCode: string) {
+export function useAdminDrmEvents(
+  params?: AdminDrmEventsQueryInput,
+  options?: { enabled?: boolean },
+) {
   return useQuery({
-    ...adminDrmTraceQuery(watermarkCode),
-    enabled: Boolean(watermarkCode),
+    ...adminDrmEventsQuery(params),
+    enabled: options?.enabled ?? true,
   });
 }
 
-export function useAdminDrmSuspensions(params?: AdminDrmSuspensionsQueryInput) {
-  return useQuery(adminDrmSuspensionsQuery(params));
+export function useAdminDrmTrace(
+  watermarkCode: string,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    ...adminDrmTraceQuery(watermarkCode),
+    enabled: (options?.enabled ?? true) && Boolean(watermarkCode.trim()),
+  });
+}
+
+export function useAdminDrmSuspensions(
+  params?: AdminDrmSuspensionsQueryInput,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    ...adminDrmSuspensionsQuery(params),
+    enabled: options?.enabled ?? true,
+  });
 }
 
 export function useReviewAdminDrmSuspension() {
@@ -1206,10 +1321,28 @@ export function useReviewAdminDrmSuspension() {
   });
 }
 
-// ---------------- Reading Spots Moderation ---------------- //
+// Reading Spots Moderation
 
-export function useAdminSpots(params?: ListAdminSpotsQueryInput) {
-  return useQuery(adminSpotsQuery(params));
+export function useAdminSpots(
+  params?: ListAdminSpotsQueryInput,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    ...adminSpotsQuery(params),
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export function useCreateAdminSpot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AdminCreateSpotInput) => createAdminSpot(input),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminKeys.all }),
+        queryClient.invalidateQueries({ queryKey: spotKeys.all }),
+      ]),
+  });
 }
 
 export function useModerateAdminSpot() {
@@ -1217,6 +1350,57 @@ export function useModerateAdminSpot() {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: ModerateSpotInput }) =>
       moderateAdminSpot(id, input),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminKeys.all }),
+        queryClient.invalidateQueries({ queryKey: spotKeys.all }),
+      ]),
+  });
+}
+
+export function useResolveAdminSpotReport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      spotId,
+      reportId,
+      input,
+    }: {
+      spotId: string;
+      reportId: string;
+      input: AdminResolveSpotReportInput;
+    }) => resolveAdminSpotReport(spotId, reportId, input),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminKeys.all }),
+        queryClient.invalidateQueries({ queryKey: spotKeys.all }),
+      ]),
+  });
+}
+
+export function useAdminSpotReviews(
+  spotId: string,
+  params?: Partial<AdminSpotReviewsQuery>,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    ...adminSpotReviewsQuery(spotId, params),
+    enabled: (options?.enabled ?? true) && Boolean(spotId),
+  });
+}
+
+export function useDeleteAdminSpotReview() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      spotId,
+      reviewId,
+      input,
+    }: {
+      spotId: string;
+      reviewId: string;
+      input: AdminDeleteSpotReviewInput;
+    }) => deleteAdminSpotReview(spotId, reviewId, input),
     onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: adminKeys.all }),

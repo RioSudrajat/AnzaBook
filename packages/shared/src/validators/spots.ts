@@ -300,7 +300,7 @@ export const listSpotsQuerySchema = z
     facility: z.enum(spotFacilityKeyValues).optional(),
     q: optionalTrimmedText(120, "Kata kunci"),
     sort: z.enum(["nearest", "rating", "popular"]).default("nearest"),
-    limit: defaultedQueryNumber(z.coerce.number().int().min(1).max(200), 60),
+    limit: defaultedQueryNumber(z.coerce.number().int().min(1).max(1000), 60),
     offset: defaultedQueryNumber(z.coerce.number().int().min(0), 0),
   })
   .strict()
@@ -500,6 +500,7 @@ export const spotModerationActionValues = [
   "reject",
   "mark_closed",
   "reopen",
+  "update_details",
 ] as const;
 export type SpotModerationAction = (typeof spotModerationActionValues)[number];
 
@@ -519,6 +520,25 @@ export const moderateSpotSchema = z
     district: z.string().trim().max(120).optional().nullable(),
     city: z.string().trim().min(2).max(100).optional(),
     province: z.string().trim().min(2).max(100).optional(),
+    countryCode: z
+      .string()
+      .trim()
+      .length(2, "Kode negara harus 2 huruf ISO")
+      .transform((val) => val.toUpperCase())
+      .optional(),
+    country: z.string().trim().min(2).max(100).optional(),
+    latitude: z
+      .number()
+      .min(-90, "Koordinat lintang tidak valid")
+      .max(90, "Koordinat lintang tidak valid")
+      .optional(),
+    longitude: z
+      .number()
+      .min(-180, "Koordinat bujur tidak valid")
+      .max(180, "Koordinat bujur tidak valid")
+      .optional(),
+    instagramHandle: z.string().trim().max(80).optional().nullable(),
+    websiteUrl: optionalWebsiteUrlSchema.optional().nullable(),
     openingHoursText: z.string().trim().max(160).optional().nullable(),
     priceRange: z.enum(spotPriceRangeValues).optional(),
     noiseLevel: z.enum(spotNoiseLevelValues).optional(),
@@ -540,7 +560,60 @@ export const moderateSpotSchema = z
         message: "Alasan penolakan wajib diisi minimal 5 karakter",
       });
     }
+    const hasLat = data.latitude !== undefined;
+    const hasLng = data.longitude !== undefined;
+    if (hasLat !== hasLng) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: hasLat ? ["longitude"] : ["latitude"],
+        message: "Koordinat lintang dan bujur harus diisi berpasangan",
+      });
+    }
   });
+
+export const adminCreateSpotSchema = createSpotSubmissionSchema
+  .extend({
+    verifiedBadge: z.enum(spotVerifiedBadgeValues).default("curated"),
+    coverUrl: safeAssetUrlSchema("URL sampul tidak valid")
+      .optional()
+      .nullable(),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Catatan kurasi minimal 5 karakter")
+      .max(500)
+      .optional(),
+  })
+  .strict();
+
+export const adminResolveSpotReportSchema = z
+  .object({
+    status: z.enum(["resolved", "dismissed"]),
+    resolutionNote: z
+      .string()
+      .trim()
+      .min(5, "Catatan resolusi minimal 5 karakter")
+      .max(500, "Catatan resolusi maksimal 500 karakter"),
+  })
+  .strict();
+
+export const adminSpotReviewsQuerySchema = z
+  .object({
+    limit: defaultedQueryNumber(z.coerce.number().int().min(1).max(100), 25),
+    offset: defaultedQueryNumber(z.coerce.number().int().min(0).max(10_000), 0),
+  })
+  .strict();
+
+export const adminDeleteSpotReviewSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan penghapusan ulasan minimal 5 karakter")
+      .max(500, "Alasan maksimal 500 karakter"),
+    resolveRelatedReports: z.boolean().optional().default(true),
+  })
+  .strict();
 
 const optionalBooleanQuery = z.preprocess((val) => {
   if (typeof val === "string") {
@@ -556,9 +629,20 @@ export const listAdminSpotsQuerySchema = z
   .object({
     status: z.enum(spotStatusValues).optional(),
     hasOpenReports: optionalBooleanQuery,
+    countryCode: z
+      .string()
+      .trim()
+      .max(2)
+      .transform((val) => (val === "" ? undefined : val.toUpperCase()))
+      .refine((val) => val === undefined || /^[A-Z]{2}$/.test(val), {
+        message: "Kode negara harus 2 huruf ISO",
+      })
+      .optional(),
+    city: optionalTrimmedText(100, "Nama kota"),
+    category: z.enum(spotCategoryValues).optional(),
     q: optionalTrimmedText(120, "Kata kunci"),
-    limit: defaultedQueryNumber(z.coerce.number().int().min(1).max(100), 50),
-    offset: defaultedQueryNumber(z.coerce.number().int().min(0), 0),
+    limit: defaultedQueryNumber(z.coerce.number().int().min(1).max(100), 25),
+    offset: defaultedQueryNumber(z.coerce.number().int().min(0).max(10_000), 0),
   })
   .strict();
 
@@ -603,9 +687,22 @@ export type UpsertSpotReviewInput = z.input<typeof upsertSpotReviewSchema>;
 export type UpsertSpotReview = z.infer<typeof upsertSpotReviewSchema>;
 export type CreateSpotReportInput = z.infer<typeof createSpotReportSchema>;
 export type ModerateSpotInput = z.infer<typeof moderateSpotSchema>;
+export type AdminCreateSpotInput = z.input<typeof adminCreateSpotSchema>;
+export type AdminCreateSpot = z.infer<typeof adminCreateSpotSchema>;
+export type AdminResolveSpotReportInput = z.infer<
+  typeof adminResolveSpotReportSchema
+>;
+export type AdminSpotReviewsQuery = z.infer<typeof adminSpotReviewsQuerySchema>;
+export type AdminDeleteSpotReviewInput = z.input<
+  typeof adminDeleteSpotReviewSchema
+>;
+export type AdminDeleteSpotReview = z.infer<typeof adminDeleteSpotReviewSchema>;
 export type ListAdminSpotsQueryInput = {
   status?: SpotStatus;
   hasOpenReports?: boolean;
+  countryCode?: string;
+  city?: string;
+  category?: SpotCategory;
   q?: string;
   limit?: number;
   offset?: number;

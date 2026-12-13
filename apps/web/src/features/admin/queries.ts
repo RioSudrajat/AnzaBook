@@ -4,6 +4,7 @@ import type {
   AdminAuditLogQuery,
   AdminBankAccountsQuery,
   AdminCatalogQuery,
+  AdminContentReportsQuery,
   AdminDashboardPeriod,
   AdminEventReportsQuery,
   AdminEventsQuery,
@@ -24,7 +25,10 @@ import type {
   AdminDrmEventsQueryInput,
   AdminDrmSuspensionsQueryInput,
 } from "@starter/shared/validators/drm";
-import type { ListAdminSpotsQueryInput } from "@starter/shared/validators/spots";
+import type {
+  AdminSpotReviewsQuery,
+  ListAdminSpotsQueryInput,
+} from "@starter/shared/validators/spots";
 import {
   getAdminAffiliateCampaigns,
   getAdminAuditLogs,
@@ -45,7 +49,9 @@ import {
   getAdminMembershipOrders,
   getAdminModerationComments,
   getAdminModerationPosts,
+  getAdminModerationReports,
   getAdminModerationReviews,
+  getAdminModerationSummary,
   getAdminOverview,
   getAdminPartnerAuthorDossier,
   getAdminPartnerAuthors,
@@ -59,6 +65,7 @@ import {
   getAdminPublisherMembers,
   getAdminPublishers,
   getAdminRoyaltyPreview,
+  getAdminSpotReviews,
   getAdminSpots,
   getAdminStaff,
   getAdminTransactionDetail,
@@ -141,12 +148,17 @@ export const adminKeys = {
     [...adminKeys.all, "events", params ?? {}] as const,
   eventReports: (params?: Partial<AdminEventReportsQuery>) =>
     [...adminKeys.all, "event-reports", params ?? {}] as const,
+  moderationSummary: () => [...adminKeys.all, "moderation-summary"] as const,
+  moderationReports: (params?: Partial<AdminContentReportsQuery>) =>
+    [...adminKeys.all, "moderation-reports", params ?? {}] as const,
   moderationReviews: (params?: Partial<AdminModerationQuery>) =>
     [...adminKeys.all, "moderation-reviews", params ?? {}] as const,
   moderationComments: (params?: Partial<AdminModerationQuery>) =>
     [...adminKeys.all, "moderation-comments", params ?? {}] as const,
   moderationPosts: (params?: Partial<AdminModerationQuery>) =>
     [...adminKeys.all, "moderation-posts", params ?? {}] as const,
+  spotReviews: (spotId: string, params?: Partial<AdminSpotReviewsQuery>) =>
+    [...adminKeys.all, "spot-reviews", spotId, params ?? {}] as const,
   calendars: (params?: AdminListQueryInput) =>
     [...adminKeys.all, "calendars", params ?? {}] as const,
   authorApplications: (params?: AdminListQueryInput) =>
@@ -476,6 +488,24 @@ export function adminEventReportsQuery(
   });
 }
 
+export function adminModerationSummaryQuery() {
+  return queryOptions({
+    queryKey: adminKeys.moderationSummary(),
+    queryFn: ({ signal }) => getAdminModerationSummary(signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminModerationReportsQuery(
+  params?: Partial<AdminContentReportsQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.moderationReports(params),
+    queryFn: ({ signal }) => getAdminModerationReports(params, signal),
+    staleTime: 15_000,
+  });
+}
+
 export function adminModerationReviewsQuery(
   params?: Partial<AdminModerationQuery>,
 ) {
@@ -564,5 +594,18 @@ export function adminSpotsQuery(params?: ListAdminSpotsQueryInput) {
   return queryOptions({
     queryKey: adminKeys.spots(params),
     queryFn: ({ signal }) => getAdminSpots(params, signal),
+    staleTime: 15_000,
+  });
+}
+
+export function adminSpotReviewsQuery(
+  spotId: string,
+  params?: Partial<AdminSpotReviewsQuery>,
+) {
+  return queryOptions({
+    queryKey: adminKeys.spotReviews(spotId, params),
+    queryFn: ({ signal }) => getAdminSpotReviews(spotId, params, signal),
+    enabled: Boolean(spotId),
+    staleTime: 15_000,
   });
 }

@@ -278,7 +278,7 @@ export const adminUserActionReasonSchema = z
   })
   .strict();
 
-// ---------------- Phase 3: Economics, Affiliates, Transactions & Escrow/WD ---------------- //
+// Economics, Affiliates, Transactions & Escrow/WD
 
 export const adminUpdateEconomicConfigSchema = z
   .object({
@@ -840,11 +840,21 @@ export const adminAuthorBookLinkSchema = z
   })
   .strict();
 
-// ---------------- Phase 5: Events, UGC Moderation & DRM Manual Freeze ---------------- //
+// Events, UGC Moderation & DRM Operations
 
 export const adminEventsQuerySchema = z
   .object({
-    status: z.string().trim().max(32).optional(),
+    status: z
+      .enum([
+        "all",
+        "draft",
+        "pending_review",
+        "published",
+        "canceled",
+        "completed",
+      ])
+      .default("all"),
+    format: z.enum(["all", "offline", "online", "hybrid"]).default("all"),
     search: z.string().trim().max(120).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(25),
     offset: z.coerce.number().int().min(0).max(10_000).default(0),
@@ -861,6 +871,7 @@ export const adminModerateEventSchema = z
 export const adminEventReportsQuerySchema = z
   .object({
     status: z.enum(["all", "open", "resolved", "dismissed"]).default("open"),
+    search: z.string().trim().max(120).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(25),
     offset: z.coerce.number().int().min(0).max(10_000).default(0),
   })
@@ -872,15 +883,63 @@ export const adminResolveEventReportSchema = z
     cancelEvent: z.boolean().optional().default(false),
     resolutionNote: z.string().trim().min(5).max(500),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.status === "dismissed" && data.cancelEvent) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["cancelEvent"],
+        message: "Laporan yang diabaikan tidak dapat membatalkan acara.",
+      });
+    }
+  });
 
 export const adminModerationQuerySchema = z
   .object({
+    search: z.string().trim().max(120).optional(),
+    postKind: z
+      .enum(["all", "note", "article", "quote", "session"])
+      .default("all"),
+    maxRating: z.coerce.number().int().min(1).max(5).optional(),
+    from: z.string().trim().max(32).optional(),
+    to: z.string().trim().max(32).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminContentReportsQuerySchema = z
+  .object({
+    status: z.enum(["all", "open", "resolved", "dismissed"]).default("open"),
+    targetType: z
+      .enum(["all", "post", "reply", "quote", "session"])
+      .default("all"),
     search: z.string().trim().max(120).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(25),
     offset: z.coerce.number().int().min(0).max(10_000).default(0),
   })
   .strict();
+
+export const adminResolveContentReportSchema = z
+  .object({
+    status: z.enum(["resolved", "dismissed"]),
+    actionOnTarget: z.enum(["none", "unpublish"]).optional().default("none"),
+    resolutionNote: z
+      .string()
+      .trim()
+      .min(5, "Catatan resolusi minimal 5 karakter")
+      .max(500),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.status === "dismissed" && data.actionOnTarget === "unpublish") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["actionOnTarget"],
+        message: "Laporan yang diabaikan tidak dapat menurunkan konten.",
+      });
+    }
+  });
 
 export const adminModerationReasonSchema = z
   .object({
@@ -892,10 +951,27 @@ export const adminModerationReasonSchema = z
   })
   .strict();
 
+export const adminUnpublishFeedItemSchema = z
+  .object({
+    kind: z.enum(["creator_post", "quote", "session"]).default("creator_post"),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan moderasi minimal 5 karakter")
+      .max(500),
+  })
+  .strict();
+
 export const adminDrmManualFreezeSchema = z
   .object({
-    userId: z.string().trim().min(1),
-    bookSlug: z.string().trim().max(120).optional().nullable(),
+    userId: z.string().trim().min(1).max(128),
+    bookSlug: z
+      .string()
+      .trim()
+      .max(120)
+      .regex(/^[a-z0-9-]+$/, "Slug buku tidak valid")
+      .optional()
+      .nullable(),
     reason: z
       .string()
       .trim()
@@ -1011,8 +1087,20 @@ export type AdminResolveEventReportInput = z.infer<
   typeof adminResolveEventReportSchema
 >;
 export type AdminModerationQuery = z.infer<typeof adminModerationQuerySchema>;
+export type AdminContentReportsQuery = z.infer<
+  typeof adminContentReportsQuerySchema
+>;
+export type AdminResolveContentReportInput = z.infer<
+  typeof adminResolveContentReportSchema
+>;
 export type AdminModerationReasonInput = z.infer<
   typeof adminModerationReasonSchema
+>;
+export type AdminUnpublishFeedItemInput = z.input<
+  typeof adminUnpublishFeedItemSchema
+>;
+export type AdminUnpublishFeedItem = z.infer<
+  typeof adminUnpublishFeedItemSchema
 >;
 export type AdminDrmManualFreezeInput = z.infer<
   typeof adminDrmManualFreezeSchema

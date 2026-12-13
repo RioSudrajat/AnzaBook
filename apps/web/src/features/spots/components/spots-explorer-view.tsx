@@ -272,7 +272,7 @@ export function SpotsExplorerView({
       facility: search.facility,
       q: search.q,
       sort: appliedBbox ? "rating" : "nearest",
-      limit: 200,
+      limit: 1000,
     }),
     [
       appliedBbox,
@@ -1038,7 +1038,11 @@ export function SpotsExplorerView({
                     : "Daftar Sudut Baca"}
                 </h2>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                  {isFetching ? "Menyegarkan..." : `${totalSpots} hasil`}
+                  {isFetching
+                    ? "Menyegarkan..."
+                    : spots.length > 0 && spots.length < totalSpots
+                      ? `${spots.length} / ${totalSpots} hasil`
+                      : `${totalSpots} hasil`}
                 </span>
               </div>
 

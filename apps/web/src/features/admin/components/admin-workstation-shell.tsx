@@ -40,7 +40,12 @@ import {
   type Permissions,
 } from "@starter/shared/permissions";
 import { AnzaLogoMark } from "@/components/brand";
-import { useAdminUserDossier, useAdminUsers } from "@/features/admin/hooks";
+import { EntityAvatar } from "@/components/profile/entity-avatar";
+import {
+  useAdminDashboard,
+  useAdminUserDossier,
+  useAdminUsers,
+} from "@/features/admin/hooks";
 import { useMySocialProfile } from "@/features/social/hooks";
 import { performSignOut } from "@/lib/sign-out";
 import { useLocalStorageFlag } from "@/lib/use-local-storage-flag";
@@ -274,6 +279,45 @@ export function AdminWorkstationShell({
     : "";
   const formattedRole = formatStaffRolesSummary(user.role);
   const canReadUsers = roleHasPermission(user.role, { users: ["read"] });
+  const canTraceDrm = roleHasPermission(user.role, { drm: ["trace"] });
+  const canReadDashboard = roleHasPermission(user.role, {
+    dashboard: ["read"],
+  });
+  const slaDashboardQuery = useAdminDashboard("30d");
+  const slaQueues = canReadDashboard
+    ? (slaDashboardQuery.data?.slaQueues ?? [])
+    : [];
+
+  const badgeCountByNavId: Record<string, number> = {};
+  let totalSlaPending = 0;
+  for (const queue of slaQueues) {
+    totalSlaPending += queue.pendingCount;
+    if (
+      queue.key === "publishers" ||
+      queue.key === "authors" ||
+      queue.key === "calendars"
+    ) {
+      badgeCountByNavId.partners =
+        (badgeCountByNavId.partners ?? 0) + queue.pendingCount;
+    } else if (queue.key === "spots") {
+      badgeCountByNavId.spots =
+        (badgeCountByNavId.spots ?? 0) + queue.pendingCount;
+    } else if (queue.key === "event_reports") {
+      badgeCountByNavId.events =
+        (badgeCountByNavId.events ?? 0) + queue.pendingCount;
+    } else if (queue.key === "content_reports") {
+      badgeCountByNavId.moderation =
+        (badgeCountByNavId.moderation ?? 0) + queue.pendingCount;
+    } else if (queue.key === "drm_appeals") {
+      badgeCountByNavId.drm = (badgeCountByNavId.drm ?? 0) + queue.pendingCount;
+    } else if (
+      queue.key === "payout_banks" ||
+      queue.key === "payout_disbursements"
+    ) {
+      badgeCountByNavId.payouts =
+        (badgeCountByNavId.payouts ?? 0) + queue.pendingCount;
+    }
+  }
   const canAccessEditorialStudioShortcut =
     Boolean(managedPublisher) ||
     roleHasPermission(user.role, { catalog: ["read"] }) ||
@@ -335,13 +379,14 @@ export function AdminWorkstationShell({
                 item.to === "/admin"
                   ? pathname === "/admin" || pathname === "/admin/"
                   : pathname.startsWith(item.to);
+              const queueBadge = badgeCountByNavId[item.id] ?? 0;
               return (
                 <li key={item.id}>
                   <Link
                     to={item.to as "/admin"}
                     onClick={onSelect}
                     aria-current={isActive ? "page" : undefined}
-                    className={`flex items-center gap-2.5 rounded-lg px-2.5 font-medium transition-colors ${
+                    className={`flex items-center justify-between gap-2 rounded-lg px-2.5 font-medium transition-colors ${
                       isMobileDrawer
                         ? "min-h-11 py-2 text-xs rounded-xl"
                         : "h-8 text-[12.5px]"
@@ -351,13 +396,28 @@ export function AdminWorkstationShell({
                         : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                     }`}
                   >
-                    <Icon
-                      className={
-                        isMobileDrawer ? "size-4 shrink-0" : "size-3.5 shrink-0"
-                      }
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{item.label}</span>
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={
+                          isMobileDrawer
+                            ? "size-4 shrink-0"
+                            : "size-3.5 shrink-0"
+                        }
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {queueBadge > 0 && (
+                      <span
+                        className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums leading-none shrink-0 ${
+                          isActive
+                            ? "bg-background/20 text-background"
+                            : "bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]"
+                        }`}
+                      >
+                        {queueBadge > 99 ? "99+" : queueBadge}
+                      </span>
+                    )}
                   </Link>
                 </li>
               );
@@ -372,7 +432,6 @@ export function AdminWorkstationShell({
     onSelect?: () => void,
     isMobileDrawer = false,
   ) => {
-    const initial = (user.name || "A").slice(0, 1).toUpperCase();
     return (
       <div
         className={`border-t border-[var(--color-rule)] shrink-0 ${
@@ -412,12 +471,11 @@ export function AdminWorkstationShell({
 
         <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-1.5">
           <div className="flex items-center gap-2 min-w-0">
-            <span
-              aria-hidden="true"
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--color-paper-3)] border border-[var(--color-rule)] font-serif text-xs font-bold text-foreground"
-            >
-              {initial}
-            </span>
+            <EntityAvatar
+              name={user.name || "Admin"}
+              src={user.image}
+              size="sm"
+            />
             <div className="min-w-0 leading-tight">
               <p className="text-xs font-semibold text-foreground truncate">
                 {user.name}
@@ -527,6 +585,19 @@ export function AdminWorkstationShell({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {canReadDashboard && totalSlaPending > 0 && (
+              <Link
+                to="/admin"
+                title={`${totalSlaPending} antrean menunggu tindakan`}
+                className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)] px-2.5 text-xs font-semibold text-[var(--color-accent-text)] hover:opacity-90 transition-opacity"
+              >
+                <span className="font-mono tabular-nums">
+                  {totalSlaPending > 99 ? "99+" : totalSlaPending}
+                </span>
+                <span className="hidden xl:inline">Antrean</span>
+              </Link>
+            )}
+
             {canAccessEditorialStudioShortcut && (
               <Link
                 to="/p/$slug/studio"
@@ -638,6 +709,7 @@ export function AdminWorkstationShell({
         <AdminCommandDialog
           items={flatItems}
           canReadUsers={canReadUsers}
+          canTraceDrm={canTraceDrm}
           query={commandQuery}
           onQueryChange={setCommandQuery}
           onClose={() => {
@@ -672,6 +744,7 @@ type CommandEntry = {
 function AdminCommandDialog({
   items,
   canReadUsers,
+  canTraceDrm,
   query,
   onQueryChange,
   onClose,
@@ -679,6 +752,7 @@ function AdminCommandDialog({
 }: {
   items: ReadonlyArray<AdminNavItem>;
   canReadUsers: boolean;
+  canTraceDrm: boolean;
   query: string;
   onQueryChange: (val: string) => void;
   onClose: () => void;
@@ -733,9 +807,24 @@ function AdminCommandDialog({
         }))
       : [];
 
+  const drmWatermarkJump: CommandEntry[] =
+    canTraceDrm && /^ANZ-[A-Za-z0-9]{4,}$/i.test(trimmed)
+      ? [
+          {
+            id: "drm-watermark-jump",
+            label: `Lacak Watermark ${trimmed.toUpperCase()}`,
+            subtitle: "Buka Forensik Keamanan DRM",
+            to: "/admin/drm",
+            search: { trace: trimmed.toUpperCase() },
+            icon: ShieldCheck,
+          },
+        ]
+      : [];
+
   const entries: CommandEntry[] =
     canReadUsers && trimmed.length >= 2
       ? [
+          ...drmWatermarkJump,
           ...matchedUsers,
           ...matchedModules,
           {
@@ -747,7 +836,7 @@ function AdminCommandDialog({
             icon: Search,
           },
         ]
-      : matchedModules;
+      : [...drmWatermarkJump, ...matchedModules];
 
   const clampedActiveIndex =
     entries.length > 0 ? Math.min(activeIndex, entries.length - 1) : 0;
@@ -787,8 +876,8 @@ function AdminCommandDialog({
             setActiveIndex(0);
           }}
           onKeyDown={handleInputKeyDown}
-          aria-label="Cari modul admin atau pengguna"
-          placeholder="Cari modul admin atau akun (@username, email)…"
+          aria-label="Cari modul admin, pengguna, atau kode watermark"
+          placeholder="Cari modul, @username, email, atau ANZ-…"
           className="min-h-11 w-full bg-transparent text-sm focus-visible:outline-none placeholder:text-muted-foreground"
         />
         <button

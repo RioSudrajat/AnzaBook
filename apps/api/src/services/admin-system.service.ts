@@ -273,6 +273,8 @@ export async function getAdminDashboard(
         UNION ALL
         SELECT 'event_reports'::text, created_at FROM event_reports WHERE status = 'open'
         UNION ALL
+        SELECT 'event_reports'::text, created_at FROM community_events WHERE status = 'pending_review'
+        UNION ALL
         SELECT 'content_reports'::text, created_at FROM creator_content_reports WHERE status = 'open'
         UNION ALL
         SELECT 'drm_appeals'::text, COALESCE(appealed_at, suspended_at) FROM drm_reader_suspensions WHERE status = 'appeal_pending'
@@ -498,20 +500,30 @@ export async function getAdminDashboard(
       "/admin/partners?pillar=communities&status=pending",
       "partners",
     ),
-    makeSla("spots", "Sudut Baca & Laporan Lokasi", "/admin/spots", "spots"),
+    makeSla(
+      "spots",
+      "Sudut Baca & Laporan Lokasi",
+      "/admin/spots?filter=pending_review",
+      "spots",
+    ),
     makeSla(
       "event_reports",
-      "Laporan Acara Komunitas",
-      "/admin/events",
+      "Agenda & Laporan Acara",
+      "/admin/events?subtab=reports&reportStatus=open",
       "events",
     ),
     makeSla(
       "content_reports",
       "Laporan Moderasi Konten",
-      "/admin/moderation",
+      "/admin/moderation?subtab=reports&status=open",
       "moderation",
     ),
-    makeSla("drm_appeals", "Banding Pembekuan DRM", "/admin/drm", "drm"),
+    makeSla(
+      "drm_appeals",
+      "Banding Pembekuan DRM",
+      "/admin/drm?suspensionStatus=appeal_pending",
+      "drm",
+    ),
     makeSla(
       "payout_banks",
       "Verifikasi Rekening Bank Mitra",
