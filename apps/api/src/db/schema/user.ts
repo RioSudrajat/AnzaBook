@@ -6,6 +6,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
 
@@ -35,7 +36,6 @@ export const user = pgTable(
       .$type<"none" | "pending" | "verified" | "rejected">()
       .notNull()
       .default("none"),
-    authorPenName: varchar("author_pen_name", { length: 160 }),
     // Better Auth admin plugin. `role` holds one name, or several separated by
     // commas. Signup cannot set it; see packages/shared/src/permissions.ts.
     role: text("role"),
@@ -51,7 +51,21 @@ export const user = pgTable(
       .notNull(),
   },
   (table) => [
-    index("user_created_idx").on(table.createdAt.desc()),
+    index("user_created_idx").on(table.createdAt.desc(), table.id.desc()),
+    index("user_name_lower_idx").on(sql`lower(${table.name})`, table.id),
+    uniqueIndex("user_email_lower_unique").on(sql`lower(${table.email})`),
+    uniqueIndex("user_username_lower_unique")
+      .on(sql`lower(${table.username})`)
+      .where(sql`${table.username} IS NOT NULL`),
+    index("user_verified_author_created_idx")
+      .on(table.createdAt.desc(), table.id.desc())
+      .where(sql`${table.authorStatus} = 'verified'`),
+    index("user_banned_created_idx")
+      .on(table.createdAt.desc(), table.id.desc())
+      .where(sql`${table.banned} = true`),
+    index("user_unverified_created_idx")
+      .on(table.createdAt.desc(), table.id.desc())
+      .where(sql`${table.emailVerified} = false`),
     index("user_staff_role_idx")
       .on(table.id)
       .where(sql`${table.role} IS NOT NULL AND ${table.role} <> 'user'`),

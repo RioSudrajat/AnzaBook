@@ -1,13 +1,94 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
+import { z } from "zod";
 import { roleHasPermission } from "@starter/shared/permissions";
 import { siteConfig } from "@/config/site";
-import { AdminEventsView } from "@/features/admin/components/admin-events-view";
+import {
+  adminEventReportsQuery,
+  adminEventsQuery,
+} from "@/features/admin/queries";
+import {
+  AdminEventsView,
+  type AdminEventsSearchState,
+} from "@/features/admin/components/admin-events-view";
+
+const eventsSearchSchema = z.object({
+  subtab: z.enum(["events", "reports"]).optional().catch(undefined),
+  status: z
+    .enum([
+      "all",
+      "draft",
+      "pending_review",
+      "published",
+      "canceled",
+      "completed",
+    ])
+    .optional()
+    .catch(undefined),
+  format: z
+    .enum(["all", "offline", "online", "hybrid"])
+    .optional()
+    .catch(undefined),
+  reportStatus: z
+    .enum(["all", "open", "resolved", "dismissed"])
+    .optional()
+    .catch(undefined),
+  q: z.string().optional().catch(undefined),
+  offset: z.coerce.number().int().min(0).optional().catch(undefined),
+});
 
 export const Route = createFileRoute("/_protected/admin/events")({
+  validateSearch: eventsSearchSchema,
   beforeLoad: ({ context }) => {
     if (!roleHasPermission(context.session?.user.role, { events: ["read"] })) {
       throw notFound();
     }
+  },
+  loaderDeps: ({ search }) => ({
+    subtab: search.subtab ?? "events",
+    status: search.status ?? "all",
+    format: search.format ?? "all",
+    reportStatus: search.reportStatus ?? "open",
+    q: search.q,
+    offset: search.offset ?? 0,
+  }),
+  loader: async ({ context, deps }) => {
+    if (deps.subtab === "reports") {
+      await Promise.all([
+        context.queryClient
+          .ensureQueryData(
+            adminEventReportsQuery({
+              status: deps.reportStatus,
+              search: deps.q || undefined,
+              limit: 25,
+              offset: deps.offset,
+            }),
+          )
+          .catch(() => undefined),
+        context.queryClient
+          .ensureQueryData(
+            adminEventsQuery({
+              status: "all",
+              format: "all",
+              limit: 1,
+              offset: 0,
+            }),
+          )
+          .catch(() => undefined),
+      ]);
+      return;
+    }
+
+    await context.queryClient
+      .ensureQueryData(
+        adminEventsQuery({
+          status: deps.status,
+          format: deps.format,
+          search: deps.q || undefined,
+          limit: 25,
+          offset: deps.offset,
+        }),
+      )
+      .catch(() => undefined);
   },
   head: () => ({
     meta: [{ title: `Agenda & Laporan Acara | ${siteConfig.name}` }],
@@ -17,5 +98,24 @@ export const Route = createFileRoute("/_protected/admin/events")({
 
 function AdminEventsRoute() {
   const { user } = Route.useRouteContext().session;
-  return <AdminEventsView currentUserRole={user.role} />;
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+
+  const handleSearchChange = (patch: Partial<AdminEventsSearchState>) => {
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        ...patch,
+      }),
+      replace: true,
+    });
+  };
+
+  return (
+    <AdminEventsView
+      currentUserRole={user.role}
+      search={search}
+      onSearchChange={handleSearchChange}
+    />
+  );
 }

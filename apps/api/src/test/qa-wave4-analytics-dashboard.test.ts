@@ -63,7 +63,7 @@ describe("Wave 4 QA: Fase 0A Staging, Fase 0B Analytics Rollups & Fase 1 Data-Dr
       .post("/api/social/author-applications")
       .set(originHeader)
       .send({
-        penName: "Pena Terverifikasi Wave4",
+        displayName: "Penulis Terverifikasi Wave4",
         bio: "Bio baru calon penulis resmi AnzaBook yang cukup panjang untuk validasi.",
         locationCity: "Yogyakarta",
         avatarImage: "https://example.com/pena-avatar.png",
@@ -100,7 +100,7 @@ describe("Wave 4 QA: Fase 0A Staging, Fase 0B Analytics Rollups & Fase 1 Data-Dr
       .where(eq(user.id, applicantBefore!.id))
       .limit(1);
     expect(afterApproved?.authorStatus).toBe("verified");
-    expect(afterApproved?.authorPenName).toBe("Pena Terverifikasi Wave4");
+    expect(afterApproved?.name).toBe("Penulis Terverifikasi Wave4");
     expect(afterApproved?.bio).toContain("Bio baru calon penulis resmi");
     expect(afterApproved?.locationCity).toBe("Yogyakarta");
     expect(afterApproved?.image).toBe("https://example.com/pena-avatar.png");

@@ -432,10 +432,12 @@ describe("Wave 2: Database Integrity, Non-Destructive Revisions, Concurrency & I
     const admin1 = agent(app);
     const email1 = await signUp(admin1, "Race Super 1");
     const id1 = await setUserRoleByEmail(email1, "super_admin");
+    await db.update(user).set({ emailVerified: true }).where(eq(user.id, id1));
 
     const admin2 = agent(app);
     const email2 = await signUp(admin2, "Race Super 2");
     const id2 = await setUserRoleByEmail(email2, "super_admin");
+    await db.update(user).set({ emailVerified: true }).where(eq(user.id, id2));
 
     // Demote all other seeded/previous super_admins so ONLY id1 and id2 remain.
     const allUsers = await db
@@ -470,7 +472,9 @@ describe("Wave 2: Database Integrity, Non-Destructive Revisions, Concurrency & I
     ]);
 
     const statuses = [res1.status, res2.status].sort((a, b) => a - b);
-    expect(statuses).toEqual([200, 400]);
+    expect(statuses[0]).toBe(200);
+    // The losing request is blocked either by stale-actor TOCTOU (403) or last-super-admin guard (400).
+    expect([400, 403]).toContain(statuses[1]);
 
     const survivors = await db
       .select({ id: user.id, role: user.role })

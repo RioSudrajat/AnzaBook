@@ -247,10 +247,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
     const role = session.user.role;
     if (roleHasPermission(role, { events: ["manage-any"] })) return true;
     return calendars.some(
-      (c) =>
-        c.isManager &&
-        (c.verificationStatus === "verified" ||
-          c.verificationStatus === "trusted"),
+      (c) => c.isManager && c.verificationStatus === "verified",
     );
   }, [session, calendars]);
 
@@ -274,12 +271,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
   }, [hostingOverviewData?.data]);
 
   const verifiedCalendars = React.useMemo(
-    () =>
-      calendars.filter(
-        (c) =>
-          c.verificationStatus === "verified" ||
-          c.verificationStatus === "trusted",
-      ),
+    () => calendars.filter((c) => c.verificationStatus === "verified"),
     [calendars],
   );
 

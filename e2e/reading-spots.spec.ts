@@ -360,15 +360,14 @@ test.describe("Issue #23 Reading Spots Reviews, Community Submissions & Admin Mo
     await adminPage.goto("/admin?tab=spots");
     await expect(
       adminPage.getByRole("heading", {
-        name: /Kurasi & Moderasi Peta Sudut Baca/i,
+        name: /^Sudut Baca$/i,
+        level: 1,
       }),
     ).toBeVisible({ timeout: 15_000 });
 
-    const spotCard = adminPage.locator("article", { hasText: spotName });
-    await expect(spotCard).toBeVisible({ timeout: 15_000 });
-    await spotCard
-      .getByRole("button", { name: /Setujui & Tayangkan/i })
-      .click();
+    const spotRow = adminPage.locator("tr", { hasText: spotName });
+    await expect(spotRow).toBeVisible({ timeout: 15_000 });
+    await spotRow.getByRole("button", { name: /Setujui & Tayangkan/i }).click();
 
     await expect(
       adminPage.getByText(

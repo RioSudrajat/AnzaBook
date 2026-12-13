@@ -3,8 +3,10 @@ import type { PayoutExecutionMode } from "../db/schema/finance";
 export type PayoutDispatchRequest = {
   disbursementId: string;
   amountIdr: number;
+  transferFeeIdr: number;
   bankCode: string;
   bankName: string;
+  accountNumber?: string;
   accountNumberLast4: string;
   accountHolderName: string;
   referenceNumber?: string | null;
@@ -13,6 +15,7 @@ export type PayoutDispatchRequest = {
 export type PayoutDispatchResult = {
   executionMode: PayoutExecutionMode;
   referenceNumber: string;
+  gatewayTransactionId?: string | null;
   completedAt: Date;
 };
 
@@ -36,6 +39,7 @@ export class ManualReferenceGateway implements PayoutGateway {
     return {
       executionMode: this.mode,
       referenceNumber: ref,
+      gatewayTransactionId: null,
       completedAt: new Date(),
     };
   }

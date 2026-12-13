@@ -1,5 +1,5 @@
 // Verifies an existing author account by email:
-// pnpm author:verify <email> [pen-name]
+// pnpm author:verify <email> [display-name]
 import "./load-env";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,10 +9,10 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { databaseError, databaseUrl } from "./db/connection";
 import * as schema from "./db/schema";
 
-const USAGE_MESSAGE = "Usage: pnpm author:verify <email> [pen-name]";
+const USAGE_MESSAGE = "Usage: pnpm author:verify <email> [display-name]";
 
 async function runCli(): Promise<void> {
-  const [emailArg, penNameArg] = process.argv
+  const [emailArg, displayNameArg] = process.argv
     .slice(2)
     .filter((arg) => arg !== "--");
 
@@ -38,7 +38,6 @@ async function runCli(): Promise<void> {
         id: schema.user.id,
         email: schema.user.email,
         name: schema.user.name,
-        authorPenName: schema.user.authorPenName,
       })
       .from(schema.user)
       .where(eq(sql`lower(${schema.user.email})`, email))
@@ -52,19 +51,18 @@ async function runCli(): Promise<void> {
       return;
     }
 
-    const nextPenName =
-      penNameArg?.trim() || existing.authorPenName || existing.name;
+    const nextName = displayNameArg?.trim() || existing.name;
 
     await db
       .update(schema.user)
       .set({
         authorStatus: "verified",
-        authorPenName: nextPenName,
+        name: nextName,
       })
       .where(eq(schema.user.id, existing.id));
 
     console.log(
-      `${existing.email} is now a verified author (penName: "${nextPenName}").`,
+      `${existing.email} is now a verified author (name: "${nextName}").`,
     );
   } catch (error) {
     console.error(databaseError(error));

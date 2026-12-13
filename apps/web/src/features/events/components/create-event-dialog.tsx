@@ -199,9 +199,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
     () =>
       calendars.filter(
         (c) =>
-          (c.isManager &&
-            (c.verificationStatus === "verified" ||
-              c.verificationStatus === "trusted")) ||
+          (c.isManager && c.verificationStatus === "verified") ||
           roleHasPermission(userRole, { events: ["manage-any"] }),
       ),
     [calendars, userRole],

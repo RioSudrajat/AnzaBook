@@ -99,7 +99,7 @@ export const adminDrmEventsQuerySchema = z
       .default("all"),
     search: z.string().trim().max(120).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
-    offset: z.coerce.number().int().min(0).default(0),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
   })
   .strict();
 
@@ -149,7 +149,13 @@ export const adminDrmSuspensionsQuerySchema = z
       .default("all"),
     search: z.string().trim().max(120).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
-    offset: z.coerce.number().int().min(0).default(0),
+    offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  })
+  .strict();
+
+export const adminDrmForensicExportQuerySchema = z
+  .object({
+    format: z.enum(["json", "csv"]).default("json"),
   })
   .strict();
 
@@ -187,4 +193,7 @@ export type AdminDrmSuspensionsQueryInput = {
 };
 export type AdminDrmSuspensionsQueryOutput = z.infer<
   typeof adminDrmSuspensionsQuerySchema
+>;
+export type AdminDrmForensicExportQuery = z.infer<
+  typeof adminDrmForensicExportQuerySchema
 >;

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Search, UserCheck, UserPlus, X } from "lucide-react";
 import type { SocialRelationItemDto } from "@starter/shared/types";
+import { EntityAvatar } from "@/components/profile/entity-avatar";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ListRowsSkeleton } from "@/components/ui/page-skeletons";
@@ -144,7 +145,6 @@ export function SocialRelationsDialog({
           ) : (
             filteredList.map((item) => {
               const isSelf = currentUserId && item.id === currentUserId;
-              const avatarLetter = item.name.slice(0, 1).toUpperCase();
 
               return (
                 <div
@@ -156,17 +156,12 @@ export function SocialRelationsDialog({
                     onClick={onClose}
                     className="flex items-center gap-3 min-w-0 flex-1 group"
                   >
-                    <div className="size-10 rounded-full bg-zinc-800 border border-border text-foreground flex items-center justify-center font-bold text-sm shrink-0 overflow-hidden">
-                      {item.image ? (
-                        <img
-                          src={item.image}
-                          alt={item.name}
-                          className="size-full object-cover"
-                        />
-                      ) : (
-                        <span>{avatarLetter}</span>
-                      )}
-                    </div>
+                    <EntityAvatar
+                      src={item.image}
+                      name={item.name}
+                      size="md"
+                      shape="circle"
+                    />
 
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-1.5 flex-wrap">

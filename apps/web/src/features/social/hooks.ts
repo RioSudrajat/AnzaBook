@@ -243,6 +243,9 @@ export function useFollowPublisher(slug: string) {
       queryClient.invalidateQueries({ queryKey: publisherKeys.detail(slug) });
       queryClient.invalidateQueries({ queryKey: publisherKeys.verified() });
       queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      queryClient.invalidateQueries({
+        queryKey: ["creator", "recommendations"],
+      });
     },
   });
 }
@@ -255,6 +258,9 @@ export function useUnfollowPublisher(slug: string) {
       queryClient.invalidateQueries({ queryKey: publisherKeys.detail(slug) });
       queryClient.invalidateQueries({ queryKey: publisherKeys.verified() });
       queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      queryClient.invalidateQueries({
+        queryKey: ["creator", "recommendations"],
+      });
     },
   });
 }

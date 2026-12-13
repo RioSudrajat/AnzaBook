@@ -436,7 +436,23 @@ describe("Reading Spots API (/api/spots & /api/admin/spots)", () => {
       .send({ action: "mark_closed" });
     expect(closeRes.status).toBe(200);
     expect(closeRes.body.data.status).toBe("closed");
-    expect(closeRes.body.data.openReportsCount).toBe(0);
+    // Open reports must stay open until explicitly resolved per item with a resolution note.
+    expect(closeRes.body.data.openReportsCount).toBe(1);
+
+    const reportId = closeRes.body.data.recentReports[0]?.id as string;
+    expect(reportId).toBeTruthy();
+    const resolveReportRes = await admin
+      .patch(
+        `/api/admin/spots/${pendingSpot.id}/reports/${encodeURIComponent(reportId)}/resolve`,
+      )
+      .set(originHeader)
+      .send({
+        status: "resolved",
+        resolutionNote:
+          "Lokasi sudah ditandai tutup berdasarkan laporan pembaca.",
+      });
+    expect(resolveReportRes.status).toBe(200);
+    expect(resolveReportRes.body.data.status).toBe("resolved");
   });
 
   it("enforces security & RBAC boundaries (401, 403 origin/admin, Indonesia bbox, Google Maps URL allowlist)", async () => {

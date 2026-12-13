@@ -58,7 +58,14 @@ const appSearchSchema = z.object({
   slug: z.string().optional(),
   view: z.string().optional(),
   subtab: z
-    .enum(["activity", "reviews", "works", "author_studio"])
+    .enum([
+      "activity",
+      "reviews",
+      "works",
+      "community",
+      "author_studio",
+      "publisher_studio",
+    ])
     .optional()
     .catch(undefined),
   category: z.string().min(1).max(50).optional().catch(undefined),

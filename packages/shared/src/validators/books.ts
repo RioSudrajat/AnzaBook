@@ -100,6 +100,14 @@ export const bookPurchaseOrderId = z.uuid();
 export const bookCheckoutSchema = z
   .object({
     requestId: z.uuid(),
+    affiliateCode: z
+      .string()
+      .trim()
+      .min(3)
+      .max(48)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .optional()
+      .nullable(),
     affiliateCalendarId: z.string().uuid().optional().nullable(),
     affiliateCalendarSlug: z.string().trim().max(120).optional().nullable(),
   })

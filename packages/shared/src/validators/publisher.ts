@@ -349,6 +349,13 @@ export const publishManuscriptSchema = z
       .max(10_000_000)
       .optional()
       .nullable(),
+    authorRoyaltyShareBps: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(10_000)
+      .optional()
+      .nullable(),
     hasPhysical: z.boolean().optional(),
     categories: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
     publishedYear: z.number().int().min(1900).max(2100).optional(),
@@ -403,6 +410,13 @@ export const updatePublisherBookSchema = z
       .int()
       .min(0)
       .max(10_000_000)
+      .optional()
+      .nullable(),
+    authorRoyaltyShareBps: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(10_000)
       .optional()
       .nullable(),
     isArchived: z.boolean().optional(),
@@ -468,13 +482,21 @@ export const createClaimBatchSchema = z
       .number()
       .int("Jumlah kode harus bilangan bulat")
       .min(1, "Jumlah kode minimal 1")
-      .max(50_000, "Jumlah kode maksimal 50.000"),
+      .max(5_000, "Jumlah kode maksimal 5.000 per batch"),
   })
   .strict();
 
 export const purchaseBookSchema = z
   .object({
     bookId: z.string().uuid("ID buku tidak valid").optional(),
+    affiliateCode: z
+      .string()
+      .trim()
+      .min(3)
+      .max(48)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .optional()
+      .nullable(),
     affiliateCalendarId: z
       .string()
       .uuid("ID kalender afiliasi tidak valid")

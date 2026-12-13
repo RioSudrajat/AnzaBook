@@ -51,7 +51,7 @@ export const authorApplications = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    penName: varchar("pen_name", { length: 160 }).notNull(),
+    displayName: varchar("display_name", { length: 160 }).notNull(),
     bio: text("bio").notNull(),
     portfolioUrl: text("portfolio_url"),
     avatarUrl: text("avatar_url"),
@@ -87,5 +87,11 @@ export const authorApplications = pgTable(
       .where(sql`${table.status} = 'pending'`),
     index("author_applications_user_idx").on(table.userId),
     index("author_applications_status_idx").on(table.status),
+    index("author_applications_status_created_idx").on(
+      table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("author_applications_claimed_book_idx").on(table.claimedBookId),
   ],
 );

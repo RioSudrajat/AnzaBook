@@ -354,6 +354,21 @@ describe("Reading Spots Shared Validators (Issue #19)", () => {
       false,
     );
 
+    const largeMapLimit = listSpotsQuerySchema.safeParse({
+      countryCode: "ID",
+      limit: "1000",
+    });
+    expect(largeMapLimit.success).toBe(true);
+    if (largeMapLimit.success) {
+      expect(largeMapLimit.data.limit).toBe(1000);
+    }
+
+    const excessiveMapLimit = listSpotsQuerySchema.safeParse({
+      countryCode: "ID",
+      limit: "1001",
+    });
+    expect(excessiveMapLimit.success).toBe(false);
+
     const nearbyDefaultRadius = nearbyCheckQuerySchema.safeParse({
       lat: "-6.2",
       lng: "106.8",
@@ -372,7 +387,7 @@ describe("Reading Spots Shared Validators (Issue #19)", () => {
     expect(adminEmpty.success).toBe(true);
     if (adminEmpty.success) {
       expect(adminEmpty.data).toEqual({
-        limit: 50,
+        limit: 25,
         offset: 0,
         hasOpenReports: undefined,
       });

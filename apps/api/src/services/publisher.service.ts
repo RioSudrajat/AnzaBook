@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { and, asc, desc, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
+import { roleHasPermission } from "@starter/shared/permissions";
 import { extractPlainParagraphs } from "@starter/shared/reading-progress";
 import type {
   BookDistributionModel,
@@ -126,7 +127,7 @@ function toPublisherDto(
 
 function formatManuscriptDto(
   submission: typeof manuscriptSubmissions.$inferSelect,
-  author: { name: string | null; authorPenName?: string | null } | null,
+  author: { name: string | null } | null,
   publisherName: string | null | undefined,
   chapters: (typeof manuscriptChapters.$inferSelect)[],
   isApprovedWriter?: boolean,
@@ -149,7 +150,6 @@ function formatManuscriptDto(
     id: submission.id,
     authorUserId: submission.authorUserId,
     authorName: author?.name || undefined,
-    authorPenName: author?.authorPenName || null,
     publisherId: submission.publisherId,
     publisherName: publisherName || null,
     title: submission.title,
@@ -433,42 +433,58 @@ export async function applyPublisher(
       ? registrationNumber
       : null);
 
-  const { pub, member } = await db.transaction(async (tx) => {
-    const [insertedPub] = await tx
-      .insert(publishers)
-      .values({
-        name: input.name,
-        slug: input.slug,
-        countryCode,
-        registrationType,
-        registrationNumber,
-        ikapiNumber,
-        description: input.description || null,
-        logoUrl: input.logoUrl || null,
-        headerImageUrl: input.headerImageUrl || null,
-        city: input.city || null,
-        address: input.address || null,
-        contactEmail: input.contactEmail || null,
-        socialLinks: input.socialLinks || null,
-        verificationDocuments: input.verificationDocuments || null,
-        topics: normalizedTopics,
-        isAcceptingSubmissions: input.isAcceptingSubmissions ?? true,
-        submissionGuidelines: input.submissionGuidelines || null,
-        verificationStatus: "pending",
-      })
-      .returning();
+  let pub: typeof publishers.$inferSelect;
+  let member: typeof publisherMembers.$inferSelect;
+  try {
+    const inserted = await db.transaction(async (tx) => {
+      const [insertedPub] = await tx
+        .insert(publishers)
+        .values({
+          name: input.name,
+          slug: input.slug,
+          countryCode,
+          registrationType,
+          registrationNumber,
+          ikapiNumber,
+          description: input.description || null,
+          logoUrl: input.logoUrl || null,
+          headerImageUrl: input.headerImageUrl || null,
+          city: input.city || null,
+          address: input.address || null,
+          contactEmail: input.contactEmail || null,
+          socialLinks: input.socialLinks || null,
+          verificationDocuments: input.verificationDocuments || null,
+          topics: normalizedTopics,
+          isAcceptingSubmissions: input.isAcceptingSubmissions ?? true,
+          submissionGuidelines: input.submissionGuidelines || null,
+          verificationStatus: "pending",
+        })
+        .returning();
 
-    const [insertedMember] = await tx
-      .insert(publisherMembers)
-      .values({
-        publisherId: insertedPub.id,
-        userId,
-        role: "owner",
-      })
-      .returning();
+      const [insertedMember] = await tx
+        .insert(publisherMembers)
+        .values({
+          publisherId: insertedPub.id,
+          userId,
+          role: "owner",
+        })
+        .returning();
 
-    return { pub: insertedPub, member: insertedMember };
-  });
+      return { pub: insertedPub, member: insertedMember };
+    });
+    pub = inserted.pub;
+    member = inserted.member;
+  } catch (err) {
+    const pgErr = err as { code?: string; cause?: { code?: string } };
+    if (pgErr?.code === "23505" || pgErr?.cause?.code === "23505") {
+      throw new HttpError(
+        409,
+        "PUBLISHER_SLUG_TAKEN",
+        "Slug penerbit sudah digunakan.",
+      );
+    }
+    throw err;
+  }
 
   return toPublisherDto(pub, 0, member.role);
 }
@@ -516,6 +532,9 @@ export async function updatePublisher(
   if (input.submissionGuidelines !== undefined) {
     patch.submissionGuidelines = input.submissionGuidelines || null;
   }
+  if (input.verificationDocuments !== undefined) {
+    patch.verificationDocuments = input.verificationDocuments;
+  }
 
   const [updated] = await db
     .update(publishers)
@@ -527,7 +546,7 @@ export async function updatePublisher(
     db
       .select({ count: sql<number>`count(*)` })
       .from(books)
-      .where(eq(books.publisherId, pub.id)),
+      .where(and(eq(books.publisherId, pub.id), eq(books.isArchived, false))),
     db
       .select({ count: sql<number>`count(*)` })
       .from(publisherFollowers)
@@ -728,6 +747,7 @@ export async function listSubmissionTargets(
 export async function getPublisherBySlug(
   slug: string,
   currentUserId?: string,
+  currentUserSystemRole?: string | null,
 ): Promise<PublisherDto | null> {
   const isUuid = UUID_REGEX.test(slug);
   const [pub] = await db
@@ -745,7 +765,7 @@ export async function getPublisherBySlug(
   const [bookCountRow] = await db
     .select({ count: sql<number>`count(*)` })
     .from(books)
-    .where(eq(books.publisherId, pub.id));
+    .where(and(eq(books.publisherId, pub.id), eq(books.isArchived, false)));
 
   let currentUserRole: PublisherMemberRole | null = null;
   if (currentUserId) {
@@ -762,7 +782,14 @@ export async function getPublisherBySlug(
     if (member) currentUserRole = member.role;
   }
 
-  if (pub.verificationStatus !== "verified" && !currentUserRole) {
+  const canStaffPreview = roleHasPermission(currentUserSystemRole, {
+    partners: ["read"],
+  });
+  if (
+    pub.verificationStatus !== "verified" &&
+    !currentUserRole &&
+    !canStaffPreview
+  ) {
     return null;
   }
 
@@ -918,7 +945,7 @@ export async function createManuscriptDraft(
   }
 
   const [author] = await db
-    .select({ name: user.name, authorPenName: user.authorPenName })
+    .select({ name: user.name })
     .from(user)
     .where(eq(user.id, authorUserId))
     .limit(1);
@@ -1005,7 +1032,6 @@ export async function getManuscript(
       submission: manuscriptSubmissions,
       publisherName: publishers.name,
       authorName: user.name,
-      authorPenName: user.authorPenName,
     })
     .from(manuscriptSubmissions)
     .leftJoin(publishers, eq(manuscriptSubmissions.publisherId, publishers.id))
@@ -1070,7 +1096,7 @@ export async function getManuscript(
 
   return formatManuscriptDto(
     sub.submission,
-    { name: sub.authorName, authorPenName: sub.authorPenName },
+    { name: sub.authorName },
     sub.publisherName,
     chapters,
   );
@@ -1352,7 +1378,7 @@ export async function submitManuscript(
   }
 
   const [author] = await db
-    .select({ name: user.name, authorPenName: user.authorPenName })
+    .select({ name: user.name })
     .from(user)
     .where(eq(user.id, authorUserId))
     .limit(1);
@@ -1633,7 +1659,6 @@ export async function listPublisherManuscripts(
       .select({
         submission: manuscriptSubmissions,
         authorName: user.name,
-        authorPenName: user.authorPenName,
       })
       .from(manuscriptSubmissions)
       .leftJoin(user, eq(manuscriptSubmissions.authorUserId, user.id))
@@ -1681,7 +1706,7 @@ export async function listPublisherManuscripts(
   return submissions.map((s) =>
     formatManuscriptDto(
       s.submission,
-      { name: s.authorName, authorPenName: s.authorPenName },
+      { name: s.authorName },
       pub.name,
       [],
       approvedUserIds.has(s.submission.authorUserId),
@@ -1772,7 +1797,6 @@ export async function listMyManuscripts(
       submission: manuscriptSubmissions,
       publisherName: publishers.name,
       authorName: user.name,
-      authorPenName: user.authorPenName,
     })
     .from(manuscriptSubmissions)
     .leftJoin(publishers, eq(manuscriptSubmissions.publisherId, publishers.id))
@@ -1804,7 +1828,7 @@ export async function listMyManuscripts(
   return submissions.map((row) =>
     formatManuscriptDto(
       row.submission,
-      { name: row.authorName, authorPenName: row.authorPenName },
+      { name: row.authorName },
       row.publisherName,
       [],
       undefined,

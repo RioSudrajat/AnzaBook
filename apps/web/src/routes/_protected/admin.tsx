@@ -8,13 +8,16 @@ import { hasStaffAccess } from "@starter/shared/permissions";
 import { siteConfig } from "@/config/site";
 import { AdminWorkstationShell } from "@/features/admin/components/admin-workstation-shell";
 
-const LEGACY_TAB_REDIRECTS: Record<string, string> = {
-  calendars: "/admin/partners",
-  spots: "/admin/spots",
-  partners: "/admin/partners",
-  "claim-batches": "/admin/economics",
-  financials: "/admin/payouts",
-  "drm-security": "/admin/drm",
+const LEGACY_TAB_REDIRECTS: Record<
+  string,
+  { to: string; search?: Record<string, string> }
+> = {
+  calendars: { to: "/admin/partners", search: { pillar: "communities" } },
+  spots: { to: "/admin/spots" },
+  partners: { to: "/admin/partners" },
+  "claim-batches": { to: "/admin/economics" },
+  financials: { to: "/admin/payouts" },
+  "drm-security": { to: "/admin/drm" },
 };
 
 export const Route = createFileRoute("/_protected/admin")({
@@ -30,9 +33,11 @@ export const Route = createFileRoute("/_protected/admin")({
       const searchObj = location.search as Record<string, unknown> | undefined;
       const legacyTab =
         typeof searchObj?.tab === "string" ? searchObj.tab : undefined;
-      if (legacyTab && LEGACY_TAB_REDIRECTS[legacyTab]) {
+      const target = legacyTab ? LEGACY_TAB_REDIRECTS[legacyTab] : undefined;
+      if (target) {
         throw redirect({
-          to: LEGACY_TAB_REDIRECTS[legacyTab] as "/admin",
+          to: target.to as "/admin",
+          ...(target.search ? { search: target.search as never } : {}),
         });
       }
     }

@@ -32,7 +32,6 @@ const ANZABOOK_EDITORIAL_USER = {
   email: "redaksi@anzabook.id",
   username: "anzabook",
   name: "AnzaBook",
-  authorPenName: "Redaksi AnzaBook",
   role: "user",
   emailVerified: true,
   authorStatus: "verified" as const,
@@ -113,7 +112,6 @@ async function upsertAnzaBookEditorialUser(
         ...(canClaimUsername
           ? { username: ANZABOOK_EDITORIAL_USER.username }
           : {}),
-        authorPenName: ANZABOOK_EDITORIAL_USER.authorPenName,
         // Never set role = "admin": nonAdminUserCondition() excludes admins from Explore.
         role: ANZABOOK_EDITORIAL_USER.role,
         emailVerified: ANZABOOK_EDITORIAL_USER.emailVerified,
@@ -131,7 +129,6 @@ async function upsertAnzaBookEditorialUser(
         email: ANZABOOK_EDITORIAL_USER.email,
         username: usernameHolder ? null : ANZABOOK_EDITORIAL_USER.username,
         name: ANZABOOK_EDITORIAL_USER.name,
-        authorPenName: ANZABOOK_EDITORIAL_USER.authorPenName,
         role: ANZABOOK_EDITORIAL_USER.role,
         emailVerified: ANZABOOK_EDITORIAL_USER.emailVerified,
         authorStatus: ANZABOOK_EDITORIAL_USER.authorStatus,
@@ -306,7 +303,6 @@ async function upsertSeedAuthorAccount(
     email: string;
     username: SeedAuthorUsername;
     name: string;
-    authorPenName: string;
     bio: string;
     locationCity: string;
     preserveExistingIdentity?: boolean;
@@ -345,13 +341,11 @@ async function upsertSeedAuthorAccount(
       .set({
         ...(config.preserveExistingIdentity
           ? {
-              authorPenName: existing.authorPenName || config.authorPenName,
               bio: existing.bio || config.bio,
               locationCity: existing.locationCity || config.locationCity,
             }
           : {
               name: config.name,
-              authorPenName: config.authorPenName,
               bio: existing.bio || config.bio,
               locationCity: existing.locationCity || config.locationCity,
             }),
@@ -374,7 +368,6 @@ async function upsertSeedAuthorAccount(
         email: config.email,
         username: usernameHolder ? null : config.username,
         name: config.name,
-        authorPenName: config.authorPenName,
         bio: config.bio,
         locationCity: config.locationCity,
         role: "user",
@@ -403,7 +396,6 @@ async function upsertSeedAuthors(
     email: selembarEmail,
     username: "selembarawan",
     name: "Selembar Awan",
-    authorPenName: "Selembar Awan",
     bio: "Penulis esai filsafat, budaya literasi, dan penerbitan independen.",
     locationCity: "Jakarta",
     preserveExistingIdentity: true,
@@ -413,7 +405,6 @@ async function upsertSeedAuthors(
     email: "okesudrajat@anzabook.id",
     username: "okesudrajat",
     name: "Oke Sudrajat",
-    authorPenName: "Oke Sudrajat",
     bio: "Penulis fiksi horor psikologis, misteri kampus, dan esai antropologi di AnzaBook.",
     locationCity: "Bandung",
   });

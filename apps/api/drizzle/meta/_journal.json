@@ -253,6 +253,55 @@
       "when": 1796638466066,
       "tag": "0035_brown_liz_osborn",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797011247675,
+      "tag": "0036_wet_sway",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797014963056,
+      "tag": "0037_tidy_vision",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797084661667,
+      "tag": "0038_polite_amazoness",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797088381069,
+      "tag": "0039_special_golden_guardian",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797089827854,
+      "tag": "0040_lonely_jimmy_woo",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797114062936,
+      "tag": "0041_great_gamora",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797124654625,
+      "tag": "0042_young_loki",
+      "breakpoints": true
     }
   ]
 }

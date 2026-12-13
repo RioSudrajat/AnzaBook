@@ -22,5 +22,12 @@ export const session = pgTable(
     // Set by the admin plugin while an admin is impersonating this user.
     impersonatedBy: text("impersonated_by"),
   },
-  (table) => [index("session_user_id_idx").on(table.userId)],
+  (table) => [
+    index("session_user_id_idx").on(table.userId),
+    index("session_user_expires_created_idx").on(
+      table.userId,
+      table.expiresAt.desc(),
+      table.createdAt.desc(),
+    ),
+  ],
 );

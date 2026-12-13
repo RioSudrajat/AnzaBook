@@ -4,8 +4,11 @@ import {
   ArrowRight,
   BookMarked,
   BookOpen,
+  Building2,
+  Calendar,
   Clock,
   Edit3,
+  Layers,
   MapPin,
   PenTool,
   Plus,
@@ -24,6 +27,7 @@ import type {
   ReadingSessionDto,
   SocialProfileDto,
 } from "@starter/shared/types";
+import { EntityDirectoryCard } from "@/components/profile/entity-directory-card";
 import { ProfileSkeleton } from "@/components/ui/page-skeletons";
 import { EntityProfileHeader } from "@/components/profile/entity-profile-header";
 import {
@@ -60,11 +64,21 @@ import {
   useUnfollowUser,
   useWithdrawManuscript,
 } from "@/features/social/hooks";
-import { formatDigitalPolicy, formatManuscriptStatus } from "@/lib/formatters";
+import {
+  formatDigitalPolicy,
+  formatManuscriptStatus,
+  formatRoleName,
+} from "@/lib/formatters";
 import { isUsableAssetUrl } from "@/lib/media-url";
 import { EditProfileView } from "./edit-profile-view";
 
-export type ProfileSubTab = "activity" | "reviews" | "works" | "author_studio";
+export type ProfileSubTab =
+  | "activity"
+  | "reviews"
+  | "works"
+  | "community"
+  | "author_studio"
+  | "publisher_studio";
 
 type DashboardProfileProps = {
   isOwnProfile?: boolean;
@@ -144,6 +158,10 @@ function DashboardProfileContent({
   const isPublisher = Boolean(
     profile?.isPublisher ||
     (profile?.managedPublishers && profile.managedPublishers.length > 0),
+  );
+  const isCommunityOwner = Boolean(
+    profile?.isCommunityOwner ||
+    (profile?.managedCommunities && profile.managedCommunities.length > 0),
   );
 
   const [localSubTab, setLocalSubTab] = useState<ProfileSubTab>(
@@ -429,6 +447,30 @@ function DashboardProfileContent({
           },
         ]
       : []),
+    ...(isOwnProfile &&
+    (isPublisher ||
+      (profile?.managedPublishers && profile.managedPublishers.length > 0))
+      ? [
+          {
+            id: "publisher_studio" as const,
+            label: "Studio Penerbit",
+            count: profile?.managedPublishers?.length || null,
+            icon: <Layers className="size-4" aria-hidden="true" />,
+          },
+        ]
+      : []),
+    ...(isOwnProfile &&
+    (isCommunityOwner ||
+      (profile?.managedCommunities && profile.managedCommunities.length > 0))
+      ? [
+          {
+            id: "community" as const,
+            label: "Komunitas Saya",
+            count: profile?.managedCommunities?.length || null,
+            icon: <Calendar className="size-4" aria-hidden="true" />,
+          },
+        ]
+      : []),
   ];
 
   const activeSubTab: ProfileSubTab =
@@ -698,6 +740,7 @@ function DashboardProfileContent({
             className="space-y-6"
           >
             <CreatorWorkspace
+              userId={profile?.id}
               canCreateBook={canAccessAuthorStudio}
               canUsePaidTier={canAccessAuthorStudio || isPublisher}
               onStartBookManuscript={
@@ -856,10 +899,7 @@ function DashboardProfileContent({
                               <BookCover
                                 book={{
                                   title: displayTitle,
-                                  author:
-                                    item.authorPenName ||
-                                    item.authorName ||
-                                    name,
+                                  author: item.authorName || name,
                                   coverUrl: item.coverUrl,
                                   coverColor: item.coverColor,
                                   genres: item.category
@@ -968,6 +1008,197 @@ function DashboardProfileContent({
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Sub-Tab: Studio Penerbit */}
+        {activeSubTab === "publisher_studio" && (
+          <div
+            role="tabpanel"
+            aria-labelledby="dash-profile-tab-publisher_studio"
+            className="space-y-6"
+          >
+            <div className="p-6 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--color-rule)] pb-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Building2
+                      className="size-5 text-[var(--color-accent)]"
+                      aria-hidden="true"
+                    />
+                    <h3 className="font-serif text-lg font-bold">
+                      Studio Penerbit Anda
+                    </h3>
+                  </div>
+                  <p className="text-xs text-[var(--color-muted)]">
+                    Kelola kotak masuk naskah, katalog buku terbit, tim redaksi,
+                    dan analitik penerbit yang Anda kelola.
+                  </p>
+                </div>
+
+                <Link
+                  to="/publishers/new"
+                  className="inline-flex min-h-11 items-center gap-1.5 px-4 rounded-xl bg-[var(--color-ink)] text-[var(--color-paper)] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer self-start sm:self-auto shrink-0"
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  <span>Daftarkan Penerbit Baru</span>
+                </Link>
+              </div>
+
+              {!profile?.managedPublishers ||
+              profile.managedPublishers.length === 0 ? (
+                <div className="p-8 rounded-xl border border-dashed border-[var(--color-rule)] text-center space-y-3">
+                  <p className="text-xs text-[var(--color-muted)]">
+                    Anda belum terdaftar sebagai pengurus penerbit atau
+                    pengajuan masih diproses.
+                  </p>
+                  <Link
+                    to="/publishers/new"
+                    className="inline-flex min-h-11 items-center gap-1.5 px-4 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)] text-xs font-medium"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    <span>Ajukan Pendaftaran Penerbit</span>
+                  </Link>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {profile.managedPublishers.map((p) => {
+                    const isVerified = p.verificationStatus === "verified";
+                    const isPending = p.verificationStatus === "pending";
+                    return (
+                      <EntityDirectoryCard
+                        key={p.id}
+                        kind="publisher"
+                        name={p.name}
+                        to="/p/$slug"
+                        params={{ slug: p.slug }}
+                        avatarUrl={p.logoUrl}
+                        bannerUrl={p.headerImageUrl}
+                        city={p.city}
+                        description={p.description}
+                        topics={p.topics}
+                        verificationStatus={p.verificationStatus}
+                        rejectionReason={p.rejectionReason}
+                        footerMeta={`Peran: ${formatRoleName(p.role)}`}
+                        notice={
+                          isPending ? (
+                            <p className="mt-2 text-xs text-[var(--color-muted)] bg-[var(--color-paper)] border border-[var(--color-rule)] p-2.5 rounded-lg leading-relaxed">
+                              Pengajuan penerbit sedang ditinjau oleh tim kurasi
+                              AnzaBook.
+                            </p>
+                          ) : undefined
+                        }
+                        actions={
+                          <>
+                            <Link
+                              to="/p/$slug"
+                              params={{ slug: p.slug }}
+                              className="inline-flex min-h-11 items-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium hover:bg-[var(--color-paper-3)]"
+                            >
+                              Halaman Publik
+                            </Link>
+                            {isVerified ? (
+                              <Link
+                                to="/p/$slug/studio"
+                                params={{ slug: p.slug }}
+                                search={{
+                                  returnTo:
+                                    "/app?tab=profile&subtab=publisher_studio",
+                                }}
+                                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-3.5 text-xs font-semibold text-[var(--color-accent-ink)] hover:brightness-95"
+                              >
+                                <span>Buka Studio Penerbit</span>
+                                <ArrowRight
+                                  className="size-3.5"
+                                  aria-hidden="true"
+                                />
+                              </Link>
+                            ) : (
+                              <span className="text-xs text-[var(--color-muted)] italic">
+                                Verifikasi dibutuhkan
+                              </span>
+                            )}
+                          </>
+                        }
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Sub-Tab: Komunitas Saya */}
+        {activeSubTab === "community" && (
+          <div
+            role="tabpanel"
+            aria-labelledby="dash-profile-tab-community"
+            className="space-y-6"
+          >
+            <div className="p-6 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--color-rule)] pb-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Calendar
+                      className="size-5 text-[var(--color-accent)]"
+                      aria-hidden="true"
+                    />
+                    <h3 className="font-serif text-lg font-bold">
+                      Komunitas Literasi yang Dikelola
+                    </h3>
+                  </div>
+                  <p className="text-xs text-[var(--color-muted)]">
+                    Atur kalender agenda bedah buku, peserta acara, dan tautan
+                    komunitas Anda.
+                  </p>
+                </div>
+
+                <Link
+                  to="/communities/new"
+                  className="inline-flex min-h-11 items-center gap-1.5 px-4 rounded-xl bg-[var(--color-ink)] text-[var(--color-paper)] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer self-start sm:self-auto shrink-0"
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  <span>Daftarkan Komunitas</span>
+                </Link>
+              </div>
+
+              {!profile?.managedCommunities ||
+              profile.managedCommunities.length === 0 ? (
+                <p className="text-xs text-[var(--color-muted)]">
+                  Anda belum mengelola komunitas literasi mana pun.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {profile.managedCommunities.map((comm) => (
+                    <EntityDirectoryCard
+                      key={comm.id}
+                      kind="community"
+                      name={comm.name}
+                      to="/c/$slug"
+                      params={{ slug: comm.slug }}
+                      avatarUrl={comm.avatarUrl}
+                      bannerUrl={comm.coverUrl}
+                      city={comm.city}
+                      description={comm.description}
+                      verificationStatus={comm.verificationStatus}
+                      rejectionReason={comm.rejectionReason}
+                      footerMeta={`Peran: ${formatRoleName(comm.role)}`}
+                      actions={
+                        <Link
+                          to="/c/$slug"
+                          params={{ slug: comm.slug }}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-3.5 text-xs font-semibold text-[var(--color-accent-ink)] hover:brightness-95"
+                        >
+                          <span>Kelola Komunitas</span>
+                          <ArrowRight className="size-3.5" aria-hidden="true" />
+                        </Link>
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

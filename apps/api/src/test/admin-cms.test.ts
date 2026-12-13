@@ -8,11 +8,12 @@ import {
   bookPurchases,
   books,
   communityCalendars,
-  communityWalletLedgers,
   manuscriptSubmissions,
   membershipOrders,
   publishers,
   user,
+  walletAccounts,
+  walletLedgerEntries,
 } from "../db/schema";
 
 describe("Admin Internal CMS API (/api/admin/*)", () => {
@@ -114,7 +115,7 @@ describe("Admin Internal CMS API (/api/admin/*)", () => {
     // Seed pending author application
     await db.insert(authorApplications).values({
       userId: dbCreator.id,
-      penName: "Awan Jingga",
+      displayName: "Awan Jingga",
       bio: "Penulis novel fiksi ilmiah dari Yogyakarta",
       status: "pending",
     });
@@ -163,6 +164,7 @@ describe("Admin Internal CMS API (/api/admin/*)", () => {
         synopsis: "Panduan keuangan sehat.",
         coverUrl: "/covers/fin.jpg",
         digitalPolicy: "single_purchase",
+        digitalPriceIdr: 50_000,
         pageCount: 150,
       })
       .returning();
@@ -178,11 +180,24 @@ describe("Admin Internal CMS API (/api/admin/*)", () => {
       status: "paid",
     });
 
-    await db.insert(communityWalletLedgers).values({
-      calendarId: seededCal.id,
-      entryType: "affiliate_book_purchase",
+    const [calWallet] = await db
+      .insert(walletAccounts)
+      .values({
+        ownerType: "community_calendar",
+        ownerId: seededCal.id,
+        ownerLabel: seededCal.name,
+        availableBalanceIdr: 5_000,
+      })
+      .returning();
+
+    await db.insert(walletLedgerEntries).values({
+      walletAccountId: calWallet!.id,
+      bucket: "available_balance",
+      entryType: "affiliate_commission",
       amountIdr: 5_000,
-      description: "Komisi penjualan buku satuan",
+      referenceType: "book_purchase",
+      referenceId: randomUUID(),
+      note: "Komisi penjualan buku satuan",
     });
 
     const res = await admin.get("/api/admin/overview");
@@ -278,7 +293,7 @@ describe("Admin Internal CMS API (/api/admin/*)", () => {
       .insert(authorApplications)
       .values({
         userId: dbAuthor.id,
-        penName: "Arya Dwipangga",
+        displayName: "Arya Dwipangga",
         bio: "Penulis fiksi sejarah nusantara dengan 3 novel cetak.",
         portfolioUrl: "https://aryadwipangga.id",
         claimedBookId: unclaimedBook.id,
@@ -307,7 +322,7 @@ describe("Admin Internal CMS API (/api/admin/*)", () => {
       .from(user)
       .where(eq(user.id, dbAuthor.id));
     expect(updatedUser.authorStatus).toBe("verified");
-    expect(updatedUser.authorPenName).toBe("Arya Dwipangga");
+    expect(updatedUser.name).toBe("Arya Dwipangga");
 
     // Verify claimed book linked to author's user ID
     const [updatedBook] = await db

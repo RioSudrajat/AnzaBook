@@ -48,7 +48,6 @@ import {
   communityCalendarMembers,
   communityCalendars,
   communityEvents,
-  communityWalletLedgers,
   creatorContentReports,
   creatorPostLikes,
   creatorPostReplies,
@@ -65,6 +64,8 @@ import {
   user,
   userBlocks,
   userFollows,
+  walletAccounts,
+  walletLedgerEntries,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
 import {
@@ -413,7 +414,12 @@ export async function updateCreatorPost(
     );
   }
 
-  if (existing.status === "unpublished" && input.status === "published") {
+  const attemptingPublishOrEscapeModeration =
+    input.status !== undefined &&
+    (input.status === "published" ||
+      (existing.status === "unpublished" && input.status !== "unpublished"));
+
+  if (attemptingPublishOrEscapeModeration) {
     if (existing.moderatedAt) {
       throw new HttpError(
         403,
@@ -1932,12 +1938,7 @@ export async function getHomeRecommendations(
           verificationStatus: communityCalendars.verificationStatus,
         })
         .from(communityCalendars)
-        .where(
-          inArray(communityCalendars.verificationStatus, [
-            "verified",
-            "trusted",
-          ]),
-        )
+        .where(eq(communityCalendars.verificationStatus, "verified"))
         .orderBy(desc(communityCalendars.createdAt))
         .limit(8),
     ]);
@@ -2323,18 +2324,25 @@ export async function getStudioAnalytics(
         .where(eq(communityEvents.calendarId, entityId)),
       db
         .select({
-          day: sql<string>`to_char(${communityWalletLedgers.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
-          total: sql<number>`coalesce(sum(greatest(${communityWalletLedgers.amountIdr}, 0)), 0)::int`,
+          day: sql<string>`to_char(${walletLedgerEntries.createdAt} AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD')`,
+          total: sql<number>`coalesce(sum(${walletLedgerEntries.amountIdr}), 0)::int`,
         })
-        .from(communityWalletLedgers)
+        .from(walletLedgerEntries)
+        .innerJoin(
+          walletAccounts,
+          eq(walletLedgerEntries.walletAccountId, walletAccounts.id),
+        )
         .where(
           and(
-            eq(communityWalletLedgers.calendarId, entityId),
-            gte(communityWalletLedgers.createdAt, startTimestamp),
+            eq(walletAccounts.ownerType, "community_calendar"),
+            eq(walletAccounts.ownerId, entityId),
+            eq(walletLedgerEntries.entryType, "affiliate_commission"),
+            sql`${walletLedgerEntries.amountIdr} > 0`,
+            gte(walletLedgerEntries.createdAt, startTimestamp),
           ),
         )
         .groupBy(
-          sql`to_char(${communityWalletLedgers.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
+          sql`to_char(${walletLedgerEntries.createdAt} AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD')`,
         ),
     ]);
 

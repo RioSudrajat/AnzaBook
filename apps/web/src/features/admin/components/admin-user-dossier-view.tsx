@@ -1,38 +1,85 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  AlertTriangle,
   ArrowLeft,
   BookOpen,
-  CheckCircle2,
+  Check,
+  Copy,
   Crown,
+  ExternalLink,
+  Gift,
+  KeyRound,
   Laptop,
+  Lock,
   LogOut,
+  Mail,
   MailCheck,
+  Quote,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  UserCheck,
+  Star,
   UserX,
+  Wallet,
   X,
 } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import {
   formatStaffRolesSummary,
   hasStaffAccess,
   isSuperAdminRole,
   roleHasPermission,
 } from "@starter/shared/permissions";
+import { EntityAvatar } from "@/components/profile/entity-avatar";
+import { VerifiedBadge } from "@/components/profile/verified-badge";
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
 import { ApiError } from "@/lib/api/client";
+import {
+  formatAuditActionLabel,
+  formatAuthProviderLabel,
+  formatAuthorStatusLabel,
+  formatAxisShortDate,
+  formatDrmEventTypeLabel,
+  formatDrmRiskLabel,
+  formatDrmSuspensionStatusLabel,
+  formatIdDateTime,
+  formatMembershipPlanLabel,
+  formatPartnerRoleLabel,
+  formatPaymentStatusLabel,
+  formatShortIdDate,
+  parseUserAgentSummary,
+  safeExternalHref,
+} from "../admin-user-formatters";
 import {
   useAdminUserDossier,
   useBanAdminUser,
+  useChangeAdminUserEmail,
   useMutateAdminUserNakama,
   useRevokeAdminUserSessions,
+  useSendAdminUserPasswordReset,
   useUnbanAdminUser,
   useVerifyAdminUserEmail,
 } from "../hooks";
 
-type DossierSubTab = "profile" | "orders" | "reading" | "sessions" | "security";
+export type DossierSubTab =
+  "profile" | "orders" | "reading" | "sessions" | "security";
 
-type ModalMode = null | "verify_email" | "nakama" | "ban" | "unban";
+type ModalMode =
+  | null
+  | "verify_email"
+  | "change_email"
+  | "send_password_reset"
+  | "nakama"
+  | "ban"
+  | "unban"
+  | "revoke_session"
+  | "revoke_all_sessions";
 
 const SUB_TABS: ReadonlyArray<{ id: DossierSubTab; label: string }> = [
   { id: "profile", label: "Profil & Peran" },
@@ -42,16 +89,16 @@ const SUB_TABS: ReadonlyArray<{ id: DossierSubTab; label: string }> = [
   { id: "security", label: "Keamanan & Audit" },
 ];
 
-function formatDateTime(iso: string | null): string {
-  if (!iso) return "-";
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
-}
+const READING_CHART_CONFIG = {
+  validMinutes: {
+    label: "Menit Valid Royalti",
+    color: "var(--color-green)",
+  },
+  invalidMinutes: {
+    label: "Menit Non-Valid",
+    color: "var(--color-water)",
+  },
+} satisfies ChartConfig;
 
 function formatIdr(amount: number): string {
   return new Intl.NumberFormat("id-ID", {
@@ -70,33 +117,78 @@ function formatDuration(seconds: number): string {
   return rem > 0 ? `${hours} jam ${rem} mnt` : `${hours} jam`;
 }
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase() || "U";
-}
-
 function getErrorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   if (err instanceof Error) return err.message;
   return "Terjadi kesalahan saat memproses permintaan.";
 }
 
+function remainingDaysFromIso(iso: string | null): number {
+  if (!iso) return 0;
+  const diff = new Date(iso).getTime() - Date.now();
+  if (diff <= 0) return 0;
+  return Math.ceil(diff / (24 * 60 * 60 * 1000));
+}
+
+function generateRequestUuid(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16);
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function RedactedPermissionNotice({
+  title,
+  description,
+}: {
+  title: string;
+  description: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-6 flex items-start gap-3">
+      <div className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] text-muted-foreground">
+        <Lock className="size-4" aria-hidden="true" />
+      </div>
+      <div className="space-y-1">
+        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          {description}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 type AdminUserDossierViewProps = {
   userId: string;
+  activeSubTab: DossierSubTab;
   currentUserId: string;
   currentUserRole: string | null | undefined;
 };
 
 export function AdminUserDossierView({
   userId,
+  activeSubTab,
   currentUserId,
   currentUserRole,
 }: AdminUserDossierViewProps) {
+  const navigate = useNavigate();
+  const isActorSuperAdmin = isSuperAdminRole(currentUserRole);
   const canVerifyEmail = roleHasPermission(currentUserRole, {
     users: ["verify-email"],
+  });
+  const canChangeEmail = roleHasPermission(currentUserRole, {
+    users: ["change-email"],
+  });
+  const canSendPasswordReset = roleHasPermission(currentUserRole, {
+    users: ["send-password-reset"],
   });
   const canGrantMembership = roleHasPermission(currentUserRole, {
     users: ["grant-membership"],
@@ -105,53 +197,115 @@ export function AdminUserDossierView({
   const canRevokeSession = roleHasPermission(currentUserRole, {
     users: ["revoke-session"],
   });
-  const canManage =
-    canVerifyEmail || canGrantMembership || canBan || canRevokeSession;
+
   const dossierQuery = useAdminUserDossier(userId);
 
   const verifyEmailMutation = useVerifyAdminUserEmail();
+  const changeEmailMutation = useChangeAdminUserEmail();
+  const sendResetMutation = useSendAdminUserPasswordReset();
   const nakamaMutation = useMutateAdminUserNakama();
   const banMutation = useBanAdminUser();
   const unbanMutation = useUnbanAdminUser();
   const revokeSessionsMutation = useRevokeAdminUserSessions();
 
-  const [activeTab, setActiveTab] = useState<DossierSubTab>("profile");
   const [modalMode, setModalMode] = useState<ModalMode>(null);
+  const [targetSessionId, setTargetSessionId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [verifyNewEmail, setVerifyNewEmail] = useState(true);
+  const [revokeSessionsOnEmailChange, setRevokeSessionsOnEmailChange] =
+    useState(true);
   const [nakamaAction, setNakamaAction] = useState<"grant_extend" | "revoke">(
     "grant_extend",
   );
   const [nakamaDays, setNakamaDays] = useState("30");
+  const [nakamaRequestId, setNakamaRequestId] = useState("");
   const [banDays, setBanDays] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (modalMode) {
       if (!dialog.open) dialog.showModal();
+      requestAnimationFrame(() => {
+        cancelBtnRef.current?.focus();
+      });
     } else if (dialog.open) {
       dialog.close();
     }
   }, [modalMode]);
 
-  const openModal = (mode: Exclude<ModalMode, null>) => {
+  const handleSubTabChange = (next: DossierSubTab) => {
+    void navigate({
+      to: "/admin/users/$userId",
+      params: { userId },
+      search: next === "profile" ? {} : { subtab: next },
+      replace: true,
+      resetScroll: false,
+    });
+  };
+
+  const handleTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number,
+  ) => {
+    const len = SUB_TABS.length;
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % len;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + len) % len;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = len - 1;
+
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const targetTab = SUB_TABS[nextIdx];
+    const targetBtn = tabRefs.current[nextIdx];
+    if (targetTab) handleSubTabChange(targetTab.id);
+    targetBtn?.focus();
+    targetBtn?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+
+  const openModal = (
+    mode: Exclude<ModalMode, null>,
+    options?: { sessionId?: string },
+  ) => {
     setActionError(null);
     setReason("");
     setBanDays("");
+    setTargetSessionId(options?.sessionId ?? null);
     if (mode === "nakama") {
       setNakamaAction("grant_extend");
       setNakamaDays("30");
+      setNakamaRequestId(generateRequestUuid());
+    } else if (mode === "change_email") {
+      setNewEmail(dossierQuery.data?.profile.email ?? "");
+      setVerifyNewEmail(true);
+      setRevokeSessionsOnEmailChange(true);
     }
     setModalMode(mode);
   };
 
   const closeModal = () => {
     setModalMode(null);
+    setTargetSessionId(null);
     setActionError(null);
+  };
+
+  const handleCopyText = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId(null), 1600);
+    } catch {
+      // Clipboard API unavailable
+    }
   };
 
   const handleModalSubmit = async (e: React.FormEvent) => {
@@ -166,11 +320,47 @@ export function AdminUserDossierView({
 
     try {
       if (modalMode === "verify_email") {
-        await verifyEmailMutation.mutateAsync({
+        const res = await verifyEmailMutation.mutateAsync({
           userId,
           input: { reason: trimmedReason },
         });
-        setFeedbackMessage("Email pengguna berhasil diverifikasi.");
+        setFeedbackMessage(
+          res.alreadyVerified
+            ? "Email akun ini sudah berstatus terverifikasi."
+            : "Email pengguna berhasil diverifikasi secara manual.",
+        );
+      } else if (modalMode === "change_email") {
+        const trimmedEmail = newEmail.trim().toLowerCase();
+        if (!trimmedEmail || !trimmedEmail.includes("@")) {
+          setActionError("Masukkan alamat email baru yang valid.");
+          return;
+        }
+        const res = await changeEmailMutation.mutateAsync({
+          userId,
+          input: {
+            newEmail: trimmedEmail,
+            verifyEmail: verifyNewEmail,
+            revokeSessions: revokeSessionsOnEmailChange,
+            reason: trimmedReason,
+          },
+        });
+        setFeedbackMessage(
+          `Alamat email diperbarui menjadi ${res.email}${
+            res.revokedSessions > 0
+              ? ` dan ${res.revokedSessions} sesi aktif dicabut.`
+              : "."
+          }`,
+        );
+      } else if (modalMode === "send_password_reset") {
+        const res = await sendResetMutation.mutateAsync({
+          userId,
+          input: { reason: trimmedReason },
+        });
+        setFeedbackMessage(
+          res.deliveryMode === "email"
+            ? `Tautan atur ulang kata sandi telah dikirim ke ${res.email}.`
+            : `Tautan atur ulang kata sandi untuk ${res.email} dicatat pada log pengembangan (tanpa provider email produksi).`,
+        );
       } else if (modalMode === "nakama") {
         const parsedDays = Number.parseInt(nakamaDays, 10);
         if (
@@ -180,21 +370,24 @@ export function AdminUserDossierView({
           setActionError("Jumlah hari harus antara 1 sampai 730 hari.");
           return;
         }
-        await nakamaMutation.mutateAsync({
+        const res = await nakamaMutation.mutateAsync({
           userId,
           input:
             nakamaAction === "grant_extend"
               ? {
                   action: "grant_extend",
                   days: parsedDays,
+                  requestId: nakamaRequestId || undefined,
                   reason: trimmedReason,
                 }
               : { action: "revoke", reason: trimmedReason },
         });
         setFeedbackMessage(
           nakamaAction === "grant_extend"
-            ? `Keanggotaan Nakama diperpanjang ${parsedDays} hari.`
-            : "Keanggotaan Nakama pengguna telah dicabut.",
+            ? `Keanggotaan Nakama komplementer diperpanjang ${parsedDays} hari.`
+            : res.paidExpiresAt
+              ? `Hari komplementer dicabut. Langganan berbayar pelanggan tetap aman hingga ${formatShortIdDate(res.paidExpiresAt)}.`
+              : "Akses Nakama komplementer pengguna telah dicabut.",
         );
       } else if (modalMode === "ban") {
         const parsedBanDays = banDays.trim()
@@ -217,34 +410,35 @@ export function AdminUserDossierView({
           },
         });
         setFeedbackMessage(
-          "Akun pengguna dibatasi dan semua sesi aktif dicabut.",
+          "Akun pengguna dibatasi dan seluruh sesi aktif langsung dicabut.",
         );
       } else if (modalMode === "unban") {
-        await unbanMutation.mutateAsync({
+        const res = await unbanMutation.mutateAsync({
           userId,
           input: { reason: trimmedReason },
         });
-        setFeedbackMessage("Pembatasan akun pengguna berhasil dicabut.");
+        setFeedbackMessage(
+          res.alreadyUnbanned
+            ? "Akun ini memang tidak sedang dalam status pembatasan."
+            : "Pembatasan akun pengguna berhasil dicabut.",
+        );
+      } else if (modalMode === "revoke_session" && targetSessionId) {
+        await revokeSessionsMutation.mutateAsync({
+          userId,
+          sessionId: targetSessionId,
+          input: { reason: trimmedReason },
+        });
+        setFeedbackMessage("Sesi perangkat terpilih berhasil dicabut.");
+      } else if (modalMode === "revoke_all_sessions") {
+        const res = await revokeSessionsMutation.mutateAsync({
+          userId,
+          input: { reason: trimmedReason },
+        });
+        setFeedbackMessage(
+          `${res.revokedCount} sesi perangkat aktif berhasil dicabut.`,
+        );
       }
       closeModal();
-    } catch (err) {
-      setActionError(getErrorMessage(err));
-    }
-  };
-
-  const handleRevokeSession = async (sessionId?: string) => {
-    setFeedbackMessage(null);
-    setActionError(null);
-    try {
-      const res = await revokeSessionsMutation.mutateAsync({
-        userId,
-        sessionId,
-      });
-      setFeedbackMessage(
-        sessionId
-          ? "Sesi perangkat berhasil dicabut."
-          : `${res.revokedCount} sesi perangkat berhasil dicabut.`,
-      );
     } catch (err) {
       setActionError(getErrorMessage(err));
     }
@@ -253,66 +447,199 @@ export function AdminUserDossierView({
   if (dossierQuery.isLoading) {
     return (
       <div className="space-y-4">
-        <div className="h-5 w-40 animate-pulse rounded bg-muted" />
-        <div className="h-36 animate-pulse rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]" />
-        <div className="h-64 animate-pulse rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]" />
+        <div className="h-5 w-44 animate-pulse motion-reduce:animate-none rounded bg-muted" />
+        <div className="h-40 animate-pulse motion-reduce:animate-none rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]" />
+        <div className="h-64 animate-pulse motion-reduce:animate-none rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]" />
       </div>
     );
   }
 
   if (dossierQuery.isError || !dossierQuery.data) {
+    const isNotFound =
+      dossierQuery.error instanceof ApiError &&
+      dossierQuery.error.status === 404;
     return (
       <div className="space-y-4">
         <Link
           to="/admin/users"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+          className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" aria-hidden="true" />
           Kembali ke Direktori Pengguna
         </Link>
-        <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300">
-          {dossierQuery.error instanceof ApiError &&
-          dossierQuery.error.status === 404
-            ? "Pengguna tidak ditemukan."
-            : "Gagal memuat profil pengguna. Coba muat ulang halaman."}
+        <div className="rounded-2xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-6 text-sm text-[var(--color-ink)] space-y-3">
+          <p className="font-semibold">
+            {isNotFound
+              ? "Pengguna tidak ditemukan."
+              : "Gagal memuat profil pengguna dari server."}
+          </p>
+          {!isNotFound && (
+            <button
+              type="button"
+              onClick={() => void dossierQuery.refetch()}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-4 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
+            >
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+              Coba Lagi
+            </button>
+          )}
         </div>
       </div>
     );
   }
 
-  const { profile, orders, reading, sessions, security } = dossierQuery.data;
+  const {
+    access,
+    profile,
+    orders,
+    reading,
+    sessions,
+    totalActiveSessions,
+    security,
+  } = dossierQuery.data;
+
   const isSelf = profile.id === currentUserId;
   const isTargetSuperAdmin = isSuperAdminRole(profile.role);
-  const canBanTarget = canBan && !isSelf && !isTargetSuperAdmin;
+  const isTargetStaff = hasStaffAccess(profile.role);
+  const canModerateTarget =
+    !isSelf && !isTargetSuperAdmin && (!isTargetStaff || isActorSuperAdmin);
+  const canModerateTargetSessions =
+    isSelf || (!isTargetSuperAdmin && (!isTargetStaff || isActorSuperAdmin));
+
+  const canBanTarget = canBan && canModerateTarget;
+  const canVerifyTarget =
+    canVerifyEmail &&
+    !profile.emailVerified &&
+    (canModerateTarget || (isSelf && isActorSuperAdmin));
+  const canChangeTargetEmail = canChangeEmail && !isSelf && !isTargetSuperAdmin;
+  const canResetTargetPassword =
+    canSendPasswordReset &&
+    (canModerateTarget || (isSelf && isActorSuperAdmin));
+
+  const hasAnyHeaderAction =
+    canVerifyTarget ||
+    canChangeTargetEmail ||
+    canResetTargetPassword ||
+    canGrantMembership ||
+    canBan;
+
   const isSubmitting =
     verifyEmailMutation.isPending ||
+    changeEmailMutation.isPending ||
+    sendResetMutation.isPending ||
     nakamaMutation.isPending ||
     banMutation.isPending ||
-    unbanMutation.isPending;
+    unbanMutation.isPending ||
+    revokeSessionsMutation.isPending;
+
+  const nakamaRemainingDays = profile.isNakamaActive
+    ? remainingDaysFromIso(profile.nakamaExpiresAt)
+    : 0;
+  const paidRemainingDays = remainingDaysFromIso(profile.paidNakamaExpiresAt);
+
+  const validSessionPercent =
+    reading.totalSessionCount > 0
+      ? Math.round(
+          (reading.validRoyaltySessionCount / reading.totalSessionCount) * 100,
+        )
+      : 0;
+
+  const shelfTotal = Math.max(
+    1,
+    reading.shelfBreakdown.wantToRead +
+      reading.shelfBreakdown.reading +
+      reading.shelfBreakdown.finished,
+  );
+
+  const socialEntries = [
+    {
+      label: "Instagram",
+      href: safeExternalHref(profile.socialLinks?.instagram, "instagram"),
+      raw: profile.socialLinks?.instagram,
+    },
+    {
+      label: "X / Twitter",
+      href: safeExternalHref(profile.socialLinks?.twitter, "twitter"),
+      raw: profile.socialLinks?.twitter,
+    },
+    {
+      label: "Situs Web",
+      href: safeExternalHref(profile.socialLinks?.website, "website"),
+      raw: profile.socialLinks?.website,
+    },
+    {
+      label: "Goodreads",
+      href: safeExternalHref(profile.socialLinks?.goodreads, "goodreads"),
+      raw: profile.socialLinks?.goodreads,
+    },
+    {
+      label: "LinkedIn",
+      href: safeExternalHref(profile.socialLinks?.linkedin, "linkedin"),
+      raw: profile.socialLinks?.linkedin,
+    },
+  ].filter((item): item is { label: string; href: string; raw: string } =>
+    Boolean(item.href && item.raw),
+  );
+
+  const modalTitle =
+    modalMode === "verify_email"
+      ? "Verifikasi Email Manual"
+      : modalMode === "change_email"
+        ? "Ganti Alamat Email Manual"
+        : modalMode === "send_password_reset"
+          ? "Kirim Tautan Reset Sandi"
+          : modalMode === "nakama"
+            ? "Atur Keanggotaan Nakama"
+            : modalMode === "ban"
+              ? "Batasi Akun Pengguna"
+              : modalMode === "unban"
+                ? "Cabut Pembatasan Akun"
+                : modalMode === "revoke_session"
+                  ? "Cabut Sesi Perangkat"
+                  : modalMode === "revoke_all_sessions"
+                    ? "Paksa Keluar Semua Perangkat"
+                    : "";
+
+  const isDestructiveModal =
+    modalMode === "ban" ||
+    modalMode === "revoke_session" ||
+    modalMode === "revoke_all_sessions" ||
+    (modalMode === "nakama" && nakamaAction === "revoke");
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           to="/admin/users"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+          className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring rounded-lg px-1"
         >
           <ArrowLeft className="size-4" aria-hidden="true" />
           Kembali ke Direktori Pengguna
         </Link>
+
+        {profile.username && (
+          <Link
+            to="/u/$username"
+            params={{ username: profile.username }}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <span>Lihat Profil Publik</span>
+            <ExternalLink className="size-3.5" aria-hidden="true" />
+          </Link>
+        )}
       </div>
 
       {feedbackMessage && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200"
+          className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-green)]/40 bg-[var(--color-green-soft)] px-4 py-2 text-sm text-[var(--color-ink)]"
         >
           <span>{feedbackMessage}</span>
           <button
             type="button"
             onClick={() => setFeedbackMessage(null)}
             aria-label="Tutup pemberitahuan"
-            className="p-1 rounded hover:bg-emerald-500/20 cursor-pointer"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-black/5 cursor-pointer"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -322,56 +649,75 @@ export function AdminUserDossierView({
       {actionError && !modalMode && (
         <div
           role="alert"
-          className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
+          className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-4 py-2 text-sm text-[var(--color-ink)]"
         >
-          {actionError}
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Tutup peringatan"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-black/5 cursor-pointer"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
         </div>
       )}
 
       {/* Header Dossier 360° */}
       <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 sm:p-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
           <div className="flex items-start gap-4 min-w-0">
-            {profile.image ? (
-              <img
-                src={profile.image}
-                alt={profile.name}
-                className="size-14 rounded-full object-cover border border-[var(--color-rule)] shrink-0"
-              />
-            ) : (
-              <div className="size-14 rounded-full bg-muted border border-[var(--color-rule)] flex items-center justify-center text-base font-bold text-foreground shrink-0">
-                {getInitials(profile.name)}
-              </div>
-            )}
+            <EntityAvatar
+              src={profile.image}
+              name={profile.name}
+              size="xl"
+              shape="circle"
+            />
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-serif text-xl font-bold text-foreground truncate">
                   {profile.name}
                 </h2>
+                {profile.authorStatus === "verified" && (
+                  <VerifiedBadge entityType="author" size="sm" />
+                )}
                 {profile.banned && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-xs font-semibold text-red-700 dark:text-red-300">
-                    <UserX className="size-3" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--color-ink)]">
+                    <UserX
+                      className="size-3 text-[var(--color-error)]"
+                      aria-hidden="true"
+                    />
                     Akun Dibatasi
                   </span>
                 )}
                 {profile.isDrmSuspended && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-0.5 text-xs font-semibold text-orange-700 dark:text-orange-300">
-                    <ShieldAlert className="size-3" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-error)]/35 bg-[var(--color-accent-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--color-ink)]">
+                    <ShieldAlert
+                      className="size-3 text-[var(--color-error)]"
+                      aria-hidden="true"
+                    />
                     Beku DRM
                   </span>
                 )}
               </div>
 
               <p className="text-sm text-muted-foreground break-all">
-                {profile.username ? `@${profile.username} · ` : ""}
+                {profile.username ? (
+                  <>
+                    <span className="font-medium text-foreground">
+                      @{profile.username}
+                    </span>
+                    {" · "}
+                  </>
+                ) : null}
                 {profile.email}
                 {profile.emailVerified ? (
-                  <span className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                    <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                    Terverifikasi
+                  <span className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                    <MailCheck className="size-3.5" aria-hidden="true" />
+                    Email terverifikasi
                   </span>
                 ) : (
-                  <span className="ml-2 inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                  <span className="ml-2 inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-3)] px-1.5 py-0.5 text-xs text-muted-foreground">
                     Belum Verifikasi
                   </span>
                 )}
@@ -379,40 +725,88 @@ export function AdminUserDossierView({
 
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
                 {profile.isNakamaActive ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                    <Crown className="size-3" aria-hidden="true" />
-                    Nakama s.d. {formatDateTime(profile.nakamaExpiresAt)}
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--color-ink)]">
+                    <Crown
+                      className="size-3 text-[var(--color-accent-text)]"
+                      aria-hidden="true"
+                    />
+                    Nakama s.d. {formatShortIdDate(profile.nakamaExpiresAt)}
+                    {profile.complimentaryDaysBalance > 0 && (
+                      <span className="font-mono text-[11px] opacity-80">
+                        (+{profile.complimentaryDaysBalance}h komp.)
+                      </span>
+                    )}
                   </span>
                 ) : (
-                  <span className="inline-flex items-center rounded-full border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-0.5 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-0.5 text-xs text-muted-foreground">
                     Akun Reguler
                   </span>
                 )}
+
                 {hasStaffAccess(profile.role) && (
-                  <span className="inline-flex items-center rounded-full border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-0.5 text-xs font-semibold text-foreground">
+                  <span className="inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-0.5 text-xs font-semibold text-foreground">
                     {formatStaffRolesSummary(profile.role)}
                   </span>
                 )}
+
                 {profile.authorStatus === "verified" && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                    <UserCheck className="size-3" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-verified)]/45 bg-[var(--color-verified-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-ink)]">
+                    <VerifiedBadge entityType="author" size="xs" />
                     Penulis Resmi
+                  </span>
+                )}
+
+                {/* Auth provider indicators */}
+                {profile.authProviders.length > 0 ? (
+                  profile.authProviders.map((prov) => (
+                    <span
+                      key={prov}
+                      className="inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 text-[11px] text-muted-foreground"
+                    >
+                      Masuk: {formatAuthProviderLabel(prov)}
+                    </span>
+                  ))
+                ) : (
+                  <span className="inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 text-[11px] text-muted-foreground">
+                    Masuk: Email OTP
                   </span>
                 )}
               </div>
             </div>
           </div>
 
-          {canManage && (
+          {hasAnyHeaderAction && (
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {canVerifyEmail && !profile.emailVerified && (
+              {canVerifyTarget && (
                 <button
                   type="button"
                   onClick={() => openModal("verify_email")}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
                 >
                   <MailCheck className="size-4" aria-hidden="true" />
                   Verifikasi Email
+                </button>
+              )}
+
+              {canChangeTargetEmail && (
+                <button
+                  type="button"
+                  onClick={() => openModal("change_email")}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
+                >
+                  <Mail className="size-4" aria-hidden="true" />
+                  Ganti Email
+                </button>
+              )}
+
+              {canResetTargetPassword && (
+                <button
+                  type="button"
+                  onClick={() => openModal("send_password_reset")}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
+                >
+                  <KeyRound className="size-4" aria-hidden="true" />
+                  Kirim Reset Sandi
                 </button>
               )}
 
@@ -420,7 +814,7 @@ export function AdminUserDossierView({
                 <button
                   type="button"
                   onClick={() => openModal("nakama")}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
                 >
                   <Crown className="size-4" aria-hidden="true" />
                   Atur Nakama
@@ -431,8 +825,9 @@ export function AdminUserDossierView({
                 (profile.banned ? (
                   <button
                     type="button"
+                    disabled={!canBanTarget}
                     onClick={() => openModal("unban")}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--color-green)] px-3.5 text-xs font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <ShieldCheck className="size-4" aria-hidden="true" />
                     Cabut Pembatasan
@@ -446,12 +841,17 @@ export function AdminUserDossierView({
                         ? "Tidak dapat membatasi akun sendiri"
                         : isTargetSuperAdmin
                           ? "Akun Super Admin tidak dapat dibatasi"
-                          : undefined
+                          : isTargetStaff && !isActorSuperAdmin
+                            ? "Hanya Super Admin yang dapat membatasi akun staf internal"
+                            : undefined
                     }
                     onClick={() => openModal("ban")}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-500/20 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-3.5 text-xs font-semibold text-[var(--color-ink)] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
-                    <UserX className="size-4" aria-hidden="true" />
+                    <UserX
+                      className="size-4 text-[var(--color-error)]"
+                      aria-hidden="true"
+                    />
                     Batasi Akun
                   </button>
                 ))}
@@ -460,58 +860,74 @@ export function AdminUserDossierView({
         </div>
 
         {profile.banned && (
-          <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3.5 text-xs text-red-800 dark:text-red-200 space-y-1">
+          <div className="mt-4 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3.5 text-xs text-[var(--color-ink)] space-y-1">
             <p className="font-semibold">Alasan pembatasan akun:</p>
             <p>{profile.banReason || "Tidak ada catatan."}</p>
-            {profile.banExpires && (
-              <p className="font-mono tabular-nums opacity-85">
-                Berakhir pada: {formatDateTime(profile.banExpires)}
-              </p>
-            )}
+            <p className="font-mono tabular-nums text-muted-foreground">
+              {profile.banExpires
+                ? `Berakhir pada: ${formatIdDateTime(profile.banExpires)} WIB`
+                : "Pembatasan permanen"}
+            </p>
           </div>
         )}
       </section>
 
-      {/* 5 Sub-Tabs Dossier */}
-      <div
-        role="tablist"
-        aria-label="Bagian detail pengguna"
-        className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-[var(--color-rule)]"
-      >
-        {SUB_TABS.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setActiveTab(tab.id)}
-              className={`min-h-10 shrink-0 whitespace-nowrap rounded-t-xl px-4 text-xs font-semibold transition-colors cursor-pointer ${
-                active
-                  ? "bg-foreground text-background"
-                  : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-              }`}
-            >
-              {tab.label}
-              {tab.id === "sessions" && sessions.length > 0 && (
-                <span className="ml-1.5 font-mono tabular-nums opacity-80">
-                  ({sessions.length})
-                </span>
-              )}
-            </button>
-          );
-        })}
+      {/* 5 Sub-Tabs Dossier (Underline 3px, Roving TabIndex, URL Deep-Linked) */}
+      <div className="border-b border-[var(--color-rule)]">
+        <div
+          role="tablist"
+          aria-label="Bagian detail pengguna"
+          className="flex items-center gap-1 overflow-x-auto scrollbar-none"
+        >
+          {SUB_TABS.map((tab, idx) => {
+            const active = activeSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
+                id={`dossier-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-controls={`dossier-panel-${tab.id}`}
+                tabIndex={active ? 0 : -1}
+                onClick={() => handleSubTabChange(tab.id)}
+                onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[3px] px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-ring cursor-pointer ${
+                  active
+                    ? "border-[var(--color-accent)] text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.id === "sessions" &&
+                  access.canViewSessions &&
+                  totalActiveSessions > 0 && (
+                    <span className="rounded-md bg-[var(--color-paper-3)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-foreground">
+                      {totalActiveSessions}
+                    </span>
+                  )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Tab 1: Profil & Peran */}
-      {activeTab === "profile" && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
+      {/* Sub-Tab 1: Profil & Peran */}
+      {activeSubTab === "profile" && (
+        <div
+          id="dossier-panel-profile"
+          role="tabpanel"
+          aria-labelledby="dossier-tab-profile"
+          className="grid gap-4 lg:grid-cols-2"
+        >
+          <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-4">
             <h3 className="text-sm font-semibold text-foreground">
-              Informasi Profil
+              Informasi Profil &amp; Metode Masuk
             </h3>
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
               <div>
                 <dt className="text-xs text-muted-foreground">ID Pengguna</dt>
                 <dd className="font-mono text-xs text-foreground break-all mt-0.5">
@@ -520,8 +936,8 @@ export function AdminUserDossierView({
               </div>
               <div>
                 <dt className="text-xs text-muted-foreground">Bergabung</dt>
-                <dd className="font-mono text-xs text-foreground mt-0.5">
-                  {formatDateTime(profile.createdAt)}
+                <dd className="font-mono text-xs text-foreground mt-0.5 tabular-nums">
+                  {formatIdDateTime(profile.createdAt)} WIB
                 </dd>
               </div>
               <div>
@@ -534,8 +950,33 @@ export function AdminUserDossierView({
                 <dt className="text-xs text-muted-foreground">
                   Status Penulis
                 </dt>
-                <dd className="text-sm text-foreground mt-0.5 capitalize">
-                  {profile.authorStatus}
+                <dd className="text-sm text-foreground mt-0.5">
+                  {formatAuthorStatusLabel(profile.authorStatus)}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-muted-foreground">
+                  Metode Autentikasi Terdaftar
+                </dt>
+                <dd className="mt-1 flex flex-wrap gap-1.5 text-xs">
+                  {profile.hasPasswordAccount && (
+                    <span className="rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 font-medium text-foreground">
+                      Email + Kata Sandi
+                    </span>
+                  )}
+                  {profile.authProviders
+                    .filter((p) => p !== "credential")
+                    .map((p) => (
+                      <span
+                        key={p}
+                        className="rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 font-medium text-foreground"
+                      >
+                        {formatAuthProviderLabel(p)}
+                      </span>
+                    ))}
+                  <span className="rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 text-muted-foreground">
+                    Email OTP
+                  </span>
                 </dd>
               </div>
               <div className="sm:col-span-2">
@@ -544,10 +985,34 @@ export function AdminUserDossierView({
                   {profile.bio || "Belum mengisi bio."}
                 </dd>
               </div>
+              {socialEntries.length > 0 && (
+                <div className="sm:col-span-2">
+                  <dt className="text-xs text-muted-foreground">
+                    Tautan Sosial
+                  </dt>
+                  <dd className="mt-1 flex flex-wrap gap-2">
+                    {socialEntries.map((item) => (
+                      <a
+                        key={item.label}
+                        href={item.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-foreground hover:bg-muted"
+                      >
+                        <span>{item.label}</span>
+                        <ExternalLink
+                          className="size-3 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </a>
+                    ))}
+                  </dd>
+                </div>
+              )}
             </dl>
-          </div>
+          </section>
 
-          <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-4">
+          <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-5">
             <h3 className="text-sm font-semibold text-foreground">
               Keterlibatan Mitra Ekosistem
             </h3>
@@ -561,17 +1026,25 @@ export function AdminUserDossierView({
                   Tidak terhubung ke penerbit mana pun.
                 </p>
               ) : (
-                <ul className="space-y-1.5">
+                <ul className="divide-y divide-[var(--color-rule)] border-y border-[var(--color-rule)]">
                   {profile.managedPublishers.map((pub) => (
                     <li
                       key={pub.id}
-                      className="flex items-center justify-between rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-3 py-2.5 text-xs"
                     >
-                      <span className="font-semibold text-foreground">
-                        {pub.name}
-                      </span>
-                      <span className="text-muted-foreground capitalize">
-                        {pub.role}
+                      <Link
+                        to="/p/$slug"
+                        params={{ slug: pub.slug }}
+                        className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-foreground hover:underline"
+                      >
+                        <span>{pub.name}</span>
+                        <ExternalLink
+                          className="size-3 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </Link>
+                      <span className="text-muted-foreground">
+                        {formatPartnerRoleLabel(pub.role)}
                       </span>
                     </li>
                   ))}
@@ -585,146 +1058,501 @@ export function AdminUserDossierView({
               </p>
               {profile.managedCommunities.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  Tidak terhubung ke komunitas literasi mana pun.
+                  Tidak terhubung sebagai pengurus komunitas literasi mana pun.
                 </p>
               ) : (
-                <ul className="space-y-1.5">
+                <ul className="divide-y divide-[var(--color-rule)] border-y border-[var(--color-rule)]">
                   {profile.managedCommunities.map((com) => (
                     <li
                       key={com.id}
-                      className="flex items-center justify-between rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-3 py-2.5 text-xs"
                     >
-                      <span className="font-semibold text-foreground">
-                        {com.name}
-                      </span>
-                      <span className="text-muted-foreground capitalize">
-                        {com.role}
+                      <Link
+                        to="/c/$slug"
+                        params={{ slug: com.slug }}
+                        className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-foreground hover:underline"
+                      >
+                        <span>{com.name}</span>
+                        <ExternalLink
+                          className="size-3 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </Link>
+                      <span className="text-muted-foreground">
+                        {formatPartnerRoleLabel(com.role)}
                       </span>
                     </li>
                   ))}
                 </ul>
               )}
             </div>
-          </div>
+          </section>
         </div>
       )}
 
-      {/* Tab 2: Langganan & Order */}
-      {activeTab === "orders" && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
-            <h3 className="text-sm font-semibold text-foreground">
-              Riwayat Order Langganan Nakama ({orders.membershipOrders.length})
-            </h3>
-            {orders.membershipOrders.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                Belum ada riwayat order keanggotaan.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[var(--color-rule)] text-muted-foreground">
-                    <tr>
-                      <th className="py-2 pr-3">Paket</th>
-                      <th className="py-2 pr-3">Status</th>
-                      <th className="py-2 pr-3 text-right">Nominal</th>
-                      <th className="py-2 text-right">Tanggal</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-rule)]">
-                    {orders.membershipOrders.map((ord) => (
-                      <tr key={ord.id}>
-                        <td className="py-2.5 pr-3 font-medium text-foreground">
-                          {ord.planName}
-                          {ord.isGift && (
-                            <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                              Hadiah
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 pr-3 capitalize">{ord.status}</td>
-                        <td className="py-2.5 pr-3 text-right font-mono tabular-nums">
-                          {formatIdr(ord.subtotalIdr ?? ord.priceIdr)}
-                        </td>
-                        <td className="py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                          {formatDateTime(ord.paidAt ?? ord.createdAt)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+      {/* Sub-Tab 2: Langganan & Order */}
+      {activeSubTab === "orders" && (
+        <div
+          id="dossier-panel-orders"
+          role="tabpanel"
+          aria-labelledby="dossier-tab-orders"
+          className="space-y-4"
+        >
+          {!access.canViewOrders ? (
+            <RedactedPermissionNotice
+              title="Data Keuangan & Riwayat Transaksi Terbatas"
+              description="Peran akun staf Anda tidak memiliki izin finance:read-orders untuk melihat rincian nominal pembelian dan riwayat pesanan pelanggan."
+            />
+          ) : (
+            <>
+              {/* Strip 3 Kartu Nilai Pelanggan */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-1">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>Status &amp; Sisa Masa Aktif Nakama</span>
+                    <Crown
+                      className="size-4 text-[var(--color-accent-text)]"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="font-mono text-xl font-bold tabular-nums text-foreground">
+                    {profile.isNakamaActive
+                      ? `${nakamaRemainingDays} hari tersisa`
+                      : "Tidak Aktif"}
+                  </p>
+                  <p className="text-xs text-muted-foreground font-mono tabular-nums">
+                    {profile.paidNakamaExpiresAt
+                      ? `Berbayar s.d. ${formatShortIdDate(profile.paidNakamaExpiresAt)} (${paidRemainingDays}h)`
+                      : "Tanpa paket berbayar aktif"}
+                    {profile.complimentaryDaysBalance > 0
+                      ? ` · +${profile.complimentaryDaysBalance}h komplementer`
+                      : ""}
+                  </p>
+                </div>
 
-          <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
-            <h3 className="text-sm font-semibold text-foreground">
-              Pembelian Buku Satuan ({orders.bookPurchases.length})
-            </h3>
-            {orders.bookPurchases.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                Belum ada pembelian buku satuan.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[var(--color-rule)] text-muted-foreground">
-                    <tr>
-                      <th className="py-2 pr-3">Judul Buku</th>
-                      <th className="py-2 pr-3">Status</th>
-                      <th className="py-2 pr-3 text-right">Harga</th>
-                      <th className="py-2 text-right">Tanggal</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-rule)]">
-                    {orders.bookPurchases.map((bp) => (
-                      <tr key={bp.id}>
-                        <td className="py-2.5 pr-3 font-medium text-foreground">
-                          {bp.bookTitle}
-                        </td>
-                        <td className="py-2.5 pr-3 capitalize">{bp.status}</td>
-                        <td className="py-2.5 pr-3 text-right font-mono tabular-nums">
-                          {formatIdr(bp.priceIdr)}
-                        </td>
-                        <td className="py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                          {formatDateTime(bp.createdAt)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-1">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>Akumulasi Belanja Bersih (LTV)</span>
+                    <Wallet
+                      className="size-4 text-[var(--color-green)]"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="font-mono text-xl font-bold tabular-nums text-foreground">
+                    {formatIdr(orders.ltvNetIdr)}
+                  </p>
+                  <p className="text-xs text-muted-foreground font-mono tabular-nums">
+                    {orders.paidOrderCount.toLocaleString("id-ID")} transaksi
+                    lunas
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-1">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>Aktivitas Hadiah Nakama</span>
+                    <Gift
+                      className="size-4 text-[var(--color-water)]"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="font-mono text-xl font-bold tabular-nums text-foreground">
+                    {orders.giftsSentCount} dikirim ·{" "}
+                    {orders.giftsReceivedCount} diterima
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Hadiah paket Nakama antar pengguna
+                  </p>
+                </div>
               </div>
-            )}
-          </div>
+
+              {/* Tabel Order Langganan Nakama */}
+              <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Riwayat Order Langganan Nakama (
+                    {orders.membershipOrdersTotal >
+                    orders.membershipOrders.length
+                      ? `Menampilkan ${orders.membershipOrders.length} dari ${orders.membershipOrdersTotal}`
+                      : orders.membershipOrdersTotal}
+                    )
+                  </h3>
+                  <Link
+                    to="/admin/transactions"
+                    className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-[var(--color-accent-text)] hover:underline"
+                  >
+                    <span>Kelola Refund di Transaksi</span>
+                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
+
+                {orders.membershipOrders.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Belum ada riwayat order keanggotaan.
+                  </p>
+                ) : (
+                  <div
+                    role="region"
+                    aria-label="Tabel riwayat order langganan Nakama"
+                    tabIndex={0}
+                    className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <table className="w-full text-left text-xs border-collapse">
+                      <caption className="sr-only">
+                        Riwayat order langganan Nakama milik {profile.name}
+                      </caption>
+                      <thead className="border-b border-[var(--color-rule)] text-muted-foreground">
+                        <tr>
+                          <th scope="col" className="py-2.5 pr-3">
+                            ID Order
+                          </th>
+                          <th scope="col" className="py-2.5 pr-3">
+                            Paket &amp; Keterangan
+                          </th>
+                          <th scope="col" className="py-2.5 pr-3">
+                            Status
+                          </th>
+                          <th scope="col" className="py-2.5 pr-3 text-right">
+                            Nominal Bersih
+                          </th>
+                          <th scope="col" className="py-2.5 text-right">
+                            Tanggal (WIB)
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--color-rule)]">
+                        {orders.membershipOrders.map((ord) => (
+                          <tr key={ord.id}>
+                            <td className="py-2.5 pr-3 font-mono whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyText(ord.id)}
+                                title={`Salin ID Order ${ord.id}`}
+                                className="inline-flex min-h-11 items-center gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                              >
+                                <span>{ord.id.slice(0, 8)}</span>
+                                {copiedId === ord.id ? (
+                                  <Check
+                                    className="size-3.5 text-[var(--color-green)]"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <Copy className="size-3" aria-hidden="true" />
+                                )}
+                              </button>
+                            </td>
+                            <td className="py-2.5 pr-3 font-medium text-foreground">
+                              <div>
+                                {formatMembershipPlanLabel(
+                                  ord.planName,
+                                  ord.months,
+                                )}
+                              </div>
+                              {ord.giftDirection === "sent" && (
+                                <span className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-[var(--color-water)]/35 bg-[var(--color-water-soft)] px-1.5 py-0.5 text-[11px] text-[var(--color-ink)]">
+                                  Hadiah untuk{" "}
+                                  {ord.beneficiaryUsername
+                                    ? `@${ord.beneficiaryUsername}`
+                                    : (ord.beneficiaryName ?? "pengguna lain")}
+                                </span>
+                              )}
+                              {ord.giftDirection === "received" && (
+                                <span className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--color-ink)]">
+                                  Hadiah dari{" "}
+                                  {ord.buyerUsername
+                                    ? `@${ord.buyerUsername}`
+                                    : (ord.buyerName ?? "pengguna lain")}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 pr-3 whitespace-nowrap">
+                              {formatPaymentStatusLabel(ord.status)}
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-mono tabular-nums whitespace-nowrap">
+                              {formatIdr(ord.subtotalIdr ?? ord.priceIdr)}
+                            </td>
+                            <td className="py-2.5 text-right font-mono tabular-nums text-muted-foreground whitespace-nowrap">
+                              {formatIdDateTime(ord.paidAt ?? ord.createdAt)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              {/* Tabel Pembelian Buku Satuan */}
+              <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Pembelian Buku Satuan (
+                  {orders.bookPurchasesTotal > orders.bookPurchases.length
+                    ? `Menampilkan ${orders.bookPurchases.length} dari ${orders.bookPurchasesTotal}`
+                    : orders.bookPurchasesTotal}
+                  )
+                </h3>
+                {orders.bookPurchases.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Belum ada pembelian buku satuan.
+                  </p>
+                ) : (
+                  <div
+                    role="region"
+                    aria-label="Tabel pembelian buku satuan"
+                    tabIndex={0}
+                    className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <table className="w-full text-left text-xs border-collapse">
+                      <caption className="sr-only">
+                        Riwayat pembelian buku satuan milik {profile.name}
+                      </caption>
+                      <thead className="border-b border-[var(--color-rule)] text-muted-foreground">
+                        <tr>
+                          <th scope="col" className="py-2.5 pr-3">
+                            Judul Buku
+                          </th>
+                          <th scope="col" className="py-2.5 pr-3">
+                            Status
+                          </th>
+                          <th scope="col" className="py-2.5 pr-3 text-right">
+                            Harga
+                          </th>
+                          <th scope="col" className="py-2.5 text-right">
+                            Tanggal (WIB)
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--color-rule)]">
+                        {orders.bookPurchases.map((bp) => (
+                          <tr key={bp.id}>
+                            <td className="py-2.5 pr-3 font-medium text-foreground">
+                              <Link
+                                to="/books/$slug"
+                                params={{ slug: bp.bookSlug }}
+                                className="inline-flex min-h-11 items-center hover:underline"
+                              >
+                                {bp.bookTitle}
+                              </Link>
+                            </td>
+                            <td className="py-2.5 pr-3 whitespace-nowrap">
+                              {formatPaymentStatusLabel(bp.status)}
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-mono tabular-nums whitespace-nowrap">
+                              {formatIdr(bp.priceIdr)}
+                            </td>
+                            <td className="py-2.5 text-right font-mono tabular-nums text-muted-foreground whitespace-nowrap">
+                              {formatIdDateTime(bp.createdAt)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
         </div>
       )}
 
-      {/* Tab 3: Aktivitas Baca & Rak */}
-      {activeTab === "reading" && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[
-              { label: "Buku di Rak", value: reading.shelfCount },
-              { label: "Kutipan & Sorotan", value: reading.highlightCount },
-              { label: "Ulasan Buku", value: reading.reviewCount },
-              { label: "Catatan & Tulisan", value: reading.creatorPostCount },
-            ].map((stat) => (
+      {/* Sub-Tab 3: Aktivitas Baca & Rak */}
+      {activeSubTab === "reading" && (
+        <div
+          id="dossier-panel-reading"
+          role="tabpanel"
+          aria-labelledby="dossier-tab-reading"
+          className="space-y-4"
+        >
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4">
+              <p className="text-xs text-muted-foreground">Buku di Rak</p>
+              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
+                {reading.shelfCount}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums">
+                {reading.shelfBreakdown.reading} baca ·{" "}
+                {reading.shelfBreakdown.finished} tamat
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4">
+              <p className="text-xs text-muted-foreground">Validitas Royalti</p>
+              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
+                {validSessionPercent}%
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums">
+                {reading.validRoyaltySessionCount}/{reading.totalSessionCount}{" "}
+                sesi valid
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4">
+              <p className="text-xs text-muted-foreground">Kecepatan Baca</p>
+              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
+                {reading.avgWpm ? `${reading.avgWpm} WPM` : "—"}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Batas normal 80–600 WPM
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4">
+              <p className="text-xs text-muted-foreground">
+                Kutipan &amp; Ulasan
+              </p>
+              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
+                {reading.highlightCount + reading.reviewCount}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums">
+                {reading.highlightCount} kutipan · {reading.reviewCount} ulasan
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 col-span-2 lg:col-span-1">
+              <p className="text-xs text-muted-foreground">Tulisan Kreator</p>
+              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
+                {reading.creatorPostCount}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums">
+                {reading.publishedPostCount} terbit · {reading.draftPostCount}{" "}
+                draf
+              </p>
+            </div>
+          </div>
+
+          {/* Komposisi Rak Baca */}
+          <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <h3 className="text-sm font-semibold text-foreground">
+                Komposisi Rak Baca
+              </h3>
+              <span className="font-mono tabular-nums text-muted-foreground">
+                Ingin Dibaca: {reading.shelfBreakdown.wantToRead} · Sedang
+                Dibaca: {reading.shelfBreakdown.reading} · Selesai:{" "}
+                {reading.shelfBreakdown.finished}
+              </span>
+            </div>
+            <div
+              className="flex h-3 w-full overflow-hidden rounded-full bg-[var(--color-paper-3)]"
+              role="img"
+              aria-label={`Komposisi rak: ${reading.shelfBreakdown.wantToRead} ingin dibaca, ${reading.shelfBreakdown.reading} sedang dibaca, ${reading.shelfBreakdown.finished} selesai`}
+            >
               <div
-                key={stat.label}
-                className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4"
-              >
-                <p className="text-xs text-muted-foreground">{stat.label}</p>
-                <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
-                  {stat.value}
+                style={{
+                  width: `${(reading.shelfBreakdown.wantToRead / shelfTotal) * 100}%`,
+                  backgroundColor: "var(--color-water)",
+                }}
+              />
+              <div
+                style={{
+                  width: `${(reading.shelfBreakdown.reading / shelfTotal) * 100}%`,
+                  backgroundColor: "var(--color-accent)",
+                }}
+              />
+              <div
+                style={{
+                  width: `${(reading.shelfBreakdown.finished / shelfTotal) * 100}%`,
+                  backgroundColor: "var(--color-green)",
+                }}
+              />
+            </div>
+          </section>
+
+          {/* Chart U3: Ritme Baca & Validitas Sesi Royalti 30 Hari */}
+          <figure
+            aria-label="Grafik ritme baca harian 30 hari memisahkan menit valid royalti dan non-valid"
+            className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <figcaption className="text-sm font-semibold text-foreground">
+                  Ritme Baca &amp; Validitas Royalti 30 Hari
+                </figcaption>
+                <p className="text-xs text-muted-foreground">
+                  Membedakan durasi baca organik valid royalti (80–600 WPM, ≥ 2
+                  menit) dari sesi non-valid atau anomali.
                 </p>
               </div>
-            ))}
-          </div>
+              <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="size-2.5 rounded-xs"
+                    style={{ backgroundColor: "var(--color-green)" }}
+                  />
+                  Valid Royalti
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="size-2.5 rounded-xs"
+                    style={{ backgroundColor: "var(--color-water)" }}
+                  />
+                  Non-Valid
+                </span>
+              </div>
+            </div>
 
-          <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
+            <ChartContainer
+              config={READING_CHART_CONFIG}
+              className="h-56 w-full aspect-auto"
+            >
+              <BarChart
+                data={reading.dailyReadingSeries}
+                margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                <XAxis
+                  dataKey="date"
+                  tickFormatter={formatAxisShortDate}
+                  tickLine={false}
+                  axisLine={false}
+                  minTickGap={24}
+                  fontSize={11}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tickLine={false}
+                  axisLine={false}
+                  fontSize={11}
+                />
+                <ChartTooltip
+                  content={
+                    <ChartTooltipContent
+                      labelFormatter={(value, payload) => {
+                        const row = payload?.[0]?.payload as
+                          { avgWpm?: number | null } | undefined;
+                        const dateStr =
+                          typeof value === "string"
+                            ? `${formatAxisShortDate(value)} (WIB)`
+                            : String(value ?? "");
+                        return row?.avgWpm
+                          ? `${dateStr} · Rata-rata ${row.avgWpm} WPM`
+                          : dateStr;
+                      }}
+                    />
+                  }
+                />
+                <Bar
+                  dataKey="validMinutes"
+                  stackId="reading"
+                  fill="var(--color-validMinutes)"
+                  radius={[0, 0, 0, 0]}
+                  isAnimationActive={false}
+                />
+                <Bar
+                  dataKey="invalidMinutes"
+                  stackId="reading"
+                  fill="var(--color-invalidMinutes)"
+                  radius={[4, 4, 0, 0]}
+                  isAnimationActive={false}
+                />
+              </BarChart>
+            </ChartContainer>
+          </figure>
+
+          {/* Sesi Membaca Terbaru */}
+          <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
             <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
               <BookOpen className="size-4" aria-hidden="true" />
-              Sesi Membaca Terbaru ({reading.recentSessions.length})
+              Sesi Membaca Terbaru (
+              {reading.totalSessionCount > reading.recentSessions.length
+                ? `Menampilkan ${reading.recentSessions.length} dari ${reading.totalSessionCount}`
+                : reading.totalSessionCount}
+              )
             </h3>
             {reading.recentSessions.length === 0 ? (
               <p className="text-xs text-muted-foreground">
@@ -737,189 +1565,450 @@ export function AdminUserDossierView({
                     key={ses.id}
                     className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
                   >
-                    <div>
-                      <p className="font-semibold text-foreground">
-                        {ses.bookTitle}
-                      </p>
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          to="/books/$slug"
+                          params={{ slug: ses.bookSlug }}
+                          className="font-semibold text-foreground hover:underline"
+                        >
+                          {ses.bookTitle}
+                        </Link>
+                        {ses.isValidForRoyalty ? (
+                          <span className="rounded-md border border-[var(--color-green)]/35 bg-[var(--color-green-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-ink)]">
+                            Valid Royalti
+                          </span>
+                        ) : (
+                          <span className="rounded-md border border-[var(--color-water)]/35 bg-[var(--color-water-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-ink)]">
+                            Non-Valid
+                          </span>
+                        )}
+                      </div>
                       <p className="text-muted-foreground font-mono tabular-nums">
                         {formatDuration(ses.durationSeconds)} · {ses.pagesRead}{" "}
-                        halaman
+                        halaman · {ses.avgWpm} WPM
                       </p>
                     </div>
                     <span className="font-mono tabular-nums text-muted-foreground">
-                      {formatDateTime(ses.createdAt)}
+                      {formatIdDateTime(ses.createdAt)} WIB
                     </span>
                   </li>
                 ))}
               </ul>
             )}
-          </div>
-        </div>
-      )}
+          </section>
 
-      {/* Tab 4: Sesi Perangkat */}
-      {activeTab === "sessions" && (
-        <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">
-                Sesi Perangkat Aktif ({sessions.length})
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Cabut sesi tertentu atau paksa keluar semua perangkat jika akun
-                diduga digunakan pihak lain.
-              </p>
-            </div>
-            {canRevokeSession && sessions.length > 0 && (
-              <button
-                type="button"
-                disabled={revokeSessionsMutation.isPending}
-                onClick={() => void handleRevokeSession()}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/10 px-3 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-500/20 cursor-pointer disabled:opacity-50"
-              >
-                <LogOut className="size-3.5" aria-hidden="true" />
-                Paksa Keluar Semua Perangkat
-              </button>
-            )}
-          </div>
-
-          {sessions.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              Tidak ada sesi perangkat aktif saat ini.
-            </p>
-          ) : (
-            <ul className="divide-y divide-[var(--color-rule)]">
-              {sessions.map((ses) => (
-                <li
-                  key={ses.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 text-xs"
-                >
-                  <div className="flex items-start gap-3 min-w-0">
-                    <Laptop
-                      className="size-4 text-muted-foreground mt-0.5 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="font-medium text-foreground break-all">
-                        {ses.userAgent || "Perangkat tidak dikenali"}
-                      </p>
-                      <p className="text-muted-foreground font-mono tabular-nums">
-                        IP: {ses.ipAddress || "-"} · Masuk:{" "}
-                        {formatDateTime(ses.createdAt)} · Kedaluwarsa:{" "}
-                        {formatDateTime(ses.expiresAt)}
-                      </p>
-                    </div>
-                  </div>
-                  {canManage && (
-                    <button
-                      type="button"
-                      disabled={revokeSessionsMutation.isPending}
-                      onClick={() => void handleRevokeSession(ses.id)}
-                      className="min-h-8 shrink-0 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
-                    >
-                      Cabut Sesi
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {/* Tab 5: Keamanan & Audit */}
-      {activeTab === "security" && (
-        <div className="space-y-4">
-          {security.activeDrmSuspension && (
-            <div className="rounded-2xl border border-orange-500/30 bg-orange-500/10 p-5 space-y-1.5 text-sm">
-              <div className="flex items-center gap-2 font-semibold text-orange-800 dark:text-orange-200">
-                <ShieldAlert className="size-4" aria-hidden="true" />
-                Pembekuan Pembaca DRM Aktif (
-                {security.activeDrmSuspension.status})
-              </div>
-              <p className="text-xs text-orange-900/90 dark:text-orange-100/90">
-                {security.activeDrmSuspension.reason}
-              </p>
-              <p className="text-xs font-mono tabular-nums text-orange-800/80 dark:text-orange-200/80">
-                Jumlah pemicu: {security.activeDrmSuspension.triggerCount} ·
-                Dibekukan:{" "}
-                {formatDateTime(security.activeDrmSuspension.suspendedAt)}
-              </p>
-            </div>
-          )}
-
+          {/* Cuplikan Kutipan & Ulasan Terbaru */}
           <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-foreground">
-                Catatan Keamanan DRM ({security.recentDrmEvents.length})
+            <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
+              <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Quote className="size-4" aria-hidden="true" />
+                Kutipan Terbaru ({reading.recentHighlights.length})
               </h3>
-              {security.recentDrmEvents.length === 0 ? (
+              {reading.recentHighlights.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  Tidak ada catatan pelanggaran DRM.
+                  Belum ada kutipan yang disimpan.
                 </p>
               ) : (
                 <ul className="divide-y divide-[var(--color-rule)]">
-                  {security.recentDrmEvents.map((ev) => (
-                    <li
-                      key={ev.id}
-                      className="flex items-center justify-between gap-2 py-2.5 text-xs"
-                    >
-                      <div>
-                        <p className="font-medium text-foreground">
-                          {ev.eventType}
-                        </p>
-                        <p className="text-muted-foreground capitalize">
-                          Risiko: {ev.severity}
-                        </p>
-                      </div>
-                      <span className="font-mono tabular-nums text-muted-foreground">
-                        {formatDateTime(ev.createdAt)}
-                      </span>
+                  {reading.recentHighlights.map((hl) => (
+                    <li key={hl.id} className="py-2.5 text-xs space-y-1">
+                      <p className="font-semibold text-foreground">
+                        {hl.bookTitle}
+                      </p>
+                      <blockquote className="border-l-2 border-[var(--color-accent)] pl-2.5 text-foreground/90 line-clamp-3">
+                        “{hl.selectedText}”
+                      </blockquote>
+                      {hl.note && (
+                        <p className="text-muted-foreground">{hl.note}</p>
+                      )}
+                      <p className="font-mono text-[11px] text-muted-foreground">
+                        {formatIdDateTime(hl.createdAt)} WIB
+                      </p>
                     </li>
                   ))}
                 </ul>
               )}
-            </div>
+            </section>
 
-            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-foreground">
-                Riwayat Tindakan Admin ({security.auditLogs.length})
+            <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
+              <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Star className="size-4" aria-hidden="true" />
+                Ulasan Buku Terbaru ({reading.recentReviews.length})
               </h3>
-              {security.auditLogs.length === 0 ? (
+              {reading.recentReviews.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  Belum ada tindakan admin tercatat untuk akun ini.
+                  Belum ada ulasan buku yang ditulis.
                 </p>
               ) : (
                 <ul className="divide-y divide-[var(--color-rule)]">
-                  {security.auditLogs.map((log) => (
-                    <li key={log.id} className="py-2.5 text-xs space-y-1">
+                  {reading.recentReviews.map((rev) => (
+                    <li key={rev.id} className="py-2.5 text-xs space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-foreground">
-                          {log.action}
+                          {rev.bookTitle}
                         </span>
-                        <span className="font-mono tabular-nums text-muted-foreground">
-                          {formatDateTime(log.createdAt)}
+                        <span className="font-mono tabular-nums text-[var(--color-accent-text)] font-semibold">
+                          {(rev.ratingHalfSteps / 2).toFixed(1)} / 5
                         </span>
                       </div>
-                      <p className="text-muted-foreground">
-                        Oleh{" "}
-                        {log.actorName || log.actorEmail || log.actorUserId}
+                      <p className="text-foreground/90 line-clamp-3">
+                        {rev.content}
                       </p>
-                      {log.reason && (
-                        <p className="text-foreground/90">{log.reason}</p>
+                      <p className="font-mono text-[11px] text-muted-foreground">
+                        {formatIdDateTime(rev.createdAt)} WIB
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+
+      {/* Sub-Tab 4: Sesi Perangkat */}
+      {activeSubTab === "sessions" && (
+        <div
+          id="dossier-panel-sessions"
+          role="tabpanel"
+          aria-labelledby="dossier-tab-sessions"
+        >
+          {!access.canViewSessions ? (
+            <RedactedPermissionNotice
+              title="Daftar Sesi Perangkat & Alamat IP Terbatas"
+              description="Peran akun staf Anda tidak memiliki izin users:revoke-session untuk melihat atau mencabut sesi perangkat aktif pelanggan."
+            />
+          ) : (
+            <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Sesi Perangkat Aktif (
+                    {totalActiveSessions > sessions.length
+                      ? `Menampilkan ${sessions.length} dari ${totalActiveSessions}`
+                      : totalActiveSessions}
+                    )
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Cabut sesi tertentu atau paksa keluar semua perangkat jika
+                    akun diduga digunakan pihak lain.
+                  </p>
+                </div>
+                {canRevokeSession &&
+                  canModerateTargetSessions &&
+                  sessions.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={revokeSessionsMutation.isPending}
+                      onClick={() => openModal("revoke_all_sessions")}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-3.5 text-xs font-semibold text-[var(--color-ink)] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-50"
+                    >
+                      <LogOut
+                        className="size-4 text-[var(--color-error)]"
+                        aria-hidden="true"
+                      />
+                      Paksa Keluar Semua Perangkat
+                    </button>
+                  )}
+              </div>
+
+              {sessions.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Tidak ada sesi perangkat aktif saat ini.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[var(--color-rule)]">
+                  {sessions.map((ses) => (
+                    <li
+                      key={ses.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 text-xs"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <Laptop
+                          className="size-4 text-muted-foreground mt-0.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold text-foreground">
+                              {parseUserAgentSummary(ses.userAgent)}
+                            </p>
+                            {ses.impersonatedBy && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-ink)]">
+                                <AlertTriangle
+                                  className="size-3 text-[var(--color-error)]"
+                                  aria-hidden="true"
+                                />
+                                Sesi Impersonasi (
+                                {ses.impersonatedByName ?? ses.impersonatedBy})
+                              </span>
+                            )}
+                          </div>
+                          {ses.userAgent && (
+                            <p className="text-[11px] text-muted-foreground break-all line-clamp-2">
+                              {ses.userAgent}
+                            </p>
+                          )}
+                          <p className="text-muted-foreground font-mono tabular-nums">
+                            IP: {ses.ipAddress || "-"} · Masuk:{" "}
+                            {formatIdDateTime(ses.createdAt)} · Kedaluwarsa:{" "}
+                            {formatIdDateTime(ses.expiresAt)} WIB
+                          </p>
+                        </div>
+                      </div>
+                      {canRevokeSession && canModerateTargetSessions && (
+                        <button
+                          type="button"
+                          disabled={revokeSessionsMutation.isPending}
+                          onClick={() =>
+                            openModal("revoke_session", { sessionId: ses.id })
+                          }
+                          className="min-h-11 shrink-0 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-50"
+                        >
+                          Cabut Sesi
+                        </button>
                       )}
                     </li>
                   ))}
                 </ul>
               )}
-            </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* Sub-Tab 5: Keamanan & Audit */}
+      {activeSubTab === "security" && (
+        <div
+          id="dossier-panel-security"
+          role="tabpanel"
+          aria-labelledby="dossier-tab-security"
+          className="space-y-4"
+        >
+          {access.canViewDrm && security.activeDrmSuspension && (
+            <section className="rounded-2xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-5 space-y-2 text-sm text-[var(--color-ink)]">
+              <div className="flex flex-wrap items-center gap-2 font-semibold">
+                <ShieldAlert
+                  className="size-4 text-[var(--color-error)]"
+                  aria-hidden="true"
+                />
+                <span>
+                  Pembekuan Pembaca DRM Aktif (Siklus #
+                  {security.activeDrmSuspension.cycleNumber} ·{" "}
+                  {formatDrmSuspensionStatusLabel(
+                    security.activeDrmSuspension.status,
+                  )}
+                  )
+                </span>
+              </div>
+              <p className="text-xs">
+                Pemicu terakhir:{" "}
+                {formatDrmEventTypeLabel(security.activeDrmSuspension.reason)} ·{" "}
+                <span className="font-mono tabular-nums">
+                  {security.activeDrmSuspension.triggerCount} pelanggaran
+                </span>{" "}
+                · Dibekukan{" "}
+                <span className="font-mono tabular-nums">
+                  {formatIdDateTime(security.activeDrmSuspension.suspendedAt)}{" "}
+                  WIB
+                </span>
+              </p>
+              {security.activeDrmSuspension.appealMessage && (
+                <p className="text-xs">
+                  Pesan banding: {security.activeDrmSuspension.appealMessage}
+                </p>
+              )}
+              {security.activeDrmSuspension.reviewNote && (
+                <p className="text-xs text-muted-foreground">
+                  Catatan peninjau: {security.activeDrmSuspension.reviewNote}
+                </p>
+              )}
+            </section>
+          )}
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            {/* DRM Events & Cycle History */}
+            {!access.canViewDrm ? (
+              <RedactedPermissionNotice
+                title="Catatan Keamanan DRM Terbatas"
+                description="Peran akun staf Anda tidak memiliki izin drm:read untuk melihat riwayat pelanggaran maupun pembekuan E-Reader."
+              />
+            ) : (
+              <div className="space-y-4">
+                <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Catatan Keamanan DRM (
+                    {security.recentDrmEventsTotal >
+                    security.recentDrmEvents.length
+                      ? `Menampilkan ${security.recentDrmEvents.length} dari ${security.recentDrmEventsTotal}`
+                      : security.recentDrmEventsTotal}
+                    )
+                  </h3>
+                  {security.recentDrmEvents.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      Tidak ada catatan pelanggaran DRM.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-[var(--color-rule)]">
+                      {security.recentDrmEvents.map((ev) => (
+                        <li
+                          key={ev.id}
+                          className="flex items-center justify-between gap-2 py-2.5 text-xs"
+                        >
+                          <div>
+                            <p className="font-medium text-foreground">
+                              {formatDrmEventTypeLabel(ev.eventType)}
+                            </p>
+                            <p className="text-muted-foreground">
+                              Risiko: {formatDrmRiskLabel(ev.severity)}
+                            </p>
+                          </div>
+                          <span className="font-mono tabular-nums text-muted-foreground">
+                            {formatIdDateTime(ev.createdAt)} WIB
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Riwayat Siklus Pembekuan DRM (
+                    {security.drmSuspensionHistory.length})
+                  </h3>
+                  {security.drmSuspensionHistory.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      Belum pernah mengalami pembekuan E-Reader.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-[var(--color-rule)]">
+                      {security.drmSuspensionHistory.map((item) => (
+                        <li key={item.id} className="py-2.5 text-xs space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-foreground">
+                              Siklus #{item.cycleNumber} ·{" "}
+                              {formatDrmSuspensionStatusLabel(item.status)}
+                            </span>
+                            <span className="font-mono tabular-nums text-muted-foreground">
+                              {formatIdDateTime(item.suspendedAt)} WIB
+                            </span>
+                          </div>
+                          <p className="text-muted-foreground">
+                            Pemicu: {formatDrmEventTypeLabel(item.reason)} (
+                            {item.triggerCount}x)
+                          </p>
+                          {item.appealMessage && (
+                            <p className="text-foreground/90">
+                              Banding: {item.appealMessage}
+                            </p>
+                          )}
+                          {item.reviewNote && (
+                            <p className="text-muted-foreground">
+                              Catatan: {item.reviewNote}
+                            </p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+            )}
+
+            {/* Audit Logs & Ban History */}
+            {!access.canViewAudit ? (
+              <RedactedPermissionNotice
+                title="Riwayat Log Audit Staf Terbatas"
+                description="Peran akun staf Anda tidak memiliki izin audit:read untuk melihat riwayat tindakan internal terhadap akun ini."
+              />
+            ) : (
+              <div className="space-y-4">
+                {security.banHistory.length > 0 && (
+                  <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Riwayat Pembatasan Akun ({security.banHistory.length})
+                    </h3>
+                    <ul className="divide-y divide-[var(--color-rule)]">
+                      {security.banHistory.map((item) => (
+                        <li key={item.id} className="py-2.5 text-xs space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-foreground">
+                              {formatAuditActionLabel(item.action)}
+                            </span>
+                            <span className="font-mono tabular-nums text-muted-foreground">
+                              {formatIdDateTime(item.createdAt)} WIB
+                            </span>
+                          </div>
+                          <p className="text-muted-foreground">
+                            Oleh {item.actorName || "Staf Internal"}
+                            {item.banExpires
+                              ? ` · Durasi: ${
+                                  item.banExpires === "permanent"
+                                    ? "Permanen"
+                                    : `s.d. ${formatShortIdDate(item.banExpires)}`
+                                }`
+                              : ""}
+                          </p>
+                          {item.reason && (
+                            <p className="text-foreground/90">{item.reason}</p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Riwayat Tindakan Admin (
+                    {security.auditLogsTotal > security.auditLogs.length
+                      ? `Menampilkan ${security.auditLogs.length} dari ${security.auditLogsTotal}`
+                      : security.auditLogsTotal}
+                    )
+                  </h3>
+                  {security.auditLogs.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      Belum ada tindakan admin tercatat untuk akun ini.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-[var(--color-rule)]">
+                      {security.auditLogs.map((log) => (
+                        <li key={log.id} className="py-2.5 text-xs space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-foreground">
+                              {formatAuditActionLabel(log.action)}
+                            </span>
+                            <span className="font-mono tabular-nums text-muted-foreground">
+                              {formatIdDateTime(log.createdAt)} WIB
+                            </span>
+                          </div>
+                          <p className="text-muted-foreground">
+                            Oleh{" "}
+                            {log.actorName ||
+                              log.actorEmail ||
+                              log.actorUserId ||
+                              "Staf Internal"}
+                          </p>
+                          {log.reason && (
+                            <p className="text-foreground/90">{log.reason}</p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* Native Dialog Modal untuk Tindakan Mutasi */}
+      {/* Native Dialog Modal untuk Tindakan Mutasi (MWG Hardened) */}
       <dialog
         ref={dialogRef}
+        aria-labelledby="dossier-modal-title"
         onCancel={(e) => {
           e.preventDefault();
           closeModal();
@@ -927,17 +2016,17 @@ export function AdminUserDossierView({
         onClick={(e) => {
           if (e.target === dialogRef.current) closeModal();
         }}
-        className="m-auto w-[min(92vw,460px)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-xl backdrop:bg-black/50"
+        className="m-auto w-[min(92vw,480px)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-xl overscroll-contain backdrop:bg-black/50"
       >
         {modalMode && (
           <form onSubmit={handleModalSubmit} className="p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="font-serif text-lg font-bold text-foreground">
-                  {modalMode === "verify_email" && "Verifikasi Email Manual"}
-                  {modalMode === "nakama" && "Atur Keanggotaan Nakama"}
-                  {modalMode === "ban" && "Batasi Akun Pengguna"}
-                  {modalMode === "unban" && "Cabut Pembatasan Akun"}
+                <h3
+                  id="dossier-modal-title"
+                  className="font-serif text-lg font-bold text-foreground"
+                >
+                  {modalTitle}
                 </h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Tindakan ini akan dicatat otomatis ke Log Audit.
@@ -947,19 +2036,96 @@ export function AdminUserDossierView({
                 type="button"
                 onClick={closeModal}
                 aria-label="Tutup dialog"
-                className="p-1.5 rounded-lg hover:bg-muted cursor-pointer"
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
+            {modalMode === "change_email" && (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="change-email-input"
+                    className="block text-xs font-semibold text-foreground"
+                  >
+                    Alamat email baru
+                  </label>
+                  <input
+                    id="change-email-input"
+                    type="email"
+                    required
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    placeholder="nama@domain.com"
+                    className="w-full min-h-11 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                  />
+                </div>
+                <label className="flex min-h-11 items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={verifyNewEmail}
+                    onChange={(e) => setVerifyNewEmail(e.target.checked)}
+                    className="size-4 rounded border-[var(--color-rule)]"
+                  />
+                  <span>Tandai alamat email baru langsung terverifikasi</span>
+                </label>
+                <label className="flex min-h-11 items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={revokeSessionsOnEmailChange}
+                    onChange={(e) =>
+                      setRevokeSessionsOnEmailChange(e.target.checked)
+                    }
+                    className="size-4 rounded border-[var(--color-rule)]"
+                  />
+                  <span>
+                    Cabut seluruh sesi perangkat aktif setelah email diganti
+                  </span>
+                </label>
+              </div>
+            )}
+
+            {modalMode === "send_password_reset" && (
+              <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-3.5 text-xs space-y-1.5">
+                <p className="text-foreground">
+                  Tautan reset kata sandi (berlaku 1 jam) akan dikirim ke{" "}
+                  <span className="font-semibold">{profile.email}</span>.
+                </p>
+                {!profile.hasPasswordAccount && (
+                  <p className="text-[var(--color-accent-text)]">
+                    Catatan: akun ini sebelumnya login menggunakan{" "}
+                    {profile.authProviders.length > 0
+                      ? profile.authProviders
+                          .map(formatAuthProviderLabel)
+                          .join(" / ")
+                      : "Email OTP"}{" "}
+                    tanpa kata sandi lokal. Tautan ini memungkinkan pengguna
+                    membuat kata sandi baru.
+                  </p>
+                )}
+              </div>
+            )}
+
             {modalMode === "nakama" && (
               <div className="space-y-3">
+                <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-3 text-xs space-y-1">
+                  <p className="font-semibold text-foreground">
+                    Batas Perlindungan Langganan Berbayar
+                  </p>
+                  <p className="text-muted-foreground">
+                    {profile.paidNakamaExpiresAt
+                      ? `Langganan berbayar aktif hingga ${formatShortIdDate(profile.paidNakamaExpiresAt)}. Pencabutan di sini hanya memotong hari komplementer tambahan (+${profile.complimentaryDaysBalance} hari).`
+                      : "Akun ini tidak memiliki paket berbayar aktif saat ini."}
+                  </p>
+                </div>
+
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
+                    aria-pressed={nakamaAction === "grant_extend"}
                     onClick={() => setNakamaAction("grant_extend")}
-                    className={`min-h-10 rounded-xl border text-xs font-semibold cursor-pointer ${
+                    className={`min-h-11 rounded-xl border text-xs font-semibold focus-visible:outline-2 focus-visible:outline-ring cursor-pointer ${
                       nakamaAction === "grant_extend"
                         ? "border-foreground bg-foreground text-background"
                         : "border-[var(--color-rule)] bg-[var(--color-paper)] text-foreground"
@@ -969,14 +2135,15 @@ export function AdminUserDossierView({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={nakamaAction === "revoke"}
                     onClick={() => setNakamaAction("revoke")}
-                    className={`min-h-10 rounded-xl border text-xs font-semibold cursor-pointer ${
+                    className={`min-h-11 rounded-xl border text-xs font-semibold focus-visible:outline-2 focus-visible:outline-ring cursor-pointer ${
                       nakamaAction === "revoke"
-                        ? "border-red-600 bg-red-600 text-white"
+                        ? "border-[var(--color-error)] bg-[var(--color-error)] text-white"
                         : "border-[var(--color-rule)] bg-[var(--color-paper)] text-foreground"
                     }`}
                   >
-                    Cabut Akses
+                    Cabut Komplementer
                   </button>
                 </div>
 
@@ -986,7 +2153,7 @@ export function AdminUserDossierView({
                       htmlFor="nakama-days"
                       className="block text-xs font-semibold text-foreground"
                     >
-                      Durasi tambahan (hari)
+                      Durasi komplementer tambahan (hari)
                     </label>
                     <input
                       id="nakama-days"
@@ -996,10 +2163,32 @@ export function AdminUserDossierView({
                       required
                       value={nakamaDays}
                       onChange={(e) => setNakamaDays(e.target.value)}
-                      className="w-full min-h-10 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-sm font-mono tabular-nums text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                      className="w-full min-h-11 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-sm font-mono tabular-nums text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                     />
                   </div>
                 )}
+
+                {nakamaAction === "revoke" &&
+                  profile.paidNakamaExpiresAt &&
+                  !profile.hasActiveComplimentaryNakama && (
+                    <div className="rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] p-3 text-xs text-[var(--color-ink)] space-y-1">
+                      <p className="font-semibold">
+                        Tidak ada hari komplementer untuk dicabut.
+                      </p>
+                      <p>
+                        Untuk membatalkan langganan berbayar pelanggan, proses
+                        Refund &amp; Revoke melalui{" "}
+                        <Link
+                          to="/admin/transactions"
+                          onClick={closeModal}
+                          className="underline font-semibold"
+                        >
+                          menu Transaksi &amp; Order
+                        </Link>
+                        .
+                      </p>
+                    </div>
+                  )}
               </div>
             )}
 
@@ -1019,9 +2208,18 @@ export function AdminUserDossierView({
                   value={banDays}
                   onChange={(e) => setBanDays(e.target.value)}
                   placeholder="Contoh: 7 atau biarkan kosong"
-                  className="w-full min-h-10 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-sm font-mono tabular-nums text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                  className="w-full min-h-11 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-sm font-mono tabular-nums text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                 />
               </div>
+            )}
+
+            {(modalMode === "revoke_session" ||
+              modalMode === "revoke_all_sessions") && (
+              <p className="rounded-xl border border-[var(--color-error)]/35 bg-[var(--color-error-soft)] p-3 text-xs text-[var(--color-ink)]">
+                {modalMode === "revoke_session"
+                  ? "Perangkat terpilih akan langsung keluar dari akun AnzaBook dan harus masuk ulang."
+                  : `Seluruh ${totalActiveSessions} sesi perangkat aktif milik ${profile.name} akan langsung dihentikan.`}
+              </p>
             )}
 
             <div className="space-y-1.5">
@@ -1039,7 +2237,7 @@ export function AdminUserDossierView({
                 maxLength={500}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="Tuliskan konteks tiket bantuan atau dasar keputusan..."
+                placeholder="Tuliskan konteks tiket bantuan atau dasar keputusan…"
                 className="w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
               />
             </div>
@@ -1047,7 +2245,7 @@ export function AdminUserDossierView({
             {actionError && (
               <p
                 role="alert"
-                className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300"
+                className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-3 py-2 text-xs text-[var(--color-ink)]"
               >
                 {actionError}
               </p>
@@ -1055,23 +2253,23 @@ export function AdminUserDossierView({
 
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
+                ref={cancelBtnRef}
                 type="button"
                 onClick={closeModal}
-                className="min-h-10 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-4 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
+                className="min-h-11 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-4 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className={`min-h-10 rounded-xl px-4 text-xs font-semibold cursor-pointer disabled:opacity-50 ${
-                  modalMode === "ban" ||
-                  (modalMode === "nakama" && nakamaAction === "revoke")
-                    ? "bg-red-600 text-white hover:bg-red-700"
+                className={`min-h-11 rounded-xl px-4 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-50 ${
+                  isDestructiveModal
+                    ? "bg-[var(--color-error)] text-white hover:opacity-90"
                     : "bg-foreground text-background hover:opacity-90"
                 }`}
               >
-                {isSubmitting ? "Memproses..." : "Simpan Tindakan"}
+                {isSubmitting ? "Memproses…" : "Simpan Tindakan"}
               </button>
             </div>
           </form>

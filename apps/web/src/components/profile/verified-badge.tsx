@@ -12,11 +12,12 @@ export function VerifiedBadge({
   className,
 }: {
   entityType?: keyof typeof ENTITY_LABELS;
-  size?: "sm" | "md";
+  size?: "xs" | "sm" | "md";
   className?: string;
 }) {
   const label = ENTITY_LABELS[entityType];
-  const dimensionClass = size === "md" ? "size-5" : "size-4";
+  const dimensionClass =
+    size === "md" ? "size-5" : size === "xs" ? "size-3.5" : "size-4";
 
   return (
     <span

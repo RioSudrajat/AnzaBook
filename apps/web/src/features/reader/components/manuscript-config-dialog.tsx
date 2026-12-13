@@ -33,6 +33,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { BookCover } from "@/features/books/components/book-cover";
 import { ManuscriptCoverPlaceholder } from "@/features/books/components/manuscript-cover-placeholder";
+import { NetRevenueCalculator } from "@/features/partner-finance/components/net-revenue-calculator";
 import { isOfficialAnzaBookPublisher } from "@/features/publisher/publisher-helpers";
 import { useSubmissionTargets } from "@/features/social/hooks";
 import { isUsableAssetUrl } from "@/lib/media-url";
@@ -883,26 +884,33 @@ function ManuscriptConfigFormContent({
             </div>
 
             {digitalPolicy === "single_purchase" && (
-              <div className="pt-2 space-y-1.5">
-                <Label
-                  htmlFor="ms-config-price"
-                  className="text-xs font-semibold"
-                >
-                  Usulan Harga Beli Satuan Digital (IDR)
-                </Label>
-                <Input
-                  id="ms-config-price"
-                  name="proposedDigitalPriceIdr"
-                  type="text"
-                  inputMode="numeric"
-                  value={proposedDigitalPriceIdr}
-                  onChange={(e) =>
-                    setProposedDigitalPriceIdr(
-                      e.target.value.replace(/[^0-9]/g, ""),
-                    )
+              <div className="pt-2 space-y-3">
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="ms-config-price"
+                    className="text-xs font-semibold"
+                  >
+                    Usulan Harga Beli Satuan Digital (IDR)
+                  </Label>
+                  <Input
+                    id="ms-config-price"
+                    name="proposedDigitalPriceIdr"
+                    type="text"
+                    inputMode="numeric"
+                    value={proposedDigitalPriceIdr}
+                    onChange={(e) =>
+                      setProposedDigitalPriceIdr(
+                        e.target.value.replace(/[^0-9]/g, ""),
+                      )
+                    }
+                    placeholder="45000"
+                    className="min-h-11 text-xs font-mono bg-[var(--color-paper)]"
+                  />
+                </div>
+                <NetRevenueCalculator
+                  priceIdr={
+                    Number.parseInt(proposedDigitalPriceIdr || "0", 10) || 0
                   }
-                  placeholder="45000"
-                  className="min-h-11 text-xs font-mono bg-[var(--color-paper)]"
                 />
               </div>
             )}

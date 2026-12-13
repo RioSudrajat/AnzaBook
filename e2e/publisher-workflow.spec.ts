@@ -51,11 +51,8 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
     ).toHaveCount(0);
 
     await page.goto("/admin?tab=claim-batches");
-    await expect(
-      page.getByText(
-        /Pengaturan tarif kode cetak fisik \(Phygital\) saat ini ditangguhkan/i,
-      ),
-    ).toBeVisible();
+    await expect(page).toHaveURL(/\/admin\/economics/);
+    await expect(page.getByLabel(/Biaya Kode Klaim Fisik/i)).toBeVisible();
 
     await page.goto("/admin?tab=manuscripts");
     await expect(

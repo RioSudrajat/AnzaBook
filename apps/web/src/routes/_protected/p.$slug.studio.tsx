@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ShieldAlert } from "lucide-react";
 import { z } from "zod";
+import { roleHasPermission } from "@starter/shared/permissions";
 import { StudioSkeleton } from "@/components/ui/page-skeletons";
 import { siteConfig } from "@/config/site";
 import { AppShell } from "@/features/dashboard/components/app-shell";
@@ -16,7 +17,7 @@ import { ApiError } from "@/lib/api/client";
 
 const studioSearchSchema = z.object({
   tab: z
-    .enum(["inbox", "catalog", "team", "analytics"])
+    .enum(["inbox", "catalog", "team", "analytics", "finance"])
     .optional()
     .catch(undefined),
   catalogView: z
@@ -54,7 +55,9 @@ function PublisherStudioPage() {
 
   const { data: publisher, isLoading, isError } = usePublisher(slug);
 
-  const activeTab: PublisherStudioTab = search.tab ?? "inbox";
+  const activeTab: PublisherStudioTab =
+    search.tab ??
+    (publisher?.currentUserRole === "finance" ? "finance" : "inbox");
   const catalogView: PublisherCatalogView = search.catalogView ?? "publish";
 
   const handleTabChange = (tab: PublisherStudioTab) => {
@@ -124,6 +127,16 @@ function PublisherStudioPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            {roleHasPermission(user.role, {
+              partners: ["verify-publisher-author"],
+            }) && (
+              <Link
+                to="/admin/partners"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-foreground px-5 text-xs font-semibold text-background hover:opacity-90"
+              >
+                Kelola Pengurus di Panel Admin
+              </Link>
+            )}
             <Link
               to="/p/$slug"
               params={{ slug: publisher.slug }}

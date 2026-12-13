@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { z } from "zod";
+import { adminVerifyCalendarSchema } from "@starter/shared/validators/admin";
 import {
   addCalendarMemberSchema,
   checkInRsvpSchema,
@@ -24,6 +24,7 @@ import { jsonBody } from "../middleware/body";
 import { publicEdgeCache } from "../middleware/no-store";
 import { requireTrustedOrigin } from "../middleware/origin";
 import { createUserWindowLimiter } from "../middleware/user-rate-limit";
+import { getAdminActor, parseUuidParam } from "./admin/shared";
 import {
   addCalendarMember,
   approveRsvp,
@@ -80,7 +81,11 @@ eventsRouter.get(
 // Calendar detail by slug
 eventsRouter.get("/calendars/:slug", optionalAuth, async (req, res) => {
   const slug = String(req.params.slug);
-  const calendar = await getCalendarBySlug(slug, req.auth?.user.id);
+  const calendar = await getCalendarBySlug(
+    slug,
+    req.auth?.user.id,
+    req.auth?.user.role,
+  );
   if (!calendar) {
     throw new HttpError(
       404,
@@ -123,19 +128,17 @@ eventsRouter.patch(
   },
 );
 
-// Verify calendar (admin only)
+// Verify calendar (audited partners:verify-community route)
 eventsRouter.patch(
   "/calendars/:slug/verify",
   requireAuth,
-  requirePermission({ events: ["manage-any"] }),
+  requirePermission({ partners: ["verify-community"] }),
   requireTrustedOrigin,
   jsonBody,
   async (req, res) => {
     const slug = String(req.params.slug);
-    const { status } = z
-      .object({ status: z.enum(["verified", "trusted", "rejected"]) })
-      .parse(req.body);
-    const calendar = await verifyCalendar(slug, status);
+    const input = adminVerifyCalendarSchema.parse(req.body);
+    const calendar = await verifyCalendar(slug, input, getAdminActor(req));
     res.json({ data: calendar });
   },
 );
@@ -179,7 +182,11 @@ eventsRouter.delete(
 // List community calendar members
 eventsRouter.get("/calendars/:slug/members", optionalAuth, async (req, res) => {
   const slug = String(req.params.slug);
-  const members = await getCalendarMembers(slug);
+  const members = await getCalendarMembers(
+    slug,
+    req.auth?.user.id,
+    req.auth?.user.role,
+  );
   res.json({ data: members });
 });
 
@@ -324,7 +331,7 @@ eventsRouter.get("/:slug", optionalAuth, async (req, res) => {
   res.json({ data: event });
 });
 
-// Update event details (host only)
+// Update event details (host or staff moderator)
 eventsRouter.patch(
   "/:slug",
   requireAuth,
@@ -339,12 +346,18 @@ eventsRouter.patch(
       user.id,
       user.role || "user",
       input,
+      {
+        actorName: user.name ?? null,
+        actorEmail: user.email ?? null,
+        reqId: req.id ? String(req.id).slice(0, 80) : null,
+        ipAddress: req.ip ?? null,
+      },
     );
     res.json({ data: updated });
   },
 );
 
-// Delete event (host only)
+// Delete event (host or staff moderator)
 eventsRouter.delete(
   "/:slug",
   requireAuth,
@@ -352,7 +365,12 @@ eventsRouter.delete(
   async (req, res) => {
     const user = getAuth(req).user;
     const slug = String(req.params.slug);
-    const result = await deleteEvent(slug, user.id, user.role || "user");
+    const result = await deleteEvent(slug, user.id, user.role || "user", {
+      actorName: user.name ?? null,
+      actorEmail: user.email ?? null,
+      reqId: req.id ? String(req.id).slice(0, 80) : null,
+      ipAddress: req.ip ?? null,
+    });
     res.json({ data: result });
   },
 );
@@ -391,6 +409,14 @@ eventsRouter.delete(
   },
 );
 
+const limitEventReports = createUserWindowLimiter({
+  limit: 10,
+  windowMs: 24 * 60 * 60 * 1000,
+  code: "EVENT_REPORT_RATE_LIMIT",
+  message:
+    "Batas laporan acara harian tercapai (maksimal 10 laporan per 24 jam).",
+});
+
 // Host approves pending RSVP
 eventsRouter.post(
   "/:slug/rsvp/:rsvpId/approve",
@@ -399,7 +425,7 @@ eventsRouter.post(
   async (req, res) => {
     const user = getAuth(req).user;
     const slug = String(req.params.slug);
-    const rsvpId = String(req.params.rsvpId);
+    const rsvpId = parseUuidParam(req.params.rsvpId);
     const rsvp = await approveRsvp(slug, rsvpId, user.id, user.role || "user");
     res.json({ data: rsvp });
   },
@@ -413,7 +439,7 @@ eventsRouter.post(
   async (req, res) => {
     const user = getAuth(req).user;
     const slug = String(req.params.slug);
-    const rsvpId = String(req.params.rsvpId);
+    const rsvpId = parseUuidParam(req.params.rsvpId);
     const rsvp = await rejectRsvp(slug, rsvpId, user.id, user.role || "user");
     res.json({ data: rsvp });
   },
@@ -441,9 +467,11 @@ eventsRouter.post(
   requireTrustedOrigin,
   jsonBody,
   async (req, res) => {
+    const reporterUserId = getAuth(req).user.id;
+    limitEventReports(reporterUserId);
     const slug = String(req.params.slug);
     const input = reportEventSchema.parse(req.body);
-    const report = await reportEvent(slug, getAuth(req).user.id, input.reason);
+    const report = await reportEvent(slug, reporterUserId, input.reason);
     res.status(201).json({ data: report });
   },
 );

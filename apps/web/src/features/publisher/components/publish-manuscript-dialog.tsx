@@ -10,6 +10,7 @@ import { DEFAULT_DIGITAL_BOOK_PRICE_IDR } from "@starter/shared/validators/publi
 import { StudioDrawer } from "@/components/profile/studio-drawer";
 import { BookCover } from "@/features/books/components/book-cover";
 import { ManuscriptCoverPlaceholder } from "@/features/books/components/manuscript-cover-placeholder";
+import { NetRevenueCalculator } from "@/features/partner-finance/components/net-revenue-calculator";
 import { hasManuscriptBodyContent } from "@/features/reader/editor/manuscript-json";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -90,7 +91,7 @@ function PublishDialogFormContent({
     initialCoverColor || manuscript.coverColor || "#181614";
 
   const [authorOverride, setAuthorOverride] = useState(
-    manuscript.authorPenName || manuscript.authorName || "",
+    manuscript.authorName || "",
   );
   const [digitalPolicy, setDigitalPolicy] = useState<BookDistributionModel>(
     manuscript.proposedDigitalPolicy || "nakama_subscription",
@@ -101,6 +102,7 @@ function PublishDialogFormContent({
     }
     return String(DEFAULT_DIGITAL_BOOK_PRICE_IDR);
   });
+  const [authorSharePctInput, setAuthorSharePctInput] = useState("");
   const [categoriesInput, setCategoriesInput] = useState(
     manuscript.category || "",
   );
@@ -148,8 +150,7 @@ function PublishDialogFormContent({
     !publishedResult &&
     (digitalPolicy !==
       (manuscript.proposedDigitalPolicy || "nakama_subscription") ||
-      authorOverride !==
-        (manuscript.authorPenName || manuscript.authorName || "") ||
+      authorOverride !== (manuscript.authorName || "") ||
       categoriesInput !== (manuscript.category || "") ||
       Boolean(collectionName.trim()));
 
@@ -185,6 +186,24 @@ function PublishDialogFormContent({
       ? Number.parseInt(publishedYear.trim(), 10)
       : undefined;
     const categories = previewCategories.slice(0, 10);
+    const trimmedAuthorShare = authorSharePctInput.trim();
+    const parsedAuthorSharePct = trimmedAuthorShare
+      ? Number.parseFloat(trimmedAuthorShare)
+      : null;
+    if (
+      requiresPrice &&
+      parsedAuthorSharePct !== null &&
+      (!Number.isFinite(parsedAuthorSharePct) ||
+        parsedAuthorSharePct < 0 ||
+        parsedAuthorSharePct > 100)
+    ) {
+      setFormError("Porsi bagi hasil penulis harus antara 0% hingga 100%.");
+      return;
+    }
+    const authorRoyaltyShareBps =
+      requiresPrice && parsedAuthorSharePct !== null
+        ? Math.round(parsedAuthorSharePct * 100)
+        : null;
 
     try {
       const result = await publishMutation.mutateAsync({
@@ -201,6 +220,7 @@ function PublishDialogFormContent({
           author: authorOverride.trim() || undefined,
           digitalPolicy,
           digitalPriceIdr: parsedPrice,
+          authorRoyaltyShareBps,
           ...(isRevision ? {} : { hasPhysical: false }),
           categories: categories.length > 0 ? categories : undefined,
           publishedYear:
@@ -284,10 +304,7 @@ function PublishDialogFormContent({
   const hasCover =
     isUsableAssetUrl(resolvedCoverUrl) || resolvedCoverUrl === "template";
   const displayAuthor =
-    authorOverride.trim() ||
-    manuscript.authorPenName ||
-    manuscript.authorName ||
-    "Penulis AnzaBook";
+    authorOverride.trim() || manuscript.authorName || "Penulis AnzaBook";
 
   return (
     <StudioDrawer
@@ -444,7 +461,7 @@ function PublishDialogFormContent({
               name="author"
               value={authorOverride}
               onChange={(e) => setAuthorOverride(e.target.value)}
-              placeholder="Nama penulis atau nama pena"
+              placeholder="Nama penulis"
               className="min-h-11 bg-[var(--color-paper)]"
             />
           </div>
@@ -503,21 +520,60 @@ function PublishDialogFormContent({
           </fieldset>
 
           {digitalPolicy === "single_purchase" && (
-            <div className="space-y-1.5">
-              <Label htmlFor="publish-price" className="text-xs font-semibold">
-                Harga Beli Satuan Digital (IDR)
-              </Label>
-              <Input
-                id="publish-price"
-                name="digitalPriceIdr"
-                type="text"
-                inputMode="numeric"
-                value={digitalPriceIdr}
-                onChange={(e) =>
-                  setDigitalPriceIdr(e.target.value.replace(/[^0-9]/g, ""))
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="publish-price"
+                    className="text-xs font-semibold"
+                  >
+                    Harga Beli Satuan Digital (IDR)
+                  </Label>
+                  <Input
+                    id="publish-price"
+                    name="digitalPriceIdr"
+                    type="text"
+                    inputMode="numeric"
+                    value={digitalPriceIdr}
+                    onChange={(e) =>
+                      setDigitalPriceIdr(e.target.value.replace(/[^0-9]/g, ""))
+                    }
+                    placeholder="Contoh: 45000"
+                    className="min-h-11 font-mono text-xs bg-[var(--color-paper)]"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="publish-author-share"
+                    className="text-xs font-semibold"
+                  >
+                    Bagi Hasil Penulis Otomatis (%, Opsional)
+                  </Label>
+                  <Input
+                    id="publish-author-share"
+                    name="authorRoyaltySharePct"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={authorSharePctInput}
+                    onChange={(e) => setAuthorSharePctInput(e.target.value)}
+                    placeholder="Kosongkan = 100% ke penerbit"
+                    className="min-h-11 font-mono text-xs bg-[var(--color-paper)]"
+                  />
+                </div>
+              </div>
+
+              <NetRevenueCalculator
+                priceIdr={Number.parseInt(digitalPriceIdr || "0", 10) || 0}
+                authorRoyaltyShareBps={
+                  authorSharePctInput.trim()
+                    ? Math.round(
+                        (Number.parseFloat(authorSharePctInput) || 0) * 100,
+                      )
+                    : null
                 }
-                placeholder="Contoh: 45000"
-                className="min-h-11 font-mono text-xs bg-[var(--color-paper)]"
+                showCoSplit
               />
             </div>
           )}

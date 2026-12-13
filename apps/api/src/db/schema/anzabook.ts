@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -87,12 +88,37 @@ export const books = pgTable(
       .notNull(),
   },
   (table) => [
+    check(
+      "books_author_royalty_share_bps_check",
+      sql`${table.authorRoyaltyShareBps} IS NULL OR ${table.authorRoyaltyShareBps} BETWEEN 0 AND 10000`,
+    ),
+    check(
+      "books_digital_price_non_negative_check",
+      sql`${table.digitalPriceIdr} IS NULL OR ${table.digitalPriceIdr} >= 0`,
+    ),
+    check(
+      "books_single_purchase_price_check",
+      sql`${table.digitalPolicy} <> 'single_purchase' OR (${table.digitalPriceIdr} IS NOT NULL AND ${table.digitalPriceIdr} > 0)`,
+    ),
     index("books_bulletin_idx").on(table.isWeeklyBulletin),
+    index("books_digital_policy_idx").on(table.digitalPolicy),
     index("books_archived_bulletin_created_idx").on(
       table.isArchived,
       table.isWeeklyBulletin,
       table.createdAt.desc(),
     ),
+    index("books_admin_catalog_order_idx").on(
+      table.isWeeklyBulletin.desc(),
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("books_read_count_idx").on(table.readCount.desc(), table.id.desc()),
+    index("books_rating_avg_idx").on(table.ratingAvg.desc(), table.id.desc()),
+    index("books_orphan_idx")
+      .on(table.createdAt.desc())
+      .where(
+        sql`${table.publisherId} IS NULL OR ${table.authorUserId} IS NULL`,
+      ),
     index("books_publisher_idx").on(table.publisherId),
     index("books_author_user_idx").on(table.authorUserId),
   ],
@@ -275,6 +301,10 @@ export const readingSessions = pgTable(
     note: text("note"),
     postConfig: jsonb("post_config").$type<SessionPostConfig>(),
     postedAt: timestamp("posted_at", { withTimezone: true }),
+    moderatedAt: timestamp("moderated_at", { withTimezone: true }),
+    moderatedByUserId: text("moderated_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -289,6 +319,14 @@ export const readingSessions = pgTable(
       table.createdAt.desc(),
     ),
     index("reading_sessions_book_idx").on(table.bookId),
+    index("reading_sessions_created_user_idx").on(
+      table.createdAt.desc(),
+      table.userId,
+    ),
+    index("reading_sessions_book_created_idx").on(
+      table.bookId,
+      table.createdAt.desc(),
+    ),
     index("reading_sessions_royalty_created_idx")
       .on(table.createdAt)
       .where(sql`${table.isValidForRoyalty} = true`),
@@ -342,6 +380,10 @@ export const bookReviews = pgTable(
       .notNull(),
   },
   (table) => [
+    check(
+      "book_reviews_rating_half_steps_check",
+      sql`${table.ratingHalfSteps} >= 1 AND ${table.ratingHalfSteps} <= 10`,
+    ),
     index("book_reviews_book_created_idx").on(
       table.bookId,
       table.createdAt.desc(),
@@ -372,6 +414,10 @@ export const paragraphComments = pgTable(
       table.chapterId,
       table.paragraphIndex,
     ),
+    index("paragraph_comments_created_id_idx").on(
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
     index("paragraph_comments_user_idx").on(table.userId),
   ],
 );
@@ -401,6 +447,10 @@ export const bookHighlights = pgTable(
     postConfig: jsonb("post_config").$type<QuotePostConfig>(),
     isPosted: boolean("is_posted").notNull().default(false),
     postedAt: timestamp("posted_at", { withTimezone: true }),
+    moderatedAt: timestamp("moderated_at", { withTimezone: true }),
+    moderatedByUserId: text("moderated_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

@@ -10,13 +10,34 @@ export const statement = {
   events: ["read", "manage-any"],
   spots: ["read", "manage-any"],
   dashboard: ["read"],
-  users: ["read", "ban", "revoke-session", "grant-membership", "verify-email"],
+  users: [
+    "read",
+    "ban",
+    "revoke-session",
+    "grant-membership",
+    "verify-email",
+    "change-email",
+    "send-password-reset",
+  ],
   catalog: ["read", "manage", "takedown"],
-  partners: ["read", "verify-publisher-author", "verify-community"],
+  partners: [
+    "read",
+    "verify-publisher-author",
+    "verify-community",
+    "manage-community-members",
+  ],
   economics: ["read", "manage-fees", "manage-affiliates"],
-  finance: ["read-orders", "read-summary", "manage"],
+  finance: [
+    "read-orders",
+    "read-summary",
+    "reconcile",
+    "settle-royalty",
+    "disburse-payout",
+    "verify-bank",
+    "manage",
+  ],
   moderation: ["read", "manage"],
-  drm: ["read", "manage"],
+  drm: ["read", "trace", "manage"],
   team: ["read", "manage"],
   audit: ["read"],
 } as const;
@@ -30,13 +51,34 @@ const fullAdminPermissions = {
   events: ["read", "manage-any"],
   spots: ["read", "manage-any"],
   dashboard: ["read"],
-  users: ["read", "ban", "revoke-session", "grant-membership", "verify-email"],
+  users: [
+    "read",
+    "ban",
+    "revoke-session",
+    "grant-membership",
+    "verify-email",
+    "change-email",
+    "send-password-reset",
+  ],
   catalog: ["read", "manage", "takedown"],
-  partners: ["read", "verify-publisher-author", "verify-community"],
+  partners: [
+    "read",
+    "verify-publisher-author",
+    "verify-community",
+    "manage-community-members",
+  ],
   economics: ["read", "manage-fees", "manage-affiliates"],
-  finance: ["read-orders", "read-summary", "manage"],
+  finance: [
+    "read-orders",
+    "read-summary",
+    "reconcile",
+    "settle-royalty",
+    "disburse-payout",
+    "verify-bank",
+    "manage",
+  ],
   moderation: ["read", "manage"],
-  drm: ["read", "manage"],
+  drm: ["read", "trace", "manage"],
   team: ["read", "manage"],
   audit: ["read"],
 } as const;
@@ -66,34 +108,49 @@ export const roles = {
   finance_ops: ac.newRole({
     dashboard: ["read"],
     users: ["read", "grant-membership"],
-    economics: ["read", "manage-fees", "manage-affiliates"],
-    finance: ["read-orders", "read-summary", "manage"],
+    economics: ["read", "manage-affiliates"],
+    finance: [
+      "read-orders",
+      "read-summary",
+      "reconcile",
+      "settle-royalty",
+      "disburse-payout",
+      "verify-bank",
+      "manage",
+    ],
     audit: ["read"],
   }),
   editorial_lead: ac.newRole({
     dashboard: ["read"],
     users: ["read"],
     books: ["manage-any"],
-    catalog: ["read", "manage", "takedown"],
+    catalog: ["read", "manage"],
     partners: ["read", "verify-publisher-author"],
+    economics: ["read", "manage-affiliates"],
     moderation: ["read", "manage"],
   }),
   community_curator: ac.newRole({
     dashboard: ["read"],
     users: ["read"],
-    partners: ["read", "verify-community"],
+    partners: ["read", "verify-community", "manage-community-members"],
     events: ["read", "manage-any"],
     spots: ["read", "manage-any"],
   }),
   trust_safety: ac.newRole({
     dashboard: ["read"],
-    users: ["read", "ban", "revoke-session", "verify-email"],
+    users: [
+      "read",
+      "ban",
+      "revoke-session",
+      "verify-email",
+      "send-password-reset",
+    ],
     catalog: ["read", "takedown"],
-    partners: ["read"],
+    partners: ["read", "verify-community"],
     events: ["read", "manage-any"],
     spots: ["read", "manage-any"],
     moderation: ["read", "manage"],
-    drm: ["read", "manage"],
+    drm: ["read", "trace", "manage"],
     audit: ["read"],
   }),
   support_viewer: ac.newRole({
@@ -101,9 +158,10 @@ export const roles = {
     users: ["read"],
     catalog: ["read"],
     partners: ["read"],
-    finance: ["read-orders"],
+    economics: ["read"],
+    finance: ["read-orders", "reconcile"],
     events: ["read"],
-    spots: ["read"],
+    drm: ["read"],
   }),
 } as const;
 
@@ -120,11 +178,11 @@ export const STAFF_ROLE_METADATA: ReadonlyArray<{
     role: "super_admin",
     label: "Super Admin",
     summary:
-      "Akses penuh seluruh 12 modul, manajemen tim internal, dan log audit.",
+      "Akses penuh seluruh 12 modul, pengaturan tarif platform, manajemen tim internal, dan log audit penuh.",
     capabilities: [
-      "Kelola peran tim & audit",
-      "Ekonomi, transaksi, escrow & WD",
-      "Katalog, mitra 3-pilar, acara & sudut baca",
+      "Kelola peran tim & baca seluruh log audit",
+      "Ubah tarif ekonomi platform, transaksi, escrow & pencairan dana",
+      "Katalog, takedown, mitra 3-pilar, acara & sudut baca",
       "Moderasi konten & keamanan DRM",
     ],
   },
@@ -132,33 +190,34 @@ export const STAFF_ROLE_METADATA: ReadonlyArray<{
     role: "finance_ops",
     label: "Finance Ops",
     summary:
-      "Mengelola konfigurasi ekonomi, transaksi masuk, escrow, royalti & pencairan WD.",
+      "Mengelola transaksi masuk, escrow, royalti, pencairan dana mitra, kampanye afiliasi, dan Nakama komplementer.",
     capabilities: [
       "Dashboard & ringkasan keuangan bersih",
-      "Pengaturan tarif ekonomi & afiliasi",
-      "Rekonsiliasi Midtrans, refund & WD",
-      "Baca log audit sistem",
+      "Baca tarif ekonomi & kelola kampanye afiliasi",
+      "Rekonsiliasi Midtrans, refund, escrow, royalti & pencairan dana",
+      "Pemberian Nakama komplementer & baca log audit (tanpa log tim)",
     ],
   },
   {
     role: "editorial_lead",
     label: "Editorial Lead",
     summary:
-      "Kurasi katalog buku digital, Buletin Mingguan, mitra penerbit/penulis & moderasi.",
+      "Kurasi katalog buku digital, Buletin Mingguan, mitra penerbit/penulis, afiliasi, dan moderasi konten.",
     capabilities: [
-      "Katalog buku digital & Buletin Mingguan",
+      "Kelola katalog buku digital & Buletin Mingguan (tanpa takedown)",
       "Verifikasi Penerbit Mitra & Penulis Resmi",
-      "Moderasi ulasan, komentar & catatan",
+      "Baca tarif ekonomi & kelola kampanye afiliasi",
+      "Moderasi ulasan, komentar & catatan pembaca",
     ],
   },
   {
     role: "community_curator",
     label: "Community Curator",
     summary:
-      "Kurasi Komunitas Literasi, Agenda Acara, dan Peta Sudut Baca global.",
+      "Kurasi Komunitas Literasi, anggota pengurus komunitas, Agenda Acara, dan Peta Sudut Baca global.",
     capabilities: [
-      "Verifikasi & lencana Trusted komunitas",
-      "Kurasi agenda & laporan acara",
+      "Verifikasi komunitas literasi & kelola anggota komunitas",
+      "Kurasi agenda & tindak lanjut laporan acara",
       "Kurasi & perbaikan pin Peta Sudut Baca",
     ],
   },
@@ -166,23 +225,24 @@ export const STAFF_ROLE_METADATA: ReadonlyArray<{
     role: "trust_safety",
     label: "Trust & Safety",
     summary:
-      "Penanganan pelanggaran akun, takedown konten, laporan acara/spot & forensik DRM.",
+      "Penanganan pelanggaran akun, takedown buku, moderasi acara/sudut baca/konten, dan forensik DRM.",
     capabilities: [
-      "Ban/unban akun & cabut sesi perangkat",
-      "Moderasi UGC, laporan acara & sudut baca",
-      "Forensik watermark DRM & banding pembekuan",
-      "Baca log audit sistem",
+      "Ban/unban akun, cabut sesi, verifikasi email & reset sandi",
+      "Takedown buku & verifikasi/penangguhan status komunitas",
+      "Moderasi konten, laporan acara & sudut baca",
+      "Forensik watermark DRM, pembekuan & banding",
+      "Baca log audit sistem (tanpa log tim)",
     ],
   },
   {
     role: "support_viewer",
     label: "Support Viewer",
     summary:
-      "Akses baca lintas divisi untuk dukungan pelanggan tanpa izin mutasi sensitif.",
+      "Akses baca lintas divisi untuk dukungan pelanggan plus rekonsiliasi status pesanan tanpa mutasi sensitif.",
     capabilities: [
       "Baca dashboard operasional (non-keuangan)",
-      "Baca direktori pengguna, katalog & mitra",
-      "Baca transaksi & daftar agenda",
+      "Baca pengguna, katalog, mitra, tarif ekonomi & keamanan DRM",
+      "Baca daftar pesanan, rekonsiliasi status Midtrans & agenda acara",
     ],
   },
 ];
@@ -196,10 +256,32 @@ export const DEFAULT_ROLE = "user" satisfies AppRole;
 // "admin" and "super_admin". Never add scoped staff roles here.
 export const ADMIN_ROLES = ["admin", "super_admin"] satisfies AppRole[];
 
+export const INTERNAL_STAFF_ROLES = [
+  "admin",
+  "super_admin",
+  "finance_ops",
+  "editorial_lead",
+  "community_curator",
+  "trust_safety",
+  "support_viewer",
+] as const satisfies readonly StaffRole[];
+
 // The shape accepted by permission checks, e.g. { books: ["manage-any"] }.
 export type Permissions = Partial<{
   [Resource in keyof typeof statement]: (typeof statement)[Resource][number][];
 }>;
+
+export const SLA_QUEUE_PERMISSIONS: Readonly<Record<string, Permissions>> = {
+  publishers: { partners: ["verify-publisher-author"] },
+  authors: { partners: ["verify-publisher-author"] },
+  calendars: { partners: ["verify-community"] },
+  spots: { spots: ["manage-any"] },
+  event_reports: { events: ["manage-any"] },
+  content_reports: { moderation: ["manage"] },
+  drm_appeals: { drm: ["manage"] },
+  payout_banks: { finance: ["verify-bank"] },
+  payout_disbursements: { finance: ["disburse-payout"] },
+};
 
 export function parseUserRoles(role: string | null | undefined): string[] {
   return (role || DEFAULT_ROLE)
@@ -234,15 +316,38 @@ export function formatStaffRolesSummary(
 }
 
 // Local check against the declared roles, for hiding UI and for page guards in
-// the web app. The API never relies on it: it asks Better Auth, which reads the
-// stored role on every request.
+// the web app. Evaluates each (resource, action) pair across the union of all
+// valid roles held by the user so multi-role staff accounts compose accurately.
 export function roleHasPermission(
   role: string | null | undefined,
   permissions: Permissions,
-) {
-  const names = parseUserRoles(role);
-  return names.some((name) => {
-    if (!Object.hasOwn(roles, name)) return false;
-    return roles[name as AppRole].authorize(permissions).success;
+): boolean {
+  const validNames = parseUserRoles(role).filter((name): name is AppRole =>
+    Object.hasOwn(roles, name),
+  );
+  if (validNames.length === 0) return false;
+  const entries = Object.entries(permissions) as Array<
+    [keyof typeof statement, readonly string[] | undefined]
+  >;
+  return entries.every(([resource, actions]) => {
+    if (!actions || actions.length === 0) return true;
+    return actions.every((action) =>
+      validNames.some(
+        (name) =>
+          roles[name].authorize({ [resource]: [action] } as Permissions)
+            .success,
+      ),
+    );
   });
+}
+
+// Fail-closed SLA queue visibility check shared by the API, Shell, and Dashboard.
+export function canViewSlaQueueKey(
+  role: string | null | undefined,
+  queueKey: string,
+): boolean {
+  if (!role) return false;
+  const required = SLA_QUEUE_PERMISSIONS[queueKey];
+  if (!required) return false;
+  return roleHasPermission(role, required);
 }

@@ -8,6 +8,7 @@ import {
   gte,
   ilike,
   inArray,
+  isNull,
   or,
   sql,
 } from "drizzle-orm";
@@ -955,20 +956,20 @@ async function canAutoPublishSpot(
 ): Promise<boolean> {
   if (roleHasPermission(userRole, { spots: ["manage-any"] })) return true;
 
-  const [ownedTrustedCal] = await db
+  const [ownedVerifiedCal] = await db
     .select({ id: communityCalendars.id })
     .from(communityCalendars)
     .where(
       and(
         eq(communityCalendars.createdByUserId, userId),
-        inArray(communityCalendars.verificationStatus, ["verified", "trusted"]),
+        eq(communityCalendars.verificationStatus, "verified"),
       ),
     )
     .limit(1);
 
-  if (ownedTrustedCal) return true;
+  if (ownedVerifiedCal) return true;
 
-  const [managedTrustedCal] = await db
+  const [managedVerifiedCal] = await db
     .select({ id: communityCalendarMembers.id })
     .from(communityCalendarMembers)
     .innerJoin(
@@ -979,12 +980,12 @@ async function canAutoPublishSpot(
       and(
         eq(communityCalendarMembers.userId, userId),
         inArray(communityCalendarMembers.role, ["owner", "admin"]),
-        inArray(communityCalendars.verificationStatus, ["verified", "trusted"]),
+        eq(communityCalendars.verificationStatus, "verified"),
       ),
     )
     .limit(1);
 
-  if (managedTrustedCal) return true;
+  if (managedVerifiedCal) return true;
 
   const [publishedCountRow] = await db
     .select({ count: sql<number>`count(*)::int` })
@@ -1165,6 +1166,9 @@ export async function reportSpotOrReview(
         eq(readingSpotReports.spotId, spot.id),
         eq(readingSpotReports.reporterUserId, userId),
         eq(readingSpotReports.reasonType, input.reasonType),
+        input.reviewId
+          ? eq(readingSpotReports.reviewId, input.reviewId)
+          : isNull(readingSpotReports.reviewId),
         eq(readingSpotReports.status, "open"),
       ),
     )
@@ -1178,17 +1182,33 @@ export async function reportSpotOrReview(
     );
   }
 
-  const [inserted] = await db
-    .insert(readingSpotReports)
-    .values({
-      spotId: spot.id,
-      reviewId: input.reviewId ?? null,
-      reporterUserId: userId,
-      reasonType: input.reasonType,
-      details: input.details,
-      status: "open",
-    })
-    .returning();
+  let inserted: typeof readingSpotReports.$inferSelect;
+  try {
+    const [row] = await db
+      .insert(readingSpotReports)
+      .values({
+        spotId: spot.id,
+        reviewId: input.reviewId ?? null,
+        reporterUserId: userId,
+        reasonType: input.reasonType,
+        details: input.details,
+        status: "open",
+      })
+      .returning();
+    inserted = row!;
+  } catch (err) {
+    const code =
+      (err as { code?: string; cause?: { code?: string } })?.code ??
+      (err as { cause?: { code?: string } })?.cause?.code;
+    if (code === "23505") {
+      throw new HttpError(
+        409,
+        "DUPLICATE_OPEN_REPORT",
+        "Anda sudah mengirimkan laporan serupa yang masih dalam peninjauan.",
+      );
+    }
+    throw err;
+  }
 
   const [reporter] = await db
     .select({ name: user.name })

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Link } from "@tanstack/react-router";
 import { roleHasPermission } from "@starter/shared/permissions";
 import {
   BarChart3,
@@ -8,14 +9,12 @@ import {
   ChevronRight,
   Clock,
   Coins,
-  Copy,
   Edit3,
   Mail,
   MapPin,
   Plus,
   Shield,
   Trash2,
-  TrendingUp,
   UserCheck,
   UserPlus,
   Users,
@@ -30,6 +29,7 @@ import {
 } from "@/components/profile/profile-tabs";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { StudioAnalyticsPanel } from "@/features/creator/components/studio-analytics-panel";
+import { PartnerFinancePanel } from "@/features/partner-finance/components/partner-finance-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -104,7 +104,6 @@ export function CommunityHubView({
   >(null);
   const [isCreateOpen, setIsCreateOpen] = React.useState(false);
   const [isEditOpen, setIsEditOpen] = React.useState(false);
-  const [copiedAffiliateLink, setCopiedAffiliateLink] = React.useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = React.useState(false);
   const [inviteIdentifier, setInviteIdentifier] = React.useState("");
   const [inviteRole, setInviteRole] =
@@ -177,16 +176,6 @@ export function CommunityHubView({
       roleHasPermission(session?.user?.role, { events: ["manage-any"] })),
   );
   const { data: wallet } = useCommunityWallet(slug, canViewWallet);
-
-  const handleCopyAffiliateLink = () => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const affiliateUrl = `${origin}/c/${slug}?ref=cal_${slug}`;
-    if (navigator?.clipboard) {
-      void navigator.clipboard.writeText(affiliateUrl);
-      setCopiedAffiliateLink(true);
-      setTimeout(() => setCopiedAffiliateLink(false), 3000);
-    }
-  };
 
   if (isCalendarLoading) {
     return <ProfileSkeleton />;
@@ -286,9 +275,7 @@ export function CommunityHubView({
       : []),
   ];
 
-  const isVerified =
-    calendar.verificationStatus === "verified" ||
-    calendar.verificationStatus === "trusted";
+  const isVerified = calendar.verificationStatus === "verified";
 
   return (
     <div className="w-full space-y-6 pb-12 text-[var(--color-ink)]">
@@ -363,79 +350,8 @@ export function CommunityHubView({
           ) : undefined
         }
         actions={
-          isManager ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsEditOpen(true)}
-                className="min-h-11 px-4 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer border-[var(--color-rule)] bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)]"
-              >
-                <Edit3 className="size-3.5" aria-hidden="true" />
-                <span>Sunting Profil</span>
-              </Button>
-
-              <Button
-                type="button"
-                onClick={() => setIsCreateOpen(true)}
-                className="min-h-11 px-4 bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                <span>Buat Acara</span>
-              </Button>
-            </>
-          ) : calendar.isMember ? (
-            showLeaveConfirm ? (
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="destructive"
-                  disabled={leaveMutation.isPending}
-                  onClick={() => {
-                    leaveMutation.mutate(undefined, {
-                      onSuccess: () => setShowLeaveConfirm(false),
-                    });
-                  }}
-                  className="min-h-11 text-xs font-semibold rounded-xl px-4 cursor-pointer"
-                >
-                  Konfirmasi Keluar
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowLeaveConfirm(false)}
-                  className="min-h-11 text-xs rounded-xl px-4 border-[var(--color-rule)] cursor-pointer"
-                >
-                  Batal
-                </Button>
-              </div>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setShowLeaveConfirm(true)}
-                className="min-h-11 px-4 text-xs rounded-xl border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-error-soft)] hover:text-[var(--color-error)] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Klik untuk keluar dari komunitas"
-              >
-                <UserCheck
-                  className="size-3.5 text-[var(--color-green)]"
-                  aria-hidden="true"
-                />
-                <span>Anggota Terdaftar</span>
-              </Button>
-            )
-          ) : (
-            <>
-              <Button
-                type="button"
-                disabled={joinMutation.isPending}
-                onClick={() => joinMutation.mutate()}
-                className="min-h-11 px-4 bg-[var(--color-ink)] text-[var(--color-paper)] hover:opacity-90 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <UserPlus className="size-3.5" aria-hidden="true" />
-                <span>Gabung Komunitas</span>
-              </Button>
-
+          <div className="flex flex-wrap items-center gap-2">
+            {currentUserId ? (
               <Button
                 type="button"
                 variant={calendar.isFollowing ? "outline" : "default"}
@@ -454,13 +370,95 @@ export function CommunityHubView({
                   </>
                 ) : (
                   <>
-                    <CalendarIcon className="size-3.5" aria-hidden="true" />
-                    <span>Ikuti Agenda</span>
+                    <UserPlus className="size-3.5" aria-hidden="true" />
+                    <span>Ikuti Komunitas</span>
                   </>
                 )}
               </Button>
-            </>
-          )
+            ) : (
+              <Link
+                to="/sign-in"
+                search={{ redirect: `/c/${calendar.slug}` }}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-4 text-xs font-semibold text-[var(--color-accent-ink)] hover:brightness-95"
+              >
+                <UserPlus className="size-3.5" aria-hidden="true" />
+                <span>Ikuti Komunitas</span>
+              </Link>
+            )}
+
+            {isManager ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsEditOpen(true)}
+                  className="min-h-11 px-4 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer border-[var(--color-rule)] bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)]"
+                >
+                  <Edit3 className="size-3.5" aria-hidden="true" />
+                  <span>Sunting Profil</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  onClick={() => setIsCreateOpen(true)}
+                  className="min-h-11 px-4 bg-[var(--color-ink)] text-[var(--color-paper)] hover:opacity-90 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  <span>Buat Acara</span>
+                </Button>
+              </>
+            ) : calendar.isMember ? (
+              showLeaveConfirm ? (
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={leaveMutation.isPending}
+                    onClick={() => {
+                      leaveMutation.mutate(undefined, {
+                        onSuccess: () => setShowLeaveConfirm(false),
+                      });
+                    }}
+                    className="min-h-11 text-xs font-semibold rounded-xl px-4 cursor-pointer"
+                  >
+                    Konfirmasi Keluar
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowLeaveConfirm(false)}
+                    className="min-h-11 text-xs rounded-xl px-4 border-[var(--color-rule)] cursor-pointer"
+                  >
+                    Batal
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowLeaveConfirm(true)}
+                  className="min-h-11 px-4 text-xs rounded-xl border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-error-soft)] hover:text-[var(--color-error)] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title="Klik untuk keluar dari komunitas"
+                >
+                  <UserCheck
+                    className="size-3.5 text-[var(--color-green)]"
+                    aria-hidden="true"
+                  />
+                  <span>Anggota Terdaftar</span>
+                </Button>
+              )
+            ) : (
+              <Button
+                type="button"
+                disabled={joinMutation.isPending}
+                onClick={() => joinMutation.mutate()}
+                className="min-h-11 px-4 bg-[var(--color-ink)] text-[var(--color-paper)] hover:opacity-90 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <UserPlus className="size-3.5" aria-hidden="true" />
+                <span>Gabung Komunitas</span>
+              </Button>
+            )}
+          </div>
         }
         metrics={[
           {
@@ -999,173 +997,24 @@ export function CommunityHubView({
             aria-labelledby="comm-hub-tab-kas"
             className="space-y-6"
           >
-            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <Coins
-                      className="size-4 text-[var(--color-accent)]"
-                      aria-hidden="true"
-                    />
-                    <h4 className="font-serif font-bold text-sm">
-                      Tautan Kas Afiliasi Komunitas 10%
-                    </h4>
-                  </div>
-                  <p className="text-xs text-[var(--color-muted)] max-w-xl leading-relaxed">
-                    Bagikan tautan ini ke anggota atau media sosial. Setiap
-                    transaksi buku digital atau aktivasi langganan dari tautan
-                    ini otomatis menyumbang komisi 10% ke kas komunitas.
-                  </p>
-                </div>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleCopyAffiliateLink}
-                  className="min-h-11 px-4 text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer shrink-0 border-[var(--color-rule)]"
-                >
-                  {copiedAffiliateLink ? (
-                    <>
-                      <Check
-                        className="size-3.5 text-[var(--color-green)]"
-                        aria-hidden="true"
-                      />
-                      <span className="font-semibold">Tautan Disalin</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="size-3.5" aria-hidden="true" />
-                      <span>Salin Tautan Afiliasi</span>
-                    </>
-                  )}
-                </Button>
-              </div>
+            <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 text-xs text-[var(--color-muted)] leading-relaxed">
+              Komisi kas komunitas diperoleh dari kampanye afiliasi aktif yang
+              ditugaskan ke komunitas ini (menggunakan tautan kode kampanye{" "}
+              <span className="font-mono text-[var(--color-ink)]">
+                ?ref=KODE
+              </span>
+              ) serta tiket acara berbayar. Semua saldo dan riwayat penarikan
+              tercatat otomatis pada dompet komunitas di bawah ini.
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-2xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)]/50 p-5 space-y-2">
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span>Saldo Kas Aktif</span>
-                  <Wallet
-                    className="size-4 text-[var(--color-accent)]"
-                    aria-hidden="true"
-                  />
-                </div>
-                <div className="font-serif text-2xl font-bold">
-                  {formatIdr(wallet?.balanceIdr || 0)}
-                </div>
-                <p className="text-[11px] text-[var(--color-ink-2)]">
-                  Dana siap dipakai untuk agenda literasi &amp; kegiatan temu.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-2">
-                <div className="flex items-center justify-between text-xs text-[var(--color-muted)]">
-                  <span>Komisi Afiliasi Langganan</span>
-                  <Coins className="size-4" aria-hidden="true" />
-                </div>
-                <div className="font-serif text-xl font-bold">
-                  {formatIdr(wallet?.totalAffiliateNakamaIdr || 0)}
-                </div>
-                <p className="text-[11px] text-[var(--color-muted)]">
-                  Dari langganan Nakama via tautan kampanye komunitas.
-                </p>
-              </div>
-
-              {/* Komisi Pembelian Buku Satuan */}
-              <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-2">
-                <div className="flex items-center justify-between text-xs text-[var(--color-muted)]">
-                  <span>Komisi Afiliasi Buku</span>
-                  <TrendingUp className="size-4" aria-hidden="true" />
-                </div>
-                <div className="font-serif text-xl font-bold">
-                  {formatIdr(wallet?.totalAffiliateBookPurchasesIdr || 0)}
-                </div>
-                <p className="text-[11px] text-[var(--color-muted)]">
-                  Dari pembelian buku digital satuan pembaca.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-2">
-                <div className="flex items-center justify-between text-xs text-[var(--color-muted)]">
-                  <span>Tiket &amp; Pencairan</span>
-                  <Shield className="size-4" aria-hidden="true" />
-                </div>
-                <div className="font-serif text-xl font-bold">
-                  {formatIdr(wallet?.totalPaidEventTicketsIdr || 0)}
-                </div>
-                <p className="text-[11px] text-[var(--color-muted)]">
-                  Penarikan dana:{" "}
-                  {formatIdr(wallet?.totalPayoutsWithdrawnIdr || 0)}
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <h4 className="text-sm font-bold flex items-center gap-2">
-                <Coins
-                  className="size-4 text-[var(--color-accent)]"
-                  aria-hidden="true"
-                />
-                <span>Buku Kas &amp; Riwayat Mutasi Transparan</span>
-              </h4>
-
-              {!wallet?.recentLedgers || wallet.recentLedgers.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[var(--color-rule)] p-8 text-center text-xs text-[var(--color-muted)]">
-                  Belum ada transaksi tercatat di kas kalender ini.
-                </div>
-              ) : (
-                <div className="divide-y divide-[var(--color-rule)] rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] overflow-hidden">
-                  {wallet.recentLedgers.map((ledger) => {
-                    const isWithdrawal =
-                      ledger.entryType === "payout_withdrawal";
-                    return (
-                      <div
-                        key={ledger.id}
-                        className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-medium border border-[var(--color-rule)] bg-[var(--color-paper)]">
-                              {ledger.entryType === "affiliate_nakama"
-                                ? "Afiliasi Langganan"
-                                : ledger.entryType === "affiliate_book_purchase"
-                                  ? "Afiliasi Buku"
-                                  : ledger.entryType === "paid_event_ticket"
-                                    ? "Tiket Acara"
-                                    : "Pencairan Kas"}
-                            </span>
-                            <span className="text-[var(--color-muted)] text-[11px]">
-                              {new Date(ledger.createdAt).toLocaleString(
-                                "id-ID",
-                                {
-                                  dateStyle: "medium",
-                                  timeStyle: "short",
-                                },
-                              )}
-                            </span>
-                          </div>
-                          <p className="text-[var(--color-ink-2)] font-medium">
-                            {ledger.description}
-                          </p>
-                        </div>
-
-                        <div
-                          className={`text-sm font-bold sm:text-right shrink-0 ${
-                            isWithdrawal
-                              ? "text-[var(--color-error)]"
-                              : "text-[var(--color-ink)]"
-                          }`}
-                        >
-                          {isWithdrawal ? "-" : "+"}
-                          {formatIdr(ledger.amountIdr)}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <PartnerFinancePanel
+              ownerType="community_calendar"
+              ownerId={calendar.id}
+              heading={`Kas & Pencairan · ${calendar.name}`}
+              subtitle="Kelola saldo siap tarik, saldo kliring, pendaftaran rekening bank komunitas, dan pengajuan pencairan kas."
+              canManageFinance={isOwner || isManager}
+              canManageAffiliates={false}
+            />
           </div>
         )}
 
