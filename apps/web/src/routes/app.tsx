@@ -1,16 +1,24 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Lock, LogIn, UserPlus } from "lucide-react";
 import { z } from "zod";
 import type {
   BookHighlightDto,
+  HomeFeedMode,
   ReadingSessionDto,
 } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/config/site";
 import { useCatalogBooks } from "@/features/books/hooks";
 import { useReadingSessions, useUserShelves } from "@/features/community/hooks";
+import { communityKeys } from "@/features/community/queries";
 import { HomeDiscoveryRail } from "@/features/creator/components/home-discovery-rail";
+import { HomeTimelineSwitcher } from "@/features/creator/components/home-timeline-switcher";
+import { creatorKeys } from "@/features/creator/queries";
+import { discoveryKeys } from "@/features/discovery/queries";
+import { eventsKeys } from "@/features/events/queries";
+import { socialKeys } from "@/features/social/queries";
 import { prefetchAppTab } from "@/features/dashboard/prefetch";
 import { AllHighlightsDialog } from "@/features/dashboard/components/all-highlights-dialog";
 import { AppShell } from "@/features/dashboard/components/app-shell";
@@ -69,6 +77,8 @@ const appSearchSchema = z.object({
     ])
     .optional()
     .catch(undefined),
+  feed: z.enum(["for_you", "following", "topic"]).optional().catch(undefined),
+  feedTopic: z.string().min(1).max(64).optional().catch(undefined),
   category: z.string().min(1).max(50).optional().catch(undefined),
   topic: z.string().min(1).max(64).optional().catch(undefined),
   collection: z.string().min(1).max(120).optional().catch(undefined),
@@ -83,6 +93,8 @@ export const Route = createFileRoute("/app")({
   validateSearch: appSearchSchema,
   loaderDeps: ({ search }) => ({
     tab: search.tab ?? "home",
+    feed: search.feed,
+    feedTopic: search.feedTopic,
     category: search.category,
     topic: search.topic,
     collection: search.collection,
@@ -94,6 +106,8 @@ export const Route = createFileRoute("/app")({
       context.queryClient,
       deps.tab,
       {
+        feed: deps.feed,
+        feedTopic: deps.feedTopic,
         category: deps.category,
         topic: deps.topic,
         collection: deps.collection,
@@ -168,6 +182,7 @@ function AppPage() {
   const isSignedIn = Boolean(sessionUser);
   const search = Route.useSearch();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const currentTabRaw = search.tab || "home";
   const activeTab: AppTab =
@@ -283,8 +298,95 @@ function AppPage() {
       Boolean(search.collection?.trim()) ||
       Boolean(search.scope && search.scope !== "top"));
 
+  const activeFeedMode: HomeFeedMode =
+    search.feed === "topic" && search.feedTopic?.trim()
+      ? "topic"
+      : search.feed === "following"
+        ? "following"
+        : "for_you";
+  const activeFeedTopic =
+    activeFeedMode === "topic" ? (search.feedTopic?.trim() ?? null) : null;
+
+  const handleSelectTimeline = useCallback(
+    (next: { mode: HomeFeedMode; topic?: string | null }) => {
+      void navigate({
+        to: "/app",
+        search: {
+          tab: "home",
+          feed: next.mode === "for_you" ? undefined : next.mode,
+          feedTopic:
+            next.mode === "topic" && next.topic?.trim()
+              ? next.topic.trim()
+              : undefined,
+        },
+        resetScroll: false,
+      });
+    },
+    [navigate],
+  );
+
+  const handleRequireHomeAuth = useCallback(() => {
+    void navigate({
+      to: "/sign-in",
+      search: { redirect: "/app?tab=home" },
+    });
+  }, [navigate]);
+
+  const handleMobileRefresh = useCallback(async () => {
+    if (activeTab === "home") {
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: creatorKeys.feeds() }),
+        ...(isSignedIn
+          ? [
+              queryClient.invalidateQueries({
+                queryKey: discoveryKeys.followingActivityRoot(),
+              }),
+              queryClient.invalidateQueries({
+                queryKey: creatorKeys.feedPreferences(),
+              }),
+            ]
+          : []),
+      ]);
+      return;
+    }
+    if (activeTab === "explore") {
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: discoveryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: socialKeys.all }),
+      ]);
+      return;
+    }
+    if (activeTab === "events" || activeTab === "community") {
+      await queryClient.invalidateQueries({ queryKey: eventsKeys.all });
+      return;
+    }
+    if (activeTab === "library" || activeTab === "profile") {
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: communityKeys.all }),
+        queryClient.invalidateQueries({ queryKey: socialKeys.all }),
+      ]);
+    }
+  }, [activeTab, isSignedIn, queryClient]);
+
   return (
-    <AppShell user={sessionUser} activeTab={sidebarTab} title={title} wide>
+    <AppShell
+      user={sessionUser}
+      activeTab={sidebarTab}
+      title={title}
+      headerLeading={
+        activeTab === "home" && !isGuestBlockedTab ? (
+          <HomeTimelineSwitcher
+            mode={activeFeedMode}
+            topic={activeFeedTopic}
+            isAuthenticated={isSignedIn}
+            onSelectTimeline={handleSelectTimeline}
+            onRequireAuth={handleRequireHomeAuth}
+          />
+        ) : undefined
+      }
+      onMobileRefresh={handleMobileRefresh}
+      wide
+    >
       {isGuestBlockedTab ? (
         <GuestTabAuthPrompt tab={activeTab} />
       ) : isDiscoveryTab ? (
@@ -318,6 +420,10 @@ function AppPage() {
                 currentlyReading={currentlyReading}
                 isSignedIn={isSignedIn}
                 isLoading={isBooksPending || (isSignedIn && isShelvesPending)}
+                feedMode={activeFeedMode}
+                feedTopic={activeFeedTopic}
+                onSelectTimeline={handleSelectTimeline}
+                onRequireAuth={handleRequireHomeAuth}
               />
             ) : (
               <DashboardExplore

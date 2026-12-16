@@ -39,6 +39,7 @@ import {
 } from "@/features/dashboard/components/app-sidebar";
 import { CartDialog } from "@/features/dashboard/components/cart-dialog";
 import { GiftVoucherDialog } from "@/features/dashboard/components/gift-voucher-dialog";
+import { MobilePullToRefresh } from "@/features/dashboard/components/mobile-pull-to-refresh";
 import { NotificationsDialog } from "@/features/dashboard/components/notifications-dialog";
 import { ComposerMenu } from "@/features/creator/components/composer-menu";
 import { useMembershipSummary } from "@/features/membership/hooks";
@@ -65,6 +66,10 @@ type AppShellProps = {
   user: ShellUser | null;
   activeTab: SidebarTab | null;
   title: string;
+  /** Optional interactive element replacing the visual page title in the top bar (e.g. Home timeline switcher). */
+  headerLeading?: ReactNode;
+  /** Optional mobile pull-to-refresh callback for the active tab. */
+  onMobileRefresh?: () => Promise<void> | void;
   children: ReactNode;
   /** Page content width; detail pages read better a bit narrower. */
   wide?: boolean;
@@ -88,6 +93,8 @@ export function AppShell({
   user,
   activeTab,
   title,
+  headerLeading,
+  onMobileRefresh,
   children,
   wide = false,
   fluid = false,
@@ -173,7 +180,7 @@ export function AppShell({
           className={`flex-1 flex flex-col min-w-0 ${fullBleed ? "min-h-0" : ""}`}
         >
           <header className="sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md px-4 sm:px-6 py-3.5 flex items-center justify-between gap-2 select-none shrink-0">
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <Link
                 to="/"
                 aria-label="Beranda AnzaBook"
@@ -181,9 +188,16 @@ export function AppShell({
               >
                 <AnzaLogoMark className="size-6" />
               </Link>
-              <h1 className="font-serif text-lg sm:text-2xl font-bold truncate">
-                {title}
-              </h1>
+              {headerLeading ? (
+                <>
+                  <h1 className="sr-only">{title}</h1>
+                  {headerLeading}
+                </>
+              ) : (
+                <h1 className="sr-only md:not-sr-only font-serif text-lg sm:text-2xl font-bold truncate">
+                  {title}
+                </h1>
+              )}
             </div>
 
             <div className="flex items-center gap-1 sm:gap-2 shrink-0">
@@ -287,26 +301,31 @@ export function AppShell({
             </div>
           </header>
 
-          <main
-            id="main-content"
-            className={
-              fullBleed
-                ? "flex-1 min-h-0 w-full flex flex-col pb-[61px] md:pb-0"
-                : fluid
-                  ? "flex-1 w-full px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-8"
-                  : `flex-1 w-full mx-auto px-4 sm:px-8 pt-6 pb-24 md:pb-8 ${
-                      wide ? "max-w-6xl" : "max-w-5xl"
-                    }`
-            }
+          <MobilePullToRefresh
+            onRefresh={onMobileRefresh}
+            enabled={!fullBleed && Boolean(onMobileRefresh)}
           >
-            {children}
-          </main>
+            <main
+              id="main-content"
+              className={
+                fullBleed
+                  ? "flex-1 min-h-0 w-full flex flex-col pb-[61px] md:pb-0"
+                  : fluid
+                    ? "flex-1 w-full px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-8"
+                    : `flex-1 w-full mx-auto px-4 sm:px-8 pt-6 pb-24 md:pb-8 ${
+                        wide ? "max-w-6xl" : "max-w-5xl"
+                      }`
+              }
+            >
+              {children}
+            </main>
 
-          {!fullBleed && (
-            <div className="pb-20 md:pb-0">
-              <SiteFooter />
-            </div>
-          )}
+            {!fullBleed && (
+              <div className="pb-20 md:pb-0">
+                <SiteFooter />
+              </div>
+            )}
+          </MobilePullToRefresh>
         </div>
 
         <nav

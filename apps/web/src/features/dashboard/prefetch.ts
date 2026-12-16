@@ -1,10 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { HomeFeedMode } from "@starter/shared/types";
 import { booksListQuery, categoriesQuery } from "@/features/books/queries";
 import {
   readingSessionsQuery,
   userShelvesQuery,
 } from "@/features/community/queries";
 import {
+  feedPreferencesQuery,
   homeFeedInfiniteQuery,
   homeRecommendationsQuery,
 } from "@/features/creator/queries";
@@ -42,6 +44,8 @@ export async function prefetchAppTab(
   queryClient: QueryClient,
   tab: PrefetchableAppTab,
   options?: {
+    feed?: HomeFeedMode;
+    feedTopic?: string;
     category?: string;
     topic?: string;
     collection?: string;
@@ -56,7 +60,13 @@ export async function prefetchAppTab(
   switch (normalizedTab) {
     case "home":
       await Promise.allSettled([
-        queryClient.prefetchInfiniteQuery(homeFeedInfiniteQuery(12)),
+        queryClient.prefetchInfiniteQuery(
+          homeFeedInfiniteQuery({
+            mode: options?.feed,
+            topic: options?.feedTopic,
+            limit: 12,
+          }),
+        ),
         queryClient.prefetchQuery(homeRecommendationsQuery()),
         queryClient.prefetchQuery(viewerRegionQuery()),
         queryClient.prefetchQuery(booksListQuery()),
@@ -64,6 +74,7 @@ export async function prefetchAppTab(
           ? [
               queryClient.prefetchQuery(userShelvesQuery()),
               queryClient.prefetchQuery(followingActivityQuery()),
+              queryClient.prefetchQuery(feedPreferencesQuery()),
             ]
           : []),
       ]);

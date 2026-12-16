@@ -1,4 +1,14 @@
-import { and, asc, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import {
   CURATED_FEED_TOPICS,
   MAX_FEED_RULES,
@@ -167,7 +177,9 @@ function collectPublicSearchText(
 
   if (item.kind === "note" || item.kind === "article") {
     const cp = item.creatorPost;
-    const tagNormalized = cp.topicTag ? normalizeFeedTopicLabel(cp.topicTag) : "";
+    const tagNormalized = cp.topicTag
+      ? normalizeFeedTopicLabel(cp.topicTag)
+      : "";
     const tagLower = tagNormalized.toLowerCase();
     const tagSlug = tagNormalized ? normalizeFeedTopicSlug(tagNormalized) : "";
 
@@ -186,7 +198,9 @@ function collectPublicSearchText(
     return {
       tagSlug,
       tagLower,
-      categoriesLower: categories.map((c) => c.trim().toLowerCase()).filter(Boolean),
+      categoriesLower: categories
+        .map((c) => c.trim().toLowerCase())
+        .filter(Boolean),
       searchableLower: parts.join(" ").toLowerCase(),
     };
   }
@@ -218,14 +232,19 @@ export function itemMatchesTopicProfile(
   const fields = collectPublicSearchText(item, bookMeta);
 
   const exactTagMatch =
-    Boolean(fields.tagSlug && profile.slug && fields.tagSlug === profile.slug) ||
-    Boolean(fields.tagLower && profile.phrase && fields.tagLower === profile.phrase) ||
+    Boolean(
+      fields.tagSlug && profile.slug && fields.tagSlug === profile.slug,
+    ) ||
+    Boolean(
+      fields.tagLower && profile.phrase && fields.tagLower === profile.phrase,
+    ) ||
     Boolean(
       fields.tagLower &&
-        profile.terms.some(
-          (term) =>
-            term === fields.tagLower || normalizeFeedTopicSlug(term) === fields.tagSlug,
-        ),
+      profile.terms.some(
+        (term) =>
+          term === fields.tagLower ||
+          normalizeFeedTopicSlug(term) === fields.tagSlug,
+      ),
     );
 
   if (exactTagMatch) {
@@ -238,14 +257,18 @@ export function itemMatchesTopicProfile(
       (profile.slug && catSlug === profile.slug) ||
       (profile.phrase && cat === profile.phrase) ||
       profile.terms.some(
-        (term) => term === cat || (catSlug && normalizeFeedTopicSlug(term) === catSlug),
+        (term) =>
+          term === cat || (catSlug && normalizeFeedTopicSlug(term) === catSlug),
       )
     ) {
       return { matched: true, exactTagMatch: false };
     }
   }
 
-  if (profile.phrase && textMatchesTerm(fields.searchableLower, profile.phrase)) {
+  if (
+    profile.phrase &&
+    textMatchesTerm(fields.searchableLower, profile.phrase)
+  ) {
     return { matched: true, exactTagMatch: false };
   }
 
@@ -328,7 +351,9 @@ export function scoreForYouFeedItem(params: {
   const authorId = getHomeFeedItemAuthorId(item);
   const isFollowed =
     followedUserIds.has(authorId) ||
-    Boolean(bookMeta?.publisherId && followedPublisherIds.has(bookMeta.publisherId));
+    Boolean(
+      bookMeta?.publisherId && followedPublisherIds.has(bookMeta.publisherId),
+    );
   const relationScore = isFollowed ? 14 : 0;
 
   let boostScore = 0;
@@ -360,7 +385,14 @@ export function scoreForYouFeedItem(params: {
     }
   }
 
-  return recencyScore + interactionScore + relationScore + boostScore + mutePenalty + pinScore;
+  return (
+    recencyScore +
+    interactionScore +
+    relationScore +
+    boostScore +
+    mutePenalty +
+    pinScore
+  );
 }
 
 export function applyAuthorDiversityDamping<T>(
@@ -416,7 +448,10 @@ export async function getUserFeedPreferences(
       .select()
       .from(userPinnedTimelines)
       .where(eq(userPinnedTimelines.userId, userId))
-      .orderBy(asc(userPinnedTimelines.position), asc(userPinnedTimelines.createdAt)),
+      .orderBy(
+        asc(userPinnedTimelines.position),
+        asc(userPinnedTimelines.createdAt),
+      ),
     db
       .select()
       .from(userFeedRules)
@@ -447,14 +482,20 @@ export async function getActiveFeedSignalsForUser(
       .select()
       .from(userPinnedTimelines)
       .where(eq(userPinnedTimelines.userId, userId))
-      .orderBy(asc(userPinnedTimelines.position), asc(userPinnedTimelines.createdAt)),
+      .orderBy(
+        asc(userPinnedTimelines.position),
+        asc(userPinnedTimelines.createdAt),
+      ),
     db
       .select()
       .from(userFeedRules)
       .where(
         and(
           eq(userFeedRules.userId, userId),
-          or(isNull(userFeedRules.expiresAt), gt(userFeedRules.expiresAt, asOf)),
+          or(
+            isNull(userFeedRules.expiresAt),
+            gt(userFeedRules.expiresAt, asOf),
+          ),
         ),
       )
       .orderBy(desc(userFeedRules.createdAt)),
@@ -486,9 +527,14 @@ export async function pinFeedTopic(
       .select()
       .from(userPinnedTimelines)
       .where(eq(userPinnedTimelines.userId, userId))
-      .orderBy(asc(userPinnedTimelines.position), asc(userPinnedTimelines.createdAt));
+      .orderBy(
+        asc(userPinnedTimelines.position),
+        asc(userPinnedTimelines.createdAt),
+      );
 
-    const alreadyPinned = existingRows.find((row) => row.topicSlug === topicSlug);
+    const alreadyPinned = existingRows.find(
+      (row) => row.topicSlug === topicSlug,
+    );
     if (alreadyPinned) {
       return { pin: toPinnedTimelineDto(alreadyPinned), created: false };
     }
@@ -569,7 +615,10 @@ export async function reorderFeedPins(
       .select()
       .from(userPinnedTimelines)
       .where(eq(userPinnedTimelines.userId, userId))
-      .orderBy(asc(userPinnedTimelines.position), asc(userPinnedTimelines.createdAt));
+      .orderBy(
+        asc(userPinnedTimelines.position),
+        asc(userPinnedTimelines.createdAt),
+      );
 
     const bySlug = new Map(existingRows.map((row) => [row.topicSlug, row]));
     const orderedIds: string[] = [];
@@ -606,7 +655,10 @@ export async function reorderFeedPins(
       .select()
       .from(userPinnedTimelines)
       .where(eq(userPinnedTimelines.userId, userId))
-      .orderBy(asc(userPinnedTimelines.position), asc(userPinnedTimelines.createdAt));
+      .orderBy(
+        asc(userPinnedTimelines.position),
+        asc(userPinnedTimelines.createdAt),
+      );
 
     return updated.map(toPinnedTimelineDto);
   });
@@ -682,9 +734,7 @@ export async function deleteFeedRule(
 ): Promise<void> {
   const deleted = await db
     .delete(userFeedRules)
-    .where(
-      and(eq(userFeedRules.id, ruleId), eq(userFeedRules.userId, userId)),
-    )
+    .where(and(eq(userFeedRules.id, ruleId), eq(userFeedRules.userId, userId)))
     .returning({ id: userFeedRules.id });
 
   if (deleted.length === 0) {

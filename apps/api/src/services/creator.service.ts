@@ -1680,8 +1680,8 @@ async function hydrateFeedItemsWithStats(params: {
     likedByMe: viewerLikedKeys.has(`${cp.postType}:${cp.id}`),
   }));
 
-  const socialItems: HomeFeedItemDto[] =
-    socialPosts.flatMap<HomeFeedItemDto>((post) => {
+  const socialItems: HomeFeedItemDto[] = socialPosts.flatMap<HomeFeedItemDto>(
+    (post) => {
       if (post.type === "quote") {
         const key = `quote:${post.id}`;
         return [
@@ -1711,7 +1711,8 @@ async function hydrateFeedItemsWithStats(params: {
         ];
       }
       return [];
-    });
+    },
+  );
 
   return {
     items: [...creatorItems, ...socialItems],
@@ -1783,7 +1784,9 @@ export async function getHomeFeed(
 
     const ownershipChecks = [];
     if (allowedAuthorIds.length > 0) {
-      ownershipChecks.push(inArray(creatorPosts.authorUserId, allowedAuthorIds));
+      ownershipChecks.push(
+        inArray(creatorPosts.authorUserId, allowedAuthorIds),
+      );
     }
     if (followedPubBookIds.length > 0) {
       ownershipChecks.push(
@@ -1859,7 +1862,10 @@ export async function getHomeFeed(
       merged = merged.filter((item) => {
         const itemMs = new Date(item.publishedAt).getTime();
         if (itemMs < cursorMs) return true;
-        if (itemMs === cursorMs && item.id.localeCompare(decodedCursor.id) < 0) {
+        if (
+          itemMs === cursorMs &&
+          item.id.localeCompare(decodedCursor.id) < 0
+        ) {
           return true;
         }
         return false;
@@ -2024,10 +2030,12 @@ export async function getHomeFeed(
     decodedFyCursor?.asOf ??
     (query.asOf
       ? new Date(query.asOf)
-      : decodedLegacyCursor?.ts ?? new Date());
+      : (decodedLegacyCursor?.ts ?? new Date()));
   const asOfIso = asOfDate.toISOString();
   const asOfMs = asOfDate.getTime();
-  const effectiveOffset = decodedFyCursor ? decodedFyCursor.offset : query.offset;
+  const effectiveOffset = decodedFyCursor
+    ? decodedFyCursor.offset
+    : query.offset;
 
   const creatorCandidateLimit = Math.min(
     200,

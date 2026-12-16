@@ -33,25 +33,57 @@ export const CURATED_FEED_TOPICS: readonly CuratedFeedTopic[] = [
     slug: "teknologi",
     label: "Teknologi",
     iconKey: "cpu",
-    synonyms: ["tech", "technology", "ai", "kecerdasan buatan", "software", "coding", "pemrograman"],
+    synonyms: [
+      "tech",
+      "technology",
+      "ai",
+      "kecerdasan buatan",
+      "software",
+      "coding",
+      "pemrograman",
+    ],
   },
   {
     slug: "startup-bisnis",
     label: "Startup & Bisnis",
     iconKey: "rocket",
-    synonyms: ["startup", "bisnis", "business", "wirausaha", "founder", "produk", "umkm"],
+    synonyms: [
+      "startup",
+      "bisnis",
+      "business",
+      "wirausaha",
+      "founder",
+      "produk",
+      "umkm",
+    ],
   },
   {
     slug: "gagasan-esai",
     label: "Gagasan & Esai",
     iconKey: "lightbulb",
-    synonyms: ["idea", "ideas", "ide", "gagasan", "esai", "opini", "refleksi", "pemikiran"],
+    synonyms: [
+      "idea",
+      "ideas",
+      "ide",
+      "gagasan",
+      "esai",
+      "opini",
+      "refleksi",
+      "pemikiran",
+    ],
   },
   {
     slug: "filsafat",
     label: "Filsafat",
     iconKey: "book-open",
-    synonyms: ["philosophy", "stoik", "logika", "etika", "eksistensial", "berpikir kritis"],
+    synonyms: [
+      "philosophy",
+      "stoik",
+      "logika",
+      "etika",
+      "eksistensial",
+      "berpikir kritis",
+    ],
   },
   {
     slug: "sejarah",
@@ -63,7 +95,14 @@ export const CURATED_FEED_TOPICS: readonly CuratedFeedTopic[] = [
     slug: "sains",
     label: "Sains",
     iconKey: "atom",
-    synonyms: ["science", "fisika", "biologi", "astronomi", "matematika", "riset"],
+    synonyms: [
+      "science",
+      "fisika",
+      "biologi",
+      "astronomi",
+      "matematika",
+      "riset",
+    ],
   },
   {
     slug: "psikologi",
@@ -75,7 +114,16 @@ export const CURATED_FEED_TOPICS: readonly CuratedFeedTopic[] = [
     slug: "sastra-fiksi",
     label: "Sastra & Fiksi",
     iconKey: "feather",
-    synonyms: ["sastra", "fiksi", "novel", "puisi", "cerpen", "horor", "misteri", "literature"],
+    synonyms: [
+      "sastra",
+      "fiksi",
+      "novel",
+      "puisi",
+      "cerpen",
+      "horor",
+      "misteri",
+      "literature",
+    ],
   },
   {
     slug: "ekonomi",
@@ -87,7 +135,14 @@ export const CURATED_FEED_TOPICS: readonly CuratedFeedTopic[] = [
     slug: "politik-hukum",
     label: "Politik & Hukum",
     iconKey: "scale",
-    synonyms: ["politik", "politics", "hukum", "kebijakan", "demokrasi", "geopolitik"],
+    synonyms: [
+      "politik",
+      "politics",
+      "hukum",
+      "kebijakan",
+      "demokrasi",
+      "geopolitik",
+    ],
   },
   {
     slug: "budaya-sosial",
@@ -117,7 +172,13 @@ export const CURATED_FEED_TOPICS: readonly CuratedFeedTopic[] = [
     slug: "produktivitas",
     label: "Produktivitas",
     iconKey: "clock",
-    synonyms: ["productivity", "kebiasaan", "membaca", "manajemen waktu", "fokus"],
+    synonyms: [
+      "productivity",
+      "kebiasaan",
+      "membaca",
+      "manajemen waktu",
+      "fokus",
+    ],
   },
   {
     slug: "kesehatan-mental",
@@ -137,11 +198,7 @@ export const MAX_PINNED_TIMELINES = 12;
 export const MAX_FEED_RULES = 20;
 
 export function normalizeFeedTopicLabel(raw: string): string {
-  return raw
-    .trim()
-    .replace(/^#+/, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  return raw.trim().replace(/^#+/, "").replace(/\s+/g, " ").trim();
 }
 
 export function normalizeFeedTopicSlug(raw: string): string {
@@ -163,7 +220,9 @@ export function extractRuleTerms(raw: string): string[] {
   return [...new Set(tokens)].slice(0, 8);
 }
 
-export function findCuratedFeedTopic(raw: string): CuratedFeedTopic | undefined {
+export function findCuratedFeedTopic(
+  raw: string,
+): CuratedFeedTopic | undefined {
   const label = normalizeFeedTopicLabel(raw).toLowerCase();
   const slug = normalizeFeedTopicSlug(raw);
   if (!label && !slug) return undefined;
@@ -172,6 +231,8 @@ export function findCuratedFeedTopic(raw: string): CuratedFeedTopic | undefined 
     (topic) =>
       topic.slug === slug ||
       topic.label.toLowerCase() === label ||
-      topic.synonyms.some((syn) => syn === label || normalizeFeedTopicSlug(syn) === slug),
+      topic.synonyms.some(
+        (syn) => syn === label || normalizeFeedTopicSlug(syn) === slug,
+      ),
   );
 }

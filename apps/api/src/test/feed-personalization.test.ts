@@ -133,9 +133,9 @@ describe("Feed personalization preferences, topics directory, and multi-mode ran
     expect(prefsRes.status).toBe(200);
     const prefs = prefsRes.body.data as FeedPreferencesDto;
     expect(prefs.pinnedTimelines).toHaveLength(11);
-    expect(
-      prefs.pinnedTimelines.some((p) => p.topicSlug === "startup"),
-    ).toBe(false);
+    expect(prefs.pinnedTimelines.some((p) => p.topicSlug === "startup")).toBe(
+      false,
+    );
   });
 
   it("manages boost/mute rules with durations, hides expired rules, enforces max 20 cap, and isolates users", async () => {
@@ -194,14 +194,22 @@ describe("Feed personalization preferences, topics directory, and multi-mode ran
       const res = await userA
         .post("/api/creator/feed/rules")
         .set(originHeader)
-        .send({ action: "boost", topicText: `Minat Aktif ${i}`, durationDays: 30 });
+        .send({
+          action: "boost",
+          topicText: `Minat Aktif ${i}`,
+          durationDays: 30,
+        });
       expect(res.status).toBe(201);
     }
 
     const overflow = await userA
       .post("/api/creator/feed/rules")
       .set(originHeader)
-      .send({ action: "mute", topicText: "Aturan Kedua Puluh Satu", durationDays: 7 });
+      .send({
+        action: "mute",
+        topicText: "Aturan Kedua Puluh Satu",
+        durationDays: 7,
+      });
     expect(overflow.status).toBe(400);
     expect(overflow.body.error.code).toBe("FEED_RULE_LIMIT_REACHED");
 
@@ -233,15 +241,23 @@ describe("Feed personalization preferences, topics directory, and multi-mode ran
       publishedAt: new Date(),
     });
 
-    const techSearch = await request(app).get("/api/creator/feed/topics?q=tech");
+    const techSearch = await request(app).get(
+      "/api/creator/feed/topics?q=tech",
+    );
     expect(techSearch.status).toBe(200);
     const techDir = techSearch.body.data as FeedTopicsDirectoryDto;
-    expect(techDir.curatedTopics.some((t) => t.slug === "teknologi")).toBe(true);
+    expect(techDir.curatedTopics.some((t) => t.slug === "teknologi")).toBe(
+      true,
+    );
 
-    const ideaSearch = await request(app).get("/api/creator/feed/topics?q=idea");
+    const ideaSearch = await request(app).get(
+      "/api/creator/feed/topics?q=idea",
+    );
     expect(ideaSearch.status).toBe(200);
     const ideaDir = ideaSearch.body.data as FeedTopicsDirectoryDto;
-    expect(ideaDir.curatedTopics.some((t) => t.slug === "gagasan-esai")).toBe(true);
+    expect(ideaDir.curatedTopics.some((t) => t.slug === "gagasan-esai")).toBe(
+      true,
+    );
 
     const liveSearch = await request(app).get(
       `/api/creator/feed/topics?q=${encodeURIComponent(`Jepang ${suffix}`)}`,
@@ -249,7 +265,9 @@ describe("Feed personalization preferences, topics directory, and multi-mode ran
     expect(liveSearch.status).toBe(200);
     const liveDir = liveSearch.body.data as FeedTopicsDirectoryDto;
     expect(
-      liveDir.liveTopics.some((t) => t.label === uniqueTopic && t.postCount >= 1),
+      liveDir.liveTopics.some(
+        (t) => t.label === uniqueTopic && t.postCount >= 1,
+      ),
     ).toBe(true);
   });
 
@@ -365,7 +383,9 @@ describe("Feed personalization preferences, topics directory, and multi-mode ran
       ])
       .returning();
 
-    const followingRes = await viewer.get("/api/creator/feed?mode=following&limit=20");
+    const followingRes = await viewer.get(
+      "/api/creator/feed?mode=following&limit=20",
+    );
     expect(followingRes.status).toBe(200);
     const body = followingRes.body.data as HomeFeedResponseDto;
     expect(body.mode).toBe("following");
@@ -376,8 +396,12 @@ describe("Feed personalization preferences, topics directory, and multi-mode ran
     expect(ids).toContain(followedPost!.id);
     expect(ids).not.toContain(unfollowedPost!.id);
     // Strict chronological order: self (-5s) -> pubBook (-20s) -> followed (-30s)
-    expect(ids.indexOf(selfPost!.id)).toBeLessThan(ids.indexOf(pubBookPost!.id));
-    expect(ids.indexOf(pubBookPost!.id)).toBeLessThan(ids.indexOf(followedPost!.id));
+    expect(ids.indexOf(selfPost!.id)).toBeLessThan(
+      ids.indexOf(pubBookPost!.id),
+    );
+    expect(ids.indexOf(pubBookPost!.id)).toBeLessThan(
+      ids.indexOf(followedPost!.id),
+    );
   });
 
   it("matches topic feeds safely and prevents paid-body paywall oracle leakage", async () => {
@@ -491,71 +515,78 @@ describe("Feed personalization preferences, topics directory, and multi-mode ran
 
     // Place posts in near-future relative to existing seeded posts so they sit cleanly at the top
     const baseMs = Date.now() + 60_000;
-    const [boostedOlder, neutralNewer, mutedNewest, expiredOlder, streak1, streak2, streak3] =
-      await db
-        .insert(creatorPosts)
-        .values([
-          {
-            authorUserId: author2,
-            postType: "note",
-            status: "published",
-            accessTier: "free",
-            topicTag: boostToken,
-            bodyText: `Diskusi mendalam tentang ${boostToken}.`,
-            publishedAt: new Date(baseMs - 4 * 3_600_000),
-          },
-          {
-            authorUserId: author2,
-            postType: "note",
-            status: "published",
-            accessTier: "free",
-            bodyText: "Catatan netral yang baru terbit.",
-            publishedAt: new Date(baseMs - 10_000),
-          },
-          {
-            authorUserId: author2,
-            postType: "note",
-            status: "published",
-            accessTier: "free",
-            topicTag: muteToken,
-            bodyText: `Topik yang dikurangi ${muteToken}.`,
-            publishedAt: new Date(baseMs - 1_000),
-          },
-          {
-            authorUserId: author2,
-            postType: "note",
-            status: "published",
-            accessTier: "free",
-            topicTag: expiredToken,
-            bodyText: `Topik aturan kedaluwarsa ${expiredToken}.`,
-            publishedAt: new Date(baseMs - 6 * 3_600_000),
-          },
-          {
-            authorUserId: author1,
-            postType: "note",
-            status: "published",
-            accessTier: "free",
-            bodyText: "Kiriman beruntun 1 oleh penulis 1.",
-            publishedAt: new Date(baseMs - 2_000),
-          },
-          {
-            authorUserId: author1,
-            postType: "note",
-            status: "published",
-            accessTier: "free",
-            bodyText: "Kiriman beruntun 2 oleh penulis 1.",
-            publishedAt: new Date(baseMs - 3_000),
-          },
-          {
-            authorUserId: author1,
-            postType: "note",
-            status: "published",
-            accessTier: "free",
-            bodyText: "Kiriman beruntun 3 oleh penulis 1.",
-            publishedAt: new Date(baseMs - 4_000),
-          },
-        ])
-        .returning();
+    const [
+      boostedOlder,
+      neutralNewer,
+      mutedNewest,
+      expiredOlder,
+      streak1,
+      streak2,
+      streak3,
+    ] = await db
+      .insert(creatorPosts)
+      .values([
+        {
+          authorUserId: author2,
+          postType: "note",
+          status: "published",
+          accessTier: "free",
+          topicTag: boostToken,
+          bodyText: `Diskusi mendalam tentang ${boostToken}.`,
+          publishedAt: new Date(baseMs - 4 * 3_600_000),
+        },
+        {
+          authorUserId: author2,
+          postType: "note",
+          status: "published",
+          accessTier: "free",
+          bodyText: "Catatan netral yang baru terbit.",
+          publishedAt: new Date(baseMs - 10_000),
+        },
+        {
+          authorUserId: author2,
+          postType: "note",
+          status: "published",
+          accessTier: "free",
+          topicTag: muteToken,
+          bodyText: `Topik yang dikurangi ${muteToken}.`,
+          publishedAt: new Date(baseMs - 1_000),
+        },
+        {
+          authorUserId: author2,
+          postType: "note",
+          status: "published",
+          accessTier: "free",
+          topicTag: expiredToken,
+          bodyText: `Topik aturan kedaluwarsa ${expiredToken}.`,
+          publishedAt: new Date(baseMs - 6 * 3_600_000),
+        },
+        {
+          authorUserId: author1,
+          postType: "note",
+          status: "published",
+          accessTier: "free",
+          bodyText: "Kiriman beruntun 1 oleh penulis 1.",
+          publishedAt: new Date(baseMs - 2_000),
+        },
+        {
+          authorUserId: author1,
+          postType: "note",
+          status: "published",
+          accessTier: "free",
+          bodyText: "Kiriman beruntun 2 oleh penulis 1.",
+          publishedAt: new Date(baseMs - 3_000),
+        },
+        {
+          authorUserId: author1,
+          postType: "note",
+          status: "published",
+          accessTier: "free",
+          bodyText: "Kiriman beruntun 3 oleh penulis 1.",
+          publishedAt: new Date(baseMs - 4_000),
+        },
+      ])
+      .returning();
 
     const asOfIso = new Date(baseMs + 5_000).toISOString();
     const resFull = await viewer.get(

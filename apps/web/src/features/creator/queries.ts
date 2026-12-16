@@ -27,9 +27,11 @@ export type HomeFeedInfiniteParams = {
   limit?: number;
 };
 
-function normalizeInfiniteParams(
-  input: number | HomeFeedInfiniteParams = 12,
-): { mode: HomeFeedMode; topic: string | undefined; limit: number } {
+function normalizeInfiniteParams(input: number | HomeFeedInfiniteParams = 12): {
+  mode: HomeFeedMode;
+  topic: string | undefined;
+  limit: number;
+} {
   if (typeof input === "number") {
     return { mode: "for_you", topic: undefined, limit: input };
   }
@@ -58,7 +60,8 @@ export const creatorKeys = {
     ] as const;
   },
   feedPreferences: () => [...creatorKeys.feeds(), "preferences"] as const,
-  feedTopics: (q = "") => [...creatorKeys.feeds(), "topics", q.trim().toLowerCase()] as const,
+  feedTopics: (q = "") =>
+    [...creatorKeys.feeds(), "topics", q.trim().toLowerCase()] as const,
   postDetail: (id: string, replyId?: string | null) =>
     [...creatorKeys.all, "post-detail", id, replyId ?? "root"] as const,
   discussion: (

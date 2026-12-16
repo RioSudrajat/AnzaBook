@@ -16,7 +16,9 @@ import {
 
 describe("feed personalization shared registry & validators", () => {
   it("normalizes topic labels, slugs, and rule terms cleanly and safely", () => {
-    expect(normalizeFeedTopicLabel("  #Tech_Startup!!  ")).toBe("Tech_Startup!!");
+    expect(normalizeFeedTopicLabel("  #Tech_Startup!!  ")).toBe(
+      "Tech_Startup!!",
+    );
     expect(normalizeFeedTopicLabel("  ###   Filsafat   Modern  ")).toBe(
       "Filsafat Modern",
     );
@@ -86,9 +88,7 @@ describe("feed personalization shared registry & validators", () => {
       iconKey: undefined,
     });
     expect(() => pinFeedTopicSchema.parse({ label: "   ###  " })).toThrow();
-    expect(() =>
-      pinFeedTopicSchema.parse({ label: "a".repeat(65) }),
-    ).toThrow();
+    expect(() => pinFeedTopicSchema.parse({ label: "a".repeat(65) })).toThrow();
 
     expect(
       reorderFeedPinsSchema.parse({ slugs: ["teknologi", "filsafat"] }),

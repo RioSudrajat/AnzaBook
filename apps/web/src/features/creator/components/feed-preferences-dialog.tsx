@@ -67,10 +67,7 @@ export function FeedPreferencesDialog({
       if (!dialog.open) {
         dialog.showModal();
       }
-      const focusTimer = window.setTimeout(
-        () => inputRef.current?.focus(),
-        40,
-      );
+      const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 40);
       return () => window.clearTimeout(focusTimer);
     } else if (dialog.open) {
       dialog.close();
@@ -268,7 +265,10 @@ export function FeedPreferencesDialog({
                   className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--color-accent)] px-4 text-xs font-semibold text-[var(--color-accent-ink)] hover:opacity-90 disabled:opacity-45 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   {createRuleMutation.isPending && (
-                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                    <Loader2
+                      className="size-3.5 animate-spin"
+                      aria-hidden="true"
+                    />
                   )}
                   <span>Simpan aturan</span>
                 </button>

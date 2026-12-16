@@ -322,7 +322,9 @@ export const userPinnedTimelines = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     topicSlug: varchar("topic_slug", { length: 64 }).notNull(),
     topicLabel: varchar("topic_label", { length: 64 }).notNull(),
-    iconKey: varchar("icon_key", { length: 32 }).$type<FeedTopicIconKey | null>(),
+    iconKey: varchar("icon_key", {
+      length: 32,
+    }).$type<FeedTopicIconKey | null>(),
     position: integer("position").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -348,9 +350,7 @@ export const userFeedRules = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    action: varchar("action", { length: 16 })
-      .$type<FeedRuleAction>()
-      .notNull(),
+    action: varchar("action", { length: 16 }).$type<FeedRuleAction>().notNull(),
     topicText: varchar("topic_text", { length: 80 }).notNull(),
     normalizedTerms: jsonb("normalized_terms")
       .$type<string[]>()

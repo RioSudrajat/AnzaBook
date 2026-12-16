@@ -112,7 +112,9 @@ export function HomeTimelineSwitcher({
         positionFallback();
         window.requestAnimationFrame(() => {
           const firstItem =
-            menuListRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+            menuListRef.current?.querySelector<HTMLElement>(
+              '[role="menuitem"]',
+            );
           firstItem?.focus();
         });
       }
@@ -408,7 +410,10 @@ export function HomeTimelineSwitcher({
                     : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                 }`}
               >
-                <FeedTopicIcon iconKey={pin.iconKey} className="size-3.5 shrink-0" />
+                <FeedTopicIcon
+                  iconKey={pin.iconKey}
+                  className="size-3.5 shrink-0"
+                />
                 <span className="truncate">{pin.topicLabel}</span>
               </button>
             );
