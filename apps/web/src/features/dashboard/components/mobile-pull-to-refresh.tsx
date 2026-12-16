@@ -183,6 +183,7 @@ export function MobilePullToRefresh({
       {/* Floating pull-to-refresh indicator (mobile only, transform + opacity only) */}
       <div
         aria-live="polite"
+        aria-hidden={!showIndicator}
         role="status"
         className="md:hidden pointer-events-none fixed inset-x-0 top-[4.4rem] z-20 flex justify-center"
         style={{
@@ -193,29 +194,31 @@ export function MobilePullToRefresh({
             : "transform 180ms ease-out, opacity 180ms ease-out",
         }}
       >
-        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--color-rule)] bg-[var(--color-paper-2)]/95 px-3.5 py-1.5 text-xs font-medium text-foreground shadow-md backdrop-blur-md">
-          {isRefreshing ? (
-            <Loader2
-              className="size-3.5 text-[var(--color-accent-text)] animate-spin motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-          ) : (
-            <RefreshCw
-              className="size-3.5 text-[var(--color-accent-text)] motion-reduce:transition-none"
-              style={{
-                transform: `rotate(${Math.round(progress * 210)}deg)`,
-              }}
-              aria-hidden="true"
-            />
-          )}
-          <span>
-            {isRefreshing
-              ? "Memperbarui..."
-              : isReady
-                ? "Lepas untuk perbarui"
-                : "Tarik untuk perbarui"}
-          </span>
-        </div>
+        {showIndicator && (
+          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--color-rule)] bg-[var(--color-paper-2)]/95 px-3.5 py-1.5 text-xs font-medium text-foreground shadow-md backdrop-blur-md">
+            {isRefreshing ? (
+              <Loader2
+                className="size-3.5 text-[var(--color-accent-text)] animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            ) : (
+              <RefreshCw
+                className="size-3.5 text-[var(--color-accent-text)] motion-reduce:transition-none"
+                style={{
+                  transform: `rotate(${Math.round(progress * 210)}deg)`,
+                }}
+                aria-hidden="true"
+              />
+            )}
+            <span>
+              {isRefreshing
+                ? "Memperbarui..."
+                : isReady
+                  ? "Lepas untuk perbarui"
+                  : "Tarik untuk perbarui"}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Only apply transform during active pull/refresh so sticky children work normally at rest */}

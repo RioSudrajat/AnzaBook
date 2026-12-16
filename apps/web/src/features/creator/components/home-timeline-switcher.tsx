@@ -16,7 +16,10 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
-import { normalizeFeedTopicSlug } from "@starter/shared/feed-topics";
+import {
+  findCuratedFeedTopic,
+  normalizeFeedTopicSlug,
+} from "@starter/shared/feed-topics";
 import type { HomeFeedMode } from "@starter/shared/types";
 import { useFeedPreferences } from "../hooks";
 import { FeedPreferencesDialog } from "./feed-preferences-dialog";
@@ -72,7 +75,9 @@ export function HomeTimelineSwitcher({
       const matchedPin = pinnedTimelines.find(
         (p) => p.topicSlug === activeTopicSlug,
       );
-      return matchedPin?.topicLabel ?? topic;
+      if (matchedPin) return matchedPin.topicLabel;
+      const curated = findCuratedFeedTopic(topic);
+      return curated?.label ?? topic;
     }
     return "Untuk Anda";
   }, [mode, topic, pinnedTimelines, activeTopicSlug]);
@@ -110,18 +115,30 @@ export function HomeTimelineSwitcher({
       setIsOpen(nextOpen);
       if (nextOpen) {
         positionFallback();
-        window.requestAnimationFrame(() => {
-          const firstItem =
-            menuListRef.current?.querySelector<HTMLElement>(
-              '[role="menuitem"]',
-            );
-          firstItem?.focus();
-        });
       }
     };
     popover.addEventListener("toggle", onToggle);
     return () => popover.removeEventListener("toggle", onToggle);
   }, [positionFallback]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const firstItem =
+      menuListRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+    firstItem?.focus();
+  }, [isOpen]);
+
+  const handleTriggerKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+  ) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const popover = popoverRef.current;
+      if (popover && !popover.matches(":popover-open")) {
+        popover.showPopover();
+      }
+    }
+  };
 
   const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const items = Array.from(
@@ -190,8 +207,9 @@ export function HomeTimelineSwitcher({
           aria-haspopup="menu"
           aria-expanded={isOpen}
           aria-controls={menuId}
+          onKeyDown={handleTriggerKeyDown}
           style={{ anchorName } as CSSProperties}
-          className="inline-flex min-h-11 max-w-[190px] sm:max-w-[230px] items-center gap-1.5 rounded-full px-2.5 sm:px-3 text-foreground hover:bg-muted/70 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+          className="inline-flex min-h-11 min-w-0 max-w-full sm:max-w-[230px] items-center gap-1.5 rounded-full px-2 sm:px-3 text-foreground hover:bg-muted/70 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
         >
           <span className="font-serif text-lg sm:text-xl font-bold tracking-tight truncate">
             {activeLabel}
@@ -380,13 +398,13 @@ export function HomeTimelineSwitcher({
           )}
         </div>
 
-        {/* Desktop (lg+) quick 1-click shortcuts beside dropdown */}
-        <div className="hidden lg:flex items-center gap-1 border-l border-[var(--color-rule)] pl-2.5">
+        {/* Desktop (lg+) quick 1-click shortcuts; pinned shortcuts appear at xl+ to prevent crowding at 1024px */}
+        <div className="hidden lg:flex items-center gap-1 min-w-0 overflow-hidden border-l border-[var(--color-rule)] pl-2.5">
           <button
             type="button"
             onClick={() => handleSelectMode("following")}
             aria-pressed={mode === "following"}
-            className={`inline-flex min-h-9 items-center rounded-full px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
+            className={`inline-flex min-h-9 shrink-0 items-center rounded-full px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
               mode === "following"
                 ? "bg-foreground text-background"
                 : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
@@ -404,7 +422,7 @@ export function HomeTimelineSwitcher({
                 type="button"
                 onClick={() => handleSelectMode("topic", pin.topicLabel)}
                 aria-pressed={isActive}
-                className={`inline-flex min-h-9 max-w-[136px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
+                className={`hidden xl:inline-flex min-h-9 max-w-[136px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
                   isActive
                     ? "bg-foreground text-background"
                     : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
@@ -452,7 +470,10 @@ export function HomeTimelineSwitcher({
 
       <FeedTopicsDialog
         open={isTopicsOpen}
-        onClose={() => setIsTopicsOpen(false)}
+        onClose={() => {
+          setIsTopicsOpen(false);
+          triggerRef.current?.focus();
+        }}
         isAuthenticated={isAuthenticated}
         pinnedTimelines={pinnedTimelines}
         activeTopic={mode === "topic" ? topic : null}
@@ -465,7 +486,10 @@ export function HomeTimelineSwitcher({
       {isAuthenticated && (
         <FeedPreferencesDialog
           open={isPreferencesOpen}
-          onClose={() => setIsPreferencesOpen(false)}
+          onClose={() => {
+            setIsPreferencesOpen(false);
+            triggerRef.current?.focus();
+          }}
           rules={activeRules}
         />
       )}

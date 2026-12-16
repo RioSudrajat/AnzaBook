@@ -125,6 +125,7 @@ creatorRouter.delete(
   requireTrustedOrigin,
   async (req, res) => {
     const userId = getAuth(req).user.id;
+    enforceCreatorWriteLimit(userId);
     const { topicSlug } = feedPinSlugParamSchema.parse(req.params);
     await unpinFeedTopic(userId, topicSlug);
     res.status(204).end();
@@ -151,6 +152,7 @@ creatorRouter.delete(
   requireTrustedOrigin,
   async (req, res) => {
     const userId = getAuth(req).user.id;
+    enforceCreatorWriteLimit(userId);
     const { id } = feedRuleIdParamSchema.parse(req.params);
     await deleteFeedRule(userId, id);
     res.status(204).end();

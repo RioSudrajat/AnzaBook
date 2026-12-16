@@ -364,6 +364,9 @@ function AppPage() {
       await Promise.allSettled([
         queryClient.invalidateQueries({ queryKey: communityKeys.all }),
         queryClient.invalidateQueries({ queryKey: socialKeys.all }),
+        ...(activeTab === "profile"
+          ? [queryClient.invalidateQueries({ queryKey: creatorKeys.myPosts() })]
+          : []),
       ]);
     }
   }, [activeTab, isSignedIn, queryClient]);

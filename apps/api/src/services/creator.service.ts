@@ -7,6 +7,7 @@ import {
   inArray,
   isNull,
   ne,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -65,15 +66,19 @@ import {
   walletLedgerEntries,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
-import { normalizeFeedTopicLabel } from "@starter/shared/feed-topics";
+import {
+  normalizeFeedTopicLabel,
+  normalizeFeedTopicSlug,
+} from "@starter/shared/feed-topics";
 import {
   applyAuthorDiversityDamping,
   buildRuleMatchProfile,
   buildTopicMatchProfile,
+  extractPublicFeedText,
   getActiveFeedSignalsForUser,
   getHomeFeedItemAuthorId,
   getHomeFeedItemBookId,
-  itemMatchesTopicProfile,
+  matchesExtractedFeedText,
   scoreForYouFeedItem,
   type FeedBookMeta,
 } from "./feed-preferences.service";
@@ -1499,21 +1504,35 @@ function encodeFeedCursor(tsIso: string, id: string): string {
   );
 }
 
+function compareIdsDesc(a: string, b: string): number {
+  if (b > a) return 1;
+  if (b < a) return -1;
+  return 0;
+}
+
 function decodeSnapshotCursor(
   raw: string | undefined,
   expectedKind: "fy" | "tp",
+  expectedTopicSlug?: string,
 ): { offset: number; asOf: Date } | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(
       Buffer.from(raw, "base64url").toString("utf8"),
-    ) as { v?: unknown; offset?: unknown; asOf?: unknown };
+    ) as { v?: unknown; offset?: unknown; asOf?: unknown; topic?: unknown };
     if (
       parsed.v !== expectedKind ||
       typeof parsed.offset !== "number" ||
       !Number.isInteger(parsed.offset) ||
       parsed.offset < 0 ||
       typeof parsed.asOf !== "string"
+    ) {
+      return null;
+    }
+    if (
+      expectedKind === "tp" &&
+      expectedTopicSlug &&
+      parsed.topic !== expectedTopicSlug
     ) {
       return null;
     }
@@ -1529,12 +1548,19 @@ function encodeSnapshotCursor(
   kind: "fy" | "tp",
   offset: number,
   asOfIso: string,
+  topicSlug?: string,
 ): string {
-  return Buffer.from(
-    JSON.stringify({ v: kind, offset, asOf: asOfIso }),
-    "utf8",
-  ).toString("base64url");
+  const payload =
+    kind === "tp" && topicSlug
+      ? { v: kind, offset, asOf: asOfIso, topic: topicSlug }
+      : { v: kind, offset, asOf: asOfIso };
+  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
 }
+
+const FOR_YOU_CREATOR_CANDIDATE_LIMIT = 200;
+const FOR_YOU_SOCIAL_CANDIDATE_LIMIT = 100;
+const TOPIC_CREATOR_CANDIDATE_LIMIT = 240;
+const TOPIC_SOCIAL_CANDIDATE_LIMIT = 140;
 
 async function hydrateFeedItemsWithStats(params: {
   creatorRows: (typeof creatorPosts.$inferSelect)[];
@@ -1766,6 +1792,7 @@ export async function getHomeFeed(
         viewerHasPaidCreatorAccess(viewerUserId),
       ]);
 
+    const blockedArr = [...blockedUserIds];
     const allowedAuthorIds = [
       viewerUserId,
       ...followedUsers.map((r) => r.id),
@@ -1778,7 +1805,12 @@ export async function getHomeFeed(
             await db
               .select({ id: books.id })
               .from(books)
-              .where(inArray(books.publisherId, followedPubIds))
+              .where(
+                and(
+                  inArray(books.publisherId, followedPubIds),
+                  eq(books.isArchived, false),
+                ),
+              )
           ).map((r) => r.id)
         : [];
 
@@ -1799,6 +1831,9 @@ export async function getHomeFeed(
       isNull(creatorPosts.moderatedAt),
       or(isNull(user.banned), eq(user.banned, false)),
     ];
+    if (blockedArr.length > 0) {
+      creatorConditions.push(notInArray(creatorPosts.authorUserId, blockedArr));
+    }
     if (ownershipChecks.length > 0) {
       creatorConditions.push(
         ownershipChecks.length === 1
@@ -1836,16 +1871,11 @@ export async function getHomeFeed(
       }),
     ]);
 
-    const visibleCreatorRows = creatorJoinRows
-      .map((r) => r.post)
-      .filter((row) => !blockedUserIds.has(row.authorUserId));
-    const visibleSocialPosts = rawSocialPosts.filter(
-      (p) => !blockedUserIds.has(p.author.id),
-    );
+    const visibleCreatorRows = creatorJoinRows.map((r) => r.post);
 
     const { items } = await hydrateFeedItemsWithStats({
       creatorRows: visibleCreatorRows,
-      socialPosts: visibleSocialPosts,
+      socialPosts: rawSocialPosts,
       viewerUserId,
       hasPaidAccess,
     });
@@ -1854,7 +1884,7 @@ export async function getHomeFeed(
       const diff =
         new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
       if (diff !== 0) return diff;
-      return b.id.localeCompare(a.id);
+      return compareIdsDesc(a.id, b.id);
     });
 
     if (decodedCursor) {
@@ -1862,10 +1892,7 @@ export async function getHomeFeed(
       merged = merged.filter((item) => {
         const itemMs = new Date(item.publishedAt).getTime();
         if (itemMs < cursorMs) return true;
-        if (
-          itemMs === cursorMs &&
-          item.id.localeCompare(decodedCursor.id) < 0
-        ) {
+        if (itemMs === cursorMs && item.id < decodedCursor.id) {
           return true;
         }
         return false;
@@ -1898,8 +1925,20 @@ export async function getHomeFeed(
     };
   }
 
+  // Resolve viewer blocks and paid access before querying so blocked rows never consume SQL LIMIT slots.
+  const [blockedUserIds, hasPaidAccess] = await Promise.all([
+    getBlockedUserIds(viewerUserId),
+    viewerHasPaidCreatorAccess(viewerUserId),
+  ]);
+  const blockedArr = [...blockedUserIds];
+
   if (mode === "topic" && activeTopic) {
-    const decodedTopicCursor = decodeSnapshotCursor(query.cursor, "tp");
+    const topicSlug = normalizeFeedTopicSlug(activeTopic);
+    const decodedTopicCursor = decodeSnapshotCursor(
+      query.cursor,
+      "tp",
+      topicSlug,
+    );
     const asOfDate =
       decodedTopicCursor?.asOf ??
       (query.asOf ? new Date(query.asOf) : new Date());
@@ -1907,10 +1946,6 @@ export async function getHomeFeed(
     const effectiveOffset = decodedTopicCursor
       ? decodedTopicCursor.offset
       : query.offset;
-    const candidateLimit = Math.min(
-      240,
-      Math.max(120, effectiveOffset + query.limit + 60),
-    );
     const profile = buildTopicMatchProfile(activeTopic);
 
     const baseCreatorConditions = [
@@ -1919,64 +1954,64 @@ export async function getHomeFeed(
       or(isNull(user.banned), eq(user.banned, false)),
       sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt}) <= ${asOfDate}`,
     ];
+    if (blockedArr.length > 0) {
+      baseCreatorConditions.push(
+        notInArray(creatorPosts.authorUserId, blockedArr),
+      );
+    }
 
-    const [
-      recentCreatorRows,
-      exactTagCreatorRows,
-      rawSocialPosts,
-      blockedUserIds,
-      hasPaidAccess,
-    ] = await Promise.all([
-      db
-        .select({ post: creatorPosts })
-        .from(creatorPosts)
-        .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
-        .where(and(...baseCreatorConditions))
-        .orderBy(
-          desc(
-            sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`,
-          ),
-          desc(creatorPosts.id),
-        )
-        .limit(candidateLimit),
-      db
-        .select({ post: creatorPosts })
-        .from(creatorPosts)
-        .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
-        .where(
-          and(
-            ...baseCreatorConditions,
-            sql`lower(${creatorPosts.topicTag}) = ${activeTopic.toLowerCase()}`,
-          ),
-        )
-        .orderBy(
-          desc(
-            sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`,
-          ),
-          desc(creatorPosts.id),
-        )
-        .limit(60),
-      listPublicFeedSocialPosts({
-        limit: Math.min(140, candidateLimit),
-        cursorDate: asOfDate,
-      }),
-      getBlockedUserIds(viewerUserId),
-      viewerHasPaidCreatorAccess(viewerUserId),
-    ]);
+    // Constant candidate window per asOf snapshot guarantees stable, duplicate-free pagination.
+    const [recentCreatorRows, exactTagCreatorRows, rawSocialPosts] =
+      await Promise.all([
+        db
+          .select({ post: creatorPosts })
+          .from(creatorPosts)
+          .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
+          .where(and(...baseCreatorConditions))
+          .orderBy(
+            desc(
+              sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`,
+            ),
+            desc(creatorPosts.id),
+          )
+          .limit(TOPIC_CREATOR_CANDIDATE_LIMIT),
+        profile.sqlTagVariants.length > 0
+          ? db
+              .select({ post: creatorPosts })
+              .from(creatorPosts)
+              .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
+              .where(
+                and(
+                  ...baseCreatorConditions,
+                  inArray(
+                    sql`lower(ltrim(${creatorPosts.topicTag}, '#'))`,
+                    profile.sqlTagVariants,
+                  ),
+                ),
+              )
+              .orderBy(
+                desc(
+                  sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`,
+                ),
+                desc(creatorPosts.id),
+              )
+              .limit(TOPIC_CREATOR_CANDIDATE_LIMIT)
+          : Promise.resolve([]),
+        listPublicFeedSocialPosts({
+          limit: TOPIC_SOCIAL_CANDIDATE_LIMIT,
+          cursorDate: asOfDate,
+          excludeUserIds: blockedUserIds,
+        }),
+      ]);
 
     const creatorById = new Map<string, typeof creatorPosts.$inferSelect>();
     for (const row of [...exactTagCreatorRows, ...recentCreatorRows]) {
-      if (!blockedUserIds.has(row.post.authorUserId)) {
-        creatorById.set(row.post.id, row.post);
-      }
+      creatorById.set(row.post.id, row.post);
     }
-    const visibleSocialPosts = rawSocialPosts.filter(
-      (p) => !blockedUserIds.has(p.author.id),
-    );
 
     const { items, bookMetaMap } = await hydrateFeedItemsWithStats({
       creatorRows: [...creatorById.values()],
-      socialPosts: visibleSocialPosts,
+      socialPosts: rawSocialPosts,
       viewerUserId,
       hasPaidAccess,
     });
@@ -1985,7 +2020,8 @@ export async function getHomeFeed(
       .map((item) => {
         const bookId = getHomeFeedItemBookId(item);
         const bookMeta = bookId ? bookMetaMap.get(bookId) : undefined;
-        const result = itemMatchesTopicProfile(item, bookMeta, profile);
+        const fields = extractPublicFeedText(item, bookMeta);
+        const result = matchesExtractedFeedText(fields, profile);
         return { item, ...result };
       })
       .filter((entry) => entry.matched)
@@ -1997,14 +2033,19 @@ export async function getHomeFeed(
           new Date(b.item.publishedAt).getTime() -
           new Date(a.item.publishedAt).getTime();
         if (diff !== 0) return diff;
-        return b.item.id.localeCompare(a.item.id);
+        return compareIdsDesc(a.item.id, b.item.id);
       })
       .map((entry) => entry.item);
 
     const page = matched.slice(effectiveOffset, effectiveOffset + query.limit);
     const hasMore = effectiveOffset + page.length < matched.length;
     const nextCursor = hasMore
-      ? encodeSnapshotCursor("tp", effectiveOffset + page.length, asOfIso)
+      ? encodeSnapshotCursor(
+          "tp",
+          effectiveOffset + page.length,
+          asOfIso,
+          topicSlug,
+        )
       : null;
 
     return {
@@ -2021,7 +2062,7 @@ export async function getHomeFeed(
     };
   }
 
-  // Default mode: "for_you" (deterministic ranked feed with frozen asOf pagination)
+  // Default mode: "for_you" (deterministic ranked feed over a fixed asOf candidate snapshot)
   const decodedFyCursor = decodeSnapshotCursor(query.cursor, "fy");
   const decodedLegacyCursor = decodedFyCursor
     ? null
@@ -2037,17 +2078,21 @@ export async function getHomeFeed(
     ? decodedFyCursor.offset
     : query.offset;
 
-  const creatorCandidateLimit = Math.min(
-    200,
-    Math.max(120, effectiveOffset + query.limit + 40),
-  );
-  const socialCandidateLimit = Math.min(100, Math.max(60, query.limit * 4));
+  const forYouCreatorConditions = [
+    eq(creatorPosts.status, "published"),
+    isNull(creatorPosts.moderatedAt),
+    or(isNull(user.banned), eq(user.banned, false)),
+    sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt}) <= ${asOfDate}`,
+  ];
+  if (blockedArr.length > 0) {
+    forYouCreatorConditions.push(
+      notInArray(creatorPosts.authorUserId, blockedArr),
+    );
+  }
 
   const [
     creatorJoinRows,
     rawSocialPosts,
-    blockedUserIds,
-    hasPaidAccess,
     followedUsers,
     followedPubs,
     activeSignals,
@@ -2056,27 +2101,19 @@ export async function getHomeFeed(
       .select({ post: creatorPosts })
       .from(creatorPosts)
       .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
-      .where(
-        and(
-          eq(creatorPosts.status, "published"),
-          isNull(creatorPosts.moderatedAt),
-          or(isNull(user.banned), eq(user.banned, false)),
-          sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt}) <= ${asOfDate}`,
-        ),
-      )
+      .where(and(...forYouCreatorConditions))
       .orderBy(
         desc(
           sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`,
         ),
         desc(creatorPosts.id),
       )
-      .limit(creatorCandidateLimit),
+      .limit(FOR_YOU_CREATOR_CANDIDATE_LIMIT),
     listPublicFeedSocialPosts({
-      limit: socialCandidateLimit,
+      limit: FOR_YOU_SOCIAL_CANDIDATE_LIMIT,
       cursorDate: asOfDate,
+      excludeUserIds: blockedUserIds,
     }),
-    getBlockedUserIds(viewerUserId),
-    viewerHasPaidCreatorAccess(viewerUserId),
     viewerUserId
       ? db
           .select({ id: userFollows.followingUserId })
@@ -2094,16 +2131,11 @@ export async function getHomeFeed(
       : Promise.resolve({ pinnedTimelines: [], rules: [] }),
   ]);
 
-  const visibleCreatorRows = creatorJoinRows
-    .map((r) => r.post)
-    .filter((row) => !blockedUserIds.has(row.authorUserId));
-  const visibleSocialPosts = rawSocialPosts.filter(
-    (p) => !blockedUserIds.has(p.author.id),
-  );
+  const visibleCreatorRows = creatorJoinRows.map((r) => r.post);
 
   const { items, bookMetaMap } = await hydrateFeedItemsWithStats({
     creatorRows: visibleCreatorRows,
-    socialPosts: visibleSocialPosts,
+    socialPosts: rawSocialPosts,
     viewerUserId,
     hasPaidAccess,
   });
@@ -2119,14 +2151,22 @@ export async function getHomeFeed(
   const pinnedProfiles = activeSignals.pinnedTimelines.map((pin) =>
     buildTopicMatchProfile(pin.topicLabel),
   );
+  const needsTextExtraction =
+    boostProfiles.length > 0 ||
+    muteProfiles.length > 0 ||
+    pinnedProfiles.length > 0;
 
   const scored = items
     .map((item) => {
       const bookId = getHomeFeedItemBookId(item);
       const bookMeta = bookId ? bookMetaMap.get(bookId) : undefined;
+      const extractedText = needsTextExtraction
+        ? extractPublicFeedText(item, bookMeta)
+        : undefined;
       const score = scoreForYouFeedItem({
         item,
         bookMeta,
+        extractedText,
         asOfMs,
         followedUserIds,
         followedPublisherIds,
@@ -2143,7 +2183,7 @@ export async function getHomeFeed(
         new Date(b.item.publishedAt).getTime() -
         new Date(a.item.publishedAt).getTime();
       if (timeDiff !== 0) return timeDiff;
-      return b.item.id.localeCompare(a.item.id);
+      return compareIdsDesc(a.item.id, b.item.id);
     });
 
   let diverseItems = applyAuthorDiversityDamping(
@@ -2157,10 +2197,7 @@ export async function getHomeFeed(
     diverseItems = diverseItems.filter((item) => {
       const itemMs = new Date(item.publishedAt).getTime();
       if (itemMs < cursorMs) return true;
-      if (
-        itemMs === cursorMs &&
-        item.id.localeCompare(decodedLegacyCursor.id) < 0
-      ) {
+      if (itemMs === cursorMs && item.id < decodedLegacyCursor.id) {
         return true;
       }
       return false;

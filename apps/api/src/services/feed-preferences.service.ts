@@ -58,10 +58,27 @@ export type ActiveFeedRule = {
   normalizedTerms: string[];
 };
 
+type CompiledMatchGroup = {
+  phrase: string;
+  slug: string;
+  phraseRegex: RegExp;
+  requiredTokenRegexes: RegExp[];
+  compactHashtagRegex: RegExp | null;
+};
+
 export type TopicMatchProfile = {
   phrase: string;
   slug: string;
-  terms: string[];
+  sqlTagVariants: string[];
+  groups: CompiledMatchGroup[];
+};
+
+export type ExtractedFeedText = {
+  tagSlug: string;
+  tagLower: string;
+  categoriesLower: string[];
+  categorySlugs: string[];
+  searchableLower: string;
 };
 
 function toPinnedTimelineDto(
@@ -94,82 +111,138 @@ function escapeRegex(raw: string): string {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function textMatchesTerm(haystackLower: string, termLower: string): boolean {
-  if (!termLower || !haystackLower) return false;
+function compileTermRegex(termLower: string): RegExp {
   if (termLower.length <= 3) {
-    const pattern = new RegExp(
-      `(?<![a-z0-9])${escapeRegex(termLower)}(?![a-z0-9])`,
-    );
-    return pattern.test(haystackLower);
+    return new RegExp(`(?<![a-z0-9])${escapeRegex(termLower)}(?![a-z0-9])`);
   }
-  const pattern = new RegExp(`(?<![a-z0-9])${escapeRegex(termLower)}`);
-  return pattern.test(haystackLower);
+  return new RegExp(`(?<![a-z0-9])${escapeRegex(termLower)}`);
+}
+
+function compileMatchGroup(rawPhrase: string): CompiledMatchGroup | null {
+  const normalized = normalizeFeedTopicLabel(rawPhrase).toLowerCase();
+  const slug = normalizeFeedTopicSlug(normalized);
+  if (!normalized || !slug) return null;
+
+  const tokens = extractRuleTerms(normalized);
+  const requiredTokenRegexes =
+    tokens.length > 1 ? tokens.map(compileTermRegex) : [];
+  const compactSlug = slug.replace(/-/g, "");
+  const compactHashtagRegex =
+    compactSlug.length >= 2 ? compileTermRegex(`#${compactSlug}`) : null;
+
+  return {
+    phrase: normalized,
+    slug,
+    phraseRegex: compileTermRegex(normalized),
+    requiredTokenRegexes,
+    compactHashtagRegex,
+  };
 }
 
 export function buildTopicMatchProfile(rawTopic: string): TopicMatchProfile {
   const normalizedLabel = normalizeFeedTopicLabel(rawTopic);
   const phrase = normalizedLabel.toLowerCase();
   const slug = normalizeFeedTopicSlug(normalizedLabel);
-  const terms = new Set<string>();
 
-  if (phrase) terms.add(phrase);
-  if (slug && slug !== phrase) terms.add(slug);
+  const rawGroups = new Set<string>();
+  const sqlVariants = new Set<string>();
+
+  if (phrase) {
+    rawGroups.add(phrase);
+    sqlVariants.add(phrase);
+  }
+  if (slug) {
+    sqlVariants.add(slug);
+  }
 
   const exactCurated = CURATED_FEED_TOPICS.find(
     (topic) => topic.slug === slug || topic.label.toLowerCase() === phrase,
   );
   if (exactCurated) {
-    terms.add(exactCurated.label.toLowerCase());
-    terms.add(exactCurated.slug);
+    rawGroups.add(exactCurated.label.toLowerCase());
+    sqlVariants.add(exactCurated.label.toLowerCase());
+    sqlVariants.add(exactCurated.slug);
     for (const syn of exactCurated.synonyms) {
-      terms.add(syn.toLowerCase());
+      const synLower = syn.toLowerCase();
+      rawGroups.add(synLower);
+      sqlVariants.add(synLower);
+      const synSlug = normalizeFeedTopicSlug(synLower);
+      if (synSlug) sqlVariants.add(synSlug);
     }
   } else {
+    // If custom topic is an explicit synonym of a curated topic (e.g. "tech"),
+    // include the curated topic's canonical label without pulling unrelated sibling synonyms.
     const parentCurated = findCuratedFeedTopic(normalizedLabel);
     if (parentCurated) {
-      terms.add(parentCurated.label.toLowerCase());
-      terms.add(parentCurated.slug);
+      rawGroups.add(parentCurated.label.toLowerCase());
+      sqlVariants.add(parentCurated.label.toLowerCase());
+      sqlVariants.add(parentCurated.slug);
     }
-    for (const token of extractRuleTerms(normalizedLabel)) {
-      if (token.length >= 3 || token === phrase) {
-        terms.add(token);
-      }
+  }
+
+  const groups: CompiledMatchGroup[] = [];
+  const seenSlugs = new Set<string>();
+  for (const entry of rawGroups) {
+    const compiled = compileMatchGroup(entry);
+    if (compiled && !seenSlugs.has(compiled.slug)) {
+      seenSlugs.add(compiled.slug);
+      groups.push(compiled);
     }
   }
 
   return {
     phrase,
     slug,
-    terms: [...terms].filter(Boolean),
+    sqlTagVariants: [...sqlVariants].filter(Boolean),
+    groups,
   };
 }
 
 export function buildRuleMatchProfile(rule: ActiveFeedRule): TopicMatchProfile {
-  const phrase = normalizeFeedTopicLabel(rule.topicText).toLowerCase();
-  const slug = normalizeFeedTopicSlug(rule.topicText);
-  const terms = new Set<string>();
-  if (phrase) terms.add(phrase);
-  if (slug) terms.add(slug);
-  for (const term of rule.normalizedTerms) {
-    const cleaned = term.trim().toLowerCase();
-    if (cleaned) terms.add(cleaned);
+  const normalizedLabel = normalizeFeedTopicLabel(rule.topicText);
+  const phrase = normalizedLabel.toLowerCase();
+  const slug = normalizeFeedTopicSlug(normalizedLabel);
+
+  const rawGroups = new Set<string>();
+  if (phrase) rawGroups.add(phrase);
+
+  const exactCurated = CURATED_FEED_TOPICS.find(
+    (topic) => topic.slug === slug || topic.label.toLowerCase() === phrase,
+  );
+  if (exactCurated) {
+    rawGroups.add(exactCurated.label.toLowerCase());
+    for (const syn of exactCurated.synonyms) {
+      rawGroups.add(syn.toLowerCase());
+    }
+  } else {
+    const parentCurated = findCuratedFeedTopic(normalizedLabel);
+    if (parentCurated) {
+      rawGroups.add(parentCurated.label.toLowerCase());
+    }
   }
+
+  const groups: CompiledMatchGroup[] = [];
+  const seenSlugs = new Set<string>();
+  for (const entry of rawGroups) {
+    const compiled = compileMatchGroup(entry);
+    if (compiled && !seenSlugs.has(compiled.slug)) {
+      seenSlugs.add(compiled.slug);
+      groups.push(compiled);
+    }
+  }
+
   return {
     phrase,
     slug,
-    terms: [...terms],
+    sqlTagVariants: [...rawGroups],
+    groups,
   };
 }
 
-function collectPublicSearchText(
+export function extractPublicFeedText(
   item: HomeFeedItemDto,
   bookMeta?: FeedBookMeta,
-): {
-  tagSlug: string;
-  tagLower: string;
-  categoriesLower: string[];
-  searchableLower: string;
-} {
+): ExtractedFeedText {
   const categories = [
     ...(bookMeta?.categories ?? []),
     ...(bookMeta?.genres ?? []),
@@ -195,11 +268,16 @@ function collectPublicSearchText(
       ...categories,
     ];
 
+    const categoriesLower = categories
+      .map((c) => c.trim().toLowerCase())
+      .filter(Boolean);
+
     return {
       tagSlug,
       tagLower,
-      categoriesLower: categories
-        .map((c) => c.trim().toLowerCase())
+      categoriesLower,
+      categorySlugs: categoriesLower
+        .map((c) => normalizeFeedTopicSlug(c))
         .filter(Boolean),
       searchableLower: parts.join(" ").toLowerCase(),
     };
@@ -209,15 +287,68 @@ function collectPublicSearchText(
   const postBookGenres = post.book?.genres ?? [];
   const allCategories = [...categories, ...postBookGenres];
   const parts = [post.content ?? "", post.book?.title ?? "", ...allCategories];
+  const categoriesLower = allCategories
+    .map((c) => c.trim().toLowerCase())
+    .filter(Boolean);
 
   return {
     tagSlug: "",
     tagLower: "",
-    categoriesLower: allCategories
-      .map((c) => c.trim().toLowerCase())
+    categoriesLower,
+    categorySlugs: categoriesLower
+      .map((c) => normalizeFeedTopicSlug(c))
       .filter(Boolean),
     searchableLower: parts.join(" ").toLowerCase(),
   };
+}
+
+export function matchesExtractedFeedText(
+  fields: ExtractedFeedText,
+  profile: TopicMatchProfile,
+): { matched: boolean; exactTagMatch: boolean } {
+  if (profile.groups.length === 0) {
+    return { matched: false, exactTagMatch: false };
+  }
+
+  for (const group of profile.groups) {
+    if (
+      (fields.tagSlug && fields.tagSlug === group.slug) ||
+      (fields.tagLower && fields.tagLower === group.phrase)
+    ) {
+      return { matched: true, exactTagMatch: true };
+    }
+  }
+
+  for (const group of profile.groups) {
+    if (
+      fields.categorySlugs.includes(group.slug) ||
+      fields.categoriesLower.includes(group.phrase)
+    ) {
+      return { matched: true, exactTagMatch: false };
+    }
+  }
+
+  for (const group of profile.groups) {
+    if (group.phraseRegex.test(fields.searchableLower)) {
+      return { matched: true, exactTagMatch: false };
+    }
+    if (
+      group.compactHashtagRegex &&
+      group.compactHashtagRegex.test(fields.searchableLower)
+    ) {
+      return { matched: true, exactTagMatch: false };
+    }
+    // Multi-word phrase matches only when ALL non-trivial tokens appear (AND),
+    // preventing e.g. "spoiler novel" from matching unrelated "novel" posts.
+    if (
+      group.requiredTokenRegexes.length > 1 &&
+      group.requiredTokenRegexes.every((rx) => rx.test(fields.searchableLower))
+    ) {
+      return { matched: true, exactTagMatch: false };
+    }
+  }
+
+  return { matched: false, exactTagMatch: false };
 }
 
 export function itemMatchesTopicProfile(
@@ -225,71 +356,10 @@ export function itemMatchesTopicProfile(
   bookMeta: FeedBookMeta | undefined,
   profile: TopicMatchProfile,
 ): { matched: boolean; exactTagMatch: boolean } {
-  if (!profile.phrase && profile.terms.length === 0) {
-    return { matched: false, exactTagMatch: false };
-  }
-
-  const fields = collectPublicSearchText(item, bookMeta);
-
-  const exactTagMatch =
-    Boolean(
-      fields.tagSlug && profile.slug && fields.tagSlug === profile.slug,
-    ) ||
-    Boolean(
-      fields.tagLower && profile.phrase && fields.tagLower === profile.phrase,
-    ) ||
-    Boolean(
-      fields.tagLower &&
-      profile.terms.some(
-        (term) =>
-          term === fields.tagLower ||
-          normalizeFeedTopicSlug(term) === fields.tagSlug,
-      ),
-    );
-
-  if (exactTagMatch) {
-    return { matched: true, exactTagMatch: true };
-  }
-
-  for (const cat of fields.categoriesLower) {
-    const catSlug = normalizeFeedTopicSlug(cat);
-    if (
-      (profile.slug && catSlug === profile.slug) ||
-      (profile.phrase && cat === profile.phrase) ||
-      profile.terms.some(
-        (term) =>
-          term === cat || (catSlug && normalizeFeedTopicSlug(term) === catSlug),
-      )
-    ) {
-      return { matched: true, exactTagMatch: false };
-    }
-  }
-
-  if (
-    profile.phrase &&
-    textMatchesTerm(fields.searchableLower, profile.phrase)
-  ) {
-    return { matched: true, exactTagMatch: false };
-  }
-
-  // Match hashtags like #startup or #teknologi even when slug has hyphens removed
-  if (profile.slug) {
-    const compactSlug = profile.slug.replace(/-/g, "");
-    if (
-      compactSlug.length >= 2 &&
-      textMatchesTerm(fields.searchableLower, `#${compactSlug}`)
-    ) {
-      return { matched: true, exactTagMatch: false };
-    }
-  }
-
-  for (const term of profile.terms) {
-    if (textMatchesTerm(fields.searchableLower, term)) {
-      return { matched: true, exactTagMatch: false };
-    }
-  }
-
-  return { matched: false, exactTagMatch: false };
+  return matchesExtractedFeedText(
+    extractPublicFeedText(item, bookMeta),
+    profile,
+  );
 }
 
 export function getHomeFeedItemAuthorId(item: HomeFeedItemDto): string {
@@ -309,6 +379,7 @@ export function getHomeFeedItemBookId(item: HomeFeedItemDto): string | null {
 export function scoreForYouFeedItem(params: {
   item: HomeFeedItemDto;
   bookMeta?: FeedBookMeta;
+  extractedText?: ExtractedFeedText;
   asOfMs: number;
   followedUserIds: Set<string>;
   followedPublisherIds: Set<string>;
@@ -356,29 +427,41 @@ export function scoreForYouFeedItem(params: {
     );
   const relationScore = isFollowed ? 14 : 0;
 
+  const hasTextProfiles =
+    boostProfiles.length > 0 ||
+    muteProfiles.length > 0 ||
+    pinnedProfiles.length > 0;
+  const fields = hasTextProfiles
+    ? (params.extractedText ?? extractPublicFeedText(item, bookMeta))
+    : null;
+
   let boostScore = 0;
-  for (const profile of boostProfiles) {
-    if (itemMatchesTopicProfile(item, bookMeta, profile).matched) {
-      boostScore += 28;
-      if (boostScore >= 42) {
-        boostScore = 42;
-        break;
+  if (fields) {
+    for (const profile of boostProfiles) {
+      if (matchesExtractedFeedText(fields, profile).matched) {
+        boostScore += 28;
+        if (boostScore >= 42) {
+          boostScore = 42;
+          break;
+        }
       }
     }
   }
 
   let mutePenalty = 0;
-  for (const profile of muteProfiles) {
-    if (itemMatchesTopicProfile(item, bookMeta, profile).matched) {
-      mutePenalty = -60;
-      break;
+  if (fields) {
+    for (const profile of muteProfiles) {
+      if (matchesExtractedFeedText(fields, profile).matched) {
+        mutePenalty = -60;
+        break;
+      }
     }
   }
 
   let pinScore = 0;
-  if (mutePenalty === 0) {
+  if (fields && mutePenalty === 0) {
     for (const profile of pinnedProfiles) {
-      if (itemMatchesTopicProfile(item, bookMeta, profile).matched) {
+      if (matchesExtractedFeedText(fields, profile).matched) {
         pinScore = 10;
         break;
       }
@@ -421,7 +504,7 @@ export function applyAuthorDiversityDamping<T>(
     }
     result.push(item);
 
-    // Try flushing deferred items once a different author breaks the streak
+    // Flush deferred items once a different author breaks the streak
     let progress = true;
     while (progress && deferred.length > 0) {
       progress = false;
@@ -523,6 +606,13 @@ export async function pinFeedTopic(
     input.iconKey ?? curated?.iconKey ?? "hash";
 
   return db.transaction(async (tx) => {
+    // Serialize concurrent pin mutations per user so the 12-pin cap is race-safe.
+    await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, userId))
+      .for("update");
+
     const existingRows = await tx
       .select()
       .from(userPinnedTimelines)
@@ -611,6 +701,12 @@ export async function reorderFeedPins(
   input: ReorderFeedPinsInput,
 ): Promise<PinnedTimelineDto[]> {
   return db.transaction(async (tx) => {
+    await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, userId))
+      .for("update");
+
     const existingRows = await tx
       .select()
       .from(userPinnedTimelines)
@@ -670,15 +766,15 @@ export async function createFeedRule(
 ): Promise<FeedRuleDto> {
   const now = new Date();
   const topicText = normalizeFeedTopicLabel(input.topicText);
-  const termSet = new Set<string>(extractRuleTerms(topicText));
   const lowerPhrase = topicText.toLowerCase();
+  const slug = normalizeFeedTopicSlug(topicText);
+
+  const termSet = new Set<string>();
   if (lowerPhrase) termSet.add(lowerPhrase);
 
   const curated = findCuratedFeedTopic(topicText);
   if (curated) {
     termSet.add(curated.label.toLowerCase());
-    termSet.add(curated.slug);
-    const slug = normalizeFeedTopicSlug(topicText);
     if (slug === curated.slug || lowerPhrase === curated.label.toLowerCase()) {
       for (const syn of curated.synonyms) {
         termSet.add(syn.toLowerCase());
@@ -694,6 +790,13 @@ export async function createFeedRule(
       : null;
 
   return db.transaction(async (tx) => {
+    // Serialize concurrent rule inserts per user so the 20-rule cap is race-safe.
+    await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, userId))
+      .for("update");
+
     const [activeCountRow] = await tx
       .select({ count: sql<number>`count(*)::int` })
       .from(userFeedRules)

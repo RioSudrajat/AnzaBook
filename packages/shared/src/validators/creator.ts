@@ -168,7 +168,16 @@ export const homeFeedQuerySchema = z
         const normalized = normalizeFeedTopicLabel(val);
         return normalized.length > 0 ? normalized : undefined;
       })
-      .pipe(z.string().max(64).optional()),
+      .pipe(
+        z
+          .string()
+          .min(2, "Topik minimal 2 karakter")
+          .max(64, "Topik maksimal 64 karakter")
+          .refine((val) => normalizeFeedTopicSlug(val).length > 0, {
+            message: "Topik harus mengandung huruf atau angka",
+          })
+          .optional(),
+      ),
     asOf: z.string().datetime({ offset: true }).optional(),
     limit: z.coerce.number().int().min(1).max(40).default(15),
     offset: z.coerce.number().int().min(0).max(200).default(0),
@@ -244,7 +253,10 @@ export const createFeedRuleSchema = z
         z
           .string()
           .min(2, "Minat atau topik minimal 2 karakter")
-          .max(80, "Minat atau topik maksimal 80 karakter"),
+          .max(80, "Minat atau topik maksimal 80 karakter")
+          .refine((val) => normalizeFeedTopicSlug(val).length > 0, {
+            message: "Minat atau topik harus mengandung huruf atau angka",
+          }),
       ),
     durationDays: z
       .union([z.literal(7), z.literal(30), z.null()])

@@ -69,11 +69,17 @@ describe("feed personalization shared registry & validators", () => {
       limit: 12,
     });
 
-    // mode=topic requires a non-empty topic
+    // mode=topic requires a non-empty alphanumeric topic (min 2 chars)
     expect(() =>
       homeFeedQuerySchema.parse({ mode: "topic", topic: "   " }),
     ).toThrow();
     expect(() => homeFeedQuerySchema.parse({ mode: "topic" })).toThrow();
+    expect(() =>
+      homeFeedQuerySchema.parse({ mode: "topic", topic: "!" }),
+    ).toThrow();
+    expect(() =>
+      homeFeedQuerySchema.parse({ mode: "topic", topic: "!!!" }),
+    ).toThrow();
 
     // unknown mode or extra fields rejected
     expect(() => homeFeedQuerySchema.parse({ mode: "invalid" })).toThrow();
@@ -124,6 +130,14 @@ describe("feed personalization shared registry & validators", () => {
         action: "boost",
         topicText: "ok",
         durationDays: 14,
+      }),
+    ).toThrow();
+
+    expect(() =>
+      createFeedRuleSchema.parse({
+        action: "mute",
+        topicText: "!!!",
+        durationDays: 7,
       }),
     ).toThrow();
 

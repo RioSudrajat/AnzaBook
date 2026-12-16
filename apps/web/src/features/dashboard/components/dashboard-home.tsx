@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   BookOpen,
@@ -37,6 +37,7 @@ import {
   usePinFeedTopic,
   useUnpinFeedTopic,
 } from "@/features/creator/hooks";
+import { ApiError } from "@/lib/api/client";
 import { ExploreLeaderboardCard } from "@/features/explore/components/explore-leaderboard-card";
 import { HomeSpotsBanner } from "@/features/spots/components/home-spots-banner";
 
@@ -163,6 +164,7 @@ function HomeFeedStream({
   const { data: preferences } = useFeedPreferences(isSignedIn);
   const pinMutation = usePinFeedTopic();
   const unpinMutation = useUnpinFeedTopic();
+  const [pinError, setPinError] = useState<string | null>(null);
 
   const feedItems = useMemo(() => {
     const pages = feedQuery.data?.pages ?? [];
@@ -190,21 +192,31 @@ function HomeFeedStream({
     : undefined;
   const curatedTopic = feedTopic ? findCuratedFeedTopic(feedTopic) : undefined;
   const topicIconKey = pinnedTopic?.iconKey ?? curatedTopic?.iconKey ?? "hash";
-  const displayTopicLabel = pinnedTopic?.topicLabel ?? feedTopic ?? "";
+  const displayTopicLabel =
+    pinnedTopic?.topicLabel ?? curatedTopic?.label ?? feedTopic ?? "";
 
-  const handleTogglePinTopic = () => {
+  const handleTogglePinTopic = async () => {
     if (!feedTopic || !topicSlug) return;
     if (!isSignedIn) {
       onRequireAuth?.();
       return;
     }
-    if (pinnedTopic) {
-      void unpinMutation.mutateAsync(topicSlug);
-    } else {
-      void pinMutation.mutateAsync({
-        label: displayTopicLabel,
-        iconKey: curatedTopic?.iconKey,
-      });
+    setPinError(null);
+    try {
+      if (pinnedTopic) {
+        await unpinMutation.mutateAsync(topicSlug);
+      } else {
+        await pinMutation.mutateAsync({
+          label: displayTopicLabel,
+          iconKey: curatedTopic?.iconKey,
+        });
+      }
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setPinError(error.message);
+      } else {
+        setPinError("Gagal memperbarui topik tersemat. Coba lagi.");
+      }
     }
   };
 
@@ -255,8 +267,8 @@ function HomeFeedStream({
             <button
               type="button"
               disabled={pinMutation.isPending || unpinMutation.isPending}
-              onClick={handleTogglePinTopic}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
+              onClick={() => void handleTogglePinTopic()}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
                 pinnedTopic
                   ? "border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 text-[var(--color-accent-text)]"
                   : "border-[var(--color-rule)] bg-[var(--color-paper)] text-foreground hover:bg-muted/60"
@@ -278,15 +290,26 @@ function HomeFeedStream({
             {onSelectTimeline && (
               <button
                 type="button"
-                onClick={() => onSelectTimeline({ mode: "for_you" })}
+                onClick={() => {
+                  setPinError(null);
+                  onSelectTimeline({ mode: "for_you" });
+                }}
                 aria-label="Kembali ke Untuk Anda"
-                className="inline-flex min-h-9 items-center gap-1 rounded-full border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                className="inline-flex min-h-11 items-center gap-1 rounded-full border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <X className="size-3.5" aria-hidden="true" />
                 <span>Untuk Anda</span>
               </button>
             )}
           </div>
+          {pinError && (
+            <p
+              role="alert"
+              className="w-full text-xs text-red-700 dark:text-red-300"
+            >
+              {pinError}
+            </p>
+          )}
         </section>
       )}
 

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import type {
@@ -513,17 +513,9 @@ describe("Feed personalization preferences, topics directory, and multi-mode ran
       expiresAt: new Date(Date.now() - 120_000),
     });
 
-    // Place posts in near-future relative to existing seeded posts so they sit cleanly at the top
-    const baseMs = Date.now() + 60_000;
-    const [
-      boostedOlder,
-      neutralNewer,
-      mutedNewest,
-      expiredOlder,
-      streak1,
-      streak2,
-      streak3,
-    ] = await db
+    // Use current/past timestamps only (never future) and clean up in finally so parallel tests stay isolated
+    const baseMs = Date.now() - 2_000;
+    const insertedPosts = await db
       .insert(creatorPosts)
       .values([
         {
@@ -559,7 +551,7 @@ describe("Feed personalization preferences, topics directory, and multi-mode ran
           accessTier: "free",
           topicTag: expiredToken,
           bodyText: `Topik aturan kedaluwarsa ${expiredToken}.`,
-          publishedAt: new Date(baseMs - 6 * 3_600_000),
+          publishedAt: new Date(baseMs - 30_000),
         },
         {
           authorUserId: author1,
@@ -588,69 +580,175 @@ describe("Feed personalization preferences, topics directory, and multi-mode ran
       ])
       .returning();
 
-    const asOfIso = new Date(baseMs + 5_000).toISOString();
-    const resFull = await viewer.get(
-      `/api/creator/feed?mode=for_you&limit=20&asOf=${encodeURIComponent(asOfIso)}`,
-    );
-    expect(resFull.status).toBe(200);
-    const bodyFull = resFull.body.data as HomeFeedResponseDto;
-    const rankedIds = bodyFull.items.map((item) => item.id);
+    const [
+      boostedOlder,
+      neutralNewer,
+      mutedNewest,
+      expiredOlder,
+      streak1,
+      streak2,
+      streak3,
+    ] = insertedPosts;
+    const cleanupPostIds = insertedPosts.map((p) => p.id);
 
-    // Boosted older post must outrank newer neutral post and expired-rule post
-    expect(rankedIds.indexOf(boostedOlder!.id)).toBeGreaterThanOrEqual(0);
-    expect(rankedIds.indexOf(neutralNewer!.id)).toBeGreaterThanOrEqual(0);
-    expect(rankedIds.indexOf(boostedOlder!.id)).toBeLessThan(
-      rankedIds.indexOf(neutralNewer!.id),
-    );
-    expect(rankedIds.indexOf(expiredOlder!.id)).toBeGreaterThan(
-      rankedIds.indexOf(neutralNewer!.id),
-    );
+    try {
+      const asOfIso = new Date(baseMs).toISOString();
+      const resFull = await viewer.get(
+        `/api/creator/feed?mode=for_you&limit=40&asOf=${encodeURIComponent(asOfIso)}`,
+      );
+      expect(resFull.status).toBe(200);
+      const bodyFull = resFull.body.data as HomeFeedResponseDto;
+      const rankedIds = bodyFull.items.map((item) => item.id);
 
-    // Muted post must rank below neutral post
-    const mutedIdx = rankedIds.indexOf(mutedNewest!.id);
-    if (mutedIdx !== -1) {
-      expect(mutedIdx).toBeGreaterThan(rankedIds.indexOf(neutralNewer!.id));
+      // Boosted older post must outrank newer neutral post and expired-rule post
+      expect(rankedIds.indexOf(boostedOlder!.id)).toBeGreaterThanOrEqual(0);
+      expect(rankedIds.indexOf(neutralNewer!.id)).toBeGreaterThanOrEqual(0);
+      expect(rankedIds.indexOf(expiredOlder!.id)).toBeGreaterThanOrEqual(0);
+      expect(rankedIds.indexOf(boostedOlder!.id)).toBeLessThan(
+        rankedIds.indexOf(neutralNewer!.id),
+      );
+      expect(rankedIds.indexOf(expiredOlder!.id)).toBeGreaterThan(
+        rankedIds.indexOf(neutralNewer!.id),
+      );
+
+      // Muted post must rank below neutral post
+      const mutedIdx = rankedIds.indexOf(mutedNewest!.id);
+      if (mutedIdx !== -1) {
+        expect(mutedIdx).toBeGreaterThan(rankedIds.indexOf(neutralNewer!.id));
+      }
+
+      // Author diversity: 3 consecutive posts by author1 must not appear back-to-back
+      const streakIds = new Set([streak1!.id, streak2!.id, streak3!.id]);
+      const streakPositions = rankedIds
+        .map((id, idx) => (streakIds.has(id) ? idx : -1))
+        .filter((idx) => idx >= 0);
+      expect(streakPositions).toHaveLength(3);
+      const hasTripleAdjacent =
+        streakPositions[1] === streakPositions[0]! + 1 &&
+        streakPositions[2] === streakPositions[1]! + 1;
+      expect(hasTripleAdjacent).toBe(false);
+
+      // Stable pagination via nextCursor with frozen asOf: no duplicates across page 1 & page 2
+      const page1Res = await viewer.get(
+        `/api/creator/feed?mode=for_you&limit=3&asOf=${encodeURIComponent(asOfIso)}`,
+      );
+      expect(page1Res.status).toBe(200);
+      const page1 = page1Res.body.data as HomeFeedResponseDto;
+      expect(page1.items).toHaveLength(3);
+      expect(page1.nextCursor).toBeTruthy();
+
+      // Insert a brand-new post AFTER asOfIso between page 1 and page 2
+      const [afterAsOfPost] = await db
+        .insert(creatorPosts)
+        .values({
+          authorUserId: author2,
+          postType: "note",
+          status: "published",
+          accessTier: "free",
+          bodyText:
+            "Postingan baru setelah asOf tidak boleh menggeser halaman 2.",
+          publishedAt: new Date(baseMs + 500),
+        })
+        .returning({ id: creatorPosts.id });
+      if (afterAsOfPost) cleanupPostIds.push(afterAsOfPost.id);
+
+      const page2Res = await viewer.get(
+        `/api/creator/feed?mode=for_you&limit=3&cursor=${encodeURIComponent(page1.nextCursor!)}`,
+      );
+      expect(page2Res.status).toBe(200);
+      const page2 = page2Res.body.data as HomeFeedResponseDto;
+      expect(page2.items).toHaveLength(3);
+      const page1Ids = new Set(page1.items.map((i) => i.id));
+      for (const item of page2.items) {
+        expect(page1Ids.has(item.id)).toBe(false);
+      }
+    } finally {
+      await db
+        .delete(creatorPosts)
+        .where(inArray(creatorPosts.id, cleanupPostIds));
     }
+  });
 
-    // Author diversity: 3 consecutive posts by author1 must not appear back-to-back in top slice
-    const streakIds = new Set([streak1!.id, streak2!.id, streak3!.id]);
-    const streakPositions = rankedIds
-      .map((id, idx) => (streakIds.has(id) ? idx : -1))
-      .filter((idx) => idx >= 0);
-    expect(streakPositions).toHaveLength(3);
-    const hasTripleAdjacent =
-      streakPositions[1] === streakPositions[0]! + 1 &&
-      streakPositions[2] === streakPositions[1]! + 1;
-    expect(hasTripleAdjacent).toBe(false);
+  it("matches multi-word custom topics and rules using AND semantics rather than single-token OR", async () => {
+    const suffix = randomUUID().slice(0, 6);
+    const wordA = `spoil${suffix}`;
+    const wordB = `nov${suffix}`;
+    const multiPhrase = `${wordA} ${wordB}`;
 
-    // Stable pagination via nextCursor with frozen asOf: no duplicates across page 1 & page 2
-    const page1Res = await viewer.get(
-      `/api/creator/feed?mode=for_you&limit=3&asOf=${encodeURIComponent(asOfIso)}`,
-    );
-    expect(page1Res.status).toBe(200);
-    const page1 = page1Res.body.data as HomeFeedResponseDto;
-    expect(page1.items).toHaveLength(3);
-    expect(page1.nextCursor).toBeTruthy();
+    const viewer = agent(app);
+    await signUp(viewer, `MultiWord Viewer ${suffix}`);
 
-    // Insert a brand-new post AFTER asOfIso between page 1 and page 2
-    await db.insert(creatorPosts).values({
-      authorUserId: author2,
-      postType: "note",
-      status: "published",
-      accessTier: "free",
-      bodyText: "Postingan baru setelah asOf tidak boleh menggeser halaman 2.",
-      publishedAt: new Date(baseMs + 20_000),
+    const authorId = `mw-auth-${suffix}`;
+    await db.insert(user).values({
+      id: authorId,
+      name: `MW Author ${suffix}`,
+      username: `mw_${suffix}`,
+      email: `mw-${suffix}@example.com`,
+      emailVerified: true,
     });
 
-    const page2Res = await viewer.get(
-      `/api/creator/feed?mode=for_you&limit=3&cursor=${encodeURIComponent(page1.nextCursor!)}`,
-    );
-    expect(page2Res.status).toBe(200);
-    const page2 = page2Res.body.data as HomeFeedResponseDto;
-    expect(page2.items).toHaveLength(3);
-    const page1Ids = new Set(page1.items.map((i) => i.id));
-    for (const item of page2.items) {
-      expect(page1Ids.has(item.id)).toBe(false);
+    await viewer
+      .post("/api/creator/feed/rules")
+      .set(originHeader)
+      .send({ action: "mute", topicText: multiPhrase, durationDays: 7 });
+
+    const now = Date.now() - 2_000;
+    const inserted = await db
+      .insert(creatorPosts)
+      .values([
+        {
+          authorUserId: authorId,
+          postType: "note",
+          status: "published",
+          accessTier: "free",
+          bodyText: `Hati-hati ${wordA} besar untuk ${wordB} terbaru.`,
+          publishedAt: new Date(now - 1_000),
+        },
+        {
+          authorUserId: authorId,
+          postType: "note",
+          status: "published",
+          accessTier: "free",
+          bodyText: `Rekomendasi ${wordB} klasik untuk akhir pekan.`,
+          publishedAt: new Date(now - 5_000),
+        },
+      ])
+      .returning();
+    const [bothWordsPost, onlyWordBPost] = inserted;
+
+    try {
+      // Custom multi-word topic must match post containing both tokens, NOT post with only wordB
+      const topicRes = await viewer.get(
+        `/api/creator/feed?mode=topic&topic=${encodeURIComponent(multiPhrase)}`,
+      );
+      expect(topicRes.status).toBe(200);
+      const topicIds = (topicRes.body.data as HomeFeedResponseDto).items.map(
+        (i) => i.id,
+      );
+      expect(topicIds).toContain(bothWordsPost!.id);
+      expect(topicIds).not.toContain(onlyWordBPost!.id);
+
+      // Muting multiPhrase must demote bothWordsPost below onlyWordBPost (not mute onlyWordBPost)
+      const fyRes = await viewer.get(
+        `/api/creator/feed?mode=for_you&limit=40&asOf=${encodeURIComponent(new Date(now).toISOString())}`,
+      );
+      expect(fyRes.status).toBe(200);
+      const fyIds = (fyRes.body.data as HomeFeedResponseDto).items.map(
+        (i) => i.id,
+      );
+      const onlyBIdx = fyIds.indexOf(onlyWordBPost!.id);
+      const bothIdx = fyIds.indexOf(bothWordsPost!.id);
+      expect(onlyBIdx).toBeGreaterThanOrEqual(0);
+      if (bothIdx !== -1) {
+        expect(onlyBIdx).toBeLessThan(bothIdx);
+      }
+    } finally {
+      await db.delete(creatorPosts).where(
+        inArray(
+          creatorPosts.id,
+          inserted.map((p) => p.id),
+        ),
+      );
     }
   });
 });
