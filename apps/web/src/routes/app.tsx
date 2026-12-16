@@ -388,14 +388,15 @@ function AppPage() {
         ) : undefined
       }
       onMobileRefresh={handleMobileRefresh}
-      wide
+      fluid={isDiscoveryTab}
+      wide={!isDiscoveryTab}
     >
       {isGuestBlockedTab ? (
         <GuestTabAuthPrompt tab={activeTab} />
       ) : isDiscoveryTab ? (
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_312px] xl:grid-cols-[minmax(0,1fr)_336px] gap-6 xl:gap-8 items-start pb-20">
+        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-evenly lg:gap-8 pb-20">
           {/* Independent Center Column */}
-          <div className="min-w-0">
+          <div className="w-full min-w-0 lg:flex-1 lg:max-w-[720px] 2xl:max-w-[760px]">
             {activeTab === "home" &&
               isSignedIn &&
               membership?.status === "expired" && (

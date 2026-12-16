@@ -38,7 +38,7 @@ export const HomeDiscoveryRail = memo(function HomeDiscoveryRail({
           ? "Topik sedang tren dan rekomendasi untukmu"
           : "Pencarian, akun diikuti, dan rekomendasi untukmu"
       }
-      className="hidden lg:block sticky top-20 self-start space-y-4"
+      className="hidden lg:block lg:w-[312px] xl:w-[336px] 2xl:w-[352px] shrink-0 sticky top-20 self-start space-y-4"
     >
       {mode === "discovery" ? (
         <>
