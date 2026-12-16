@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Globe2, MapPin, Star, X } from "lucide-react";
 import {
@@ -7,7 +7,19 @@ import {
 } from "@starter/shared/geo/countries";
 import { SPOT_CATEGORY_LABELS, formatDistanceMeters } from "../spots-helpers";
 import { useSpots, useViewerRegion } from "../hooks";
-import { ReadingSpotsMap, type MapBoundsRequest } from "./reading-spots-map";
+import type { ReadingSpotSummaryDto } from "../types";
+import {
+  ReadingSpotsMap,
+  type MapBoundsPadding,
+  type MapBoundsRequest,
+} from "./reading-spots-map";
+
+const EMPTY_SPOTS: ReadingSpotSummaryDto[] = [];
+
+const HOME_SPOTS_BOUNDS_PADDING = (w: number): MapBoundsPadding =>
+  w < 640
+    ? { top: 58, right: 44, bottom: 14, left: 12 }
+    : { top: 82, right: 56, bottom: 20, left: 24 };
 
 /**
  * Compact, uncluttered Home & Landing map card positioned above Buletin Mingguan.
@@ -15,7 +27,7 @@ import { ReadingSpotsMap, type MapBoundsRequest } from "./reading-spots-map";
  * omits any persistent footer or mobile city pills, and reveals a floating pin
  * preview only when a marker is actively selected.
  */
-export function HomeSpotsBanner() {
+export const HomeSpotsBanner = memo(function HomeSpotsBanner() {
   const { data: viewerRegion } = useViewerRegion();
   const [selectedSlug, setSelectedSlug] = useState("");
 
@@ -61,16 +73,24 @@ export function HomeSpotsBanner() {
     limit: 1000,
   });
 
-  const spots = spotsResponse?.data ?? [];
+  const spots = spotsResponse?.data ?? EMPTY_SPOTS;
   const totalMatches = spotsResponse?.meta?.total ?? spots.length;
   const isTruncated = spots.length > 0 && spots.length < totalMatches;
   const selectedSpot = spots.find((item) => item.slug === selectedSlug) ?? null;
 
-  const initialCenter = {
-    lat: viewerRegion.latitude,
-    lng: viewerRegion.longitude,
-    zoom: activeCountryCode === "ID" ? 4 : viewerRegion.zoom || 4,
-  };
+  const initialCenter = useMemo(
+    () => ({
+      lat: viewerRegion.latitude,
+      lng: viewerRegion.longitude,
+      zoom: activeCountryCode === "ID" ? 4 : viewerRegion.zoom || 4,
+    }),
+    [
+      viewerRegion.latitude,
+      viewerRegion.longitude,
+      viewerRegion.zoom,
+      activeCountryCode,
+    ],
+  );
 
   return (
     <section
@@ -79,15 +99,12 @@ export function HomeSpotsBanner() {
     >
       <div className="relative h-[175px] w-full sm:h-[300px]">
         <ReadingSpotsMap
+          cacheKey="home-spots-banner"
           spots={spots}
           selectedSpotSlug={selectedSpot?.slug ?? ""}
           initialCenter={initialCenter}
           initialBounds={countryBounds}
-          boundsPadding={(w) =>
-            w < 640
-              ? { top: 58, right: 44, bottom: 14, left: 12 }
-              : { top: 82, right: 56, bottom: 20, left: 24 }
-          }
+          boundsPadding={HOME_SPOTS_BOUNDS_PADDING}
           boundsRequest={regionBoundsRequest}
           onSelectSpot={(slug) => setSelectedSlug(slug)}
           isFetching={isFetching}
@@ -203,4 +220,4 @@ export function HomeSpotsBanner() {
       </div>
     </section>
   );
-}
+});

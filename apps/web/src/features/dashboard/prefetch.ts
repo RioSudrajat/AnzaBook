@@ -19,6 +19,7 @@ import {
   unifiedExploreQuery,
   verifiedPublishersQuery,
 } from "@/features/social/queries";
+import { viewerRegionQuery } from "@/features/spots/queries";
 
 export type PrefetchableAppTab =
   | "home"
@@ -58,6 +59,7 @@ export async function prefetchAppTab(
         queryClient.prefetchInfiniteQuery(homeFeedInfiniteQuery(12)),
         queryClient.prefetchQuery(homeRecommendationsQuery()),
         queryClient.prefetchQuery(exploreOverviewQuery()),
+        queryClient.prefetchQuery(viewerRegionQuery()),
         queryClient.prefetchQuery(booksListQuery()),
         ...(isSignedIn
           ? [
