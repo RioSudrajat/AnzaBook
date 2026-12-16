@@ -5,16 +5,23 @@ import type {
   CreatorPostReplyDto,
   DiscussionDetailDto,
   DiscussionTargetType,
+  FeedPreferencesDto,
+  FeedRuleDto,
+  FeedTopicsDirectoryDto,
   HomeFeedResponseDto,
   HomeRecommendationsDto,
+  PinnedTimelineDto,
   StudioAnalyticsSummaryDto,
 } from "@starter/shared/types";
 import type {
   CreateCreatorPostInput,
   CreateCreatorPostReplyInput,
   CreateCreatorReportInput,
+  CreateFeedRuleInput,
   HomeFeedQuery,
   ListMyCreatorPostsQuery,
+  PinFeedTopicInput,
+  ReorderFeedPinsInput,
   StudioAnalyticsQuery,
   UpdateCreatorPostInput,
 } from "@starter/shared/validators/creator";
@@ -25,6 +32,9 @@ export async function getHomeFeedApi(
   signal?: AbortSignal,
 ): Promise<HomeFeedResponseDto> {
   const params = new URLSearchParams();
+  if (query.mode) params.set("mode", query.mode);
+  if (query.topic) params.set("topic", query.topic);
+  if (query.asOf) params.set("asOf", query.asOf);
   if (query.limit) params.set("limit", String(query.limit));
   if (query.cursor) {
     params.set("cursor", query.cursor);
@@ -37,6 +47,81 @@ export async function getHomeFeedApi(
     { signal },
   );
   return res.data;
+}
+
+export async function getFeedPreferencesApi(
+  signal?: AbortSignal,
+): Promise<FeedPreferencesDto> {
+  const res = await apiFetch<{ data: FeedPreferencesDto }>(
+    "/api/creator/feed/preferences",
+    { signal },
+  );
+  return res.data;
+}
+
+export async function getFeedTopicsApi(
+  q?: string,
+  signal?: AbortSignal,
+): Promise<FeedTopicsDirectoryDto> {
+  const params = new URLSearchParams();
+  if (q && q.trim().length > 0) {
+    params.set("q", q.trim());
+  }
+  const qs = params.toString();
+  const res = await apiFetch<{ data: FeedTopicsDirectoryDto }>(
+    `/api/creator/feed/topics${qs ? `?${qs}` : ""}`,
+    { signal },
+  );
+  return res.data;
+}
+
+export async function pinFeedTopicApi(
+  input: PinFeedTopicInput,
+): Promise<PinnedTimelineDto> {
+  const res = await apiFetch<{ data: PinnedTimelineDto }>(
+    "/api/creator/feed/pins",
+    {
+      method: "POST",
+      body: input,
+    },
+  );
+  return res.data;
+}
+
+export async function unpinFeedTopicApi(topicSlug: string): Promise<void> {
+  await apiFetch<void>(
+    `/api/creator/feed/pins/${encodeURIComponent(topicSlug)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function reorderFeedPinsApi(
+  input: ReorderFeedPinsInput,
+): Promise<PinnedTimelineDto[]> {
+  const res = await apiFetch<{ data: PinnedTimelineDto[] }>(
+    "/api/creator/feed/pins/reorder",
+    {
+      method: "PATCH",
+      body: input,
+    },
+  );
+  return res.data;
+}
+
+export async function createFeedRuleApi(
+  input: CreateFeedRuleInput,
+): Promise<FeedRuleDto> {
+  const res = await apiFetch<{ data: FeedRuleDto }>("/api/creator/feed/rules", {
+    method: "POST",
+    body: input,
+  });
+  return res.data;
+}
+
+export async function deleteFeedRuleApi(id: string): Promise<void> {
+  await apiFetch<void>(`/api/creator/feed/rules/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 }
 
 export async function getHomeRecommendationsApi(

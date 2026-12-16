@@ -4,13 +4,19 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { DiscussionTargetType } from "@starter/shared/types";
+import type {
+  DiscussionTargetType,
+  FeedPreferencesDto,
+} from "@starter/shared/types";
 import type {
   CreateCreatorPostInput,
   CreateCreatorPostReplyInput,
   CreateCreatorReportInput,
+  CreateFeedRuleInput,
   HomeFeedQuery,
   ListMyCreatorPostsQuery,
+  PinFeedTopicInput,
+  ReorderFeedPinsInput,
   StudioAnalyticsQuery,
   UpdateCreatorPostInput,
 } from "@starter/shared/validators/creator";
@@ -23,12 +29,17 @@ import {
   createCreatorPostReplyApi,
   createCreatorReportApi,
   createDiscussionReplyApi,
+  createFeedRuleApi,
   deleteCreatorPostApi,
   deleteCreatorPostReplyApi,
   deleteDiscussionTargetApi,
+  deleteFeedRuleApi,
+  pinFeedTopicApi,
+  reorderFeedPinsApi,
   toggleCreatorPostLikeApi,
   toggleCreatorPostReplyLikeApi,
   toggleDiscussionLikeApi,
+  unpinFeedTopicApi,
   updateCreatorPostApi,
 } from "./api";
 import {
@@ -36,19 +47,200 @@ import {
   creatorKeys,
   creatorPostDetailQuery,
   discussionDetailQuery,
+  feedPreferencesQuery,
+  feedTopicsQuery,
   homeFeedInfiniteQuery,
   homeFeedQuery,
   homeRecommendationsQuery,
   myCreatorPostsQuery,
   studioAnalyticsQuery,
+  type HomeFeedInfiniteParams,
 } from "./queries";
 
 export function useHomeFeed(query: Partial<HomeFeedQuery> = {}) {
   return useQuery(homeFeedQuery(query));
 }
 
-export function useInfiniteHomeFeed(limit = 12) {
-  return useInfiniteQuery(homeFeedInfiniteQuery(limit));
+export function useInfiniteHomeFeed(
+  params: number | HomeFeedInfiniteParams = 12,
+) {
+  return useInfiniteQuery(homeFeedInfiniteQuery(params));
+}
+
+export function useFeedPreferences(enabled = true) {
+  return useQuery({
+    ...feedPreferencesQuery(),
+    enabled,
+  });
+}
+
+export function useFeedTopics(q = "", enabled = true) {
+  return useQuery({
+    ...feedTopicsQuery(q),
+    enabled,
+  });
+}
+
+export function usePinFeedTopic() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: PinFeedTopicInput) => pinFeedTopicApi(input),
+    onSuccess: (pin) => {
+      queryClient.setQueryData<FeedPreferencesDto>(
+        creatorKeys.feedPreferences(),
+        (prev) => {
+          if (!prev) return { pinnedTimelines: [pin], rules: [] };
+          const exists = prev.pinnedTimelines.some(
+            (p) => p.topicSlug === pin.topicSlug,
+          );
+          return exists
+            ? prev
+            : { ...prev, pinnedTimelines: [...prev.pinnedTimelines, pin] };
+        },
+      );
+      void queryClient.invalidateQueries({
+        queryKey: creatorKeys.feedPreferences(),
+      });
+      void queryClient.invalidateQueries({ queryKey: creatorKeys.feeds() });
+    },
+  });
+}
+
+export function useUnpinFeedTopic() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (topicSlug: string) => unpinFeedTopicApi(topicSlug),
+    onMutate: async (topicSlug) => {
+      await queryClient.cancelQueries({
+        queryKey: creatorKeys.feedPreferences(),
+      });
+      const previous = queryClient.getQueryData<FeedPreferencesDto>(
+        creatorKeys.feedPreferences(),
+      );
+      if (previous) {
+        queryClient.setQueryData<FeedPreferencesDto>(
+          creatorKeys.feedPreferences(),
+          {
+            ...previous,
+            pinnedTimelines: previous.pinnedTimelines.filter(
+              (p) => p.topicSlug !== topicSlug,
+            ),
+          },
+        );
+      }
+      return { previous };
+    },
+    onError: (_err, _slug, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(creatorKeys.feedPreferences(), ctx.previous);
+      }
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({
+        queryKey: creatorKeys.feedPreferences(),
+      });
+      void queryClient.invalidateQueries({ queryKey: creatorKeys.feeds() });
+    },
+  });
+}
+
+export function useReorderFeedPins() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ReorderFeedPinsInput) => reorderFeedPinsApi(input),
+    onMutate: async (input) => {
+      await queryClient.cancelQueries({
+        queryKey: creatorKeys.feedPreferences(),
+      });
+      const previous = queryClient.getQueryData<FeedPreferencesDto>(
+        creatorKeys.feedPreferences(),
+      );
+      if (previous) {
+        const bySlug = new Map(
+          previous.pinnedTimelines.map((p) => [p.topicSlug, p]),
+        );
+        const reordered = input.slugs
+          .map((slug, idx) => {
+            const item = bySlug.get(slug);
+            return item ? { ...item, position: idx } : null;
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null);
+        if (reordered.length > 0) {
+          queryClient.setQueryData<FeedPreferencesDto>(
+            creatorKeys.feedPreferences(),
+            { ...previous, pinnedTimelines: reordered },
+          );
+        }
+      }
+      return { previous };
+    },
+    onError: (_err, _input, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(creatorKeys.feedPreferences(), ctx.previous);
+      }
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({
+        queryKey: creatorKeys.feedPreferences(),
+      });
+    },
+  });
+}
+
+export function useCreateFeedRule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateFeedRuleInput) => createFeedRuleApi(input),
+    onSuccess: (rule) => {
+      queryClient.setQueryData<FeedPreferencesDto>(
+        creatorKeys.feedPreferences(),
+        (prev) =>
+          prev
+            ? { ...prev, rules: [rule, ...prev.rules] }
+            : { pinnedTimelines: [], rules: [rule] },
+      );
+      void queryClient.invalidateQueries({
+        queryKey: creatorKeys.feedPreferences(),
+      });
+      void queryClient.invalidateQueries({ queryKey: creatorKeys.feeds() });
+    },
+  });
+}
+
+export function useDeleteFeedRule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteFeedRuleApi(id),
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({
+        queryKey: creatorKeys.feedPreferences(),
+      });
+      const previous = queryClient.getQueryData<FeedPreferencesDto>(
+        creatorKeys.feedPreferences(),
+      );
+      if (previous) {
+        queryClient.setQueryData<FeedPreferencesDto>(
+          creatorKeys.feedPreferences(),
+          {
+            ...previous,
+            rules: previous.rules.filter((r) => r.id !== id),
+          },
+        );
+      }
+      return { previous };
+    },
+    onError: (_err, _id, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(creatorKeys.feedPreferences(), ctx.previous);
+      }
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({
+        queryKey: creatorKeys.feedPreferences(),
+      });
+      void queryClient.invalidateQueries({ queryKey: creatorKeys.feeds() });
+    },
+  });
 }
 
 export function useHomeRecommendations() {
