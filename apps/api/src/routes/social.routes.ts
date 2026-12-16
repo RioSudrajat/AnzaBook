@@ -4,6 +4,9 @@ import { z } from "zod";
 import {
   followingActivityQuerySchema,
   markFollowingSeenSchema,
+  searchSuggestQuerySchema,
+  trendingTopicsQuerySchema,
+  unifiedExploreQuerySchema,
 } from "@starter/shared/validators/discovery";
 import {
   applyAuthorSchema,
@@ -28,6 +31,8 @@ import {
 } from "../middleware/spot-rate-limit";
 import {
   getFollowingActivity,
+  getSearchSuggestions,
+  getTrendingTopics,
   markFollowingSeen,
 } from "../services/discovery.service";
 import {
@@ -145,19 +150,42 @@ socialRouter.post(
   },
 );
 
+// Fast multi-entity autocomplete suggestions (always private, no-store)
+socialRouter.get(
+  "/search/suggest",
+  optionalAuth,
+  publicExploreRateLimit,
+  async (req, res) => {
+    const viewerUserId = req.auth?.user.id ?? null;
+    const { q } = searchSuggestQuerySchema.parse(req.query);
+    const data = await getSearchSuggestions(viewerUserId, q);
+    res.json({ data });
+  },
+);
+
+// Active literacy topics aggregated from published posts and book categories (private, no-store)
+socialRouter.get(
+  "/trending-topics",
+  optionalAuth,
+  publicExploreRateLimit,
+  async (req, res) => {
+    const viewerUserId = req.auth?.user.id ?? null;
+    const { limit } = trendingTopicsQuerySchema.parse(req.query);
+    const data = await getTrendingTopics(viewerUserId, limit);
+    res.json({ data });
+  },
+);
+
 // Unified Explore & Search Engine
 socialRouter.get(
   "/explore",
   socialPublicCache,
-  publicExploreRateLimit,
   optionalAuth,
+  publicExploreRateLimit,
   async (req, res) => {
     const currentUserId = req.auth?.user.id;
-    const q = typeof req.query.q === "string" ? req.query.q : undefined;
-    const category =
-      typeof req.query.category === "string" ? req.query.category : undefined;
-    const sort = req.query.sort === "latest" ? "latest" : "top";
-    const result = await unifiedExplore(currentUserId, { q, category, sort });
+    const query = unifiedExploreQuerySchema.parse(req.query);
+    const result = await unifiedExplore(currentUserId, query);
     res.json({ data: result });
   },
 );

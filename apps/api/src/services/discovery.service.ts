@@ -1,10 +1,28 @@
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
+import { INTERNAL_STAFF_ROLES } from "@starter/shared/permissions";
 import type {
+  ExploreUserItemDto,
   FollowingActivityItemDto,
   FollowingActivityKind,
+  ManagedCommunitySummaryDto,
+  ManagedPublisherSummaryDto,
+  SearchSuggestResponseDto,
+  TrendingTopicDto,
 } from "@starter/shared/types";
 import type { MarkFollowingSeenInput } from "@starter/shared/validators/discovery";
 import { db } from "../db";
+import { escapeLikePattern } from "../lib/sql-utils";
+import { toBookSummary } from "./books.service";
 import {
   bookHighlights,
   books,
@@ -422,5 +440,428 @@ export async function markFollowingSeen(
     entityType: input.entityType,
     entityId: input.entityId,
     lastSeenAt: now.toISOString(),
+  };
+}
+
+function nonStaffUserFilter() {
+  return or(
+    isNull(user.role),
+    notInArray(user.role, [...INTERNAL_STAFF_ROLES]),
+  )!;
+}
+
+export async function getTrendingTopics(
+  viewerUserId?: string | null,
+  limit = 6,
+): Promise<TrendingTopicDto[]> {
+  const blockedSet = await getBlockedUserIds(viewerUserId);
+  const blockedIds = [...blockedSet];
+
+  const postWhere = [
+    eq(creatorPosts.status, "published"),
+    isNull(creatorPosts.moderatedAt),
+    sql`${creatorPosts.topicTag} IS NOT NULL AND btrim(${creatorPosts.topicTag}) <> ''`,
+    or(isNull(user.banned), eq(user.banned, false))!,
+  ];
+  if (blockedIds.length > 0) {
+    postWhere.push(notInArray(creatorPosts.authorUserId, blockedIds));
+  }
+
+  const [postTopicRows, bookCatRows] = await Promise.all([
+    db
+      .select({
+        key: sql<string>`lower(btrim(${creatorPosts.topicTag}))`,
+        label: sql<string>`min(btrim(${creatorPosts.topicTag}))`,
+        postCount: sql<number>`count(*)::int`,
+        thumbnailUrl: sql<string | null>`max(${creatorPosts.coverUrl})`,
+      })
+      .from(creatorPosts)
+      .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
+      .where(and(...postWhere))
+      .groupBy(sql`lower(btrim(${creatorPosts.topicTag}))`)
+      .orderBy(sql`count(*) DESC`)
+      .limit(12),
+    db.execute<{
+      key: string;
+      label: string;
+      book_count: string | number;
+      thumbnail_url: string | null;
+    }>(sql`
+      SELECT
+        lower(btrim(cat)) AS key,
+        min(btrim(cat)) AS label,
+        count(*)::int AS book_count,
+        min(${books.coverUrl}) AS thumbnail_url
+      FROM ${books},
+           jsonb_array_elements_text(${books.categories}) AS cat
+      WHERE ${books.isArchived} = false
+        AND jsonb_typeof(${books.categories}) = 'array'
+        AND btrim(cat) <> ''
+      GROUP BY lower(btrim(cat))
+      ORDER BY count(*) DESC
+      LIMIT 12
+    `),
+  ]);
+
+  const merged = new Map<string, TrendingTopicDto>();
+  for (const row of postTopicRows) {
+    merged.set(row.key, {
+      slug: row.key,
+      label: row.label,
+      kind: "topic",
+      postCount: Number(row.postCount || 0),
+      bookCount: 0,
+      thumbnailUrl: row.thumbnailUrl ?? null,
+    });
+  }
+  for (const row of bookCatRows.rows) {
+    const existing = merged.get(row.key);
+    const bookCount = Number(row.book_count || 0);
+    if (existing) {
+      existing.bookCount = bookCount;
+      if (!existing.thumbnailUrl && row.thumbnail_url) {
+        existing.thumbnailUrl = row.thumbnail_url;
+      }
+    } else {
+      merged.set(row.key, {
+        slug: row.key,
+        label: row.label,
+        kind: "category",
+        postCount: 0,
+        bookCount,
+        thumbnailUrl: row.thumbnail_url ?? null,
+      });
+    }
+  }
+
+  return [...merged.values()]
+    .sort((a, b) => {
+      const scoreB = b.postCount * 2 + b.bookCount;
+      const scoreA = a.postCount * 2 + a.bookCount;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return a.label.localeCompare(b.label, "id");
+    })
+    .slice(0, limit);
+}
+
+export async function getSearchSuggestions(
+  viewerUserId: string | null | undefined,
+  rawQuery: string,
+): Promise<SearchSuggestResponseDto> {
+  const cleanQ = rawQuery.replace(/^@+/, "").trim();
+  if (!cleanQ) {
+    return {
+      topics: [],
+      people: [],
+      publishers: [],
+      communities: [],
+      books: [],
+    };
+  }
+
+  const escaped = escapeLikePattern(cleanQ);
+  const pattern = `%${escaped}%`;
+  const useTrgmOrder = cleanQ.length >= 3;
+
+  const blockedSet = await getBlockedUserIds(viewerUserId);
+  const blockedIds = [...blockedSet];
+
+  const userConds = [
+    nonStaffUserFilter(),
+    or(isNull(user.banned), eq(user.banned, false))!,
+    or(ilike(user.name, pattern), ilike(user.username, pattern))!,
+  ];
+  if (blockedIds.length > 0) {
+    userConds.push(notInArray(user.id, blockedIds));
+  }
+
+  const topicPostConds = [
+    eq(creatorPosts.status, "published"),
+    isNull(creatorPosts.moderatedAt),
+    sql`${creatorPosts.topicTag} IS NOT NULL`,
+    ilike(creatorPosts.topicTag, pattern),
+    or(isNull(user.banned), eq(user.banned, false))!,
+  ];
+  if (blockedIds.length > 0) {
+    topicPostConds.push(notInArray(creatorPosts.authorUserId, blockedIds));
+  }
+
+  const [userRows, pubRows, commRows, bookRows, topicPostRows, bookCatRows] =
+    await Promise.all([
+      db
+        .select({
+          id: user.id,
+          name: user.name,
+          username: user.username,
+          image: user.image,
+          bio: user.bio,
+          locationCity: user.locationCity,
+          authorStatus: user.authorStatus,
+        })
+        .from(user)
+        .where(and(...userConds))
+        .orderBy(
+          useTrgmOrder
+            ? sql`GREATEST(similarity(${user.name}, ${cleanQ}), similarity(coalesce(${user.username}, ''), ${cleanQ})) DESC`
+            : desc(user.authorStatus),
+          desc(user.createdAt),
+        )
+        .limit(3),
+      db
+        .select({
+          id: publishers.id,
+          name: publishers.name,
+          slug: publishers.slug,
+          description: publishers.description,
+          logoUrl: publishers.logoUrl,
+          headerImageUrl: publishers.headerImageUrl,
+          city: publishers.city,
+          topics: publishers.topics,
+          verificationStatus: publishers.verificationStatus,
+        })
+        .from(publishers)
+        .where(
+          and(
+            eq(publishers.verificationStatus, "verified"),
+            or(ilike(publishers.name, pattern), ilike(publishers.city, pattern)),
+          ),
+        )
+        .orderBy(
+          useTrgmOrder
+            ? sql`similarity(${publishers.name}, ${cleanQ}) DESC`
+            : desc(publishers.createdAt),
+        )
+        .limit(3),
+      db
+        .select({
+          id: communityCalendars.id,
+          name: communityCalendars.name,
+          slug: communityCalendars.slug,
+          description: communityCalendars.description,
+          avatarUrl: communityCalendars.avatarUrl,
+          coverUrl: communityCalendars.coverUrl,
+          city: communityCalendars.city,
+          verificationStatus: communityCalendars.verificationStatus,
+        })
+        .from(communityCalendars)
+        .where(
+          and(
+            eq(communityCalendars.verificationStatus, "verified"),
+            or(
+              ilike(communityCalendars.name, pattern),
+              ilike(communityCalendars.city, pattern),
+            ),
+          ),
+        )
+        .orderBy(
+          useTrgmOrder
+            ? sql`similarity(${communityCalendars.name}, ${cleanQ}) DESC`
+            : desc(communityCalendars.createdAt),
+        )
+        .limit(3),
+      db
+        .select({
+          book: books,
+          publisher: {
+            name: publishers.name,
+            slug: publishers.slug,
+            logoUrl: publishers.logoUrl,
+          },
+        })
+        .from(books)
+        .leftJoin(publishers, eq(books.publisherId, publishers.id))
+        .where(
+          and(
+            eq(books.isArchived, false),
+            or(ilike(books.title, pattern), ilike(books.author, pattern)),
+          ),
+        )
+        .orderBy(
+          useTrgmOrder
+            ? sql`GREATEST(similarity(${books.title}, ${cleanQ}), similarity(${books.author}, ${cleanQ})) DESC`
+            : desc(books.readCount),
+        )
+        .limit(3),
+      db
+        .select({
+          key: sql<string>`lower(btrim(${creatorPosts.topicTag}))`,
+          label: sql<string>`min(btrim(${creatorPosts.topicTag}))`,
+          postCount: sql<number>`count(*)::int`,
+        })
+        .from(creatorPosts)
+        .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
+        .where(and(...topicPostConds))
+        .groupBy(sql`lower(btrim(${creatorPosts.topicTag}))`)
+        .limit(3),
+      db.execute<{
+        key: string;
+        label: string;
+        book_count: string | number;
+      }>(sql`
+        SELECT
+          lower(btrim(cat)) AS key,
+          min(btrim(cat)) AS label,
+          count(*)::int AS book_count
+        FROM ${books},
+             jsonb_array_elements_text(${books.categories}) AS cat
+        WHERE ${books.isArchived} = false
+          AND jsonb_typeof(${books.categories}) = 'array'
+          AND cat ILIKE ${pattern}
+        GROUP BY lower(btrim(cat))
+        LIMIT 3
+      `),
+    ]);
+
+  const uIds = userRows.map((u) => u.id);
+  const pIds = pubRows.map((p) => p.id);
+  const cIds = commRows.map((c) => c.id);
+
+  const [uStats, pStats, cStats] = await Promise.all([
+    uIds.length > 0
+      ? db
+          .select({
+            id: userFollows.followingUserId,
+            count: sql<number>`count(*)::int`,
+            isFollowing: viewerUserId
+              ? sql<boolean>`coalesce(bool_or(${userFollows.followerUserId} = ${viewerUserId}), false)`
+              : sql<boolean>`false`,
+          })
+          .from(userFollows)
+          .where(inArray(userFollows.followingUserId, uIds))
+          .groupBy(userFollows.followingUserId)
+      : Promise.resolve([]),
+    pIds.length > 0
+      ? db
+          .select({
+            id: publisherFollowers.publisherId,
+            count: sql<number>`count(*)::int`,
+            isFollowing: viewerUserId
+              ? sql<boolean>`coalesce(bool_or(${publisherFollowers.userId} = ${viewerUserId}), false)`
+              : sql<boolean>`false`,
+          })
+          .from(publisherFollowers)
+          .where(inArray(publisherFollowers.publisherId, pIds))
+          .groupBy(publisherFollowers.publisherId)
+      : Promise.resolve([]),
+    cIds.length > 0
+      ? db
+          .select({
+            id: communityCalendarFollowers.calendarId,
+            count: sql<number>`count(*)::int`,
+            isFollowing: viewerUserId
+              ? sql<boolean>`coalesce(bool_or(${communityCalendarFollowers.userId} = ${viewerUserId}), false)`
+              : sql<boolean>`false`,
+          })
+          .from(communityCalendarFollowers)
+          .where(inArray(communityCalendarFollowers.calendarId, cIds))
+          .groupBy(communityCalendarFollowers.calendarId)
+      : Promise.resolve([]),
+  ]);
+
+  const uMap = new Map(
+    uStats.map((r) => [
+      r.id,
+      { count: Number(r.count || 0), isFollowing: Boolean(r.isFollowing) },
+    ]),
+  );
+  const pMap = new Map(
+    pStats.map((r) => [
+      r.id,
+      { count: Number(r.count || 0), isFollowing: Boolean(r.isFollowing) },
+    ]),
+  );
+  const cMap = new Map(
+    cStats.map((r) => [
+      r.id,
+      { count: Number(r.count || 0), isFollowing: Boolean(r.isFollowing) },
+    ]),
+  );
+
+  const people: ExploreUserItemDto[] = userRows.map((u) => {
+    const st = uMap.get(u.id);
+    return {
+      id: u.id,
+      name: u.name,
+      username: u.username,
+      image: u.image,
+      bio: u.bio,
+      locationCity: u.locationCity,
+      authorStatus: u.authorStatus,
+      followerCount: st?.count ?? 0,
+      isFollowing: st?.isFollowing ?? false,
+    };
+  });
+
+  const publishersList: ManagedPublisherSummaryDto[] = pubRows.map((p) => {
+    const st = pMap.get(p.id);
+    return {
+      id: p.id,
+      name: p.name,
+      slug: p.slug,
+      description: p.description,
+      logoUrl: p.logoUrl,
+      headerImageUrl: p.headerImageUrl,
+      city: p.city,
+      topics: p.topics ?? [],
+      verificationStatus: p.verificationStatus,
+      role: null,
+      followerCount: st?.count ?? 0,
+      isFollowing: st?.isFollowing ?? false,
+    };
+  });
+
+  const communities: ManagedCommunitySummaryDto[] = commRows.map((c) => {
+    const st = cMap.get(c.id);
+    return {
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      description: c.description,
+      avatarUrl: c.avatarUrl,
+      coverUrl: c.coverUrl,
+      city: c.city,
+      verificationStatus:
+        c.verificationStatus as ManagedCommunitySummaryDto["verificationStatus"],
+      role: "member",
+      followerCount: st?.count ?? 0,
+      isFollowing: st?.isFollowing ?? false,
+    };
+  });
+
+  const topicMap = new Map<string, TrendingTopicDto>();
+  for (const row of topicPostRows) {
+    topicMap.set(row.key, {
+      slug: row.key,
+      label: row.label,
+      kind: "topic",
+      postCount: Number(row.postCount || 0),
+      bookCount: 0,
+      thumbnailUrl: null,
+    });
+  }
+  for (const row of bookCatRows.rows) {
+    const existing = topicMap.get(row.key);
+    if (existing) {
+      existing.bookCount = Number(row.book_count || 0);
+    } else {
+      topicMap.set(row.key, {
+        slug: row.key,
+        label: row.label,
+        kind: "category",
+        postCount: 0,
+        bookCount: Number(row.book_count || 0),
+        thumbnailUrl: null,
+      });
+    }
+  }
+
+  return {
+    topics: [...topicMap.values()].slice(0, 4),
+    people,
+    publishers: publishersList,
+    communities,
+    books: bookRows.map(({ book, publisher }) =>
+      toBookSummary(book, publisher),
+    ),
   };
 }
