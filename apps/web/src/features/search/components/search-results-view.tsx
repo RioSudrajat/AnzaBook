@@ -240,8 +240,9 @@ export function SearchResultsView({
   const catalog = useCatalogBooks(
     {
       category: category || undefined,
+      topic: topic || undefined,
       collection,
-      search: debouncedQuery || topic || undefined,
+      search: debouncedQuery || undefined,
       language: language || undefined,
       accessTier,
       digitalPolicy: digitalPolicy === "all" ? undefined : digitalPolicy,
@@ -288,6 +289,7 @@ export function SearchResultsView({
           <ArticleFeedCard
             key={`article-${item.id}`}
             post={item.post}
+            likedByMe={Boolean(item.post.likedByMe)}
             isSignedIn={isSignedIn}
           />
         );
@@ -296,6 +298,7 @@ export function SearchResultsView({
         <NoteFeedCard
           key={`note-${item.id}`}
           post={item.post}
+          likedByMe={Boolean(item.post.likedByMe)}
           isSignedIn={isSignedIn}
         />
       );
@@ -873,6 +876,7 @@ export function SearchResultsView({
                     <ArticleFeedCard
                       key={article.id}
                       post={article}
+                      likedByMe={Boolean(article.likedByMe)}
                       isSignedIn={isSignedIn}
                     />
                   ))

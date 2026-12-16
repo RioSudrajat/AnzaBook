@@ -1415,6 +1415,7 @@ export type CreatorPostDto = {
   spot: CreatorPostSpotDto | null;
   hasSpoiler: boolean;
   likeCount: number;
+  likedByMe?: boolean;
   commentCount: number;
   repostCount: number;
   publishedAt: string | null;

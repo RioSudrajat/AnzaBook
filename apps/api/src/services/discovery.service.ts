@@ -19,6 +19,7 @@ import type {
   ExploreUserItemDto,
   FollowingActivityItemDto,
   FollowingActivityKind,
+  HomeRecommendationItemDto,
   ManagedCommunitySummaryDto,
   ManagedPublisherSummaryDto,
   SearchSuggestResponseDto,
@@ -31,7 +32,6 @@ import type {
 import { db } from "../db";
 import { escapeLikePattern } from "../lib/sql-utils";
 import { listCategoryShelves, toBookSummary } from "./books.service";
-import { getHomeRecommendations } from "./creator.service";
 import { listEvents } from "./events.service";
 import { listPublicFeedSocialPosts } from "./social.service";
 import {
@@ -1008,29 +1008,16 @@ export async function getExploreOverview(
   const fetchVerifiedUpcomingEvents = async (): Promise<
     CommunityEventSummaryDto[]
   > => {
-    // Pass undefined viewerUserId so listEvents strictly enforces published + public visibility.
+    // Pass undefined viewerUserId + verifiedOnly so SQL strictly enforces
+    // published + public visibility on verified calendars without pending-calendar starvation.
     const { data: candidates } = await listEvents(
-      { filter: "upcoming", limit: 6, offset: 0 },
+      { filter: "upcoming", limit: 3, offset: 0 },
       undefined,
+      undefined,
+      { verifiedOnly: true },
     );
-    const publicCandidates = candidates.filter(
-      (ev) => ev.status === "published" && ev.visibility === "public",
-    );
-    if (publicCandidates.length === 0) return [];
-
-    const calIds = [...new Set(publicCandidates.map((ev) => ev.calendarId))];
-    const verifiedCals = await db
-      .select({ id: communityCalendars.id })
-      .from(communityCalendars)
-      .where(
-        and(
-          inArray(communityCalendars.id, calIds),
-          eq(communityCalendars.verificationStatus, "verified"),
-        ),
-      );
-    const verifiedSet = new Set(verifiedCals.map((c) => c.id));
-    return publicCandidates
-      .filter((ev) => verifiedSet.has(ev.calendarId))
+    return candidates
+      .filter((ev) => ev.status === "published" && ev.visibility === "public")
       .slice(0, 3);
   };
 
@@ -1048,25 +1035,130 @@ export async function getExploreOverview(
       .slice(0, 4);
   };
 
-  const [
-    upcomingEvents,
-    { featuredNotes, featuredArticles },
-    featuredSocialPosts,
-    recommendations,
-  ] = await Promise.all([
-    fetchVerifiedUpcomingEvents(),
-    fetchFeaturedCreatorPosts(),
-    fetchFeaturedSocialPosts(),
-    getHomeRecommendations(viewerUserId),
-  ]);
+  const fetchTopCreators = async (): Promise<HomeRecommendationItemDto[]> => {
+    const blockedArr = [...blockedIds];
+    const blockedUserClause =
+      blockedArr.length > 0
+        ? sql`AND u.id NOT IN (${sql.join(
+            blockedArr.map((id) => sql`${id}`),
+            sql`, `,
+          )})`
+        : sql``;
+    const staffRolesSql = sql.join(
+      INTERNAL_STAFF_ROLES.map((role) => sql`${role}`),
+      sql`, `,
+    );
+    const userIsFollowingSql = viewerUserId
+      ? sql`COALESCE(bool_or(uf.follower_user_id = ${viewerUserId}), false)`
+      : sql`false`;
+    const pubIsFollowingSql = viewerUserId
+      ? sql`COALESCE(bool_or(pf.user_id = ${viewerUserId}), false)`
+      : sql`false`;
+    const commIsFollowingSql = viewerUserId
+      ? sql`COALESCE(bool_or(cf.user_id = ${viewerUserId}), false)`
+      : sql`false`;
 
-  const topCreators = [
-    ...recommendations.users,
-    ...recommendations.publishers,
-    ...recommendations.communities,
-  ]
-    .sort((a, b) => (b.followerCount ?? 0) - (a.followerCount ?? 0))
-    .slice(0, 5);
+    type TopCreatorRow = {
+      entity_type: "user" | "publisher" | "community";
+      id: string;
+      name: string;
+      handle_or_slug: string;
+      subtitle: string;
+      avatar_url: string | null;
+      follower_count: string | number;
+      is_following: boolean;
+    };
+
+    const res = await db.execute<TopCreatorRow>(sql`
+      WITH ranked_entities AS (
+        SELECT
+          'user'::text AS entity_type,
+          u.id::text AS id,
+          u.name,
+          COALESCE(NULLIF(u.username, ''), u.id) AS handle_or_slug,
+          CASE
+            WHEN u.location_city IS NOT NULL AND u.location_city <> '' THEN 'Penulis · ' || u.location_city
+            ELSE 'Penulis Terverifikasi'
+          END AS subtitle,
+          u.image AS avatar_url,
+          COUNT(uf.follower_user_id)::int AS follower_count,
+          ${userIsFollowingSql} AS is_following
+        FROM ${user} u
+        LEFT JOIN ${userFollows} uf ON uf.following_user_id = u.id
+        WHERE u.author_status = 'verified'
+          AND (u.banned IS NULL OR u.banned = false)
+          AND (u.role IS NULL OR u.role NOT IN (${staffRolesSql}))
+          ${blockedUserClause}
+        GROUP BY u.id
+
+        UNION ALL
+
+        SELECT
+          'publisher'::text AS entity_type,
+          p.id::text AS id,
+          p.name,
+          p.slug AS handle_or_slug,
+          CASE
+            WHEN p.city IS NOT NULL AND p.city <> '' THEN 'Penerbit · ' || p.city
+            ELSE 'Penerbit Mitra'
+          END AS subtitle,
+          p.logo_url AS avatar_url,
+          COUNT(pf.user_id)::int AS follower_count,
+          ${pubIsFollowingSql} AS is_following
+        FROM ${publishers} p
+        LEFT JOIN ${publisherFollowers} pf ON pf.publisher_id = p.id
+        WHERE p.verification_status = 'verified'
+        GROUP BY p.id
+
+        UNION ALL
+
+        SELECT
+          'community'::text AS entity_type,
+          c.id::text AS id,
+          c.name,
+          c.slug AS handle_or_slug,
+          CASE
+            WHEN c.city IS NOT NULL AND c.city <> '' THEN 'Komunitas · ' || c.city
+            ELSE 'Komunitas Literasi'
+          END AS subtitle,
+          c.avatar_url AS avatar_url,
+          COUNT(cf.user_id)::int AS follower_count,
+          ${commIsFollowingSql} AS is_following
+        FROM ${communityCalendars} c
+        LEFT JOIN ${communityCalendarFollowers} cf ON cf.calendar_id = c.id
+        WHERE c.verification_status = 'verified'
+        GROUP BY c.id
+      )
+      SELECT entity_type, id, name, handle_or_slug, subtitle, avatar_url, follower_count, is_following
+      FROM ranked_entities
+      ORDER BY follower_count DESC, name ASC
+      LIMIT 5
+    `);
+
+    return res.rows.map((row) => ({
+      entityType: row.entity_type,
+      id: row.id,
+      name: row.name,
+      handleOrSlug: row.handle_or_slug,
+      subtitle: row.subtitle,
+      avatarUrl: row.avatar_url,
+      isVerified: true,
+      followerCount: Number(row.follower_count || 0),
+      isFollowing: Boolean(row.is_following),
+    }));
+  };
+
+  // Run Wave 2 in two tight pairs so peak parallel connections stay <= 5 on pg.Pool (max: 10).
+  const [upcomingEvents, { featuredNotes, featuredArticles }] =
+    await Promise.all([
+      fetchVerifiedUpcomingEvents(),
+      fetchFeaturedCreatorPosts(),
+    ]);
+
+  const [featuredSocialPosts, topCreators] = await Promise.all([
+    fetchFeaturedSocialPosts(),
+    fetchTopCreators(),
+  ]);
 
   let spotlight: ExploreSpotlightDto | null = null;
   const leadArticle = featuredArticles[0];

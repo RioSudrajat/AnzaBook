@@ -4,6 +4,7 @@ import type { CreatorPostDto } from "@starter/shared/types";
 import { db } from "../db";
 import {
   books,
+  creatorPostLikes,
   creatorPosts,
   memberships,
   readingSpots,
@@ -78,7 +79,10 @@ export async function hydrateCreatorPosts(
     ...new Set(rows.map((r) => r.spotId).filter(Boolean) as string[]),
   ];
 
-  const [authors, quotedBooks, taggedSpots] = await Promise.all([
+  const postIds = rows.map((r) => r.id);
+  const viewerUserId = viewerContext?.viewerUserId ?? null;
+
+  const [authors, quotedBooks, taggedSpots, viewerLikes] = await Promise.all([
     db
       .select({
         id: user.id,
@@ -113,11 +117,29 @@ export async function hydrateCreatorPosts(
           .from(readingSpots)
           .where(inArray(readingSpots.id, spotIds))
       : Promise.resolve([]),
+    viewerUserId
+      ? db
+          .select({
+            targetType: creatorPostLikes.targetType,
+            postId: creatorPostLikes.postId,
+          })
+          .from(creatorPostLikes)
+          .where(
+            and(
+              eq(creatorPostLikes.userId, viewerUserId),
+              inArray(creatorPostLikes.targetType, ["note", "article"]),
+              inArray(creatorPostLikes.postId, postIds),
+            ),
+          )
+      : Promise.resolve([]),
   ]);
 
   const authorMap = new Map(authors.map((a) => [a.id, a]));
   const bookMap = new Map(quotedBooks.map((b) => [b.id, b]));
   const spotMap = new Map(taggedSpots.map((s) => [s.id, s]));
+  const likedKeySet = new Set(
+    viewerLikes.map((l) => `${l.targetType}:${l.postId}`),
+  );
 
   return rows.map((row) => {
     const author = authorMap.get(row.authorUserId) ?? {
@@ -166,6 +188,9 @@ export async function hydrateCreatorPosts(
       spot,
       hasSpoiler: row.hasSpoiler,
       likeCount: row.likeCount,
+      likedByMe: viewerUserId
+        ? likedKeySet.has(`${row.postType}:${row.id}`)
+        : false,
       commentCount: row.commentCount,
       repostCount: row.repostCount,
       publishedAt: row.publishedAt ? row.publishedAt.toISOString() : null,

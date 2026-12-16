@@ -101,8 +101,9 @@ export function useSearchSuggestions(rawQuery: string, enabled = true) {
   const [debounced, setDebounced] = useState(trimmed);
 
   useEffect(() => {
-    if (trimmed.length < 2) return;
-    const timer = window.setTimeout(() => setDebounced(trimmed), 200);
+    const nextValue = trimmed.length >= 2 ? trimmed : "";
+    const delayMs = trimmed.length >= 2 ? 200 : 0;
+    const timer = window.setTimeout(() => setDebounced(nextValue), delayMs);
     return () => window.clearTimeout(timer);
   }, [trimmed]);
 

@@ -1377,6 +1377,18 @@ export async function listBooks(query: ListBooksQuery) {
       sql`${books.categories} @> ${JSON.stringify([query.category])}::jsonb`,
     );
   }
+  if (query.topic) {
+    const topicPattern = `%${escapeLikePattern(query.topic)}%`;
+    conditions.push(
+      sql`(
+        (jsonb_typeof(${books.categories}) = 'array' AND exists (
+          select 1 from jsonb_array_elements_text(${books.categories}) as cat where cat ilike ${topicPattern}
+        )) OR (jsonb_typeof(${books.genres}) = 'array' AND exists (
+          select 1 from jsonb_array_elements_text(${books.genres}) as g where g ilike ${topicPattern}
+        )) OR ${books.title} ilike ${topicPattern}
+      )`,
+    );
+  }
   if (query.language) {
     conditions.push(
       sql`${books.availableLanguages} @> ${JSON.stringify([query.language])}::jsonb`,
@@ -1418,6 +1430,7 @@ export async function listBooks(query: ListBooksQuery) {
   const hasFilters = Boolean(
     query.search ||
     query.category ||
+    query.topic ||
     query.language ||
     (query.accessTier && query.accessTier !== "all") ||
     (query.digitalPolicy && query.digitalPolicy !== "all") ||

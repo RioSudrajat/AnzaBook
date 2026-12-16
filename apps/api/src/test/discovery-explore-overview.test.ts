@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import type { ExploreOverviewDto } from "@starter/shared/types";
@@ -10,10 +10,12 @@ import {
   books,
   communityCalendars,
   communityEvents,
+  creatorPostLikes,
   creatorPosts,
   readingSessions,
   user,
   userBlocks,
+  userFollows,
 } from "../db/schema";
 import { agent, signUp } from "./helpers";
 
@@ -258,18 +260,76 @@ describe("GET /api/social/explore/overview", () => {
       })
       .returning({ id: readingSessions.id });
 
-    // Seed verified community calendar with 1 public upcoming event & 1 private_link event
-    const [calendar] = await db
+    // Seed verified community calendar + a pending calendar with 6 earlier events (must not starve verified events)
+    const [calendar, pendingCalendar] = await db
       .insert(communityCalendars)
-      .values({
-        slug: `ov-comm-${suffix}`,
-        name: `Komunitas Overview ${suffix}`,
-        description: "Komunitas diskusi buku",
-        verificationStatus: "verified",
-      })
+      .values([
+        {
+          slug: `ov-comm-${suffix}`,
+          name: `Komunitas Overview ${suffix}`,
+          description: "Komunitas diskusi buku",
+          verificationStatus: "verified",
+        },
+        {
+          slug: `ov-pending-comm-${suffix}`,
+          name: `Komunitas Pending ${suffix}`,
+          description: "Belum terverifikasi",
+          verificationStatus: "pending",
+        },
+      ])
       .returning({ id: communityCalendars.id });
 
-    const futureStart = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
+    const pendingStart = new Date(now.getTime() + 10 * 60 * 1000);
+    const pendingEnd = new Date(pendingStart.getTime() + 60 * 60 * 1000);
+    const pendingEventRows = await db
+      .insert(communityEvents)
+      .values(
+        Array.from({ length: 6 }, (_, idx) => ({
+          calendarId: pendingCalendar!.id,
+          slug: `ov-pending-event-${idx}-${suffix}`,
+          title: `Agenda Pending ${idx} ${suffix}`,
+          description: "Tidak boleh menggeser agenda terverifikasi",
+          coverUrl: "",
+          status: "published" as const,
+          visibility: "public" as const,
+          format: "online" as const,
+          startsAt: pendingStart,
+          endsAt: pendingEnd,
+        })),
+      )
+      .returning({ id: communityEvents.id });
+
+    // Viewer likes the visible note & article, and follows visibleAuthorId (who should still appear in topCreators with isFollowing: true)
+    await db.insert(creatorPostLikes).values([
+      {
+        userId: viewerId,
+        targetType: "note",
+        postId: visibleNote!.id,
+      },
+      {
+        userId: viewerId,
+        targetType: "article",
+        postId: publishedArticle!.id,
+      },
+    ]);
+
+    const extraFollowers = Array.from({ length: 8 }, (_, idx) => ({
+      id: `ov-fan-${idx}-${suffix}`,
+      name: `Fan ${idx} ${suffix}`,
+      username: `ov_fan_${idx}_${suffix}`,
+      email: `ov-fan-${idx}-${suffix}@example.com`,
+      emailVerified: true,
+    }));
+    await db.insert(user).values(extraFollowers);
+    await db.insert(userFollows).values([
+      { followerUserId: viewerId, followingUserId: visibleAuthorId },
+      ...extraFollowers.map((fan) => ({
+        followerUserId: fan.id,
+        followingUserId: visibleAuthorId,
+      })),
+    ]);
+
+    const futureStart = new Date(now.getTime() + 20 * 60 * 1000);
     const futureEnd = new Date(futureStart.getTime() + 2 * 60 * 60 * 1000);
     const [publicEvent, privateEvent] = await db
       .insert(communityEvents)
@@ -302,96 +362,124 @@ describe("GET /api/social/explore/overview", () => {
       ])
       .returning({ id: communityEvents.id });
 
-    // 1. Authenticated viewer request
-    const res = await viewerClient.get("/api/social/explore/overview");
-    expect(res.status).toBe(200);
-    expect(res.headers["cache-control"]).toContain("no-store");
+    const createdEventIds = [
+      ...pendingEventRows.map((e) => e.id),
+      publicEvent!.id,
+      privateEvent!.id,
+    ];
 
-    const overview = res.body.data as ExploreOverviewDto;
-    expect(overview.spotlight).not.toBeNull();
+    try {
+      // 1. Authenticated viewer request
+      const res = await viewerClient.get("/api/social/explore/overview");
+      expect(res.status).toBe(200);
+      expect(res.headers["cache-control"]).toContain("no-store");
 
-    // Category shelves: our test category has 4 active books (archived excluded), max 3 previews
-    const shelf = overview.categoryShelves.find((s) => s.name === catName);
-    expect(shelf).toBeDefined();
-    expect(shelf!.bookCount).toBe(4);
-    expect(shelf!.previewBooks).toHaveLength(3);
-    expect(
-      shelf!.previewBooks.some((b) => b.slug === `ov-book-archived-${suffix}`),
-    ).toBe(false);
+      const overview = res.body.data as ExploreOverviewDto;
+      expect(overview.spotlight).not.toBeNull();
 
-    // Top books ordered by readCount DESC (non-archived)
-    expect(overview.topBooks[0]?.slug).toBe(`ov-book-1-${suffix}`);
-    expect(
-      overview.topBooks.some((b) => b.slug === `ov-book-archived-${suffix}`),
-    ).toBe(false);
+      // Category shelves: our test category has 4 active books (archived excluded), max 3 previews
+      const shelf = overview.categoryShelves.find((s) => s.name === catName);
+      expect(shelf).toBeDefined();
+      expect(shelf!.bookCount).toBe(4);
+      expect(shelf!.previewBooks).toHaveLength(3);
+      expect(
+        shelf!.previewBooks.some(
+          (b) => b.slug === `ov-book-archived-${suffix}`,
+        ),
+      ).toBe(false);
 
-    // Featured notes exclude blocked and moderated
-    expect(overview.featuredNotes.some((n) => n.id === visibleNote!.id)).toBe(
-      true,
-    );
-    expect(overview.featuredNotes.some((n) => n.id === blockedNote!.id)).toBe(
-      false,
-    );
-    expect(overview.featuredNotes.some((n) => n.id === moderatedNote!.id)).toBe(
-      false,
-    );
+      // Top books ordered by readCount DESC (non-archived)
+      expect(overview.topBooks[0]?.slug).toBe(`ov-book-1-${suffix}`);
+      expect(
+        overview.topBooks.some((b) => b.slug === `ov-book-archived-${suffix}`),
+      ).toBe(false);
 
-    // Featured articles include published article only
-    expect(
-      overview.featuredArticles.some((a) => a.id === publishedArticle!.id),
-    ).toBe(true);
-    expect(
-      overview.featuredArticles.some((a) => a.title === `Draf Esai ${suffix}`),
-    ).toBe(false);
+      // Featured notes exclude blocked and moderated, and hydrate viewer likedByMe
+      const foundVisibleNote = overview.featuredNotes.find(
+        (n) => n.id === visibleNote!.id,
+      );
+      expect(foundVisibleNote).toBeDefined();
+      expect(foundVisibleNote?.likedByMe).toBe(true);
+      expect(overview.featuredNotes.some((n) => n.id === blockedNote!.id)).toBe(
+        false,
+      );
+      expect(
+        overview.featuredNotes.some((n) => n.id === moderatedNote!.id),
+      ).toBe(false);
 
-    // Featured social posts exclude blocked & moderated
-    expect(
-      overview.featuredSocialPosts.some((p) => p.id === visibleQuote!.id),
-    ).toBe(true);
-    expect(
-      overview.featuredSocialPosts.some((p) => p.id === moderatedQuote!.id),
-    ).toBe(false);
-    expect(
-      overview.featuredSocialPosts.some((p) => p.id === blockedSession!.id),
-    ).toBe(false);
+      // Featured articles include published article only, with likedByMe hydrated
+      const foundPublishedArticle = overview.featuredArticles.find(
+        (a) => a.id === publishedArticle!.id,
+      );
+      expect(foundPublishedArticle).toBeDefined();
+      expect(foundPublishedArticle?.likedByMe).toBe(true);
+      expect(
+        overview.featuredArticles.some(
+          (a) => a.title === `Draf Esai ${suffix}`,
+        ),
+      ).toBe(false);
 
-    // Upcoming events exclude private_link
-    expect(overview.upcomingEvents.some((e) => e.id === privateEvent!.id)).toBe(
-      false,
-    );
-    expect(
-      overview.upcomingEvents.every((e) => e.visibility === "public"),
-    ).toBe(true);
+      // Featured social posts exclude blocked & moderated
+      expect(
+        overview.featuredSocialPosts.some((p) => p.id === visibleQuote!.id),
+      ).toBe(true);
+      expect(
+        overview.featuredSocialPosts.some((p) => p.id === moderatedQuote!.id),
+      ).toBe(false);
+      expect(
+        overview.featuredSocialPosts.some((p) => p.id === blockedSession!.id),
+      ).toBe(false);
 
-    // Top creators carry followerCount & isFollowing
-    for (const creator of overview.topCreators) {
-      expect(typeof creator.followerCount).toBe("number");
-      expect(typeof creator.isFollowing).toBe("boolean");
+      // Upcoming events exclude private_link AND are not starved by 6 earlier pending-calendar events
+      expect(
+        overview.upcomingEvents.some((e) => e.id === publicEvent!.id),
+      ).toBe(true);
+      expect(
+        overview.upcomingEvents.some((e) => e.id === privateEvent!.id),
+      ).toBe(false);
+      expect(
+        overview.upcomingEvents.every((e) => e.visibility === "public"),
+      ).toBe(true);
+
+      // Top creators rank globally by real follower count and include already-followed creators with isFollowing: true
+      const rankedVisibleAuthor = overview.topCreators.find(
+        (c) => c.entityType === "user" && c.id === visibleAuthorId,
+      );
+      expect(rankedVisibleAuthor).toBeDefined();
+      expect(rankedVisibleAuthor?.isFollowing).toBe(true);
+      expect(rankedVisibleAuthor?.followerCount).toBeGreaterThanOrEqual(9);
+      for (const creator of overview.topCreators) {
+        expect(typeof creator.followerCount).toBe("number");
+        expect(typeof creator.isFollowing).toBe("boolean");
+      }
+
+      // 2. Language + accessTier filters on anonymous request
+      const filteredRes = await request(app).get(
+        "/api/social/explore/overview?language=en&accessTier=premium",
+      );
+      expect(filteredRes.status).toBe(200);
+      expect(filteredRes.headers["cache-control"]).toContain("no-store");
+
+      const filtered = filteredRes.body.data as ExploreOverviewDto;
+      const filteredShelf = filtered.categoryShelves.find(
+        (s) => s.name === catName,
+      );
+      expect(filteredShelf).toBeDefined();
+      expect(filteredShelf!.bookCount).toBe(1);
+      expect(filteredShelf!.previewBooks).toHaveLength(1);
+      expect(filteredShelf!.previewBooks[0]?.slug).toBe(`ov-book-2-${suffix}`);
+      expect(
+        filtered.topBooks.every(
+          (b) =>
+            b.accessTier === "premium" && b.availableLanguages.includes("en"),
+        ),
+      ).toBe(true);
+
+      expect(publicEvent!.id).toBeTruthy();
+    } finally {
+      await db
+        .delete(communityEvents)
+        .where(inArray(communityEvents.id, createdEventIds));
     }
-
-    // 2. Language + accessTier filters on anonymous request
-    const filteredRes = await request(app).get(
-      "/api/social/explore/overview?language=en&accessTier=premium",
-    );
-    expect(filteredRes.status).toBe(200);
-    expect(filteredRes.headers["cache-control"]).toContain("no-store");
-
-    const filtered = filteredRes.body.data as ExploreOverviewDto;
-    const filteredShelf = filtered.categoryShelves.find(
-      (s) => s.name === catName,
-    );
-    expect(filteredShelf).toBeDefined();
-    expect(filteredShelf!.bookCount).toBe(1);
-    expect(filteredShelf!.previewBooks).toHaveLength(1);
-    expect(filteredShelf!.previewBooks[0]?.slug).toBe(`ov-book-2-${suffix}`);
-    expect(
-      filtered.topBooks.every(
-        (b) =>
-          b.accessTier === "premium" && b.availableLanguages.includes("en"),
-      ),
-    ).toBe(true);
-
-    // Unused variable guard
-    expect(publicEvent!.id).toBeTruthy();
   });
 });

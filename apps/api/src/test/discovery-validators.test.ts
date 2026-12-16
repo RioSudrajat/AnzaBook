@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { listBooksQuerySchema } from "@starter/shared/validators/books";
 import {
   exploreOverviewQuerySchema,
   followingActivityQuerySchema,
@@ -121,5 +124,17 @@ describe("discovery validators", () => {
     expect(() =>
       exploreOverviewQuerySchema.parse({ language: "fr" }),
     ).toThrow();
+  });
+
+  it("supports topic filter in listBooksQuerySchema and prevents double-stringify in markFollowingSeenApi", () => {
+    expect(listBooksQuerySchema.parse({ topic: "Filsafat" })).toMatchObject({
+      topic: "Filsafat",
+    });
+
+    const webApiSource = readFileSync(
+      resolve(process.cwd(), "../web/src/features/discovery/api.ts"),
+      "utf8",
+    );
+    expect(webApiSource).not.toMatch(/body:\s*JSON\.stringify\(/);
   });
 });

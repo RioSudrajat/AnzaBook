@@ -1081,63 +1081,67 @@ async function loadUserDirectoryStats(
     return { followerCountMap, bookCountMap, finishedCountMap, followedSet };
   }
 
-  const [followerCounts, bookCounts, finishedCounts, viewerFollows] =
-    await Promise.all([
-      db
-        .select({
-          userId: userFollows.followingUserId,
-          count: sql<number>`count(*)`,
-        })
-        .from(userFollows)
-        .where(inArray(userFollows.followingUserId, userIds))
-        .groupBy(userFollows.followingUserId),
-      db
-        .select({
-          userId: books.authorUserId,
-          count: sql<number>`count(*)`,
-        })
-        .from(books)
-        .where(inArray(books.authorUserId, userIds))
-        .groupBy(books.authorUserId),
-      db
-        .select({
-          userId: userShelves.userId,
-          count: sql<number>`count(*)`,
-        })
-        .from(userShelves)
-        .where(
-          and(
-            inArray(userShelves.userId, userIds),
-            eq(userShelves.shelfStatus, "finished"),
-          ),
-        )
-        .groupBy(userShelves.userId),
-      currentUserId
-        ? db
-            .select({ followingUserId: userFollows.followingUserId })
-            .from(userFollows)
-            .where(
-              and(
-                eq(userFollows.followerUserId, currentUserId),
-                inArray(userFollows.followingUserId, userIds),
-              ),
-            )
-        : Promise.resolve([]),
-    ]);
+  const userIdList = sql.join(
+    userIds.map((id) => sql`${id}`),
+    sql`, `,
+  );
+  const isFollowingSql = currentUserId
+    ? sql`COALESCE(bool_or(${userFollows.followerUserId} = ${currentUserId}), false)`
+    : sql`false`;
 
-  for (const row of followerCounts) {
-    followerCountMap.set(row.userId, Number(row.count || 0));
-  }
-  for (const row of bookCounts) {
-    if (row.userId) {
-      bookCountMap.set(row.userId, Number(row.count || 0));
+  type StatRow = {
+    kind: "followers" | "books" | "finished";
+    user_id: string;
+    cnt: string | number;
+    is_following: boolean;
+  };
+
+  // Single consolidated query across follows, authored books, and finished shelves
+  // to stay well within pg.Pool (max: 10) and explore query budgets.
+  const res = await db.execute<StatRow>(sql`
+    SELECT 'followers'::text AS kind,
+           ${userFollows.followingUserId} AS user_id,
+           COUNT(*)::int AS cnt,
+           ${isFollowingSql} AS is_following
+    FROM ${userFollows}
+    WHERE ${userFollows.followingUserId} IN (${userIdList})
+    GROUP BY ${userFollows.followingUserId}
+
+    UNION ALL
+
+    SELECT 'books'::text AS kind,
+           ${books.authorUserId} AS user_id,
+           COUNT(*)::int AS cnt,
+           false AS is_following
+    FROM ${books}
+    WHERE ${books.authorUserId} IN (${userIdList})
+    GROUP BY ${books.authorUserId}
+
+    UNION ALL
+
+    SELECT 'finished'::text AS kind,
+           ${userShelves.userId} AS user_id,
+           COUNT(*)::int AS cnt,
+           false AS is_following
+    FROM ${userShelves}
+    WHERE ${userShelves.userId} IN (${userIdList})
+      AND ${userShelves.shelfStatus} = 'finished'
+    GROUP BY ${userShelves.userId}
+  `);
+
+  for (const row of res.rows) {
+    if (!row.user_id) continue;
+    const count = Number(row.cnt || 0);
+    if (row.kind === "followers") {
+      followerCountMap.set(row.user_id, count);
+      if (row.is_following) {
+        followedSet.add(row.user_id);
+      }
+    } else if (row.kind === "books") {
+      bookCountMap.set(row.user_id, count);
+    } else if (row.kind === "finished") {
+      finishedCountMap.set(row.user_id, count);
     }
-  }
-  for (const row of finishedCounts) {
-    finishedCountMap.set(row.userId, Number(row.count || 0));
-  }
-  for (const row of viewerFollows) {
-    followedSet.add(row.followingUserId);
   }
 
   return { followerCountMap, bookCountMap, finishedCountMap, followedSet };
@@ -1548,9 +1552,14 @@ export async function unifiedExplore(
   const blockedSet = new Set(blockedIds);
 
   const scope = params.scope;
-  const needUsers = !scope || scope === "top" || scope === "people";
+  const isCategoryOrTopicOnly =
+    !searchPattern && Boolean(topicLower || categoryPattern);
+  const needUsers =
+    (!scope || scope === "top" || scope === "people") && !isCategoryOrTopicOnly;
   const needBooks = !scope || scope === "top" || scope === "books";
-  const needGroups = !scope || scope === "top" || scope === "groups";
+  const needCommunities =
+    (!scope || scope === "top" || scope === "groups") && !isCategoryOrTopicOnly;
+  const needPublishers = !scope || scope === "top" || scope === "groups";
   const needSocialPosts =
     !scope || scope === "top" || scope === "latest" || scope === "posts";
   const needCreatorPosts =
@@ -1589,16 +1598,17 @@ export async function unifiedExplore(
     );
   }
   const effectiveBookCatPattern = categoryPattern ?? topicPattern;
-  if (effectiveBookCatPattern) {
-    bookConditions.push(
-      sql`(
+  const bookCategoryMatchSql = effectiveBookCatPattern
+    ? sql`(
         (jsonb_typeof(${books.categories}) = 'array' AND exists (
           select 1 from jsonb_array_elements_text(${books.categories}) as cat where cat ilike ${effectiveBookCatPattern}
         )) OR (jsonb_typeof(${books.genres}) = 'array' AND exists (
           select 1 from jsonb_array_elements_text(${books.genres}) as g where g ilike ${effectiveBookCatPattern}
         ))
-      )`,
-    );
+      )`
+    : null;
+  if (bookCategoryMatchSql) {
+    bookConditions.push(bookCategoryMatchSql);
   }
 
   const commConditions = [
@@ -1626,10 +1636,10 @@ export async function unifiedExplore(
         ))`,
       )!,
     );
-  } else if (topicPattern) {
+  } else if (effectiveBookCatPattern) {
     pubConditions.push(
       sql`(jsonb_typeof(${publishers.topics}) = 'array' AND exists (
-        select 1 from jsonb_array_elements_text(${publishers.topics}) as t where t ilike ${topicPattern}
+        select 1 from jsonb_array_elements_text(${publishers.topics}) as t where t ilike ${effectiveBookCatPattern}
       ))`,
     );
   }
@@ -1640,6 +1650,9 @@ export async function unifiedExplore(
   ];
   if (blockedIds.length > 0) {
     reviewConditions.push(notInArray(bookReviews.userId, blockedIds));
+  }
+  if (bookCategoryMatchSql) {
+    reviewConditions.push(bookCategoryMatchSql);
   }
   if (searchPattern) {
     reviewConditions.push(
@@ -1659,6 +1672,9 @@ export async function unifiedExplore(
   ];
   if (blockedIds.length > 0) {
     quoteConditions.push(notInArray(bookHighlights.userId, blockedIds));
+  }
+  if (bookCategoryMatchSql) {
+    quoteConditions.push(bookCategoryMatchSql);
   }
   if (searchPattern) {
     quoteConditions.push(
@@ -1683,6 +1699,9 @@ export async function unifiedExplore(
   ];
   if (blockedIds.length > 0) {
     sessionConditions.push(notInArray(readingSessions.userId, blockedIds));
+  }
+  if (bookCategoryMatchSql) {
+    sessionConditions.push(bookCategoryMatchSql);
   }
   if (searchPattern) {
     sessionConditions.push(
@@ -1739,17 +1758,8 @@ export async function unifiedExplore(
     );
   }
 
-  // Execute primary scoped queries in parallel.
-  const [
-    userRows,
-    bookRows,
-    commRows,
-    pubRows,
-    reviewRows,
-    quoteRows,
-    sessionRows,
-    creatorPostRows,
-  ] = await Promise.all([
+  // Split primary queries into two bounded waves (max 4 queries each) to protect pg.Pool (max: 10).
+  const [userRows, bookRows, commRows, pubRows] = await Promise.all([
     needUsers
       ? db
           .select({
@@ -1786,7 +1796,7 @@ export async function unifiedExplore(
           )
           .limit(12)
       : Promise.resolve([]),
-    needGroups
+    needCommunities
       ? db
           .select({
             id: communityCalendars.id,
@@ -1802,7 +1812,7 @@ export async function unifiedExplore(
           .where(and(...commConditions))
           .limit(8)
       : Promise.resolve([]),
-    needGroups
+    needPublishers
       ? db
           .select({
             id: publishers.id,
@@ -1819,159 +1829,163 @@ export async function unifiedExplore(
           .where(and(...pubConditions))
           .limit(8)
       : Promise.resolve([]),
-    needSocialPosts
-      ? db
-          .select({
-            id: bookReviews.id,
-            content: bookReviews.content,
-            ratingHalfSteps: bookReviews.ratingHalfSteps,
-            createdAt: bookReviews.createdAt,
-            user: {
-              id: user.id,
-              name: user.name,
-              username: user.username,
-              image: user.image,
-            },
-            book: {
-              id: books.id,
-              slug: books.slug,
-              title: books.title,
-              author: books.author,
-              coverColor: books.coverColor,
-              coverUrl: books.coverUrl,
-              publishedYear: books.publishedYear,
-              genres: books.genres,
-              pageCount: books.pageCount,
-            },
-          })
-          .from(bookReviews)
-          .innerJoin(user, eq(bookReviews.userId, user.id))
-          .innerJoin(books, eq(bookReviews.bookId, books.id))
-          .where(and(...reviewConditions))
-          .orderBy(desc(bookReviews.createdAt))
-          .limit(12)
-      : Promise.resolve([]),
-    needSocialPosts
-      ? db
-          .select({
-            id: bookHighlights.id,
-            selectedText: bookHighlights.selectedText,
-            note: bookHighlights.note,
-            postCaption: bookHighlights.postCaption,
-            postConfig: bookHighlights.postConfig,
-            color: bookHighlights.color,
-            chapterNumber: bookHighlights.chapterNumber,
-            pageNumber: bookHighlights.pageNumber,
-            createdAt: bookHighlights.createdAt,
-            postedAt: bookHighlights.postedAt,
-            user: {
-              id: user.id,
-              name: user.name,
-              username: user.username,
-              image: user.image,
-            },
-            book: {
-              id: books.id,
-              slug: books.slug,
-              title: books.title,
-              author: books.author,
-              coverColor: books.coverColor,
-              coverUrl: books.coverUrl,
-              publishedYear: books.publishedYear,
-              genres: books.genres,
-              pageCount: books.pageCount,
-            },
-          })
-          .from(bookHighlights)
-          .innerJoin(user, eq(bookHighlights.userId, user.id))
-          .innerJoin(books, eq(bookHighlights.bookId, books.id))
-          .where(and(...quoteConditions))
-          .orderBy(desc(bookHighlights.createdAt))
-          .limit(12)
-      : Promise.resolve([]),
-    needSocialPosts
-      ? db
-          .select({
-            id: readingSessions.id,
-            title: readingSessions.title,
-            note: readingSessions.note,
-            pagesRead: readingSessions.pagesRead,
-            wordsRead: readingSessions.wordsRead,
-            durationSeconds: readingSessions.durationSeconds,
-            avgWpm: readingSessions.avgWpm,
-            startProgressPercent: readingSessions.startProgressPercent,
-            endProgressPercent: readingSessions.endProgressPercent,
-            startChapterNumber: readingSessions.startChapterNumber,
-            endChapterNumber: readingSessions.endChapterNumber,
-            highlightsCount: readingSessions.highlightsCount,
-            postConfig: readingSessions.postConfig,
-            createdAt: readingSessions.createdAt,
-            postedAt: readingSessions.postedAt,
-            user: {
-              id: user.id,
-              name: user.name,
-              username: user.username,
-              image: user.image,
-            },
-            book: {
-              id: books.id,
-              slug: books.slug,
-              title: books.title,
-              author: books.author,
-              coverColor: books.coverColor,
-              coverUrl: books.coverUrl,
-              publishedYear: books.publishedYear,
-              genres: books.genres,
-              pageCount: books.pageCount,
-            },
-          })
-          .from(readingSessions)
-          .innerJoin(user, eq(readingSessions.userId, user.id))
-          .innerJoin(books, eq(readingSessions.bookId, books.id))
-          .where(and(...sessionConditions))
-          .orderBy(desc(readingSessions.createdAt))
-          .limit(15)
-      : Promise.resolve([]),
-    needCreatorPosts
-      ? db
-          .select({
-            post: creatorPosts,
-            author: {
-              id: user.id,
-              name: user.name,
-              username: user.username,
-              image: user.image,
-              authorStatus: user.authorStatus,
-            },
-            quotedBook: {
-              id: books.id,
-              slug: books.slug,
-              title: books.title,
-              author: books.author,
-              coverUrl: books.coverUrl,
-              coverColor: books.coverColor,
-            },
-            spot: {
-              id: readingSpots.id,
-              slug: readingSpots.slug,
-              name: readingSpots.name,
-              city: readingSpots.city,
-            },
-          })
-          .from(creatorPosts)
-          .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
-          .leftJoin(books, eq(creatorPosts.quotedBookId, books.id))
-          .leftJoin(readingSpots, eq(creatorPosts.spotId, readingSpots.id))
-          .where(and(...creatorPostConditions))
-          .orderBy(
-            params.sort === "latest"
-              ? desc(creatorPosts.publishedAt)
-              : desc(creatorPosts.likeCount),
-            desc(creatorPosts.createdAt),
-          )
-          .limit(20)
-      : Promise.resolve([]),
   ]);
+
+  const [reviewRows, quoteRows, sessionRows, creatorPostRows] =
+    await Promise.all([
+      needSocialPosts
+        ? db
+            .select({
+              id: bookReviews.id,
+              content: bookReviews.content,
+              ratingHalfSteps: bookReviews.ratingHalfSteps,
+              createdAt: bookReviews.createdAt,
+              user: {
+                id: user.id,
+                name: user.name,
+                username: user.username,
+                image: user.image,
+              },
+              book: {
+                id: books.id,
+                slug: books.slug,
+                title: books.title,
+                author: books.author,
+                coverColor: books.coverColor,
+                coverUrl: books.coverUrl,
+                publishedYear: books.publishedYear,
+                genres: books.genres,
+                pageCount: books.pageCount,
+              },
+            })
+            .from(bookReviews)
+            .innerJoin(user, eq(bookReviews.userId, user.id))
+            .innerJoin(books, eq(bookReviews.bookId, books.id))
+            .where(and(...reviewConditions))
+            .orderBy(desc(bookReviews.createdAt))
+            .limit(12)
+        : Promise.resolve([]),
+      needSocialPosts
+        ? db
+            .select({
+              id: bookHighlights.id,
+              selectedText: bookHighlights.selectedText,
+              note: bookHighlights.note,
+              postCaption: bookHighlights.postCaption,
+              postConfig: bookHighlights.postConfig,
+              color: bookHighlights.color,
+              chapterNumber: bookHighlights.chapterNumber,
+              pageNumber: bookHighlights.pageNumber,
+              createdAt: bookHighlights.createdAt,
+              postedAt: bookHighlights.postedAt,
+              user: {
+                id: user.id,
+                name: user.name,
+                username: user.username,
+                image: user.image,
+              },
+              book: {
+                id: books.id,
+                slug: books.slug,
+                title: books.title,
+                author: books.author,
+                coverColor: books.coverColor,
+                coverUrl: books.coverUrl,
+                publishedYear: books.publishedYear,
+                genres: books.genres,
+                pageCount: books.pageCount,
+              },
+            })
+            .from(bookHighlights)
+            .innerJoin(user, eq(bookHighlights.userId, user.id))
+            .innerJoin(books, eq(bookHighlights.bookId, books.id))
+            .where(and(...quoteConditions))
+            .orderBy(desc(bookHighlights.createdAt))
+            .limit(12)
+        : Promise.resolve([]),
+      needSocialPosts
+        ? db
+            .select({
+              id: readingSessions.id,
+              title: readingSessions.title,
+              note: readingSessions.note,
+              pagesRead: readingSessions.pagesRead,
+              wordsRead: readingSessions.wordsRead,
+              durationSeconds: readingSessions.durationSeconds,
+              avgWpm: readingSessions.avgWpm,
+              startProgressPercent: readingSessions.startProgressPercent,
+              endProgressPercent: readingSessions.endProgressPercent,
+              startChapterNumber: readingSessions.startChapterNumber,
+              endChapterNumber: readingSessions.endChapterNumber,
+              highlightsCount: readingSessions.highlightsCount,
+              postConfig: readingSessions.postConfig,
+              createdAt: readingSessions.createdAt,
+              postedAt: readingSessions.postedAt,
+              user: {
+                id: user.id,
+                name: user.name,
+                username: user.username,
+                image: user.image,
+              },
+              book: {
+                id: books.id,
+                slug: books.slug,
+                title: books.title,
+                author: books.author,
+                coverColor: books.coverColor,
+                coverUrl: books.coverUrl,
+                publishedYear: books.publishedYear,
+                genres: books.genres,
+                pageCount: books.pageCount,
+              },
+            })
+            .from(readingSessions)
+            .innerJoin(user, eq(readingSessions.userId, user.id))
+            .innerJoin(books, eq(readingSessions.bookId, books.id))
+            .where(and(...sessionConditions))
+            .orderBy(desc(readingSessions.createdAt))
+            .limit(15)
+        : Promise.resolve([]),
+      needCreatorPosts
+        ? db
+            .select({
+              post: creatorPosts,
+              author: {
+                id: user.id,
+                name: user.name,
+                username: user.username,
+                image: user.image,
+                authorStatus: user.authorStatus,
+              },
+              quotedBook: {
+                id: books.id,
+                slug: books.slug,
+                title: books.title,
+                author: books.author,
+                coverUrl: books.coverUrl,
+                coverColor: books.coverColor,
+              },
+              spot: {
+                id: readingSpots.id,
+                slug: readingSpots.slug,
+                name: readingSpots.name,
+                city: readingSpots.city,
+              },
+            })
+            .from(creatorPosts)
+            .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
+            .leftJoin(books, eq(creatorPosts.quotedBookId, books.id))
+            .leftJoin(readingSpots, eq(creatorPosts.spotId, readingSpots.id))
+            .where(and(...creatorPostConditions))
+            .orderBy(
+              params.sort === "latest"
+                ? desc(creatorPosts.publishedAt)
+                : desc(creatorPosts.likeCount),
+              desc(creatorPosts.createdAt),
+            )
+            .limit(20)
+        : Promise.resolve([]),
+    ]);
 
   const userIds = userRows.map((u) => u.id);
   const commIds = commRows.map((c) => c.id);
@@ -2075,9 +2089,77 @@ export async function unifiedExplore(
     };
   });
 
-  const hydratedCreatorPosts: CreatorPostDto[] = creatorPostRows
-    .filter((row) => !blockedSet.has(row.post.authorUserId))
-    .map(({ post, author, quotedBook, spot }) => {
+  // Batch-hydrate like/reply counts for quote & session posts AND viewer likedByMe for notes & articles in one likes query.
+  const visibleCreatorRows = creatorPostRows.filter(
+    (row) => !blockedSet.has(row.post.authorUserId),
+  );
+  const creatorPostIds = visibleCreatorRows.map((row) => row.post.id);
+  const quoteIds = quoteRows.map((q) => q.id);
+  const sessionIds = sessionRows.map((s) => s.id);
+  const socialPostIds = [...quoteIds, ...sessionIds];
+  const allLikePostIds = currentUserId
+    ? [...socialPostIds, ...creatorPostIds]
+    : socialPostIds;
+  const socialLikeMap = new Map<string, { count: number; liked: boolean }>();
+  const socialReplyMap = new Map<string, number>();
+
+  if (allLikePostIds.length > 0 || socialPostIds.length > 0) {
+    const [likeStats, replyStats] = await Promise.all([
+      allLikePostIds.length > 0
+        ? db
+            .select({
+              targetType: creatorPostLikes.targetType,
+              postId: creatorPostLikes.postId,
+              count: sql<number>`count(*)::int`,
+              liked: currentUserId
+                ? sql<boolean>`coalesce(bool_or(${creatorPostLikes.userId} = ${currentUserId}), false)`
+                : sql<boolean>`false`,
+            })
+            .from(creatorPostLikes)
+            .where(
+              and(
+                inArray(
+                  creatorPostLikes.targetType,
+                  currentUserId
+                    ? ["note", "article", "quote", "session"]
+                    : ["quote", "session"],
+                ),
+                inArray(creatorPostLikes.postId, allLikePostIds),
+              ),
+            )
+            .groupBy(creatorPostLikes.targetType, creatorPostLikes.postId)
+        : Promise.resolve([]),
+      socialPostIds.length > 0
+        ? db
+            .select({
+              targetType: creatorPostReplies.targetType,
+              postId: creatorPostReplies.postId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(creatorPostReplies)
+            .where(
+              and(
+                inArray(creatorPostReplies.targetType, ["quote", "session"]),
+                inArray(creatorPostReplies.postId, socialPostIds),
+              ),
+            )
+            .groupBy(creatorPostReplies.targetType, creatorPostReplies.postId)
+        : Promise.resolve([]),
+    ]);
+
+    for (const r of likeStats) {
+      socialLikeMap.set(`${r.targetType}:${r.postId}`, {
+        count: Number(r.count || 0),
+        liked: Boolean(r.liked),
+      });
+    }
+    for (const r of replyStats) {
+      socialReplyMap.set(`${r.targetType}:${r.postId}`, Number(r.count || 0));
+    }
+  }
+
+  const hydratedCreatorPosts: CreatorPostDto[] = visibleCreatorRows.map(
+    ({ post, author, quotedBook, spot }) => {
       const mediaUrls =
         Array.isArray(post.mediaUrls) && post.mediaUrls.length > 0
           ? post.mediaUrls
@@ -2110,6 +2192,9 @@ export async function unifiedExplore(
         spot: spot?.id ? spot : null,
         hasSpoiler: post.hasSpoiler,
         likeCount: post.likeCount,
+        likedByMe: currentUserId
+          ? Boolean(socialLikeMap.get(`${post.postType}:${post.id}`)?.liked)
+          : false,
         commentCount: post.commentCount,
         repostCount: post.repostCount,
         publishedAt: post.publishedAt ? post.publishedAt.toISOString() : null,
@@ -2117,64 +2202,12 @@ export async function unifiedExplore(
         updatedAt: post.updatedAt.toISOString(),
         author,
       };
-    });
+    },
+  );
 
   const articlesList = hydratedCreatorPosts.filter(
     (p) => p.postType === "article",
   );
-
-  // Batch-hydrate like/reply counts for quote & session posts without exceeding query budget.
-  const quoteIds = quoteRows.map((q) => q.id);
-  const sessionIds = sessionRows.map((s) => s.id);
-  const socialPostIds = [...quoteIds, ...sessionIds];
-  const socialLikeMap = new Map<string, { count: number; liked: boolean }>();
-  const socialReplyMap = new Map<string, number>();
-
-  if (socialPostIds.length > 0) {
-    const [likeStats, replyStats] = await Promise.all([
-      db
-        .select({
-          targetType: creatorPostLikes.targetType,
-          postId: creatorPostLikes.postId,
-          count: sql<number>`count(*)::int`,
-          liked: currentUserId
-            ? sql<boolean>`coalesce(bool_or(${creatorPostLikes.userId} = ${currentUserId}), false)`
-            : sql<boolean>`false`,
-        })
-        .from(creatorPostLikes)
-        .where(
-          and(
-            inArray(creatorPostLikes.targetType, ["quote", "session"]),
-            inArray(creatorPostLikes.postId, socialPostIds),
-          ),
-        )
-        .groupBy(creatorPostLikes.targetType, creatorPostLikes.postId),
-      db
-        .select({
-          targetType: creatorPostReplies.targetType,
-          postId: creatorPostReplies.postId,
-          count: sql<number>`count(*)::int`,
-        })
-        .from(creatorPostReplies)
-        .where(
-          and(
-            inArray(creatorPostReplies.targetType, ["quote", "session"]),
-            inArray(creatorPostReplies.postId, socialPostIds),
-          ),
-        )
-        .groupBy(creatorPostReplies.targetType, creatorPostReplies.postId),
-    ]);
-
-    for (const r of likeStats) {
-      socialLikeMap.set(`${r.targetType}:${r.postId}`, {
-        count: Number(r.count || 0),
-        liked: Boolean(r.liked),
-      });
-    }
-    for (const r of replyStats) {
-      socialReplyMap.set(`${r.targetType}:${r.postId}`, Number(r.count || 0));
-    }
-  }
 
   const posts: ExplorePostItemDto[] = [
     ...reviewRows.map((r) => ({

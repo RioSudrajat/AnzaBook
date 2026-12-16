@@ -126,7 +126,7 @@ export function ExploreDiscoveryView({
     <div className="pb-20 space-y-6">
       {/* Top Quick Navigation & Category Strip */}
       <nav
-        aria-label="Navigasi cepat Jelajahi"
+        aria-label="Filter Hasil Pencarian"
         className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5"
       >
         <button
@@ -454,6 +454,7 @@ export function ExploreDiscoveryView({
                         <NoteFeedCard
                           key={`note-${item.id}`}
                           post={item.post}
+                          likedByMe={Boolean(item.post.likedByMe)}
                           isSignedIn={isSignedIn}
                         />
                       ) : (
@@ -494,6 +495,7 @@ export function ExploreDiscoveryView({
                       <ArticleFeedCard
                         key={article.id}
                         post={article}
+                        likedByMe={Boolean(article.likedByMe)}
                         isSignedIn={isSignedIn}
                       />
                     ))}

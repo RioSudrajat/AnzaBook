@@ -36,7 +36,7 @@ export async function markFollowingSeenApi(
     };
   }>("/api/social/following/seen", {
     method: "POST",
-    body: JSON.stringify(input),
+    body: input,
   });
   return res.data;
 }

@@ -1,18 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
+  BookSummaryDto,
   SearchSuggestResponseDto,
   TrendingTopicDto,
   UnifiedExploreResultDto,
 } from "@starter/shared/types";
 import { createApp } from "../app";
-import { db } from "../db";
+import { db, pool } from "../db";
 import {
   bookHighlights,
   books,
   communityCalendars,
+  creatorPostLikes,
   creatorPosts,
   publisherFollowers,
   publishers,
@@ -330,5 +332,62 @@ describe("Discovery search engine, autocomplete suggestions & trending topics", 
         (t) => t.label.toLowerCase() === `blockedtopic${suffix}`,
       ),
     ).toBe(false);
+
+    // 6. Category/topic browse without q must NOT leak unrelated users, communities, publishers, or unrelated-book quotes
+    const catOnlyRes = await viewerClient.get(
+      `/api/social/explore?category=${encodeURIComponent(topicLabel)}&scope=top`,
+    );
+    expect(catOnlyRes.status).toBe(200);
+    const catOnly = catOnlyRes.body.data as UnifiedExploreResultDto;
+    expect(catOnly.books.some((b) => b.id === book!.id)).toBe(true);
+    expect(catOnly.users).toHaveLength(0);
+    expect(catOnly.communities).toHaveLength(0);
+    expect(catOnly.posts.every((p) => p.book.id === book!.id)).toBe(true);
+
+    // 7. GET /api/books?topic=... matches book categories/genres even when topic is not in title/author
+    const booksTopicRes = await request(app).get(
+      `/api/books?topic=${encodeURIComponent(topicLabel)}`,
+    );
+    expect(booksTopicRes.status).toBe(200);
+    const topicBooks = booksTopicRes.body.data as BookSummaryDto[];
+    expect(topicBooks.some((b) => b.id === book!.id)).toBe(true);
+
+    // 8. likedByMe hydrated on creatorPosts & articles in unifiedExplore, and worst-case query budget <= 16 even when publisher matches
+    const noteToLike = (explore.creatorPosts ?? []).find(
+      (p) => p.postType === "note",
+    );
+    expect(noteToLike).toBeDefined();
+    await db.insert(creatorPostLikes).values({
+      userId: viewerId,
+      targetType: "note",
+      postId: noteToLike!.id,
+    });
+
+    let queryCount = 0;
+    const spy = vi
+      .spyOn(pool, "query")
+      .mockImplementation((...args: unknown[]) => {
+        queryCount += 1;
+        return (
+          Object.getPrototypeOf(pool).query as (...a: unknown[]) => unknown
+        ).apply(pool, args) as ReturnType<typeof pool.query>;
+      });
+    try {
+      const likedRes = await viewerClient.get(
+        `/api/social/explore?q=${encodeURIComponent(token)}`,
+      );
+      expect(likedRes.status).toBe(200);
+      const likedExplore = likedRes.body.data as UnifiedExploreResultDto;
+      expect(likedExplore.publishers.length).toBeGreaterThan(0);
+      expect(likedExplore.users.length).toBeGreaterThan(0);
+      expect(likedExplore.communities.length).toBeGreaterThan(0);
+      const likedNote = (likedExplore.creatorPosts ?? []).find(
+        (p) => p.id === noteToLike!.id,
+      );
+      expect(likedNote?.likedByMe).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(queryCount).toBeLessThanOrEqual(16);
   });
 });

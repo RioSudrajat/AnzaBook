@@ -643,8 +643,13 @@ export async function listEvents(
   query: ListEventsQuery,
   currentUserId?: string,
   currentUserRole?: string,
+  options?: { verifiedOnly?: boolean },
 ): Promise<{ data: CommunityEventSummaryDto[]; meta: PageMeta }> {
   const conditions = [];
+
+  if (options?.verifiedOnly) {
+    conditions.push(eq(communityCalendars.verificationStatus, "verified"));
+  }
 
   if (query.format) {
     conditions.push(eq(communityEvents.format, query.format));
