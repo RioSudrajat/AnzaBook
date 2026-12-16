@@ -302,31 +302,36 @@ export function AppShell({
             </div>
           </header>
 
-          <MobilePullToRefresh
-            onRefresh={onMobileRefresh}
-            enabled={!fullBleed && Boolean(onMobileRefresh)}
-          >
+          {fullBleed ? (
             <main
               id="main-content"
-              className={
-                fullBleed
-                  ? "flex-1 min-h-0 w-full flex flex-col pb-[61px] md:pb-0"
-                  : fluid
+              className="flex-1 min-h-0 w-full flex flex-col pb-[61px] md:pb-0"
+            >
+              {children}
+            </main>
+          ) : (
+            <MobilePullToRefresh
+              onRefresh={onMobileRefresh}
+              enabled={Boolean(onMobileRefresh)}
+            >
+              <main
+                id="main-content"
+                className={
+                  fluid
                     ? "flex-1 w-full px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-8"
                     : `flex-1 w-full mx-auto px-4 sm:px-8 pt-6 pb-24 md:pb-8 ${
                         wide ? "max-w-6xl" : "max-w-5xl"
                       }`
-              }
-            >
-              {children}
-            </main>
+                }
+              >
+                {children}
+              </main>
 
-            {!fullBleed && (
               <div className="pb-20 md:pb-0">
                 <SiteFooter />
               </div>
-            )}
-          </MobilePullToRefresh>
+            </MobilePullToRefresh>
+          )}
         </div>
 
         <nav

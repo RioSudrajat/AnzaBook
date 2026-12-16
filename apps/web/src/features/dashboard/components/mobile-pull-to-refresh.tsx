@@ -331,7 +331,7 @@ export function MobilePullToRefresh({
     <div
       ref={containerRef}
       data-testid="mobile-pull-refresh"
-      className="relative flex-1 flex flex-col min-w-0"
+      className="relative flex-1 min-h-0 flex flex-col min-w-0"
     >
       {/* GPU-composited floating pull-to-refresh indicator (mobile only) */}
       <div
@@ -364,7 +364,7 @@ export function MobilePullToRefresh({
       </div>
 
       {/* Content wrapper driven via rAF ref transforms during drag; clean at rest */}
-      <div ref={contentRef} className="flex-1 flex flex-col min-w-0">
+      <div ref={contentRef} className="flex-1 min-h-0 flex flex-col min-w-0">
         {children}
       </div>
     </div>

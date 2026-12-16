@@ -126,6 +126,7 @@ type CachedMapInstance = {
   userMarker: Marker | null;
   loadedOnce: boolean;
   attached: boolean;
+  contextLost: boolean;
   lastWidth: number;
   lastHeight: number;
   lastSyncedSpotsRef: ReadingSpotSummaryDto[] | null;
@@ -181,7 +182,18 @@ function storeCachedMapEntry(entry: CachedMapInstance) {
 function isCachedMapReady(cacheKey?: string): boolean {
   if (!cacheKey || typeof window === "undefined") return false;
   const entry = cachedMapPool.get(cacheKey);
-  return Boolean(entry && entry.loadedOnce && !entry.attached);
+  return Boolean(
+    entry && entry.loadedOnce && !entry.attached && !entry.contextLost,
+  );
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    for (const entry of cachedMapPool.values()) {
+      destroyCachedMapEntry(entry);
+    }
+    cachedMapPool.clear();
+  });
 }
 
 function resolveSafeBoundsPadding(
@@ -765,7 +777,8 @@ export function ReadingSpotsMap({
     if (
       existingCached &&
       existingCached.loadedOnce &&
-      !existingCached.attached
+      !existingCached.attached &&
+      !existingCached.contextLost
     ) {
       existingCached.attached = true;
       existingCached.callbacks = buildLiveCallbacks();
@@ -800,6 +813,28 @@ export function ReadingSpotsMap({
         existingCached.lastHeight = nextH;
         lastContainerSizeRef.current = { w: nextW, h: nextH };
         existingCached.map.resize();
+        const activeBounds = activeAutoBoundsRef.current;
+        if (activeBounds && !userInteractedRef.current) {
+          const [minLng, minLat, maxLng, maxLat] = activeBounds.bounds;
+          const padding = resolveSafeBoundsPadding(
+            container,
+            boundsPaddingRef.current,
+          );
+          executeProgrammaticMapMove(
+            existingCached.map,
+            programmaticMoveDepthRef,
+            programmaticMoveRef,
+            () => {
+              existingCached.map.fitBounds(
+                [
+                  [minLng, minLat],
+                  [maxLng, maxLat],
+                ],
+                { padding, maxZoom: activeBounds.maxZoom, duration: 0 },
+              );
+            },
+          );
+        }
       } else {
         lastContainerSizeRef.current = {
           w: existingCached.lastWidth,
@@ -827,6 +862,13 @@ export function ReadingSpotsMap({
       }
 
       existingCached.map.triggerRepaint();
+      // Sync state to ready in case this mount initialized as "loading" (e.g. Fast Refresh or
+      // in-place remount where the prior mount detached during commit right before this layout effect).
+      queueMicrotask(() => {
+        if (!cancelled) {
+          setMapState("ready");
+        }
+      });
 
       return () => {
         cancelled = true;
@@ -949,6 +991,7 @@ export function ReadingSpotsMap({
             userMarker: null,
             loadedOnce: false,
             attached: true,
+            contextLost: false,
             lastWidth: initialW,
             lastHeight: initialH,
             lastSyncedSpotsRef: null,
@@ -965,6 +1008,7 @@ export function ReadingSpotsMap({
           localCacheEntry = entry;
           activeCacheEntryRef.current = entry;
           map.getCanvas().addEventListener("webglcontextlost", () => {
+            entry.contextLost = true;
             if (cachedMapPool.get(cacheKey) === entry) {
               cachedMapPool.delete(cacheKey);
             }
