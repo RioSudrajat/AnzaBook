@@ -234,12 +234,25 @@ export function DashboardHome({
       )}
 
       {feedQuery.isLoading && feedItems.length === 0 && (
-        <div className="space-y-4">
+        <div role="status" aria-live="polite" className="space-y-4">
+          <span className="sr-only">Memuat postingan linimasa…</span>
           {[1, 2].map((n) => (
             <div
               key={n}
-              className="h-36 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] animate-pulse motion-reduce:animate-none"
-            />
+              className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-3"
+            >
+              <div className="flex items-center gap-3">
+                <div className="size-10 rounded-full bg-[var(--color-paper-3)]/85 animate-pulse motion-reduce:animate-none shrink-0" />
+                <div className="flex-1 space-y-1.5">
+                  <div className="h-3.5 w-36 rounded bg-[var(--color-paper-3)]/85 animate-pulse motion-reduce:animate-none" />
+                  <div className="h-2.5 w-24 rounded bg-[var(--color-paper-3)]/70 animate-pulse motion-reduce:animate-none" />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="h-4 w-full rounded bg-[var(--color-paper-3)]/85 animate-pulse motion-reduce:animate-none" />
+                <div className="h-4 w-4/5 rounded bg-[var(--color-paper-3)]/75 animate-pulse motion-reduce:animate-none" />
+              </div>
+            </div>
           ))}
         </div>
       )}

@@ -5,8 +5,19 @@ import { Star, Users } from "lucide-react";
 import type { BookSummaryDto } from "@starter/shared/types";
 import { formatCompactMetric } from "@/features/books/book-metrics";
 import { BookCover } from "@/features/books/components/book-cover";
+import { booksListQuery } from "@/features/books/queries";
 import { RecommendedPeopleList } from "@/features/creator/components/home-recommendation-rail";
-import { exploreOverviewQuery } from "@/features/discovery/queries";
+
+function selectTopBooks(res: { data: BookSummaryDto[] }): BookSummaryDto[] {
+  return [...res.data]
+    .sort(
+      (a, b) =>
+        (b.readCount ?? 0) - (a.readCount ?? 0) ||
+        (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0) ||
+        (b.ratingCount ?? 0) - (a.ratingCount ?? 0),
+    )
+    .slice(0, 5);
+}
 
 export const ExploreLeaderboardCard = memo(function ExploreLeaderboardCard({
   topBooks: providedTopBooks,
@@ -18,9 +29,9 @@ export const ExploreLeaderboardCard = memo(function ExploreLeaderboardCard({
   const [mode, setMode] = useState<"books" | "people">("books");
 
   const { data: fetchedTopBooks, isPending } = useQuery({
-    ...exploreOverviewQuery(),
+    ...booksListQuery(),
     enabled: providedTopBooks === undefined,
-    select: (data) => data.topBooks,
+    select: selectTopBooks,
   });
 
   const topBooks = providedTopBooks ?? fetchedTopBooks ?? [];

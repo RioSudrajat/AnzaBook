@@ -625,7 +625,7 @@ export function SearchResultsView({
 
       {/* Main Result Area */}
       {activeScope !== "books" && exploreQuery.isPending && !result ? (
-        <ExploreSkeleton />
+        <ExploreSkeleton variant="search" />
       ) : activeScope !== "books" && exploreQuery.isError ? (
         <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] py-12 px-6 text-center space-y-3">
           <p className="text-sm text-muted-foreground">

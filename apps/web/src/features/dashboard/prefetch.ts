@@ -58,7 +58,6 @@ export async function prefetchAppTab(
       await Promise.allSettled([
         queryClient.prefetchInfiniteQuery(homeFeedInfiniteQuery(12)),
         queryClient.prefetchQuery(homeRecommendationsQuery()),
-        queryClient.prefetchQuery(exploreOverviewQuery()),
         queryClient.prefetchQuery(viewerRegionQuery()),
         queryClient.prefetchQuery(booksListQuery()),
         ...(isSignedIn
@@ -81,6 +80,7 @@ export async function prefetchAppTab(
         await Promise.allSettled([
           queryClient.prefetchQuery(exploreOverviewQuery()),
           queryClient.prefetchQuery(categoriesQuery()),
+          queryClient.prefetchQuery(booksListQuery()),
           ...(isSignedIn
             ? [queryClient.prefetchQuery(followingActivityQuery())]
             : []),
