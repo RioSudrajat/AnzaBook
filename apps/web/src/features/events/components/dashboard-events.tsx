@@ -475,23 +475,6 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
 
   return (
     <div className="relative flex flex-col space-y-5 sm:space-y-6 pb-12 overflow-x-clip">
-      <div className="hidden md:flex flex-row items-end justify-between gap-3 border-b border-border pb-4">
-        <div className="space-y-1">
-          <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-foreground text-balance">
-            Agenda Komunitas
-          </h2>
-          <p className="text-sm text-muted-foreground max-w-2xl text-pretty">
-            {filterTab === "hosting"
-              ? "Meja kerja penyelenggara untuk meninjau pendaftar, menyunting rincian acara, dan mencatat kehadiran."
-              : filterTab === "my_rsvps"
-                ? "Tiket check-in, akses tautan pertemuan, dan agenda literasi yang sudah kamu daftarkan."
-                : filterTab === "past"
-                  ? "Arsip pertemuan baca, bedah buku, dan diskusi komunitas yang telah berlangsung."
-                  : "Temukan bedah buku, silent reading, dan temu literasi lintas komunitas pembaca."}
-          </p>
-        </div>
-      </div>
-
       <div className="space-y-2.5 sm:space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
           <div
