@@ -35,8 +35,10 @@ import type {
 } from "@starter/shared/validators/creator";
 import { db } from "../db";
 import {
+  bookHighlights,
   books,
   creatorPosts,
+  readingSessions,
   user,
   userFeedRules,
   userPinnedTimelines,
@@ -852,7 +854,13 @@ export async function deleteFeedRule(
 export async function listFeedTopicsDirectory(
   query: FeedTopicsQuery,
 ): Promise<FeedTopicsDirectoryDto> {
-  const [postTagRows, bookRows] = await Promise.all([
+  const [
+    postTagRows,
+    linkedPostBookRows,
+    quoteBookRows,
+    sessionBookRows,
+    bookRows,
+  ] = await Promise.all([
     db
       .select({
         topicTag: creatorPosts.topicTag,
@@ -876,6 +884,58 @@ export async function listFeedTopicsDirectory(
         categories: books.categories,
         genres: books.genres,
       })
+      .from(creatorPosts)
+      .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
+      .innerJoin(books, eq(creatorPosts.quotedBookId, books.id))
+      .where(
+        and(
+          eq(creatorPosts.status, "published"),
+          isNull(creatorPosts.moderatedAt),
+          isNull(creatorPosts.topicTag),
+          eq(books.isArchived, false),
+          or(isNull(user.banned), eq(user.banned, false)),
+        ),
+      )
+      .limit(300),
+    db
+      .select({
+        categories: books.categories,
+        genres: books.genres,
+      })
+      .from(bookHighlights)
+      .innerJoin(user, eq(bookHighlights.userId, user.id))
+      .innerJoin(books, eq(bookHighlights.bookId, books.id))
+      .where(
+        and(
+          eq(bookHighlights.isPosted, true),
+          isNull(bookHighlights.moderatedAt),
+          eq(books.isArchived, false),
+          or(isNull(user.banned), eq(user.banned, false)),
+        ),
+      )
+      .limit(300),
+    db
+      .select({
+        categories: books.categories,
+        genres: books.genres,
+      })
+      .from(readingSessions)
+      .innerJoin(user, eq(readingSessions.userId, user.id))
+      .innerJoin(books, eq(readingSessions.bookId, books.id))
+      .where(
+        and(
+          eq(readingSessions.isPosted, true),
+          isNull(readingSessions.moderatedAt),
+          eq(books.isArchived, false),
+          or(isNull(user.banned), eq(user.banned, false)),
+        ),
+      )
+      .limit(300),
+    db
+      .select({
+        categories: books.categories,
+        genres: books.genres,
+      })
       .from(books)
       .where(eq(books.isArchived, false)),
   ]);
@@ -889,6 +949,39 @@ export async function listFeedTopicsDirectory(
     string,
     { slug: string; label: string; postCount: number; bookCount: number }
   >();
+
+  const recordFeedPostTags = (
+    categories: string[] | null,
+    genres: string[] | null,
+  ) => {
+    const rawTags = [...(categories ?? []), ...(genres ?? [])];
+    const seen = new Set<string>();
+    for (const raw of rawTags) {
+      const label = normalizeFeedTopicLabel(raw);
+      const slug = normalizeFeedTopicSlug(label);
+      if (!label || !slug) continue;
+      const curated = findCuratedFeedTopic(label);
+      const canonicalSlug = curated ? curated.slug : slug;
+      if (seen.has(canonicalSlug)) continue;
+      seen.add(canonicalSlug);
+
+      if (curated) {
+        curatedStats.get(curated.slug)!.postCount += 1;
+      } else {
+        const existing = liveMap.get(slug);
+        if (existing) {
+          existing.postCount += 1;
+        } else {
+          liveMap.set(slug, {
+            slug,
+            label,
+            postCount: 1,
+            bookCount: 0,
+          });
+        }
+      }
+    }
+  };
 
   for (const row of postTagRows) {
     if (!row.topicTag) continue;
@@ -913,6 +1006,14 @@ export async function listFeedTopicsDirectory(
         });
       }
     }
+  }
+
+  for (const row of [
+    ...linkedPostBookRows,
+    ...quoteBookRows,
+    ...sessionBookRows,
+  ]) {
+    recordFeedPostTags(row.categories, row.genres);
   }
 
   for (const book of bookRows) {
@@ -971,7 +1072,7 @@ export async function listFeedTopicsDirectory(
 
   const liveTopics: FeedTopicOptionDto[] = [...liveMap.values()]
     .filter((topic) => {
-      if (topic.postCount + topic.bookCount <= 0) return false;
+      if (topic.postCount <= 0) return false;
       if (!qLower) return true;
       return (
         topic.label.toLowerCase().includes(qLower) ||
@@ -980,8 +1081,7 @@ export async function listFeedTopicsDirectory(
     })
     .sort(
       (a, b) =>
-        b.postCount + b.bookCount - (a.postCount + a.bookCount) ||
-        a.label.localeCompare(b.label, "id"),
+        b.postCount - a.postCount || a.label.localeCompare(b.label, "id"),
     )
     .slice(0, 30)
     .map((topic) => ({

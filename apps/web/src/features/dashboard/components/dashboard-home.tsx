@@ -258,7 +258,7 @@ function HomeFeedStream({
                   )}
               </div>
               <p className="text-xs text-muted-foreground">
-                Menampilkan catatan, artikel, dan ulasan terkait topik ini
+                Menampilkan utasan, artikel, dan postingan terkait topik ini
               </p>
             </div>
           </div>
@@ -427,8 +427,8 @@ function HomeFeedStream({
               Belum ada kiriman untuk topik &ldquo;{displayTopicLabel}&rdquo;
             </p>
             <p className="mx-auto max-w-sm text-xs leading-relaxed text-muted-foreground">
-              Belum ada catatan atau artikel yang membahas topik ini. Telusuri
-              buku dan diskusi terkait di Jelajahi atau kembali ke Untuk Anda.
+              Belum ada postingan yang membahas topik ini. Telusuri konten
+              terkait di Jelajahi atau kembali ke Untuk Anda.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <Button asChild className="min-h-10 gap-1.5">

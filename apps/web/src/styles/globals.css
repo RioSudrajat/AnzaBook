@@ -954,3 +954,10 @@ dialog::backdrop {
     }
   }
 }
+
+@media (max-width: 767px) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+  }
+}

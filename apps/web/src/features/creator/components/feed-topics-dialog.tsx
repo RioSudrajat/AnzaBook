@@ -42,10 +42,7 @@ type FeedTopicsDialogProps = {
 const INITIAL_VISIBLE_COUNT = 6;
 
 function formatTopicMeta(option: FeedTopicOptionDto): string | null {
-  const parts: string[] = [];
-  if (option.postCount > 0) parts.push(`${option.postCount} kiriman`);
-  if (option.bookCount > 0) parts.push(`${option.bookCount} buku`);
-  return parts.length > 0 ? parts.join(" · ") : null;
+  return option.postCount > 0 ? `${option.postCount} postingan` : null;
 }
 
 export function FeedTopicsDialog({
