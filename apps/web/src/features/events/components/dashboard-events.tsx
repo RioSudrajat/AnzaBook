@@ -17,7 +17,6 @@ import {
   Search,
   Share2,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   Users,
   Video,
@@ -54,6 +53,8 @@ type ViewMode = "grid" | "timeline";
 
 type DashboardEventsProps = {
   initialView?: EventsFilterTab;
+  /** Ref populated with the Create Event / Submit Community action for mobile top-bar triggers. */
+  createActionRef?: React.MutableRefObject<(() => void) | null>;
 };
 
 const EVENT_TYPE_LABELS: Record<string, string> = {
@@ -187,7 +188,10 @@ function getLinkedWorkLabel(ev: CommunityEventSummaryDto): string | null {
   return null;
 }
 
-export function DashboardEvents({ initialView }: DashboardEventsProps) {
+export function DashboardEvents({
+  initialView,
+  createActionRef,
+}: DashboardEventsProps) {
   const navigate = useNavigate();
   const shouldReduceMotion = useReducedMotion();
 
@@ -209,7 +213,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
     React.useState<FormatFilter>("all");
   const [selectedEventType, setSelectedEventType] =
     React.useState<EventTypeFilter>("all");
-  const [viewMode, setViewMode] = React.useState<ViewMode>("grid");
+  const [viewMode, setViewMode] = React.useState<ViewMode>("timeline");
   const [searchInput, setSearchInput] = React.useState("");
   const [debouncedQ, setDebouncedQ] = React.useState("");
 
@@ -284,7 +288,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
     }
   };
 
-  const handleCreateClick = () => {
+  const handleCreateClick = React.useCallback(() => {
     if (!session?.user) {
       window.location.href = "/sign-in";
       return;
@@ -295,7 +299,15 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
     }
     setCreateSessionKey((k) => k + 1);
     setIsCreateOpen(true);
-  };
+  }, [session?.user, canHostEvents]);
+
+  React.useEffect(() => {
+    if (!createActionRef) return;
+    createActionRef.current = handleCreateClick;
+    return () => {
+      createActionRef.current = null;
+    };
+  }, [createActionRef, handleCreateClick]);
 
   const activeTimeScope =
     filterTab === "hosting" || filterTab === "my_rsvps"
@@ -477,7 +489,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
 
   return (
     <div className="relative flex flex-col space-y-5 sm:space-y-6 pb-12 overflow-x-clip">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-4">
+      <div className="hidden md:flex flex-row items-end justify-between gap-3 border-b border-border pb-4">
         <div className="space-y-1">
           <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-foreground text-balance">
             Agenda Komunitas
@@ -564,20 +576,6 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
             >
               <button
                 type="button"
-                aria-pressed={viewMode === "grid"}
-                aria-label="Tampilan kartu"
-                onClick={() => setViewMode("grid")}
-                className={`min-h-11 px-3 rounded-lg inline-flex items-center gap-1.5 font-medium transition-colors cursor-pointer ${
-                  viewMode === "grid"
-                    ? "bg-background text-foreground font-semibold shadow-xs border border-border"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <LayoutGrid className="size-3.5" aria-hidden="true" />
-                <span>Kartu</span>
-              </button>
-              <button
-                type="button"
                 aria-pressed={viewMode === "timeline"}
                 aria-label="Tampilan linimasa"
                 onClick={() => setViewMode("timeline")}
@@ -589,6 +587,20 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
               >
                 <List className="size-3.5" aria-hidden="true" />
                 <span>Linimasa</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "grid"}
+                aria-label="Tampilan kartu"
+                onClick={() => setViewMode("grid")}
+                className={`min-h-11 px-3 rounded-lg inline-flex items-center gap-1.5 font-medium transition-colors cursor-pointer ${
+                  viewMode === "grid"
+                    ? "bg-background text-foreground font-semibold shadow-xs border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <LayoutGrid className="size-3.5" aria-hidden="true" />
+                <span>Kartu</span>
               </button>
             </div>
           )}
@@ -659,19 +671,6 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
               >
                 <button
                   type="button"
-                  aria-pressed={viewMode === "grid"}
-                  aria-label="Tampilan kartu"
-                  onClick={() => setViewMode("grid")}
-                  className={`size-9 min-h-9 min-w-9 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
-                    viewMode === "grid"
-                      ? "bg-background text-foreground shadow-xs border border-border"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <LayoutGrid className="size-4" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
                   aria-pressed={viewMode === "timeline"}
                   aria-label="Tampilan linimasa"
                   onClick={() => setViewMode("timeline")}
@@ -682,6 +681,19 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
                   }`}
                 >
                   <List className="size-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "grid"}
+                  aria-label="Tampilan kartu"
+                  onClick={() => setViewMode("grid")}
+                  className={`size-9 min-h-9 min-w-9 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    viewMode === "grid"
+                      ? "bg-background text-foreground shadow-xs border border-border"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <LayoutGrid className="size-4" aria-hidden="true" />
                 </button>
               </div>
             )}
@@ -926,7 +938,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
             </>
           ) : filterTab === "hosting" ? (
             <>
-              <Sparkles
+              <CalendarIcon
                 className="size-9 text-muted-foreground mx-auto"
                 aria-hidden="true"
               />
@@ -1411,7 +1423,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
           >
             <div className="flex items-center justify-between mb-4">
               <div className="flex size-10 items-center justify-center rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]">
-                <Sparkles className="size-5" aria-hidden="true" />
+                <Users className="size-5" aria-hidden="true" />
               </div>
               <button
                 type="button"

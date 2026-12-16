@@ -11,9 +11,9 @@ import {
 import {
   Check,
   ChevronDown,
+  Home,
   Plus,
   SlidersHorizontal,
-  Sparkles,
   Users,
 } from "lucide-react";
 import {
@@ -245,7 +245,7 @@ export function HomeTimelineSwitcher({
                 className="flex min-h-10 w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-sm text-left hover:bg-muted/70 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <Sparkles
+                  <Home
                     className={`size-4 shrink-0 ${
                       mode === "for_you"
                         ? "text-[var(--color-accent-text)]"
