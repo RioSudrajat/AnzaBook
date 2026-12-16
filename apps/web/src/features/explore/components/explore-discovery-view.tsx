@@ -123,111 +123,110 @@ export function ExploreDiscoveryView({
   };
 
   return (
-    <div className="pb-20 space-y-6">
-      {/* Top Quick Navigation & Category Strip */}
-      <nav
-        aria-label="Filter Hasil Pencarian"
-        className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5"
-      >
-        <button
-          type="button"
-          aria-current="page"
-          onClick={() =>
-            void navigate({ to: "/app", search: { tab: "explore" } })
-          }
-          className="min-h-10 px-4 py-1.5 rounded-full text-xs font-semibold bg-foreground text-background shrink-0 cursor-pointer"
+    <div className="pb-20 lg:grid lg:grid-cols-[minmax(0,1fr)_312px] xl:grid-cols-[minmax(0,1fr)_336px] lg:gap-8">
+      {/* Center Column */}
+      <div className="min-w-0 flex flex-col gap-6">
+        {/* Top Quick Navigation & Category Strip (bounded to center column) */}
+        <nav
+          aria-label="Filter Hasil Pencarian"
+          className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5"
         >
-          Semua Topik
-        </button>
-
-        <button
-          type="button"
-          onClick={() =>
-            void navigate({
-              to: "/app",
-              search: { tab: "explore", scope: "latest" },
-            })
-          }
-          className="min-h-10 px-4 py-1.5 rounded-full text-xs font-medium bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-foreground border border-[var(--color-rule)] transition-colors shrink-0 cursor-pointer"
-        >
-          Terbaru
-        </button>
-
-        <button
-          type="button"
-          onClick={() =>
-            void navigate({
-              to: "/app",
-              search: { tab: "explore", scope: "books" },
-            })
-          }
-          className="min-h-10 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-muted-foreground hover:text-foreground border border-[var(--color-rule)] transition-colors shrink-0 cursor-pointer"
-        >
-          Buku
-        </button>
-
-        <button
-          type="button"
-          onClick={() =>
-            void navigate({
-              to: "/app",
-              search: { tab: "explore", scope: "posts" },
-            })
-          }
-          className="min-h-10 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-muted-foreground hover:text-foreground border border-[var(--color-rule)] transition-colors shrink-0 cursor-pointer"
-        >
-          Utasan
-        </button>
-
-        <button
-          type="button"
-          onClick={() =>
-            void navigate({
-              to: "/app",
-              search: { tab: "explore", scope: "articles" },
-            })
-          }
-          className="min-h-10 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-muted-foreground hover:text-foreground border border-[var(--color-rule)] transition-colors shrink-0 cursor-pointer"
-        >
-          Artikel
-        </button>
-
-        <button
-          type="button"
-          onClick={() =>
-            void navigate({ to: "/app", search: { tab: "events" } })
-          }
-          className="min-h-10 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-muted-foreground hover:text-foreground border border-[var(--color-rule)] transition-colors shrink-0 cursor-pointer"
-        >
-          Komunitas &amp; Agenda
-        </button>
-
-        {categoryPills.map((name) => (
           <button
-            key={name}
+            type="button"
+            aria-current="page"
+            onClick={() =>
+              void navigate({ to: "/app", search: { tab: "explore" } })
+            }
+            className="min-h-10 px-4 py-1.5 rounded-full text-xs font-semibold bg-foreground text-background shrink-0 cursor-pointer"
+          >
+            Semua Topik
+          </button>
+
+          <button
             type="button"
             onClick={() =>
               void navigate({
                 to: "/app",
-                search: { tab: "explore", category: name, scope: "top" },
+                search: { tab: "explore", scope: "latest" },
+              })
+            }
+            className="min-h-10 px-4 py-1.5 rounded-full text-xs font-medium bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-foreground border border-[var(--color-rule)] transition-colors shrink-0 cursor-pointer"
+          >
+            Terbaru
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              void navigate({
+                to: "/app",
+                search: { tab: "explore", scope: "books" },
               })
             }
             className="min-h-10 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-muted-foreground hover:text-foreground border border-[var(--color-rule)] transition-colors shrink-0 cursor-pointer"
           >
-            {name}
+            Buku
           </button>
-        ))}
-      </nav>
 
-      {/* Mobile Search Trigger */}
-      <div className="lg:hidden">
-        <GlobalSearchTrigger variant="bar" onClick={handleOpenSearch} />
-      </div>
+          <button
+            type="button"
+            onClick={() =>
+              void navigate({
+                to: "/app",
+                search: { tab: "explore", scope: "posts" },
+              })
+            }
+            className="min-h-10 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-muted-foreground hover:text-foreground border border-[var(--color-rule)] transition-colors shrink-0 cursor-pointer"
+          >
+            Utasan
+          </button>
 
-      {/* Main 2-Column Discovery Layout */}
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_312px] xl:grid-cols-[minmax(0,1fr)_336px] lg:gap-8">
-        {/* Center Column */}
-        <div className="min-w-0 space-y-10">
+          <button
+            type="button"
+            onClick={() =>
+              void navigate({
+                to: "/app",
+                search: { tab: "explore", scope: "articles" },
+              })
+            }
+            className="min-h-10 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-muted-foreground hover:text-foreground border border-[var(--color-rule)] transition-colors shrink-0 cursor-pointer"
+          >
+            Artikel
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              void navigate({ to: "/app", search: { tab: "events" } })
+            }
+            className="min-h-10 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-muted-foreground hover:text-foreground border border-[var(--color-rule)] transition-colors shrink-0 cursor-pointer"
+          >
+            Komunitas &amp; Agenda
+          </button>
+
+          {categoryPills.map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() =>
+                void navigate({
+                  to: "/app",
+                  search: { tab: "explore", category: name, scope: "top" },
+                })
+              }
+              className="min-h-10 px-3.5 py-1.5 rounded-full text-xs font-medium bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-muted-foreground hover:text-foreground border border-[var(--color-rule)] transition-colors shrink-0 cursor-pointer"
+            >
+              {name}
+            </button>
+          ))}
+        </nav>
+
+        {/* Mobile Search Trigger */}
+        <div className="lg:hidden">
+          <GlobalSearchTrigger variant="bar" onClick={handleOpenSearch} />
+        </div>
+
+        <div className="space-y-10">
           {overviewQuery.isPending && !overview ? (
             <ExploreSkeleton />
           ) : overviewQuery.isError || !overview ? (
@@ -619,23 +618,23 @@ export function ExploreDiscoveryView({
             </>
           )}
         </div>
-
-        {/* Desktop Right Rail */}
-        <aside
-          aria-label="Pencarian, akun diikuti, dan pustaka teratas"
-          className="hidden lg:block sticky top-20 self-start space-y-4"
-        >
-          <GlobalSearchTrigger variant="bar" onClick={handleOpenSearch} />
-          <FollowingActivityWidget isSignedIn={isSignedIn} variant="card" />
-          {overview ? (
-            <ExploreLeaderboardCard
-              topBooks={overview.topBooks}
-              topCreators={overview.topCreators}
-              isSignedIn={isSignedIn}
-            />
-          ) : null}
-        </aside>
       </div>
+
+      {/* Desktop Right Rail */}
+      <aside
+        aria-label="Pencarian, akun diikuti, dan rekomendasi untukmu"
+        className="hidden lg:block sticky top-20 self-start space-y-4"
+      >
+        <GlobalSearchTrigger variant="bar" onClick={handleOpenSearch} />
+        <FollowingActivityWidget isSignedIn={isSignedIn} variant="card" />
+        {overview ? (
+          <ExploreLeaderboardCard
+            topBooks={overview.topBooks}
+            topCreators={overview.topCreators}
+            isSignedIn={isSignedIn}
+          />
+        ) : null}
+      </aside>
     </div>
   );
 }

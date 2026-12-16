@@ -32,19 +32,19 @@ export function ExploreLeaderboardCard({
 
   return (
     <section
-      aria-label="Pustaka dan kreator teratas"
+      aria-label="Rekomendasi untukmu"
       className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-3.5"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-serif text-sm font-bold text-foreground">
-          Pustaka &amp; Kreator Teratas
+          Rekomendasi untukmu
         </h2>
       </div>
 
       {/* Segmented Toggle */}
       <div
         role="tablist"
-        aria-label="Pilih peringkat teratas"
+        aria-label="Pilih rekomendasi"
         className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-1"
       >
         <button
@@ -71,7 +71,7 @@ export function ExploreLeaderboardCard({
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          Penulis &amp; Penerbit
+          Orang
         </button>
       </div>
 
@@ -115,7 +115,7 @@ export function ExploreLeaderboardCard({
                             className="size-2.5 fill-amber-500 text-amber-500"
                             aria-hidden="true"
                           />
-                          {(book.ratingAvg / 10).toFixed(1)}
+                          {Math.min(5, Math.max(0, book.ratingAvg)).toFixed(1)}
                         </span>
                       ) : null}
                     </p>
@@ -127,7 +127,7 @@ export function ExploreLeaderboardCard({
         )
       ) : topCreators.length === 0 ? (
         <p className="text-xs text-muted-foreground py-2">
-          Anda sudah mengikuti semua kreator rekomendasi saat ini.
+          Belum ada rekomendasi orang saat ini.
         </p>
       ) : (
         <ol className="divide-y divide-[var(--color-rule)]">
