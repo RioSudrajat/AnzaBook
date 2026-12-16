@@ -97,7 +97,7 @@ export function UserSearchRow({
 export function PublisherSearchRow({
   publisher,
   isSignedIn = false,
-  redirectTo = "/app?tab=explore&scope=groups",
+  redirectTo = "/app?tab=explore&scope=people",
 }: {
   publisher: ManagedPublisherSummaryDto;
   isSignedIn?: boolean;
@@ -168,7 +168,7 @@ export function PublisherSearchRow({
 export function CommunitySearchRow({
   community,
   isSignedIn = false,
-  redirectTo = "/app?tab=explore&scope=groups",
+  redirectTo = "/app?tab=explore&scope=people",
 }: {
   community: ManagedCommunitySummaryDto;
   isSignedIn?: boolean;

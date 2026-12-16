@@ -1556,12 +1556,12 @@ export async function unifiedExplore(
   const scope = params.scope;
   const isCategoryOrTopicOnly =
     !searchPattern && Boolean(topicLower || categoryPattern);
-  const needUsers =
-    (!scope || scope === "top" || scope === "people") && !isCategoryOrTopicOnly;
+  const needEntityScope =
+    !scope || scope === "top" || scope === "people" || scope === "groups";
+  const needUsers = needEntityScope && !isCategoryOrTopicOnly;
   const needBooks = !scope || scope === "top" || scope === "books";
-  const needCommunities =
-    (!scope || scope === "top" || scope === "groups") && !isCategoryOrTopicOnly;
-  const needPublishers = !scope || scope === "top" || scope === "groups";
+  const needCommunities = needEntityScope && !isCategoryOrTopicOnly;
+  const needPublishers = needEntityScope;
   const needSocialPosts =
     !scope || scope === "top" || scope === "latest" || scope === "posts";
   const needCreatorPosts =

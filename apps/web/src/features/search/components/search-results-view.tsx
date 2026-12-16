@@ -60,8 +60,7 @@ const SEARCH_TABS: SearchTabDef[] = [
   { scope: "posts", label: "Utasan & Postingan" },
   { scope: "books", label: "Buku" },
   { scope: "articles", label: "Artikel" },
-  { scope: "groups", label: "Penerbit & Komunitas" },
-  { scope: "people", label: "Orang & Penulis" },
+  { scope: "people", label: "Orang" },
 ];
 
 type MergedFeedItem =
@@ -171,7 +170,8 @@ export function SearchResultsView({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const activeScope: UnifiedExploreScope = scope ?? "top";
+  const activeScope: UnifiedExploreScope =
+    scope === "groups" ? "people" : (scope ?? "top");
   const [searchInput, setSearchInput] = useState(q ?? "");
   const [debouncedQuery, setDebouncedQuery] = useState((q ?? "").trim());
   const [prevPropQ, setPrevPropQ] = useState(q ?? "");
@@ -323,9 +323,9 @@ export function SearchResultsView({
 
   const articles = result?.articles ?? [];
 
-  // Rank users, publishers, and communities together by username/slug -> name -> related,
-  // and cap the "Teratas" preview block strictly at 3 items total.
-  const topEntityPreview = useMemo<RankedEntityPreviewItem[]>(() => {
+  // Rank users, authors, publishers, and communities together by username/slug -> name -> related.
+  // "Teratas" displays max 3 items; "Orang" displays the full unified ranked list.
+  const rankedEntities = useMemo<RankedEntityPreviewItem[]>(() => {
     if (!result) return [];
     const combined: RankedEntityPreviewItem[] = [
       ...result.users.map((user) => ({
@@ -374,8 +374,42 @@ export function SearchResultsView({
       return a.kindPriority - b.kindPriority;
     });
 
-    return combined.slice(0, 3);
+    return combined;
   }, [debouncedQuery, result]);
+
+  const topEntityPreview = useMemo(
+    () => rankedEntities.slice(0, 3),
+    [rankedEntities],
+  );
+
+  const renderEntityItem = (item: RankedEntityPreviewItem) => {
+    if (item.kind === "user") {
+      return (
+        <UserSearchRow
+          key={item.key}
+          user={item.user}
+          isSelf={Boolean(currentUserId && currentUserId === item.user.id)}
+          isSignedIn={isSignedIn}
+        />
+      );
+    }
+    if (item.kind === "publisher") {
+      return (
+        <PublisherSearchRow
+          key={item.key}
+          publisher={item.publisher}
+          isSignedIn={isSignedIn}
+        />
+      );
+    }
+    return (
+      <CommunitySearchRow
+        key={item.key}
+        community={item.community}
+        isSignedIn={isSignedIn}
+      />
+    );
+  };
 
   const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -615,10 +649,7 @@ export function SearchResultsView({
             {activeScope === "top" ? (
               <div className="space-y-8">
                 {/* People, Publishers & Communities Preview */}
-                {result &&
-                (result.users.length > 0 ||
-                  result.publishers.length > 0 ||
-                  result.communities.length > 0) ? (
+                {rankedEntities.length > 0 ? (
                   <section
                     aria-label="Orang, Penulis, Penerbit dan Komunitas"
                     className="space-y-3"
@@ -627,67 +658,21 @@ export function SearchResultsView({
                       <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-muted-foreground">
                         Orang, Penulis, Penerbit &amp; Komunitas
                       </h2>
-                      <div className="flex items-center gap-3 text-xs">
-                        {result.users.length > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateSearchParams({ scope: "people" })
-                            }
-                            className="text-[var(--color-accent-text)] hover:underline font-medium cursor-pointer"
-                          >
-                            Lihat orang ({result.users.length})
-                          </button>
-                        ) : null}
-                        {result.publishers.length + result.communities.length >
-                        0 ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateSearchParams({ scope: "groups" })
-                            }
-                            className="text-[var(--color-accent-text)] hover:underline font-medium cursor-pointer"
-                          >
-                            Lihat penerbit &amp; komunitas (
-                            {result.publishers.length +
-                              result.communities.length}
-                            )
-                          </button>
-                        ) : null}
-                      </div>
+                      {rankedEntities.length > 3 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSearchParams({ scope: "people" })
+                          }
+                          className="text-xs text-[var(--color-accent-text)] hover:underline font-medium cursor-pointer shrink-0"
+                        >
+                          Lihat semua ({rankedEntities.length})
+                        </button>
+                      ) : null}
                     </div>
 
                     <div className="divide-y divide-[var(--color-rule)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] overflow-hidden">
-                      {topEntityPreview.map((item) => {
-                        if (item.kind === "user") {
-                          return (
-                            <UserSearchRow
-                              key={item.key}
-                              user={item.user}
-                              isSelf={Boolean(
-                                currentUserId && currentUserId === item.user.id,
-                              )}
-                              isSignedIn={isSignedIn}
-                            />
-                          );
-                        }
-                        if (item.kind === "publisher") {
-                          return (
-                            <PublisherSearchRow
-                              key={item.key}
-                              publisher={item.publisher}
-                              isSignedIn={isSignedIn}
-                            />
-                          );
-                        }
-                        return (
-                          <CommunitySearchRow
-                            key={item.key}
-                            community={item.community}
-                            isSignedIn={isSignedIn}
-                          />
-                        );
-                      })}
+                      {topEntityPreview.map(renderEntityItem)}
                     </div>
                   </section>
                 ) : null}
@@ -997,57 +982,17 @@ export function SearchResultsView({
               </div>
             ) : null}
 
-            {/* TAB: PENERBIT & KOMUNITAS */}
-            {activeScope === "groups" ? (
-              <div>
-                {result &&
-                result.publishers.length === 0 &&
-                result.communities.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[var(--color-rule)] p-8 text-center text-sm text-muted-foreground">
-                    Tidak ada penerbit atau komunitas yang cocok dengan
-                    pencarian ini.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-[var(--color-rule)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] overflow-hidden">
-                    {result?.publishers.map((pub) => (
-                      <PublisherSearchRow
-                        key={`p-${pub.id}`}
-                        publisher={pub}
-                        isSignedIn={isSignedIn}
-                      />
-                    ))}
-                    {result?.communities.map((comm) => (
-                      <CommunitySearchRow
-                        key={`c-${comm.id}`}
-                        community={comm}
-                        isSignedIn={isSignedIn}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : null}
-
-            {/* TAB: ORANG & PENULIS */}
+            {/* TAB: ORANG (UNIFIED: PEMBACA, PENULIS, PENERBIT & KOMUNITAS) */}
             {activeScope === "people" ? (
               <div>
-                {result && result.users.length === 0 ? (
+                {result && rankedEntities.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-[var(--color-rule)] p-8 text-center text-sm text-muted-foreground">
-                    Tidak ada pembaca atau penulis yang cocok dengan pencarian
-                    ini.
+                    Tidak ada orang, penulis, penerbit, atau komunitas yang
+                    cocok dengan pencarian ini.
                   </div>
                 ) : (
                   <div className="divide-y divide-[var(--color-rule)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] overflow-hidden">
-                    {result?.users.map((user) => (
-                      <UserSearchRow
-                        key={`u-${user.id}`}
-                        user={user}
-                        isSelf={Boolean(
-                          currentUserId && currentUserId === user.id,
-                        )}
-                        isSignedIn={isSignedIn}
-                      />
-                    ))}
+                    {rankedEntities.map(renderEntityItem)}
                   </div>
                 )}
               </div>

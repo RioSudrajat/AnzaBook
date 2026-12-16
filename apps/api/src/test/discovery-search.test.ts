@@ -452,5 +452,15 @@ describe("Discovery search engine, autocomplete suggestions & trending topics", 
     const suggest = suggestRes.body.data as SearchSuggestResponseDto;
     const suggestIds = suggest.people.map((u) => u.id);
     expect(suggestIds[0]).toBe(exactUserId);
+
+    // Unified "Orang" tab (scope=people) returns users, publishers, and communities together
+    const peopleScopeRes = await request(app).get(
+      `/api/social/explore?q=${encodeURIComponent(term)}&scope=people`,
+    );
+    expect(peopleScopeRes.status).toBe(200);
+    const peopleScopeData = peopleScopeRes.body.data as UnifiedExploreResultDto;
+    expect(peopleScopeData.users.some((u) => u.id === exactUserId)).toBe(true);
+    expect(Array.isArray(peopleScopeData.publishers)).toBe(true);
+    expect(Array.isArray(peopleScopeData.communities)).toBe(true);
   });
 });
