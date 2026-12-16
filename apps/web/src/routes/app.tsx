@@ -318,6 +318,7 @@ function AppPage() {
           {activeTab === "explore" && (
             <DashboardExplore
               category={search.category}
+              topic={search.topic}
               collection={search.collection}
               q={search.q}
               scope={search.scope}

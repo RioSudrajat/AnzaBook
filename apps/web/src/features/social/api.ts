@@ -111,18 +111,33 @@ export async function exploreReaders(
   return data;
 }
 
+export type UnifiedExploreScope =
+  | "top"
+  | "latest"
+  | "posts"
+  | "books"
+  | "articles"
+  | "groups"
+  | "people";
+
+export type UnifiedExploreParams = {
+  q?: string;
+  category?: string;
+  topic?: string;
+  sort?: "top" | "latest";
+  scope?: UnifiedExploreScope;
+};
+
 export async function fetchUnifiedExplore(
-  params?: {
-    q?: string;
-    category?: string;
-    sort?: "top" | "latest";
-  },
+  params?: UnifiedExploreParams,
   signal?: AbortSignal,
 ): Promise<UnifiedExploreResultDto> {
   const queryObj: Record<string, string> = {};
   if (params?.q) queryObj.q = params.q;
   if (params?.category) queryObj.category = params.category;
+  if (params?.topic) queryObj.topic = params.topic;
   if (params?.sort) queryObj.sort = params.sort;
+  if (params?.scope) queryObj.scope = params.scope;
 
   const { data } = await apiFetch<DataResponse<UnifiedExploreResultDto>>(
     "/api/social/explore",

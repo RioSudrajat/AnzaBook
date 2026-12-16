@@ -5,6 +5,7 @@ import {
   exploreAuthors,
   exploreReaders,
   fetchUnifiedExplore,
+  type UnifiedExploreParams,
   getManuscript,
   getMyManagedPublishers,
   getMyManuscripts,
@@ -36,13 +37,15 @@ export const socialKeys = {
     [...socialKeys.all, "authors", query ?? ""] as const,
   readers: (query?: string) =>
     [...socialKeys.all, "readers", query ?? ""] as const,
-  explore: (params?: { q?: string; category?: string; sort?: string }) =>
+  explore: (params?: UnifiedExploreParams) =>
     [
       ...socialKeys.all,
       "explore",
       params?.q ?? "",
       params?.category ?? "",
+      params?.topic ?? "",
       params?.sort ?? "",
+      params?.scope ?? "",
     ] as const,
   post: (type: PublicSocialPostType, id: string) =>
     [...socialKeys.all, "post", type, id] as const,
@@ -119,11 +122,7 @@ export function exploreReadersQuery(query?: string) {
   });
 }
 
-export function unifiedExploreQuery(params?: {
-  q?: string;
-  category?: string;
-  sort?: "top" | "latest";
-}) {
+export function unifiedExploreQuery(params?: UnifiedExploreParams) {
   return queryOptions({
     queryKey: socialKeys.explore(params),
     queryFn: ({ signal }) => fetchUnifiedExplore(params, signal),

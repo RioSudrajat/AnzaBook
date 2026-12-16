@@ -46,6 +46,7 @@ import {
   submitManuscriptDraft,
   togglePostHighlight,
   togglePostSession,
+  type UnifiedExploreParams,
   unfollowPublisher,
   unfollowUser,
   updateCalendarProfile,
@@ -121,11 +122,7 @@ export function useExploreReaders(query?: string) {
 }
 
 export function useUnifiedExplore(
-  params?: {
-    q?: string;
-    category?: string;
-    sort?: "top" | "latest";
-  },
+  params?: UnifiedExploreParams,
   enabled = true,
 ) {
   return useQuery({
