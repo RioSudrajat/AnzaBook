@@ -137,9 +137,6 @@ export function AppSidebar({
   const queryClient = useQueryClient();
   const router = useRouter();
   const navigate = useNavigate();
-  const { data: myProfile } = useMySocialProfile(Boolean(user));
-  const managedPublishers = myProfile?.managedPublishers ?? [];
-  const primaryManagedPublisher = managedPublishers[0] ?? null;
 
   const asideRef = useRef<HTMLElement | null>(null);
   const profileTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -411,44 +408,6 @@ export function AppSidebar({
             <span>iOS</span>
           </button>
         </div>
-
-        {managedPublishers.length === 1 && primaryManagedPublisher && (
-          <Link
-            to={
-              primaryManagedPublisher.verificationStatus === "verified"
-                ? "/p/$slug/studio"
-                : "/p/$slug"
-            }
-            params={{ slug: primaryManagedPublisher.slug }}
-            className="flex min-h-10 items-center gap-3 rounded-xl border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)]/70 hover:bg-[var(--color-accent-soft)] text-[var(--color-ink)] px-3.5 py-2 text-xs font-semibold w-full text-left transition-colors duration-150 cursor-pointer"
-            title={`Studio Penerbit ${primaryManagedPublisher.name}`}
-          >
-            <Building2
-              className="size-4 shrink-0 text-[var(--color-accent-text)]"
-              aria-hidden="true"
-            />
-            <span className="truncate whitespace-nowrap">
-              Studio · {primaryManagedPublisher.name}
-            </span>
-          </Link>
-        )}
-
-        {managedPublishers.length > 1 && (
-          <Link
-            to="/app"
-            search={{ tab: "publisher" }}
-            className="flex min-h-10 items-center gap-3 rounded-xl border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)]/70 hover:bg-[var(--color-accent-soft)] text-[var(--color-ink)] px-3.5 py-2 text-xs font-semibold w-full text-left transition-colors duration-150 cursor-pointer"
-            title="Studio Penerbit Anda"
-          >
-            <Building2
-              className="size-4 shrink-0 text-[var(--color-accent-text)]"
-              aria-hidden="true"
-            />
-            <span className="truncate whitespace-nowrap">
-              Studio Penerbit ({managedPublishers.length})
-            </span>
-          </Link>
-        )}
 
         {hasStaffAccess(user?.role) && (
           <Link
