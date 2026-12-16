@@ -1505,6 +1505,47 @@ export type HomeFeedItemDto =
       likedByMe?: boolean;
     };
 
+export type HomeFeedMode = "for_you" | "following" | "topic";
+
+export type FeedRuleAction = "boost" | "mute";
+
+export type PinnedTimelineDto = {
+  id: string;
+  topicSlug: string;
+  topicLabel: string;
+  iconKey: string | null;
+  position: number;
+  createdAt: string;
+};
+
+export type FeedRuleDto = {
+  id: string;
+  action: FeedRuleAction;
+  topicText: string;
+  durationDays: 7 | 30 | null;
+  expiresAt: string | null;
+  createdAt: string;
+};
+
+export type FeedPreferencesDto = {
+  pinnedTimelines: PinnedTimelineDto[];
+  rules: FeedRuleDto[];
+};
+
+export type FeedTopicOptionDto = {
+  slug: string;
+  label: string;
+  iconKey: string;
+  postCount: number;
+  bookCount: number;
+  source: "curated" | "live";
+};
+
+export type FeedTopicsDirectoryDto = {
+  curatedTopics: FeedTopicOptionDto[];
+  liveTopics: FeedTopicOptionDto[];
+};
+
 export type HomeFeedResponseDto = {
   items: HomeFeedItemDto[];
   total: number;
@@ -1512,6 +1553,10 @@ export type HomeFeedResponseDto = {
   offset: number;
   hasMore: boolean;
   nextCursor?: string | null;
+  mode?: HomeFeedMode;
+  activeTopic?: string | null;
+  asOf?: string;
+  requiresAuth?: boolean;
 };
 
 export type BlockedUserItemDto = {
