@@ -1,4 +1,5 @@
 import type { ListBooksInput } from "@starter/shared/validators/books";
+import { ExploreDiscoveryView } from "@/features/explore/components/explore-discovery-view";
 import { SearchResultsView } from "@/features/search/components/search-results-view";
 import type { UnifiedExploreScope } from "@/features/social/api";
 
@@ -17,15 +18,26 @@ export function DashboardExplore({
   scope,
   isSignedIn = true,
 }: ExploreFilters) {
-  return (
-    <SearchResultsView
-      q={q}
-      topic={topic}
-      category={category}
-      collection={collection}
-      scope={scope}
-      isSignedIn={isSignedIn}
-      showBackToExplore={false}
-    />
-  );
+  const isSearchMode =
+    Boolean(q?.trim()) ||
+    Boolean(topic?.trim()) ||
+    Boolean(category?.trim()) ||
+    Boolean(collection?.trim()) ||
+    Boolean(scope && scope !== "top");
+
+  if (isSearchMode) {
+    return (
+      <SearchResultsView
+        q={q}
+        topic={topic}
+        category={category}
+        collection={collection}
+        scope={scope}
+        isSignedIn={isSignedIn}
+        showBackToExplore
+      />
+    );
+  }
+
+  return <ExploreDiscoveryView isSignedIn={isSignedIn} />;
 }

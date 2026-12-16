@@ -8,8 +8,12 @@ import {
   homeFeedInfiniteQuery,
   homeRecommendationsQuery,
 } from "@/features/creator/queries";
-import { followingActivityQuery } from "@/features/discovery/queries";
+import {
+  exploreOverviewQuery,
+  followingActivityQuery,
+} from "@/features/discovery/queries";
 import { calendarsQuery, eventsQuery } from "@/features/events/queries";
+import type { UnifiedExploreScope } from "@/features/social/api";
 import {
   mySocialProfileQuery,
   unifiedExploreQuery,
@@ -41,7 +45,7 @@ export async function prefetchAppTab(
     topic?: string;
     collection?: string;
     q?: string;
-    scope?: string;
+    scope?: UnifiedExploreScope;
   },
   isSignedIn = true,
 ) {
@@ -62,18 +66,40 @@ export async function prefetchAppTab(
           : []),
       ]);
       return;
-    case "explore":
+    case "explore": {
+      const isSearchMode =
+        Boolean(options?.q?.trim()) ||
+        Boolean(options?.topic?.trim()) ||
+        Boolean(options?.category?.trim()) ||
+        Boolean(options?.collection?.trim()) ||
+        Boolean(options?.scope && options.scope !== "top");
+
+      if (!isSearchMode) {
+        await Promise.allSettled([
+          queryClient.prefetchQuery(exploreOverviewQuery()),
+          queryClient.prefetchQuery(categoriesQuery()),
+          ...(isSignedIn
+            ? [queryClient.prefetchQuery(followingActivityQuery())]
+            : []),
+        ]);
+        return;
+      }
+
       await Promise.allSettled([
         queryClient.prefetchQuery(
           unifiedExploreQuery({
+            q: options?.q,
             category: options?.category,
-            sort: "top",
+            topic: options?.topic,
+            sort: options?.scope === "latest" ? "latest" : "top",
+            scope: options?.scope === "books" ? undefined : options?.scope,
           }),
         ),
         queryClient.prefetchQuery(categoriesQuery()),
         queryClient.prefetchQuery(verifiedPublishersQuery()),
       ]);
       return;
+    }
     case "events":
     case "community":
       await Promise.allSettled([
