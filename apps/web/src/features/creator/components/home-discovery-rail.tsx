@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import { useGlobalSearchModal } from "@/features/search/components/global-search-dialog";
 import { GlobalSearchTrigger } from "@/features/search/components/global-search-trigger";
 import { FollowingActivityWidget } from "./following-activity-widget";
 import { HomeRecommendationRail } from "./home-recommendation-rail";
@@ -13,10 +14,15 @@ export function HomeDiscoveryRail({
   onOpenSearch,
 }: HomeDiscoveryRailProps) {
   const navigate = useNavigate();
+  const searchModal = useGlobalSearchModal();
 
   const handleOpenSearch = () => {
     if (onOpenSearch) {
       onOpenSearch();
+      return;
+    }
+    if (searchModal) {
+      searchModal.openSearch();
       return;
     }
     void navigate({ to: "/app", search: { tab: "explore" } });

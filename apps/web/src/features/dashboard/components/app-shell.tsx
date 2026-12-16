@@ -40,8 +40,14 @@ import {
   useMySocialProfile,
 } from "@/features/social/hooks";
 import { prefetchAppTab } from "@/features/dashboard/prefetch";
+import {
+  GlobalSearchProvider,
+  useGlobalSearchModal,
+} from "@/features/search/components/global-search-dialog";
+import { GlobalSearchTrigger } from "@/features/search/components/global-search-trigger";
 
 type ShellUser = {
+  id?: string;
   name: string;
   email: string;
   role?: string | null;
@@ -128,11 +134,12 @@ export function AppShell({
     "inline-flex size-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring";
 
   return (
-    <div
-      className={`${
-        fullBleed ? "h-dvh overflow-hidden" : "min-h-screen overflow-x-clip"
-      } bg-background text-foreground flex flex-col md:grid md:grid-cols-[245px_minmax(0,1fr)]`}
-    >
+    <GlobalSearchProvider userId={user?.id} isSignedIn={isSignedIn}>
+      <div
+        className={`${
+          fullBleed ? "h-dvh overflow-hidden" : "min-h-screen overflow-x-clip"
+        } bg-background text-foreground flex flex-col md:grid md:grid-cols-[245px_minmax(0,1fr)]`}
+      >
       <AppSidebar
         activeTab={activeTab}
         isExpanded
@@ -174,6 +181,7 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2">
+            <MobileHeaderSearchButton />
             {user ? (
               <>
                 <button
@@ -368,7 +376,20 @@ export function AppShell({
           )}
         </>
       ) : null}
-    </div>
+      </div>
+    </GlobalSearchProvider>
+  );
+}
+
+function MobileHeaderSearchButton() {
+  const searchModal = useGlobalSearchModal();
+  if (!searchModal) return null;
+  return (
+    <GlobalSearchTrigger
+      variant="icon"
+      onClick={() => searchModal.openSearch()}
+      className="lg:hidden"
+    />
   );
 }
 
