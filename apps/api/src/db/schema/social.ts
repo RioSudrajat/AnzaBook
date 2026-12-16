@@ -27,6 +27,7 @@ export const userFollows = pgTable(
     isSubscribedUpdates: boolean("is_subscribed_updates")
       .notNull()
       .default(true),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

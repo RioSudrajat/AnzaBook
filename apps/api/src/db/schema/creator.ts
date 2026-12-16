@@ -95,6 +95,29 @@ export const creatorPosts = pgTable(
       table.publishedAt.desc(),
       table.createdAt.desc(),
     ),
+    index("creator_posts_topic_tag_lower_idx")
+      .on(sql`lower(${table.topicTag})`)
+      .where(sql`${table.topicTag} IS NOT NULL`),
+    index("creator_posts_title_trgm_idx")
+      .using("gin", table.title.op("gin_trgm_ops"))
+      .where(sql`${table.title} IS NOT NULL`),
+    index("creator_posts_public_fts_idx").using(
+      "gin",
+      sql`to_tsvector('simple', coalesce(${table.title}, '') || ' ' || coalesce(${table.excerpt}, '') || ' ' || coalesce(${table.topicTag}, '') || ' ' || coalesce(${table.quoteText}, ''))`,
+    ),
+    index("creator_posts_free_body_fts_idx")
+      .using("gin", sql`to_tsvector('simple', coalesce(${table.bodyText}, ''))`)
+      .where(
+        sql`${table.status} = 'published' AND ${table.accessTier} = 'free' AND ${table.moderatedAt} IS NULL`,
+      ),
+    index("creator_posts_author_activity_idx")
+      .on(
+        table.authorUserId,
+        sql`COALESCE(${table.publishedAt}, ${table.createdAt}) DESC`,
+      )
+      .where(
+        sql`${table.status} = 'published' AND ${table.moderatedAt} IS NULL`,
+      ),
   ],
 );
 

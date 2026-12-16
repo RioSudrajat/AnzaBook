@@ -69,5 +69,10 @@ export const user = pgTable(
     index("user_staff_role_idx")
       .on(table.id)
       .where(sql`${table.role} IS NOT NULL AND ${table.role} <> 'user'`),
+    index("user_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
+    index("user_username_trgm_idx").using(
+      "gin",
+      table.username.op("gin_trgm_ops"),
+    ),
   ],
 );

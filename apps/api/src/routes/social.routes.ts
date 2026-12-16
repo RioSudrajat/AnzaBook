@@ -2,6 +2,10 @@ import { Router } from "express";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
 import {
+  followingActivityQuerySchema,
+  markFollowingSeenSchema,
+} from "@starter/shared/validators/discovery";
+import {
   applyAuthorSchema,
   followUserSchema,
   publicSocialPostParamsSchema,
@@ -22,6 +26,10 @@ import {
   postSocialPublishRateLimit,
   publicExploreRateLimit,
 } from "../middleware/spot-rate-limit";
+import {
+  getFollowingActivity,
+  markFollowingSeen,
+} from "../services/discovery.service";
 import {
   applyOfficialAuthor,
   exploreAuthors,
@@ -116,7 +124,28 @@ socialRouter.patch(
   },
 );
 
-// Unified Explore Search Engine (Substack / Instagram style)
+// Following activity feed with unread dot tracking (always private, no-store)
+socialRouter.get("/following/activity", requireAuth, async (req, res) => {
+  const viewerUserId = getAuth(req).user.id;
+  const { limit } = followingActivityQuerySchema.parse(req.query);
+  const items = await getFollowingActivity(viewerUserId, limit);
+  res.json({ data: items });
+});
+
+socialRouter.post(
+  "/following/seen",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const viewerUserId = getAuth(req).user.id;
+    const input = markFollowingSeenSchema.parse(req.body);
+    const result = await markFollowingSeen(viewerUserId, input);
+    res.json({ data: result });
+  },
+);
+
+// Unified Explore & Search Engine
 socialRouter.get(
   "/explore",
   socialPublicCache,

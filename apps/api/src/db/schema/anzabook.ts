@@ -114,6 +114,19 @@ export const books = pgTable(
     ),
     index("books_read_count_idx").on(table.readCount.desc(), table.id.desc()),
     index("books_rating_avg_idx").on(table.ratingAvg.desc(), table.id.desc()),
+    index("books_title_trgm_idx").using("gin", table.title.op("gin_trgm_ops")),
+    index("books_author_trgm_idx").using(
+      "gin",
+      table.author.op("gin_trgm_ops"),
+    ),
+    index("books_categories_gin_idx").using(
+      "gin",
+      table.categories.op("jsonb_path_ops"),
+    ),
+    index("books_languages_gin_idx").using(
+      "gin",
+      table.availableLanguages.op("jsonb_path_ops"),
+    ),
     index("books_orphan_idx")
       .on(table.createdAt.desc())
       .where(
@@ -330,6 +343,12 @@ export const readingSessions = pgTable(
     index("reading_sessions_royalty_created_idx")
       .on(table.createdAt)
       .where(sql`${table.isValidForRoyalty} = true`),
+    index("reading_sessions_user_activity_idx")
+      .on(
+        table.userId,
+        sql`COALESCE(${table.postedAt}, ${table.createdAt}) DESC`,
+      )
+      .where(sql`${table.isPosted} = true AND ${table.moderatedAt} IS NULL`),
   ],
 );
 
@@ -462,6 +481,12 @@ export const bookHighlights = pgTable(
       table.createdAt.desc(),
     ),
     index("book_highlights_chapter_idx").on(table.chapterId),
+    index("book_highlights_user_activity_idx")
+      .on(
+        table.userId,
+        sql`COALESCE(${table.postedAt}, ${table.createdAt}) DESC`,
+      )
+      .where(sql`${table.isPosted} = true AND ${table.moderatedAt} IS NULL`),
   ],
 );
 

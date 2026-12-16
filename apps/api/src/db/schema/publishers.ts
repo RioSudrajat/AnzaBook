@@ -87,6 +87,10 @@ export const publishers = pgTable(
       table.countryCode,
       table.registrationType,
     ),
+    index("publishers_name_trgm_idx").using(
+      "gin",
+      table.name.op("gin_trgm_ops"),
+    ),
   ],
 );
 
@@ -126,6 +130,7 @@ export const publisherFollowers = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

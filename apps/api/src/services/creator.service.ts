@@ -69,9 +69,16 @@ import {
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
 import {
+  getBlockedUserIds,
+  hydrateCreatorPosts,
+  viewerHasPaidCreatorAccess,
+} from "./creator-post-hydration";
+import {
   getPublicSocialPost,
   listPublicFeedSocialPosts,
 } from "./social.service";
+
+export { getBlockedUserIds };
 
 async function canUsePaidCreatorTier(userId: string): Promise<boolean> {
   const [account] = await db
@@ -105,171 +112,6 @@ async function canUsePaidCreatorTier(userId: string): Promise<boolean> {
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export async function getBlockedUserIds(
-  viewerUserId: string | null | undefined,
-): Promise<Set<string>> {
-  if (!viewerUserId) return new Set();
-  const rows = await db
-    .select({
-      blockerUserId: userBlocks.blockerUserId,
-      blockedUserId: userBlocks.blockedUserId,
-    })
-    .from(userBlocks)
-    .where(
-      or(
-        eq(userBlocks.blockerUserId, viewerUserId),
-        eq(userBlocks.blockedUserId, viewerUserId),
-      ),
-    );
-  const blocked = new Set<string>();
-  for (const row of rows) {
-    if (row.blockerUserId !== viewerUserId) blocked.add(row.blockerUserId);
-    if (row.blockedUserId !== viewerUserId) blocked.add(row.blockedUserId);
-  }
-  return blocked;
-}
-
-async function viewerHasPaidCreatorAccess(
-  viewerUserId: string | null | undefined,
-): Promise<boolean> {
-  if (!viewerUserId) return false;
-  const now = new Date();
-  const [[activeMembership], [account]] = await Promise.all([
-    db
-      .select({ userId: memberships.userId })
-      .from(memberships)
-      .where(
-        and(
-          eq(memberships.userId, viewerUserId),
-          gt(memberships.expiresAt, now),
-          isNull(memberships.canceledAt),
-        ),
-      )
-      .limit(1),
-    db
-      .select({ role: user.role })
-      .from(user)
-      .where(eq(user.id, viewerUserId))
-      .limit(1),
-  ]);
-  return Boolean(activeMembership) || hasStaffAccess(account?.role);
-}
-
-async function hydrateCreatorPosts(
-  rows: Array<typeof creatorPosts.$inferSelect>,
-  viewerContext?: {
-    viewerUserId?: string | null;
-    viewerHasPaidAccess?: boolean;
-  },
-): Promise<CreatorPostDto[]> {
-  if (rows.length === 0) return [];
-
-  const authorIds = [...new Set(rows.map((r) => r.authorUserId))];
-  const bookIds = [
-    ...new Set(rows.map((r) => r.quotedBookId).filter(Boolean) as string[]),
-  ];
-  const spotIds = [
-    ...new Set(rows.map((r) => r.spotId).filter(Boolean) as string[]),
-  ];
-
-  const [authors, quotedBooks, taggedSpots] = await Promise.all([
-    db
-      .select({
-        id: user.id,
-        name: user.name,
-        username: user.username,
-        image: user.image,
-        authorStatus: user.authorStatus,
-      })
-      .from(user)
-      .where(inArray(user.id, authorIds)),
-    bookIds.length > 0
-      ? db
-          .select({
-            id: books.id,
-            slug: books.slug,
-            title: books.title,
-            author: books.author,
-            coverUrl: books.coverUrl,
-            coverColor: books.coverColor,
-          })
-          .from(books)
-          .where(inArray(books.id, bookIds))
-      : Promise.resolve([]),
-    spotIds.length > 0
-      ? db
-          .select({
-            id: readingSpots.id,
-            slug: readingSpots.slug,
-            name: readingSpots.name,
-            city: readingSpots.city,
-          })
-          .from(readingSpots)
-          .where(inArray(readingSpots.id, spotIds))
-      : Promise.resolve([]),
-  ]);
-
-  const authorMap = new Map(authors.map((a) => [a.id, a]));
-  const bookMap = new Map(quotedBooks.map((b) => [b.id, b]));
-  const spotMap = new Map(taggedSpots.map((s) => [s.id, s]));
-
-  return rows.map((row) => {
-    const author = authorMap.get(row.authorUserId) ?? {
-      id: row.authorUserId,
-      name: "Pembaca AnzaBook",
-      username: null,
-      image: null,
-      authorStatus: "none" as const,
-    };
-    const quotedBook = row.quotedBookId
-      ? (bookMap.get(row.quotedBookId) ?? null)
-      : null;
-    const spot = row.spotId ? (spotMap.get(row.spotId) ?? null) : null;
-
-    const mediaUrls =
-      Array.isArray(row.mediaUrls) && row.mediaUrls.length > 0
-        ? row.mediaUrls
-        : row.coverUrl
-          ? [row.coverUrl]
-          : [];
-
-    const isPaywalled =
-      row.accessTier === "paid" &&
-      viewerContext !== undefined &&
-      viewerContext.viewerUserId !== row.authorUserId &&
-      !viewerContext.viewerHasPaidAccess;
-
-    return {
-      id: row.id,
-      authorUserId: row.authorUserId,
-      postType: row.postType,
-      status: row.status,
-      accessTier: row.accessTier,
-      isPaywalled,
-      title: row.title ?? null,
-      excerpt: row.excerpt ?? null,
-      coverUrl: row.coverUrl ?? null,
-      mediaUrls: isPaywalled ? [] : mediaUrls,
-      bodyText: isPaywalled ? "" : row.bodyText,
-      bodyJson: isPaywalled ? null : (row.bodyJson ?? null),
-      topicTag: row.topicTag ?? null,
-      quoteText: row.quoteText ?? null,
-      quotedBookId: row.quotedBookId ?? null,
-      quotedBook,
-      spotId: row.spotId ?? null,
-      spot,
-      hasSpoiler: row.hasSpoiler,
-      likeCount: row.likeCount,
-      commentCount: row.commentCount,
-      repostCount: row.repostCount,
-      publishedAt: row.publishedAt ? row.publishedAt.toISOString() : null,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-      author,
-    };
-  });
-}
 
 export async function createCreatorPost(
   userId: string,
@@ -1943,53 +1785,116 @@ export async function getHomeRecommendations(
         .limit(8),
     ]);
 
-  const usersRecs: HomeRecommendationItemDto[] = candidateUsers
+  const filteredUsers = candidateUsers
     .filter(
       (u) =>
         u.username && !followedUserSet.has(u.id) && !blockedUserIds.has(u.id),
     )
-    .slice(0, 4)
-    .map((u) => ({
-      entityType: "user",
-      id: u.id,
-      name: u.name,
-      handleOrSlug: u.username!,
-      subtitle:
-        u.authorStatus === "verified"
-          ? "Penulis Resmi AnzaBook"
-          : u.bio?.trim() || "Pembaca AnzaBook",
-      avatarUrl: u.image,
-      isVerified: u.authorStatus === "verified",
-      isFollowing: false,
-    }));
-
-  const publisherRecs: HomeRecommendationItemDto[] = candidatePublishers
+    .slice(0, 4);
+  const filteredPubs = candidatePublishers
     .filter((p) => !followedPubSet.has(p.id))
-    .slice(0, 3)
-    .map((p) => ({
-      entityType: "publisher",
-      id: p.id,
-      name: p.name,
-      handleOrSlug: p.slug,
-      subtitle: p.city ? `Penerbit · ${p.city}` : "Penerbit Mitra",
-      avatarUrl: p.logoUrl,
-      isVerified: true,
-      isFollowing: false,
-    }));
-
-  const communityRecs: HomeRecommendationItemDto[] = candidateCommunities
+    .slice(0, 3);
+  const filteredComms = candidateCommunities
     .filter((c) => !followedCommSet.has(c.id))
-    .slice(0, 3)
-    .map((c) => ({
-      entityType: "community",
-      id: c.id,
-      name: c.name,
-      handleOrSlug: c.slug,
-      subtitle: c.city ? `Komunitas · ${c.city}` : "Komunitas Literasi",
-      avatarUrl: c.avatarUrl,
-      isVerified: true,
-      isFollowing: false,
-    }));
+    .slice(0, 3);
+
+  const [userFollowerCounts, pubFollowerCounts, commFollowerCounts] =
+    await Promise.all([
+      filteredUsers.length > 0
+        ? db
+            .select({
+              id: userFollows.followingUserId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(userFollows)
+            .where(
+              inArray(
+                userFollows.followingUserId,
+                filteredUsers.map((u) => u.id),
+              ),
+            )
+            .groupBy(userFollows.followingUserId)
+        : Promise.resolve([]),
+      filteredPubs.length > 0
+        ? db
+            .select({
+              id: publisherFollowers.publisherId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(publisherFollowers)
+            .where(
+              inArray(
+                publisherFollowers.publisherId,
+                filteredPubs.map((p) => p.id),
+              ),
+            )
+            .groupBy(publisherFollowers.publisherId)
+        : Promise.resolve([]),
+      filteredComms.length > 0
+        ? db
+            .select({
+              id: communityCalendarFollowers.calendarId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(communityCalendarFollowers)
+            .where(
+              inArray(
+                communityCalendarFollowers.calendarId,
+                filteredComms.map((c) => c.id),
+              ),
+            )
+            .groupBy(communityCalendarFollowers.calendarId)
+        : Promise.resolve([]),
+    ]);
+
+  const userCountMap = new Map(
+    userFollowerCounts.map((r) => [r.id, Number(r.count || 0)]),
+  );
+  const pubCountMap = new Map(
+    pubFollowerCounts.map((r) => [r.id, Number(r.count || 0)]),
+  );
+  const commCountMap = new Map(
+    commFollowerCounts.map((r) => [r.id, Number(r.count || 0)]),
+  );
+
+  const usersRecs: HomeRecommendationItemDto[] = filteredUsers.map((u) => ({
+    entityType: "user",
+    id: u.id,
+    name: u.name,
+    handleOrSlug: u.username!,
+    subtitle:
+      u.authorStatus === "verified"
+        ? "Penulis Resmi AnzaBook"
+        : u.bio?.trim() || "Pembaca AnzaBook",
+    avatarUrl: u.image,
+    isVerified: u.authorStatus === "verified",
+    isFollowing: false,
+    followerCount: userCountMap.get(u.id) ?? 0,
+  }));
+
+  const publisherRecs: HomeRecommendationItemDto[] = filteredPubs.map((p) => ({
+    entityType: "publisher",
+    id: p.id,
+    name: p.name,
+    handleOrSlug: p.slug,
+    subtitle: p.city ? `Penerbit · ${p.city}` : "Penerbit Mitra",
+    avatarUrl: p.logoUrl,
+    isVerified: true,
+    isFollowing: false,
+    followerCount: pubCountMap.get(p.id) ?? 0,
+  }));
+
+  const communityRecs: HomeRecommendationItemDto[] = filteredComms.map((c) => ({
+    entityType: "community",
+    id: c.id,
+    name: c.name,
+    handleOrSlug: c.slug,
+    subtitle: c.city ? `Komunitas · ${c.city}` : "Komunitas Literasi",
+    avatarUrl: c.avatarUrl,
+    isVerified: true,
+    isFollowing: false,
+    followerCount: commCountMap.get(c.id) ?? 0,
+  }));
 
   return {
     users: usersRecs,
