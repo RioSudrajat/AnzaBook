@@ -55,12 +55,9 @@ export function TrendingTopicsCard({
 
       <ul className="divide-y divide-[var(--color-rule)]">
         {topics.slice(0, limit).map((topic, index) => {
-          const stats =
-            topic.postCount > 0 && topic.bookCount > 0
-              ? `${topic.postCount} kiriman · ${topic.bookCount} buku`
-              : topic.postCount > 0
-                ? `${topic.postCount} kiriman`
-                : `${topic.bookCount} buku`;
+          const totalPosts = topic.postCount + topic.bookCount;
+          const stats = `${totalPosts.toLocaleString("id-ID")} postingan`;
+          const cleanLabel = topic.label.replace(/^#+/, "");
 
           return (
             <li key={`${topic.kind}:${topic.slug}`}>
@@ -72,7 +69,7 @@ export function TrendingTopicsCard({
                       to: "/app",
                       search: {
                         tab: "explore",
-                        category: topic.label,
+                        category: cleanLabel,
                         scope: "top",
                       },
                     });
@@ -82,7 +79,7 @@ export function TrendingTopicsCard({
                     to: "/app",
                     search: {
                       tab: "explore",
-                      topic: topic.label,
+                      topic: cleanLabel,
                       scope: "top",
                     },
                   });

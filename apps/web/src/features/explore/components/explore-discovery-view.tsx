@@ -293,11 +293,8 @@ export function ExploreDiscoveryView({
                 </section>
               ) : null}
 
-              {/* BAND 2: Sedang Ramai & Topik Tren */}
-              <ExploreTrendingSection
-                highlights={overview.trendingHighlights ?? []}
-                topics={overview.trendingTopics}
-              />
+              {/* BAND 2: Topik Sedang Tren */}
+              <ExploreTrendingSection topics={overview.trendingTopics} />
 
               {/* BAND 2: Rak Kategori Buku */}
               <section aria-label="Rak Kategori Buku" className="space-y-4">

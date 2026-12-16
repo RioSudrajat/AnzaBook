@@ -253,17 +253,18 @@ export function GlobalSearchDialog({
 
   const selectTopic = useCallback(
     (topic: TrendingTopicDto) => {
+      const cleanLabel = topic.label.replace(/^#+/, "");
       closeDialog();
       if (topic.kind === "category") {
         void navigate({
           to: "/app",
-          search: { tab: "explore", category: topic.label, scope: "top" },
+          search: { tab: "explore", category: cleanLabel, scope: "top" },
         });
         return;
       }
       void navigate({
         to: "/app",
-        search: { tab: "explore", topic: topic.label, scope: "top" },
+        search: { tab: "explore", topic: cleanLabel, scope: "top" },
       });
     },
     [closeDialog, navigate],
@@ -567,12 +568,8 @@ export function GlobalSearchDialog({
                       const optionId = `topic-${topic.kind}-${topic.slug}`;
                       const idx = getIndexById(optionId);
                       const isActive = idx === activeIndex;
-                      const metaLabel =
-                        topic.postCount > 0 && topic.bookCount > 0
-                          ? `${topic.postCount} kiriman · ${topic.bookCount} buku`
-                          : topic.postCount > 0
-                            ? `${topic.postCount} kiriman`
-                            : `${topic.bookCount} buku`;
+                      const totalPosts = topic.postCount + topic.bookCount;
+                      const metaLabel = `${totalPosts.toLocaleString("id-ID")} postingan`;
 
                       return (
                         <li key={optionId}>

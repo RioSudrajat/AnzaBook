@@ -11,13 +11,11 @@ import {
 } from "drizzle-orm";
 import { INTERNAL_STAFF_ROLES } from "@starter/shared/permissions";
 import type {
-  BookSummaryDto,
   CommunityEventSummaryDto,
   CreatorPostDto,
   ExploreOverviewDto,
   ExplorePostItemDto,
   ExploreSpotlightDto,
-  ExploreTrendingHighlightDto,
   ExploreUserItemDto,
   FollowingActivityItemDto,
   FollowingActivityKind,
@@ -38,6 +36,7 @@ import { listEvents } from "./events.service";
 import { listPublicFeedSocialPosts } from "./social.service";
 import {
   bookHighlights,
+  bookReviews,
   books,
   communityCalendarFollowers,
   communityCalendars,
@@ -477,9 +476,9 @@ export async function getTrendingTopics(
 ): Promise<TrendingTopicDto[]> {
   const blockedSet = await getBlockedUserIds(viewerUserId);
   const blockedIds = [...blockedSet];
-  const blockedPostSql =
+  const blockedPostSql = (col: ReturnType<typeof sql>) =>
     blockedIds.length > 0
-      ? sql`AND cp.author_user_id NOT IN (${sql.join(
+      ? sql`AND ${col} NOT IN (${sql.join(
           blockedIds.map((id) => sql`${id}`),
           sql`, `,
         )})`
@@ -493,10 +492,12 @@ export async function getTrendingTopics(
       thumbnail_url: string | null;
     }>(sql`
       WITH raw_post_tags AS (
+        -- 1. Published notes & articles explicit topicTag
         SELECT
-          cp.id AS post_id,
+          'cp:' || cp.id::text AS post_key,
           lower(btrim(cp.topic_tag)) AS key,
           btrim(cp.topic_tag) AS label,
+          0 AS label_rank,
           cp.cover_url AS thumbnail_url
         FROM ${creatorPosts} cp
         INNER JOIN ${user} u ON u.id = cp.author_user_id
@@ -505,33 +506,210 @@ export async function getTrendingTopics(
           AND (u.banned IS NULL OR u.banned = false)
           AND cp.topic_tag IS NOT NULL
           AND btrim(cp.topic_tag) <> ''
-          ${blockedPostSql}
+          ${blockedPostSql(sql`cp.author_user_id`)}
 
-        UNION
+        UNION ALL
 
+        -- 2. Published free notes & articles inline #hashtags (anti-paywall-oracle safe)
         SELECT
-          cp.id AS post_id,
+          'cp:' || cp.id::text AS post_key,
           lower(m[1]) AS key,
-          m[1] AS label,
+          '#' || m[1] AS label,
+          1 AS label_rank,
           cp.cover_url AS thumbnail_url
         FROM ${creatorPosts} cp
         INNER JOIN ${user} u ON u.id = cp.author_user_id
         CROSS JOIN LATERAL regexp_matches(cp.body_text, '#([A-Za-z0-9_]{2,40})', 'g') AS m
         WHERE cp.status = 'published'
+          AND cp.access_tier = 'free'
           AND cp.moderated_at IS NULL
           AND (u.banned IS NULL OR u.banned = false)
           AND cp.body_text LIKE '%#%'
-          ${blockedPostSql}
+          ${blockedPostSql(sql`cp.author_user_id`)}
+
+        UNION ALL
+
+        -- 3. Published notes & articles quoting a book inherit its categories
+        SELECT
+          'cp:' || cp.id::text AS post_key,
+          lower(btrim(cat)) AS key,
+          btrim(cat) AS label,
+          0 AS label_rank,
+          COALESCE(cp.cover_url, b.cover_url) AS thumbnail_url
+        FROM ${creatorPosts} cp
+        INNER JOIN ${user} u ON u.id = cp.author_user_id
+        INNER JOIN ${books} b ON b.id = cp.quoted_book_id AND b.is_archived = false
+        CROSS JOIN LATERAL jsonb_array_elements_text(b.categories) AS cat
+        WHERE cp.status = 'published'
+          AND cp.moderated_at IS NULL
+          AND (u.banned IS NULL OR u.banned = false)
+          AND jsonb_typeof(b.categories) = 'array'
+          AND btrim(cat) <> ''
+          ${blockedPostSql(sql`cp.author_user_id`)}
+
+        UNION ALL
+
+        -- 4. Public posted quotes inline #hashtags
+        SELECT
+          'bh:' || bh.id::text AS post_key,
+          lower(m[1]) AS key,
+          '#' || m[1] AS label,
+          1 AS label_rank,
+          NULL::text AS thumbnail_url
+        FROM ${bookHighlights} bh
+        INNER JOIN ${user} u ON u.id = bh.user_id
+        CROSS JOIN LATERAL regexp_matches(
+          COALESCE(bh.post_caption, '') || ' ' || COALESCE(bh.note, ''),
+          '#([A-Za-z0-9_]{2,40})',
+          'g'
+        ) AS m
+        WHERE bh.is_posted = true
+          AND bh.moderated_at IS NULL
+          AND (u.banned IS NULL OR u.banned = false)
+          AND (bh.post_caption LIKE '%#%' OR bh.note LIKE '%#%')
+          ${blockedPostSql(sql`bh.user_id`)}
+
+        UNION ALL
+
+        -- 5. Public posted quotes inherit referenced book categories
+        SELECT
+          'bh:' || bh.id::text AS post_key,
+          lower(btrim(cat)) AS key,
+          btrim(cat) AS label,
+          0 AS label_rank,
+          b.cover_url AS thumbnail_url
+        FROM ${bookHighlights} bh
+        INNER JOIN ${user} u ON u.id = bh.user_id
+        INNER JOIN ${books} b ON b.id = bh.book_id AND b.is_archived = false
+        CROSS JOIN LATERAL jsonb_array_elements_text(b.categories) AS cat
+        WHERE bh.is_posted = true
+          AND bh.moderated_at IS NULL
+          AND (u.banned IS NULL OR u.banned = false)
+          AND jsonb_typeof(b.categories) = 'array'
+          AND btrim(cat) <> ''
+          ${blockedPostSql(sql`bh.user_id`)}
+
+        UNION ALL
+
+        -- 6. Public reading sessions inline #hashtags
+        SELECT
+          'rs:' || rs.id::text AS post_key,
+          lower(m[1]) AS key,
+          '#' || m[1] AS label,
+          1 AS label_rank,
+          NULL::text AS thumbnail_url
+        FROM ${readingSessions} rs
+        INNER JOIN ${user} u ON u.id = rs.user_id
+        CROSS JOIN LATERAL regexp_matches(
+          COALESCE(rs.title, '') || ' ' || COALESCE(rs.note, ''),
+          '#([A-Za-z0-9_]{2,40})',
+          'g'
+        ) AS m
+        WHERE rs.is_posted = true
+          AND rs.moderated_at IS NULL
+          AND (u.banned IS NULL OR u.banned = false)
+          AND (rs.title LIKE '%#%' OR rs.note LIKE '%#%')
+          ${blockedPostSql(sql`rs.user_id`)}
+
+        UNION ALL
+
+        -- 7. Public reading sessions inherit referenced book categories
+        SELECT
+          'rs:' || rs.id::text AS post_key,
+          lower(btrim(cat)) AS key,
+          btrim(cat) AS label,
+          0 AS label_rank,
+          b.cover_url AS thumbnail_url
+        FROM ${readingSessions} rs
+        INNER JOIN ${user} u ON u.id = rs.user_id
+        INNER JOIN ${books} b ON b.id = rs.book_id AND b.is_archived = false
+        CROSS JOIN LATERAL jsonb_array_elements_text(b.categories) AS cat
+        WHERE rs.is_posted = true
+          AND rs.moderated_at IS NULL
+          AND (u.banned IS NULL OR u.banned = false)
+          AND jsonb_typeof(b.categories) = 'array'
+          AND btrim(cat) <> ''
+          ${blockedPostSql(sql`rs.user_id`)}
+
+        UNION ALL
+
+        -- 8. Public book reviews inline #hashtags
+        SELECT
+          'br:' || br.id::text AS post_key,
+          lower(m[1]) AS key,
+          '#' || m[1] AS label,
+          1 AS label_rank,
+          NULL::text AS thumbnail_url
+        FROM ${bookReviews} br
+        INNER JOIN ${user} u ON u.id = br.user_id
+        CROSS JOIN LATERAL regexp_matches(br.content, '#([A-Za-z0-9_]{2,40})', 'g') AS m
+        WHERE (u.banned IS NULL OR u.banned = false)
+          AND br.content LIKE '%#%'
+          ${blockedPostSql(sql`br.user_id`)}
+
+        UNION ALL
+
+        -- 9. Public book reviews inherit referenced book categories
+        SELECT
+          'br:' || br.id::text AS post_key,
+          lower(btrim(cat)) AS key,
+          btrim(cat) AS label,
+          0 AS label_rank,
+          b.cover_url AS thumbnail_url
+        FROM ${bookReviews} br
+        INNER JOIN ${user} u ON u.id = br.user_id
+        INNER JOIN ${books} b ON b.id = br.book_id AND b.is_archived = false
+        CROSS JOIN LATERAL jsonb_array_elements_text(b.categories) AS cat
+        WHERE (u.banned IS NULL OR u.banned = false)
+          AND jsonb_typeof(b.categories) = 'array'
+          AND btrim(cat) <> ''
+          ${blockedPostSql(sql`br.user_id`)}
+
+        UNION ALL
+
+        -- 10. Public events on verified calendars inline #hashtags
+        SELECT
+          'ev:' || ev.id::text AS post_key,
+          lower(m[1]) AS key,
+          '#' || m[1] AS label,
+          1 AS label_rank,
+          ev.cover_url AS thumbnail_url
+        FROM ${communityEvents} ev
+        INNER JOIN ${communityCalendars} cal ON cal.id = ev.calendar_id
+        CROSS JOIN LATERAL regexp_matches(ev.description, '#([A-Za-z0-9_]{2,40})', 'g') AS m
+        WHERE ev.status = 'published'
+          AND ev.visibility = 'public'
+          AND cal.verification_status = 'verified'
+          AND ev.description LIKE '%#%'
+
+        UNION ALL
+
+        -- 11. Public events on verified calendars linked to a book inherit its categories
+        SELECT
+          'ev:' || ev.id::text AS post_key,
+          lower(btrim(cat)) AS key,
+          btrim(cat) AS label,
+          0 AS label_rank,
+          COALESCE(ev.cover_url, b.cover_url) AS thumbnail_url
+        FROM ${communityEvents} ev
+        INNER JOIN ${communityCalendars} cal ON cal.id = ev.calendar_id
+        INNER JOIN ${books} b ON b.id = ev.book_id AND b.is_archived = false
+        CROSS JOIN LATERAL jsonb_array_elements_text(b.categories) AS cat
+        WHERE ev.status = 'published'
+          AND ev.visibility = 'public'
+          AND cal.verification_status = 'verified'
+          AND jsonb_typeof(b.categories) = 'array'
+          AND btrim(cat) <> ''
       )
       SELECT
         key,
-        min(label) AS label,
-        count(DISTINCT post_id)::int AS post_count,
+        (array_agg(label ORDER BY label_rank ASC, label ASC))[1] AS label,
+        count(DISTINCT post_key)::int AS post_count,
         max(thumbnail_url) AS thumbnail_url
       FROM raw_post_tags
       GROUP BY key
-      ORDER BY count(DISTINCT post_id) DESC
-      LIMIT 12
+      ORDER BY count(DISTINCT post_key) DESC
+      LIMIT 16
     `),
     db.execute<{
       key: string;
@@ -551,7 +729,7 @@ export async function getTrendingTopics(
         AND btrim(cat) <> ''
       GROUP BY lower(btrim(cat))
       ORDER BY count(*) DESC
-      LIMIT 12
+      LIMIT 16
     `),
   ]);
 
@@ -1284,20 +1462,8 @@ export async function getExploreOverview(
     };
   }
 
-  const trendingHighlights = buildTrendingHighlights({
-    spotlight,
-    featuredArticles,
-    featuredNotes,
-    featuredSocialPosts,
-    upcomingEvents,
-    topBooks,
-    topCreators,
-    limit: 3,
-  });
-
   return {
     spotlight,
-    trendingHighlights,
     trendingTopics,
     categoryShelves,
     featuredNotes,
@@ -1307,213 +1473,4 @@ export async function getExploreOverview(
     topBooks,
     topCreators,
   };
-}
-
-function summarizeSnippet(text: string, maxLen = 110): string {
-  const compact = text.replace(/\s+/g, " ").trim();
-  if (compact.length <= maxLen) return compact;
-  return `${compact.slice(0, maxLen - 1).trimEnd()}…`;
-}
-
-function buildTrendingHighlights(input: {
-  spotlight: ExploreSpotlightDto | null;
-  featuredArticles: CreatorPostDto[];
-  featuredNotes: CreatorPostDto[];
-  featuredSocialPosts: ExplorePostItemDto[];
-  upcomingEvents: CommunityEventSummaryDto[];
-  topBooks: BookSummaryDto[];
-  topCreators: HomeRecommendationItemDto[];
-  limit: number;
-}): ExploreTrendingHighlightDto[] {
-  const spotlightKey = input.spotlight
-    ? `${input.spotlight.kind}:${input.spotlight.id}`
-    : null;
-
-  const articleBucket: ExploreTrendingHighlightDto[] = input.featuredArticles
-    .filter((post) => `article:${post.id}` !== spotlightKey)
-    .map((post) => {
-      const interactions =
-        post.likeCount + post.commentCount + post.repostCount;
-      return {
-        id: post.id,
-        kind: "article",
-        title: post.title?.trim() || summarizeSnippet(post.bodyText, 96),
-        categoryLabel: post.topicTag?.trim() || "Artikel",
-        metricLabel:
-          interactions > 0 ? `${interactions} interaksi` : post.author.name,
-        publishedAt: post.publishedAt ?? post.createdAt,
-        href: `/discussions/article/${encodeURIComponent(post.id)}`,
-        imageUrl: post.coverUrl ?? null,
-        coverBook: null,
-        authors: [
-          {
-            kind: "user",
-            name: post.author.name,
-            avatarUrl: post.author.image ?? null,
-          },
-        ],
-      };
-    });
-
-  const noteBucket: ExploreTrendingHighlightDto[] = input.featuredNotes
-    .filter((post) => `note:${post.id}` !== spotlightKey)
-    .map((post) => {
-      const interactions =
-        post.likeCount + post.commentCount + post.repostCount;
-      const bodyHeadline = summarizeSnippet(post.bodyText, 110);
-      return {
-        id: post.id,
-        kind: "note",
-        title:
-          bodyHeadline ||
-          (post.topicTag
-            ? `Diskusi ${post.topicTag}`
-            : `Utasan ${post.author.name}`),
-        categoryLabel: post.topicTag?.trim() || "Utasan",
-        metricLabel:
-          interactions > 0 ? `${interactions} interaksi` : post.author.name,
-        publishedAt: post.publishedAt ?? post.createdAt,
-        href: `/notes/${encodeURIComponent(post.id)}`,
-        imageUrl: post.mediaUrls[0] ?? null,
-        coverBook: null,
-        authors: [
-          {
-            kind: "user",
-            name: post.author.name,
-            avatarUrl: post.author.image ?? null,
-          },
-        ],
-      };
-    });
-
-  const eventBucket: ExploreTrendingHighlightDto[] = input.upcomingEvents
-    .filter((ev) => `event:${ev.id}` !== spotlightKey)
-    .map((ev) => ({
-      id: ev.id,
-      kind: "event",
-      title: ev.title,
-      categoryLabel: "Agenda",
-      metricLabel:
-        ev.attendeeCount > 0
-          ? `${ev.attendeeCount.toLocaleString("id-ID")} peserta`
-          : ev.format === "online"
-            ? "Daring"
-            : ev.city || "Luring",
-      publishedAt: ev.startsAt,
-      href: `/events/${encodeURIComponent(ev.slug)}`,
-      imageUrl: ev.coverUrl ?? null,
-      coverBook: ev.bookSummary ?? null,
-      authors: [
-        {
-          kind: "community",
-          name: ev.calendarName,
-          avatarUrl: null,
-        },
-      ],
-    }));
-
-  const socialBucket: ExploreTrendingHighlightDto[] =
-    input.featuredSocialPosts.map((post) => {
-      const likes = post.likeCount ?? 0;
-      return {
-        id: post.id,
-        kind: post.type === "quote" ? "quote" : "session",
-        title:
-          summarizeSnippet(post.content, 110) ||
-          `${post.type === "quote" ? "Kutipan" : "Sesi baca"} · ${post.book.title}`,
-        categoryLabel: post.type === "quote" ? "Kutipan" : "Sesi Baca",
-        metricLabel:
-          likes > 0 ? `${likes.toLocaleString("id-ID")} suka` : post.book.title,
-        publishedAt: post.createdAt,
-        href: `/post/${post.type}/${encodeURIComponent(post.id)}`,
-        imageUrl: post.book.coverUrl ?? null,
-        coverBook: null,
-        authors: [
-          {
-            kind: "user",
-            name: post.author.name,
-            avatarUrl: post.author.image ?? null,
-          },
-        ],
-      };
-    });
-
-  const bookBucket: ExploreTrendingHighlightDto[] = input.topBooks
-    .filter((book) => `book:${book.id}` !== spotlightKey)
-    .map((book) => ({
-      id: book.id,
-      kind: "book",
-      title: book.title,
-      categoryLabel: book.categories?.[0]?.trim() || "Buku",
-      metricLabel:
-        book.ratingCount > 0
-          ? `${book.ratingCount.toLocaleString("id-ID")} ulasan`
-          : book.readCount > 0
-            ? `${book.readCount.toLocaleString("id-ID")} pembaca`
-            : book.author,
-      publishedAt: null,
-      href: `/books/${encodeURIComponent(book.slug)}`,
-      imageUrl: book.coverUrl || null,
-      coverBook: book,
-      authors: [
-        {
-          kind: "user",
-          name: book.author,
-          avatarUrl: book.authorAvatar ?? null,
-        },
-      ],
-    }));
-
-  const communityBucket: ExploreTrendingHighlightDto[] = input.topCreators
-    .filter((item) => item.entityType === "community")
-    .map((comm) => {
-      const followers = comm.followerCount ?? 0;
-      return {
-        id: comm.id,
-        kind: "community",
-        title: comm.name,
-        categoryLabel: "Komunitas",
-        metricLabel:
-          followers > 0
-            ? `${followers.toLocaleString("id-ID")} anggota`
-            : comm.subtitle.replace(/^Komunitas\s*·\s*/i, ""),
-        publishedAt: null,
-        href: `/c/${encodeURIComponent(comm.handleOrSlug)}`,
-        imageUrl: comm.avatarUrl ?? null,
-        coverBook: null,
-        authors: [
-          {
-            kind: "community",
-            name: comm.name,
-            avatarUrl: comm.avatarUrl ?? null,
-          },
-        ],
-      };
-    });
-
-  // Round-robin across distinct content formats so trending highlights stay diverse, not book-only.
-  const buckets = [
-    articleBucket,
-    noteBucket,
-    eventBucket,
-    socialBucket,
-    bookBucket,
-    communityBucket,
-  ];
-  const result: ExploreTrendingHighlightDto[] = [];
-  let depth = 0;
-  while (result.length < input.limit) {
-    let addedInPass = false;
-    for (const bucket of buckets) {
-      const candidate = bucket[depth];
-      if (!candidate) continue;
-      result.push(candidate);
-      addedInPass = true;
-      if (result.length >= input.limit) break;
-    }
-    if (!addedInPass) break;
-    depth += 1;
-  }
-
-  return result;
 }

@@ -232,6 +232,7 @@ describe("GET /api/social/explore/overview", () => {
           bookId: firstBookId,
           chapterNumber: 1,
           selectedText: `Kutipan publik overview ${suffix}`,
+          postCaption: `Renungan kutipan #KutipanTren${suffix}`,
           isPosted: true,
           postedAt: now,
         },
@@ -240,6 +241,7 @@ describe("GET /api/social/explore/overview", () => {
           bookId: firstBookId,
           chapterNumber: 1,
           selectedText: `Kutipan dimoderasi overview ${suffix}`,
+          postCaption: `Moderasi #Terlarang${suffix}`,
           isPosted: true,
           postedAt: now,
           moderatedAt: now,
@@ -441,39 +443,26 @@ describe("GET /api/social/explore/overview", () => {
         overview.upcomingEvents.every((e) => e.visibility === "public"),
       ).toBe(true);
 
-      // Trending highlights mix multiple formats (not book-only), exclude the spotlight item, and respect blocks/moderation
-      expect(overview.trendingHighlights).toBeDefined();
-      expect(overview.trendingHighlights!.length).toBeGreaterThanOrEqual(2);
-      expect(overview.trendingHighlights!.length).toBeLessThanOrEqual(3);
-      if (overview.spotlight) {
-        expect(
-          overview.trendingHighlights!.some(
-            (h) =>
-              h.kind === overview.spotlight!.kind &&
-              h.id === overview.spotlight!.id,
-          ),
-        ).toBe(false);
-      }
-      const highlightKinds = new Set(
-        overview.trendingHighlights!.map((h) => h.kind),
-      );
-      expect(highlightKinds.size).toBeGreaterThanOrEqual(2);
-      expect(overview.trendingHighlights!.some((h) => h.kind !== "book")).toBe(
-        true,
-      );
-      expect(
-        overview.trendingHighlights!.some(
-          (h) => h.id === blockedNote!.id || h.id === moderatedNote!.id,
-        ),
-      ).toBe(false);
-
-      // Trending topics prioritize live discussion tags and inline #hashtags above static book-only categories
+      // Trending topics aggregate all published post types (notes, articles, quotes, sessions, reviews, events, books)
+      // while excluding blocked & moderated posts
       expect(
         overview.trendingTopics.some((t) => t.slug === `topikov${suffix}`),
       ).toBe(true);
       expect(
         overview.trendingTopics.some((t) => t.slug === `tagtrend${suffix}`),
       ).toBe(true);
+      expect(
+        overview.trendingTopics.some((t) => t.slug === `kutipantren${suffix}`),
+      ).toBe(true);
+      expect(
+        overview.trendingTopics.some((t) => t.slug === `terlarang${suffix}`),
+      ).toBe(false);
+      const catTopic = overview.trendingTopics.find(
+        (t) => t.slug === catName.toLowerCase(),
+      );
+      expect(catTopic).toBeDefined();
+      expect(catTopic!.postCount).toBeGreaterThanOrEqual(1);
+      expect(catTopic!.bookCount).toBe(4);
 
       // Top creators rank globally by real follower count and include already-followed creators with isFollowing: true
       const rankedVisibleAuthor = overview.topCreators.find(
