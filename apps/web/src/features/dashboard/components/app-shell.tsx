@@ -23,6 +23,7 @@ import {
   Sun,
   User,
 } from "lucide-react";
+import { roleHasPermission } from "@starter/shared/permissions";
 import { AnzaLogoMark } from "@/components/brand";
 import { EntityAvatar } from "@/components/profile/entity-avatar";
 import { SiteFooter } from "@/components/site-footer";
@@ -68,8 +69,6 @@ type AppShellProps = {
   title: string;
   /** Optional interactive element replacing the visual page title in the top bar (e.g. Home timeline switcher). */
   headerLeading?: ReactNode;
-  /** Optional mobile-only contextual action rendered beside search in the sticky top bar. */
-  mobileHeaderAction?: ReactNode;
   /** Optional mobile pull-to-refresh callback for the active tab. */
   onMobileRefresh?: () => Promise<void> | void;
   children: ReactNode;
@@ -96,7 +95,6 @@ export function AppShell({
   activeTab,
   title,
   headerLeading,
-  mobileHeaderAction,
   onMobileRefresh,
   children,
   wide = false,
@@ -204,9 +202,6 @@ export function AppShell({
             </div>
 
             <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-              {mobileHeaderAction && (
-                <div className="md:hidden shrink-0">{mobileHeaderAction}</div>
-              )}
               <MobileHeaderSearchButton />
 
               {/* Mobile Profile Dropdown (mirrors desktop sidebar account menu + mobile actions) */}
@@ -376,6 +371,7 @@ export function AppShell({
         {!fullBleed && (
           <FloatingComposerButton
             isSignedIn={isSignedIn}
+            userRole={user?.role}
             redirectTarget={redirectTarget}
           />
         )}
@@ -643,9 +639,11 @@ function MobileHeaderProfileMenu({
 
 function FloatingComposerButton({
   isSignedIn,
+  userRole,
   redirectTarget,
 }: {
   isSignedIn: boolean;
+  userRole?: string | null;
   redirectTarget: string;
 }) {
   const navigate = useNavigate();
@@ -655,6 +653,14 @@ function FloatingComposerButton({
     Boolean(profile?.canAccessAuthorStudio) ||
     profile?.authorStatus === "verified" ||
     Boolean(profile?.isApprovedWriter);
+  const canCreateEvent =
+    isSignedIn &&
+    (roleHasPermission(userRole, { events: ["manage-any"] }) ||
+      Boolean(
+        profile?.managedCommunities?.some(
+          (c) => c.verificationStatus === "verified",
+        ),
+      ));
   const canUsePaidTier =
     canCreateBook || Boolean(profile?.managedPublishers?.length);
 
@@ -695,6 +701,7 @@ function FloatingComposerButton({
       <ComposerMenu
         isSignedIn={isSignedIn}
         canCreateBook={canCreateBook}
+        canCreateEvent={canCreateEvent}
         canUsePaidTier={canUsePaidTier}
         floating
         onRequireSignIn={() => {

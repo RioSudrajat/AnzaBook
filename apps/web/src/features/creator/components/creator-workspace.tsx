@@ -24,6 +24,9 @@ import {
   useMyCreatorPosts,
   useUpdateCreatorPost,
 } from "../hooks";
+import { roleHasPermission } from "@starter/shared/permissions";
+import { authClient } from "@/lib/auth-client";
+import { useMySocialProfile } from "@/features/social/hooks";
 import { ComposerMenu } from "./composer-menu";
 import { StudioAnalyticsPanel } from "./studio-analytics-panel";
 import { PartnerFinancePanel } from "@/features/partner-finance/components/partner-finance-panel";
@@ -66,6 +69,17 @@ export function CreatorWorkspace({
 
   const editDialogRef = useRef<HTMLDialogElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
+
+  const { data: session } = authClient.useSession();
+  const { data: myProfile } = useMySocialProfile(Boolean(session?.user));
+  const canCreateEvent =
+    Boolean(session?.user) &&
+    (roleHasPermission(session?.user.role, { events: ["manage-any"] }) ||
+      Boolean(
+        myProfile?.managedCommunities?.some(
+          (c) => c.verificationStatus === "verified",
+        ),
+      ));
 
   const postsQuery = useMyCreatorPosts(
     {
@@ -190,6 +204,7 @@ export function CreatorWorkspace({
           <ComposerMenu
             isSignedIn
             canCreateBook={canCreateBook}
+            canCreateEvent={canCreateEvent}
             canUsePaidTier={canUsePaidTier}
             onStartBookManuscript={onStartBookManuscript}
           />

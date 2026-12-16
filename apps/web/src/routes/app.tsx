@@ -1,7 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Lock, LogIn, Plus, UserPlus } from "lucide-react";
+import { Lock, LogIn, UserPlus } from "lucide-react";
 import { z } from "zod";
 import type {
   BookHighlightDto,
@@ -210,7 +210,6 @@ function AppPage() {
     isOpen: false,
     highlight: null,
   });
-  const eventCreateActionRef = useRef<(() => void) | null>(null);
 
   const needsHomeData = activeTab === "home";
   const needsShelvesData =
@@ -372,9 +371,6 @@ function AppPage() {
     }
   }, [activeTab, isSignedIn, queryClient]);
 
-  const isEventsListView =
-    activeTab === "events" || (activeTab === "community" && !search.slug);
-
   return (
     <AppShell
       user={sessionUser}
@@ -389,18 +385,6 @@ function AppPage() {
             onSelectTimeline={handleSelectTimeline}
             onRequireAuth={handleRequireHomeAuth}
           />
-        ) : undefined
-      }
-      mobileHeaderAction={
-        isEventsListView ? (
-          <button
-            type="button"
-            onClick={() => eventCreateActionRef.current?.()}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-3.5 text-xs font-semibold text-[var(--color-accent-ink)] hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-ring whitespace-nowrap"
-          >
-            <Plus className="size-3.5 shrink-0" aria-hidden="true" />
-            <span>Buat Acara</span>
-          </button>
         ) : undefined
       }
       onMobileRefresh={handleMobileRefresh}
@@ -469,7 +453,6 @@ function AppPage() {
             <DashboardEvents
               key={search.view === "hosting" ? "hosting" : "default"}
               initialView={search.view === "hosting" ? "hosting" : undefined}
-              createActionRef={eventCreateActionRef}
             />
           )}
 
@@ -484,7 +467,6 @@ function AppPage() {
               <DashboardEvents
                 key={search.view === "hosting" ? "hosting" : "default"}
                 initialView={search.view === "hosting" ? "hosting" : undefined}
-                createActionRef={eventCreateActionRef}
               />
             ))}
 

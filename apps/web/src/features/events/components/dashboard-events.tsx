@@ -12,7 +12,6 @@ import {
   Lock,
   MapPin,
   Pencil,
-  Plus,
   RotateCcw,
   Search,
   Share2,
@@ -53,8 +52,6 @@ type ViewMode = "grid" | "timeline";
 
 type DashboardEventsProps = {
   initialView?: EventsFilterTab;
-  /** Ref populated with the Create Event / Submit Community action for mobile top-bar triggers. */
-  createActionRef?: React.MutableRefObject<(() => void) | null>;
 };
 
 const EVENT_TYPE_LABELS: Record<string, string> = {
@@ -188,10 +185,7 @@ function getLinkedWorkLabel(ev: CommunityEventSummaryDto): string | null {
   return null;
 }
 
-export function DashboardEvents({
-  initialView,
-  createActionRef,
-}: DashboardEventsProps) {
+export function DashboardEvents({ initialView }: DashboardEventsProps) {
   const navigate = useNavigate();
   const shouldReduceMotion = useReducedMotion();
 
@@ -288,7 +282,7 @@ export function DashboardEvents({
     }
   };
 
-  const handleCreateClick = React.useCallback(() => {
+  const handleCreateClick = () => {
     if (!session?.user) {
       window.location.href = "/sign-in";
       return;
@@ -299,15 +293,7 @@ export function DashboardEvents({
     }
     setCreateSessionKey((k) => k + 1);
     setIsCreateOpen(true);
-  }, [session?.user, canHostEvents]);
-
-  React.useEffect(() => {
-    if (!createActionRef) return;
-    createActionRef.current = handleCreateClick;
-    return () => {
-      createActionRef.current = null;
-    };
-  }, [createActionRef, handleCreateClick]);
+  };
 
   const activeTimeScope =
     filterTab === "hosting" || filterTab === "my_rsvps"
@@ -503,17 +489,6 @@ export function DashboardEvents({
                   ? "Arsip pertemuan baca, bedah buku, dan diskusi komunitas yang telah berlangsung."
                   : "Temukan bedah buku, silent reading, dan temu literasi lintas komunitas pembaca."}
           </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <Button
-            type="button"
-            onClick={handleCreateClick}
-            className="min-h-11 gap-2 bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 font-semibold text-xs px-4"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            <span>{canHostEvents ? "Buat Acara" : "Ajukan Komunitas"}</span>
-          </Button>
         </div>
       </div>
 
