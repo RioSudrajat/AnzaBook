@@ -1,30 +1,37 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Bell,
-  Building2,
   Calendar,
+  ChevronDown,
   Gift,
   Home,
-  LayoutGrid,
   Library,
   LogIn,
   Moon,
-  PenTool,
   Search,
-  Settings,
-  Shield,
   ShoppingCart,
   Sun,
   User,
-  Users,
-  X,
 } from "lucide-react";
-import { hasStaffAccess } from "@starter/shared/permissions";
 import { AnzaLogoMark } from "@/components/brand";
+import { EntityAvatar } from "@/components/profile/entity-avatar";
 import { SiteFooter } from "@/components/site-footer";
 import { useLocalStorageFlag } from "@/lib/use-local-storage-flag";
+import {
+  AccountProfileMenuContent,
+  type AccountProfileMenuUser,
+  type AccountProfileMobileActions,
+} from "@/features/dashboard/components/account-profile-menu";
 import { AppDownloadDialog } from "@/features/dashboard/components/app-download-dialog";
 import {
   AppSidebar,
@@ -42,7 +49,7 @@ import {
 import { prefetchAppTab } from "@/features/dashboard/prefetch";
 import {
   GlobalSearchProvider,
-  useGlobalSearchModal,
+  useGlobalSearchActions,
 } from "@/features/search/components/global-search-dialog";
 import { GlobalSearchTrigger } from "@/features/search/components/global-search-trigger";
 
@@ -108,7 +115,6 @@ export function AppShell({
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isCartOpen, setIsCartOpen] = useState(false);
-  const [isMobileStudioOpen, setIsMobileStudioOpen] = useState(false);
   const cartCount = 0;
 
   useEffect(() => {
@@ -180,23 +186,33 @@ export function AppShell({
               </h1>
             </div>
 
-            <div className="flex items-center gap-1 sm:gap-2">
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
               <MobileHeaderSearchButton />
+
+              {/* Mobile Profile Dropdown (mirrors desktop sidebar account menu + mobile actions) */}
+              <MobileHeaderProfileMenu
+                user={user}
+                redirectTarget={redirectTarget}
+                onOpenProfile={() => handleTabChange("profile")}
+                onOpenSettings={() => handleTabChange("settings")}
+                mobileActions={{
+                  unreadCount,
+                  cartCount,
+                  isDark,
+                  onOpenNotifications: () => setIsNotificationsOpen(true),
+                  onOpenCart: () => setIsCartOpen(true),
+                  onOpenVoucher: () => setIsVoucherOpen(true),
+                  onToggleTheme: handleToggleTheme,
+                }}
+              />
+
+              {/* Desktop Top Bar Actions */}
               {user ? (
                 <>
                   <button
                     type="button"
-                    onClick={() => setIsMobileStudioOpen(true)}
-                    className={`md:hidden ${iconButton}`}
-                    aria-label="Ruang Pengelola dan Studio"
-                  >
-                    <LayoutGrid className="size-5" aria-hidden="true" />
-                  </button>
-
-                  <button
-                    type="button"
                     onClick={() => setIsVoucherOpen(true)}
-                    className={iconButton}
+                    className={`hidden md:inline-flex ${iconButton.replace("inline-flex ", "")}`}
                     aria-label="Klaim Voucher Hadiah"
                   >
                     <Gift className="size-5" aria-hidden="true" />
@@ -205,7 +221,7 @@ export function AppShell({
                   <button
                     type="button"
                     onClick={() => setIsNotificationsOpen(true)}
-                    className={`relative ${iconButton}`}
+                    className={`hidden md:inline-flex relative ${iconButton.replace("inline-flex ", "")}`}
                     aria-label={
                       unreadCount > 0
                         ? `Notifikasi (${unreadCount} belum dibaca)`
@@ -223,7 +239,7 @@ export function AppShell({
                   <button
                     type="button"
                     onClick={() => setIsCartOpen(true)}
-                    className={`relative ${iconButton}`}
+                    className={`hidden md:inline-flex relative ${iconButton.replace("inline-flex ", "")}`}
                     aria-label="Keranjang belanja"
                   >
                     <ShoppingCart className="size-5" aria-hidden="true" />
@@ -239,14 +255,14 @@ export function AppShell({
                   <Link
                     to="/sign-in"
                     search={{ redirect: redirectTarget }}
-                    className="inline-flex min-h-10 items-center rounded-lg border border-border px-3 text-xs sm:text-sm font-medium text-foreground hover:bg-muted transition-colors"
+                    className="hidden md:inline-flex min-h-10 items-center rounded-lg border border-border px-3 text-xs sm:text-sm font-medium text-foreground hover:bg-muted transition-colors"
                   >
                     Masuk
                   </Link>
                   <Link
                     to="/sign-up"
                     search={{ redirect: redirectTarget }}
-                    className="inline-flex min-h-10 items-center rounded-lg bg-[var(--color-accent)] px-3 text-xs sm:text-sm font-semibold text-[var(--color-accent-ink)] hover:brightness-95 transition-[filter]"
+                    className="hidden md:inline-flex min-h-10 items-center rounded-lg bg-[var(--color-accent)] px-3 text-xs sm:text-sm font-semibold text-[var(--color-accent-ink)] hover:brightness-95 transition-[filter]"
                   >
                     Daftar
                   </Link>
@@ -256,7 +272,7 @@ export function AppShell({
               <button
                 type="button"
                 onClick={handleToggleTheme}
-                className={iconButton}
+                className={`hidden md:inline-flex ${iconButton.replace("inline-flex ", "")}`}
                 title={isDark ? "Ganti ke Mode Terang" : "Ganti ke Mode Gelap"}
                 aria-label={
                   isDark ? "Ganti ke Mode Terang" : "Ganti ke Mode Gelap"
@@ -364,16 +380,6 @@ export function AppShell({
               cartCount={cartCount}
               onExplore={() => handleTabChange("explore")}
             />
-            {isMobileStudioOpen && (
-              <MobileStudioMenuDialog
-                userRole={user.role}
-                onClose={() => setIsMobileStudioOpen(false)}
-                onOpenSettings={() => {
-                  setIsMobileStudioOpen(false);
-                  handleTabChange("settings");
-                }}
-              />
-            )}
           </>
         ) : null}
       </div>
@@ -382,138 +388,231 @@ export function AppShell({
 }
 
 function MobileHeaderSearchButton() {
-  const searchModal = useGlobalSearchModal();
-  if (!searchModal) return null;
+  const searchActions = useGlobalSearchActions();
+  if (!searchActions) return null;
   return (
     <GlobalSearchTrigger
       variant="icon"
-      onClick={() => searchModal.openSearch()}
+      onClick={() => searchActions.openSearch()}
       className="lg:hidden"
     />
   );
 }
 
-function MobileStudioMenuDialog({
-  userRole,
-  onClose,
+function MobileHeaderProfileMenu({
+  user,
+  redirectTarget,
+  onOpenProfile,
   onOpenSettings,
+  mobileActions,
 }: {
-  userRole?: string | null;
-  onClose: () => void;
+  user: AccountProfileMenuUser | null;
+  redirectTarget: string;
+  onOpenProfile: () => void;
   onOpenSettings: () => void;
+  mobileActions: AccountProfileMobileActions;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const { data: profile } = useMySocialProfile(true);
+  const [isOpen, setIsOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const menuListRef = useRef<HTMLDivElement | null>(null);
+
+  const rawInstanceId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const triggerId = `header-profile-trigger-${rawInstanceId}`;
+  const menuId = `header-profile-menu-${rawInstanceId}`;
+  const anchorName = `--header-profile-anchor-${rawInstanceId}`;
+
+  const positionFallbackPopover = () => {
+    const popoverEl = popoverRef.current;
+    const triggerEl = triggerRef.current;
+    if (!popoverEl || !triggerEl) return;
+    if (
+      typeof CSS !== "undefined" &&
+      typeof CSS.supports === "function" &&
+      CSS.supports("position-area: block-end")
+    ) {
+      return;
+    }
+    const rect = triggerEl.getBoundingClientRect();
+    const top = Math.min(rect.bottom + 8, window.innerHeight - 120);
+    const right = Math.max(12, window.innerWidth - rect.right);
+    popoverEl.style.top = `${top}px`;
+    popoverEl.style.right = `${right}px`;
+    popoverEl.style.left = "auto";
+    popoverEl.style.bottom = "auto";
+  };
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    const popoverEl = popoverRef.current;
+    if (!popoverEl) return;
+
+    const handleToggle = (event: Event) => {
+      const nextOpen =
+        (event as ToggleEvent).newState === "open" ||
+        popoverEl.matches(":popover-open");
+      setIsOpen(nextOpen);
+      if (nextOpen) {
+        positionFallbackPopover();
+      }
+    };
+
+    popoverEl.addEventListener("toggle", handleToggle);
+    return () => {
+      popoverEl.removeEventListener("toggle", handleToggle);
+    };
   }, []);
 
-  const managedPublishers = profile?.managedPublishers ?? [];
-  const managedCommunities = profile?.managedCommunities ?? [];
-  const isStaff = hasStaffAccess(userRole);
+  const closeMenu = () => {
+    const popoverEl = popoverRef.current;
+    if (popoverEl && popoverEl.matches(":popover-open")) {
+      popoverEl.hidePopover();
+    }
+  };
+
+  const handleToggleMenu = () => {
+    const popoverEl = popoverRef.current;
+    if (!popoverEl) {
+      onOpenProfile();
+      return;
+    }
+    if (popoverEl.matches(":popover-open")) {
+      popoverEl.hidePopover();
+      return;
+    }
+    positionFallbackPopover();
+    popoverEl.showPopover();
+  };
+
+  const handleTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const popoverEl = popoverRef.current;
+      if (popoverEl && !popoverEl.matches(":popover-open")) {
+        positionFallbackPopover();
+        popoverEl.showPopover();
+      }
+      requestAnimationFrame(() => {
+        const items = menuListRef.current?.querySelectorAll<HTMLElement>(
+          "a[href], button:not(:disabled)",
+        );
+        if (!items?.length) return;
+        const target =
+          event.key === "ArrowUp" ? items[items.length - 1] : items[0];
+        target?.focus();
+      });
+    }
+  };
+
+  const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeMenu();
+      triggerRef.current?.focus();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(
+      menuListRef.current?.querySelectorAll<HTMLElement>(
+        "a[href], button:not(:disabled)",
+      ) ?? [],
+    );
+    if (items.length === 0) return;
+
+    event.preventDefault();
+    const currentIdx = items.indexOf(document.activeElement as HTMLElement);
+    let nextIdx = 0;
+    if (event.key === "Home") {
+      nextIdx = 0;
+    } else if (event.key === "End") {
+      nextIdx = items.length - 1;
+    } else if (event.key === "ArrowDown") {
+      nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % items.length;
+    } else {
+      nextIdx =
+        currentIdx <= 0
+          ? items.length - 1
+          : (currentIdx - 1 + items.length) % items.length;
+    }
+    items[nextIdx]?.focus();
+  };
+
+  const badgeTotal = mobileActions.unreadCount + mobileActions.cartCount;
 
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby="mobile-studio-menu-title"
-      onCancel={onClose}
-      onClick={(event) => {
-        if (event.target === dialogRef.current) onClose();
-      }}
-      className="m-auto w-[min(92vw,380px)] rounded-2xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/60"
-    >
-      <div className="flex items-center justify-between border-b border-border px-4 py-3.5">
-        <h2
-          id="mobile-studio-menu-title"
-          className="font-serif text-base font-bold"
-        >
-          Ruang Pengelola &amp; Studio
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          autoFocus
-          aria-label="Tutup menu studio"
-          className="inline-flex size-10 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-        >
-          <X className="size-4" aria-hidden="true" />
-        </button>
-      </div>
-
-      <nav aria-label="Tautan Studio Mobile" className="p-3 space-y-1">
-        <Link
-          to="/app"
-          search={{ tab: "profile", subtab: "author_studio" }}
-          onClick={onClose}
-          className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm text-foreground hover:bg-muted"
-        >
-          <PenTool
-            className="size-4 text-muted-foreground"
-            aria-hidden="true"
+    <div className="md:hidden">
+      <button
+        id={triggerId}
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        aria-controls={menuId}
+        aria-label={
+          user ? `Menu akun ${user.name}` : "Menu akun dan masuk AnzaBook"
+        }
+        onClick={handleToggleMenu}
+        onKeyDown={handleTriggerKeyDown}
+        style={{ anchorName } as CSSProperties}
+        className={`relative inline-flex size-11 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
+          isOpen ? "bg-muted/80" : "hover:bg-muted/70"
+        }`}
+      >
+        {user ? (
+          <EntityAvatar
+            src={user.image}
+            name={user.name}
+            size="sm"
+            shape="circle"
           />
-          <span>Studio Penulis</span>
-        </Link>
-
-        {managedPublishers.map((pub) => (
-          <Link
-            key={pub.id}
-            to="/p/$slug/studio"
-            params={{ slug: pub.slug }}
-            onClick={onClose}
-            className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm text-foreground hover:bg-muted"
-          >
-            <Building2
-              className="size-4 text-muted-foreground shrink-0"
-              aria-hidden="true"
-            />
-            <span className="truncate">Studio {pub.name}</span>
-          </Link>
-        ))}
-
-        {managedCommunities.map((comm) => (
-          <Link
-            key={comm.id}
-            to="/c/$slug"
-            params={{ slug: comm.slug }}
-            onClick={onClose}
-            className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm text-foreground hover:bg-muted"
-          >
-            <Users
-              className="size-4 text-muted-foreground shrink-0"
-              aria-hidden="true"
-            />
-            <span className="truncate">Komunitas {comm.name}</span>
-          </Link>
-        ))}
-
-        {isStaff && (
-          <Link
-            to="/admin"
-            onClick={onClose}
-            className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-[var(--color-accent-text)] hover:bg-muted"
-          >
-            <Shield className="size-4 shrink-0" aria-hidden="true" />
-            <span>Panel Pengelola AnzaBook</span>
-          </Link>
+        ) : (
+          <span className="inline-flex size-9 items-center justify-center rounded-full border border-[var(--color-accent)]/30 bg-[var(--color-accent)]/15 text-[var(--color-accent-text)]">
+            <LogIn className="size-4" aria-hidden="true" />
+          </span>
         )}
 
-        <hr className="my-2 border-border" />
-
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm text-foreground hover:bg-muted cursor-pointer"
+        <span
+          aria-hidden="true"
+          className="absolute right-0.5 bottom-0.5 inline-flex size-4 items-center justify-center rounded-full border border-background bg-foreground text-background"
         >
-          <Settings
-            className="size-4 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <span>Pengaturan Akun</span>
-        </button>
-      </nav>
-    </dialog>
+          <ChevronDown className="size-2.5" strokeWidth={2.5} />
+        </span>
+
+        {badgeTotal > 0 && (
+          <span className="absolute top-1 right-0.5 size-2.5 rounded-full bg-red-600 ring-2 ring-background">
+            <span className="sr-only">
+              {badgeTotal} pemberitahuan belum dibaca
+            </span>
+          </span>
+        )}
+      </button>
+
+      <div
+        id={menuId}
+        ref={popoverRef}
+        popover="auto"
+        style={{ positionAnchor: anchorName } as CSSProperties}
+        className="header-profile-popover"
+      >
+        {isOpen && (
+          <div
+            ref={menuListRef}
+            role="menu"
+            aria-labelledby={triggerId}
+            onKeyDown={handleMenuKeyDown}
+            className="flex flex-col"
+          >
+            <AccountProfileMenuContent
+              user={user}
+              redirectTarget={redirectTarget}
+              onClose={closeMenu}
+              onOpenProfile={onOpenProfile}
+              onOpenSettings={onOpenSettings}
+              mobileActions={mobileActions}
+            />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
