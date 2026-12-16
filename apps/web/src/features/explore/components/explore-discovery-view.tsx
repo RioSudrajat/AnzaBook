@@ -630,7 +630,6 @@ export function ExploreDiscoveryView({
         {overview ? (
           <ExploreLeaderboardCard
             topBooks={overview.topBooks}
-            topCreators={overview.topCreators}
             isSignedIn={isSignedIn}
           />
         ) : null}

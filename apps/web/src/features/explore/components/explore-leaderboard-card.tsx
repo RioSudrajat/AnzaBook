@@ -1,34 +1,21 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Star } from "lucide-react";
-import type {
-  BookSummaryDto,
-  HomeRecommendationItemDto,
-} from "@starter/shared/types";
-import { EntityAvatar } from "@/components/profile/entity-avatar";
-import { EntityFollowButton } from "@/components/profile/entity-follow-button";
-import {
-  getEntityProfileHref,
-  getVerifiedEntityType,
-  recommendationToEntityIdentity,
-} from "@/components/profile/entity-identity";
-import { VerifiedBadge } from "@/components/profile/verified-badge";
+import { Star, Users } from "lucide-react";
+import type { BookSummaryDto } from "@starter/shared/types";
+import { formatCompactMetric } from "@/features/books/book-metrics";
 import { BookCover } from "@/features/books/components/book-cover";
+import { RecommendedPeopleList } from "@/features/creator/components/home-recommendation-rail";
 
 export function ExploreLeaderboardCard({
   topBooks,
-  topCreators,
   isSignedIn = false,
 }: {
   topBooks: BookSummaryDto[];
-  topCreators: HomeRecommendationItemDto[];
   isSignedIn?: boolean;
 }) {
-  const [mode, setMode] = useState<"books" | "creators">(
-    topBooks.length > 0 ? "books" : "creators",
+  const [mode, setMode] = useState<"books" | "people">(
+    topBooks.length > 0 ? "books" : "people",
   );
-
-  if (topBooks.length === 0 && topCreators.length === 0) return null;
 
   return (
     <section
@@ -36,9 +23,19 @@ export function ExploreLeaderboardCard({
       className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-3.5"
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-serif text-sm font-bold text-foreground">
+        <h2 className="font-serif text-base font-bold text-foreground">
           Rekomendasi untukmu
         </h2>
+        <Link
+          to="/app"
+          search={{
+            tab: "explore",
+            scope: mode === "books" ? "books" : "people",
+          }}
+          className="text-xs font-medium text-muted-foreground hover:text-foreground shrink-0"
+        >
+          Lihat semua
+        </Link>
       </div>
 
       {/* Segmented Toggle */}
@@ -63,10 +60,10 @@ export function ExploreLeaderboardCard({
         <button
           type="button"
           role="tab"
-          aria-selected={mode === "creators"}
-          onClick={() => setMode("creators")}
+          aria-selected={mode === "people"}
+          onClick={() => setMode("people")}
           className={`min-h-9 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer ${
-            mode === "creators"
+            mode === "people"
               ? "bg-[var(--color-paper-3)] text-foreground font-semibold"
               : "text-muted-foreground hover:text-foreground"
           }`}
@@ -105,17 +102,29 @@ export function ExploreLeaderboardCard({
                       {book.author}
                     </p>
                     <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground tabular-nums">
-                      <span>
-                        {book.readCount.toLocaleString("id-ID")} dibaca
+                      <span
+                        className="inline-flex items-center gap-1"
+                        aria-label={`Dibaca ${(book.readCount ?? 0).toLocaleString("id-ID")} kali`}
+                        title={`${(book.readCount ?? 0).toLocaleString("id-ID")} kali dibaca`}
+                      >
+                        <Users className="size-3 shrink-0" aria-hidden="true" />
+                        <span>{formatCompactMetric(book.readCount ?? 0)}</span>
                       </span>
                       {book.ratingAvg > 0 ? (
-                        <span className="inline-flex items-center gap-0.5">
-                          ·
+                        <span
+                          className="inline-flex items-center gap-1"
+                          aria-label={`Rating ${Math.min(5, Math.max(0, book.ratingAvg)).toFixed(1)} dari 5`}
+                        >
+                          <span aria-hidden="true">·</span>
                           <Star
-                            className="size-2.5 fill-amber-500 text-amber-500"
+                            className="size-3 fill-amber-500 text-amber-500 shrink-0"
                             aria-hidden="true"
                           />
-                          {Math.min(5, Math.max(0, book.ratingAvg)).toFixed(1)}
+                          <span>
+                            {Math.min(5, Math.max(0, book.ratingAvg)).toFixed(
+                              1,
+                            )}
+                          </span>
                         </span>
                       ) : null}
                     </p>
@@ -125,66 +134,11 @@ export function ExploreLeaderboardCard({
             ))}
           </ol>
         )
-      ) : topCreators.length === 0 ? (
-        <p className="text-xs text-muted-foreground py-2">
-          Belum ada rekomendasi orang saat ini.
-        </p>
       ) : (
-        <ol className="divide-y divide-[var(--color-rule)]">
-          {topCreators.slice(0, 5).map((item, idx) => {
-            const entity = recommendationToEntityIdentity(item);
-            const href = getEntityProfileHref(entity.kind, entity.handle);
-
-            return (
-              <li
-                key={`${entity.kind}:${entity.id}`}
-                className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
-              >
-                <Link
-                  to={href as never}
-                  className="group flex items-center gap-2.5 min-w-0 flex-1 rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  <span className="w-4 shrink-0 font-mono text-xs font-bold text-muted-foreground tabular-nums">
-                    {idx + 1}
-                  </span>
-                  <EntityAvatar
-                    src={entity.avatarUrl}
-                    name={entity.name}
-                    size="sm"
-                    shape={entity.kind === "user" ? "circle" : "rounded"}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-1 text-xs font-semibold text-foreground truncate group-hover:text-[var(--color-accent-text)] transition-colors">
-                      <span className="truncate">{entity.name}</span>
-                      {entity.isVerified ? (
-                        <VerifiedBadge
-                          entityType={getVerifiedEntityType(entity.kind)}
-                          size="xs"
-                        />
-                      ) : null}
-                    </p>
-                    <p className="truncate font-mono text-[10px] text-muted-foreground">
-                      {item.subtitle}
-                      {entity.followerCount > 0
-                        ? ` · ${entity.followerCount} pengikut`
-                        : ""}
-                    </p>
-                  </div>
-                </Link>
-
-                <EntityFollowButton
-                  kind={entity.kind}
-                  id={entity.id}
-                  handle={entity.handle}
-                  isFollowing={entity.isFollowing}
-                  isSignedIn={isSignedIn}
-                  size="sm"
-                  redirectTo="/app?tab=explore"
-                />
-              </li>
-            );
-          })}
-        </ol>
+        <RecommendedPeopleList
+          isSignedIn={isSignedIn}
+          redirectTo="/app?tab=explore"
+        />
       )}
     </section>
   );
