@@ -3,10 +3,16 @@ import {
   createCreatorPostReplySchema,
   createCreatorPostSchema,
   createCreatorReportSchema,
+  createFeedRuleSchema,
   creatorPostIdParamSchema,
   discussionParamsSchema,
+  feedPinSlugParamSchema,
+  feedRuleIdParamSchema,
+  feedTopicsQuerySchema,
   homeFeedQuerySchema,
   listMyCreatorPostsQuerySchema,
+  pinFeedTopicSchema,
+  reorderFeedPinsSchema,
   studioAnalyticsQuerySchema,
   targetUserIdParamSchema,
   updateCreatorPostSchema,
@@ -39,6 +45,15 @@ import {
   toggleDiscussionLike,
   updateCreatorPost,
 } from "../services/creator.service";
+import {
+  createFeedRule,
+  deleteFeedRule,
+  getUserFeedPreferences,
+  listFeedTopicsDirectory,
+  pinFeedTopic,
+  reorderFeedPins,
+  unpinFeedTopic,
+} from "../services/feed-preferences.service";
 
 export const creatorRouter = Router();
 
@@ -62,6 +77,85 @@ creatorRouter.get("/feed", optionalAuth, async (req, res) => {
   const feed = await getHomeFeed(viewerUserId, query);
   res.json({ data: feed });
 });
+
+creatorRouter.get("/feed/preferences", requireAuth, async (req, res) => {
+  const userId = getAuth(req).user.id;
+  const prefs = await getUserFeedPreferences(userId);
+  res.set("Cache-Control", "private, no-store");
+  res.json({ data: prefs });
+});
+
+creatorRouter.get("/feed/topics", optionalAuth, async (req, res) => {
+  const query = feedTopicsQuerySchema.parse(req.query);
+  const directory = await listFeedTopicsDirectory(query);
+  res.json({ data: directory });
+});
+
+creatorRouter.post(
+  "/feed/pins",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const userId = getAuth(req).user.id;
+    enforceCreatorWriteLimit(userId);
+    const input = pinFeedTopicSchema.parse(req.body);
+    const result = await pinFeedTopic(userId, input);
+    res.status(result.created ? 201 : 200).json({ data: result.pin });
+  },
+);
+
+creatorRouter.patch(
+  "/feed/pins/reorder",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const userId = getAuth(req).user.id;
+    enforceCreatorWriteLimit(userId);
+    const input = reorderFeedPinsSchema.parse(req.body);
+    const pins = await reorderFeedPins(userId, input);
+    res.json({ data: pins });
+  },
+);
+
+creatorRouter.delete(
+  "/feed/pins/:topicSlug",
+  requireAuth,
+  requireTrustedOrigin,
+  async (req, res) => {
+    const userId = getAuth(req).user.id;
+    const { topicSlug } = feedPinSlugParamSchema.parse(req.params);
+    await unpinFeedTopic(userId, topicSlug);
+    res.status(204).end();
+  },
+);
+
+creatorRouter.post(
+  "/feed/rules",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const userId = getAuth(req).user.id;
+    enforceCreatorWriteLimit(userId);
+    const input = createFeedRuleSchema.parse(req.body);
+    const rule = await createFeedRule(userId, input);
+    res.status(201).json({ data: rule });
+  },
+);
+
+creatorRouter.delete(
+  "/feed/rules/:id",
+  requireAuth,
+  requireTrustedOrigin,
+  async (req, res) => {
+    const userId = getAuth(req).user.id;
+    const { id } = feedRuleIdParamSchema.parse(req.params);
+    await deleteFeedRule(userId, id);
+    res.status(204).end();
+  },
+);
 
 creatorRouter.get("/recommendations", optionalAuth, async (req, res) => {
   const viewerUserId = req.auth?.user.id ?? null;

@@ -2694,8 +2694,16 @@ export async function listPublicFeedSocialPosts(options: {
   limit: number;
   cursorDate?: Date | null;
   excludeUserIds?: Set<string>;
+  includeAuthorIds?: string[];
+  includePublisherIds?: string[];
 }): Promise<ExplorePostItemDto[]> {
-  const { limit, cursorDate, excludeUserIds } = options;
+  const {
+    limit,
+    cursorDate,
+    excludeUserIds,
+    includeAuthorIds,
+    includePublisherIds,
+  } = options;
   const blockedArr =
     excludeUserIds && excludeUserIds.size > 0 ? [...excludeUserIds] : [];
   const quoteConditions = [
@@ -2710,6 +2718,33 @@ export async function listPublicFeedSocialPosts(options: {
     eq(books.isArchived, false),
     or(isNull(user.banned), eq(user.banned, false)),
   ];
+  if (includeAuthorIds !== undefined || includePublisherIds !== undefined) {
+    const authors = includeAuthorIds ?? [];
+    const pubIds = includePublisherIds ?? [];
+    if (authors.length === 0 && pubIds.length === 0) {
+      return [];
+    }
+    const quoteOwnerChecks = [];
+    const sessionOwnerChecks = [];
+    if (authors.length > 0) {
+      quoteOwnerChecks.push(inArray(bookHighlights.userId, authors));
+      sessionOwnerChecks.push(inArray(readingSessions.userId, authors));
+    }
+    if (pubIds.length > 0) {
+      quoteOwnerChecks.push(inArray(books.publisherId, pubIds));
+      sessionOwnerChecks.push(inArray(books.publisherId, pubIds));
+    }
+    quoteConditions.push(
+      quoteOwnerChecks.length === 1
+        ? quoteOwnerChecks[0]!
+        : or(...quoteOwnerChecks)!,
+    );
+    sessionConditions.push(
+      sessionOwnerChecks.length === 1
+        ? sessionOwnerChecks[0]!
+        : or(...sessionOwnerChecks)!,
+    );
+  }
   if (blockedArr.length > 0) {
     quoteConditions.push(notInArray(bookHighlights.userId, blockedArr));
     sessionConditions.push(notInArray(readingSessions.userId, blockedArr));
