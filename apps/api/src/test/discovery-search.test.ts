@@ -390,4 +390,67 @@ describe("Discovery search engine, autocomplete suggestions & trending topics", 
     }
     expect(queryCount).toBeLessThanOrEqual(16);
   });
+
+  it("ranks entity search strictly by username/slug match -> name match -> bio/description match", async () => {
+    const suffix = randomUUID().slice(0, 6);
+    const term = `ranktok${suffix}`;
+    const older = new Date(Date.now() - 60_000);
+    const middle = new Date(Date.now() - 30_000);
+    const newest = new Date(Date.now() - 5_000);
+
+    const exactUserId = `rank-exact-${suffix}`;
+    const nameUserId = `rank-name-${suffix}`;
+    const bioUserId = `rank-bio-${suffix}`;
+
+    await db.insert(user).values([
+      {
+        id: exactUserId,
+        name: `Akun Resmi ${suffix}`,
+        username: term,
+        email: `rank-exact-${suffix}@example.com`,
+        emailVerified: true,
+        authorStatus: "none",
+        createdAt: older,
+      },
+      {
+        id: nameUserId,
+        name: `${term} Penulis`,
+        username: `other_name_${suffix}`,
+        email: `rank-name-${suffix}@example.com`,
+        emailVerified: true,
+        authorStatus: "verified",
+        createdAt: middle,
+      },
+      {
+        id: bioUserId,
+        name: `Oke Bio ${suffix}`,
+        username: `other_bio_${suffix}`,
+        bio: `Penulis fiksi horor di ${term}.`,
+        email: `rank-bio-${suffix}@example.com`,
+        emailVerified: true,
+        authorStatus: "verified",
+        createdAt: newest,
+      },
+    ]);
+
+    const res = await request(app).get(
+      `/api/social/explore?q=${encodeURIComponent(term)}`,
+    );
+    expect(res.status).toBe(200);
+    const data = res.body.data as UnifiedExploreResultDto;
+    const ids = data.users.map((u) => u.id);
+    expect(ids.indexOf(exactUserId)).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf(nameUserId)).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf(bioUserId)).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf(exactUserId)).toBeLessThan(ids.indexOf(nameUserId));
+    expect(ids.indexOf(nameUserId)).toBeLessThan(ids.indexOf(bioUserId));
+
+    const suggestRes = await request(app).get(
+      `/api/social/search/suggest?q=${encodeURIComponent(term)}`,
+    );
+    expect(suggestRes.status).toBe(200);
+    const suggest = suggestRes.body.data as SearchSuggestResponseDto;
+    const suggestIds = suggest.people.map((u) => u.id);
+    expect(suggestIds[0]).toBe(exactUserId);
+  });
 });

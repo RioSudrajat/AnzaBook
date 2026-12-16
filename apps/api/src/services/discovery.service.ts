@@ -578,7 +578,9 @@ export async function getSearchSuggestions(
     };
   }
 
+  const qLower = cleanQ.toLowerCase();
   const escaped = escapeLikePattern(cleanQ);
+  const prefixPattern = `${escaped}%`;
   const pattern = `%${escaped}%`;
   const useTrgmOrder = cleanQ.length >= 3;
 
@@ -620,8 +622,17 @@ export async function getSearchSuggestions(
         .from(user)
         .where(and(...userConds))
         .orderBy(
+          sql`CASE
+            WHEN lower(coalesce(${user.username}, '')) = ${qLower} THEN 0
+            WHEN coalesce(${user.username}, '') ILIKE ${prefixPattern} THEN 1
+            WHEN lower(${user.name}) = ${qLower} THEN 2
+            WHEN ${user.name} ILIKE ${prefixPattern} THEN 3
+            WHEN coalesce(${user.username}, '') ILIKE ${pattern} THEN 4
+            WHEN ${user.name} ILIKE ${pattern} THEN 5
+            ELSE 6
+          END ASC`,
           useTrgmOrder
-            ? sql`GREATEST(similarity(${user.name}, ${cleanQ}), similarity(coalesce(${user.username}, ''), ${cleanQ})) DESC`
+            ? sql`GREATEST(similarity(coalesce(${user.username}, ''), ${cleanQ}), similarity(${user.name}, ${cleanQ})) DESC`
             : desc(user.authorStatus),
           desc(user.createdAt),
         )
@@ -643,12 +654,22 @@ export async function getSearchSuggestions(
           and(
             eq(publishers.verificationStatus, "verified"),
             or(
+              ilike(publishers.slug, pattern),
               ilike(publishers.name, pattern),
               ilike(publishers.city, pattern),
             ),
           ),
         )
         .orderBy(
+          sql`CASE
+            WHEN lower(${publishers.slug}) = ${qLower} THEN 0
+            WHEN ${publishers.slug} ILIKE ${prefixPattern} THEN 1
+            WHEN lower(${publishers.name}) = ${qLower} THEN 2
+            WHEN ${publishers.name} ILIKE ${prefixPattern} THEN 3
+            WHEN ${publishers.slug} ILIKE ${pattern} THEN 4
+            WHEN ${publishers.name} ILIKE ${pattern} THEN 5
+            ELSE 6
+          END ASC`,
           useTrgmOrder
             ? sql`similarity(${publishers.name}, ${cleanQ}) DESC`
             : desc(publishers.createdAt),
@@ -670,12 +691,22 @@ export async function getSearchSuggestions(
           and(
             eq(communityCalendars.verificationStatus, "verified"),
             or(
+              ilike(communityCalendars.slug, pattern),
               ilike(communityCalendars.name, pattern),
               ilike(communityCalendars.city, pattern),
             ),
           ),
         )
         .orderBy(
+          sql`CASE
+            WHEN lower(${communityCalendars.slug}) = ${qLower} THEN 0
+            WHEN ${communityCalendars.slug} ILIKE ${prefixPattern} THEN 1
+            WHEN lower(${communityCalendars.name}) = ${qLower} THEN 2
+            WHEN ${communityCalendars.name} ILIKE ${prefixPattern} THEN 3
+            WHEN ${communityCalendars.slug} ILIKE ${pattern} THEN 4
+            WHEN ${communityCalendars.name} ILIKE ${pattern} THEN 5
+            ELSE 6
+          END ASC`,
           useTrgmOrder
             ? sql`similarity(${communityCalendars.name}, ${cleanQ}) DESC`
             : desc(communityCalendars.createdAt),

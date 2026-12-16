@@ -1535,7 +1535,9 @@ export async function unifiedExplore(
 ): Promise<UnifiedExploreResultDto> {
   const rawQ = params.q?.trim() || "";
   const cleanQ = rawQ.replace(/^@+/, "").trim();
+  const qLower = cleanQ.toLowerCase();
   const escapedQ = cleanQ ? escapeLikePattern(cleanQ) : "";
+  const prefixPattern = escapedQ ? `${escapedQ}%` : null;
   const searchPattern = escapedQ ? `%${escapedQ}%` : null;
 
   const cleanCategory = params.category?.trim() || "";
@@ -1617,6 +1619,7 @@ export async function unifiedExplore(
   if (searchPattern) {
     commConditions.push(
       or(
+        ilike(communityCalendars.slug, searchPattern),
         ilike(communityCalendars.name, searchPattern),
         ilike(communityCalendars.city, searchPattern),
         ilike(communityCalendars.description, searchPattern),
@@ -1628,6 +1631,7 @@ export async function unifiedExplore(
   if (searchPattern) {
     pubConditions.push(
       or(
+        ilike(publishers.slug, searchPattern),
         ilike(publishers.name, searchPattern),
         ilike(publishers.city, searchPattern),
         ilike(publishers.description, searchPattern),
@@ -1758,6 +1762,55 @@ export async function unifiedExplore(
     );
   }
 
+  const userOrderBy =
+    searchPattern && prefixPattern
+      ? [
+          sql`CASE
+            WHEN lower(coalesce(${user.username}, '')) = ${qLower} THEN 0
+            WHEN coalesce(${user.username}, '') ILIKE ${prefixPattern} THEN 1
+            WHEN lower(${user.name}) = ${qLower} THEN 2
+            WHEN ${user.name} ILIKE ${prefixPattern} THEN 3
+            WHEN coalesce(${user.username}, '') ILIKE ${searchPattern} THEN 4
+            WHEN ${user.name} ILIKE ${searchPattern} THEN 5
+            ELSE 6
+          END ASC`,
+          sql`CASE WHEN ${user.authorStatus} = 'verified' THEN 0 ELSE 1 END ASC`,
+          desc(user.createdAt),
+        ]
+      : [desc(user.authorStatus), desc(user.createdAt)];
+
+  const commOrderBy =
+    searchPattern && prefixPattern
+      ? [
+          sql`CASE
+            WHEN lower(${communityCalendars.slug}) = ${qLower} THEN 0
+            WHEN ${communityCalendars.slug} ILIKE ${prefixPattern} THEN 1
+            WHEN lower(${communityCalendars.name}) = ${qLower} THEN 2
+            WHEN ${communityCalendars.name} ILIKE ${prefixPattern} THEN 3
+            WHEN ${communityCalendars.slug} ILIKE ${searchPattern} THEN 4
+            WHEN ${communityCalendars.name} ILIKE ${searchPattern} THEN 5
+            ELSE 6
+          END ASC`,
+          desc(communityCalendars.createdAt),
+        ]
+      : [desc(communityCalendars.createdAt)];
+
+  const pubOrderBy =
+    searchPattern && prefixPattern
+      ? [
+          sql`CASE
+            WHEN lower(${publishers.slug}) = ${qLower} THEN 0
+            WHEN ${publishers.slug} ILIKE ${prefixPattern} THEN 1
+            WHEN lower(${publishers.name}) = ${qLower} THEN 2
+            WHEN ${publishers.name} ILIKE ${prefixPattern} THEN 3
+            WHEN ${publishers.slug} ILIKE ${searchPattern} THEN 4
+            WHEN ${publishers.name} ILIKE ${searchPattern} THEN 5
+            ELSE 6
+          END ASC`,
+          desc(publishers.createdAt),
+        ]
+      : [desc(publishers.createdAt)];
+
   // Split primary queries into two bounded waves (max 4 queries each) to protect pg.Pool (max: 10).
   const [userRows, bookRows, commRows, pubRows] = await Promise.all([
     needUsers
@@ -1773,7 +1826,7 @@ export async function unifiedExplore(
           })
           .from(user)
           .where(userCondition)
-          .orderBy(desc(user.authorStatus), desc(user.createdAt))
+          .orderBy(...userOrderBy)
           .limit(12)
       : Promise.resolve([]),
     needBooks
@@ -1810,6 +1863,7 @@ export async function unifiedExplore(
           })
           .from(communityCalendars)
           .where(and(...commConditions))
+          .orderBy(...commOrderBy)
           .limit(8)
       : Promise.resolve([]),
     needPublishers
@@ -1827,6 +1881,7 @@ export async function unifiedExplore(
           })
           .from(publishers)
           .where(and(...pubConditions))
+          .orderBy(...pubOrderBy)
           .limit(8)
       : Promise.resolve([]),
   ]);

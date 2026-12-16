@@ -2,7 +2,13 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, FileText, Hash, Search, X } from "lucide-react";
-import type { CreatorPostDto, ExplorePostItemDto } from "@starter/shared/types";
+import type {
+  CreatorPostDto,
+  ExplorePostItemDto,
+  ExploreUserItemDto,
+  ManagedCommunitySummaryDto,
+  ManagedPublisherSummaryDto,
+} from "@starter/shared/types";
 import type { ListBooksInput } from "@starter/shared/validators/books";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,6 +67,53 @@ const SEARCH_TABS: SearchTabDef[] = [
 type MergedFeedItem =
   | { kind: "creator"; sortTime: number; id: string; post: CreatorPostDto }
   | { kind: "social"; sortTime: number; id: string; post: ExplorePostItemDto };
+
+type RankedEntityPreviewItem =
+  | {
+      kind: "user";
+      key: string;
+      tier: number;
+      isVerified: boolean;
+      followerCount: number;
+      kindPriority: 0;
+      user: ExploreUserItemDto;
+    }
+  | {
+      kind: "publisher";
+      key: string;
+      tier: number;
+      isVerified: boolean;
+      followerCount: number;
+      kindPriority: 1;
+      publisher: ManagedPublisherSummaryDto;
+    }
+  | {
+      kind: "community";
+      key: string;
+      tier: number;
+      isVerified: boolean;
+      followerCount: number;
+      kindPriority: 2;
+      community: ManagedCommunitySummaryDto;
+    };
+
+function scoreEntityRelevance(
+  rawQuery: string,
+  handleOrSlug: string | null | undefined,
+  name: string,
+): number {
+  const q = rawQuery.trim().replace(/^@+/, "").trim().toLowerCase();
+  if (!q) return 0;
+  const h = (handleOrSlug ?? "").trim().toLowerCase();
+  const n = name.trim().toLowerCase();
+  if (h && h === q) return 0;
+  if (h && h.startsWith(q)) return 1;
+  if (n === q) return 2;
+  if (n.startsWith(q)) return 3;
+  if (h && h.includes(q)) return 4;
+  if (n.includes(q)) return 5;
+  return 6;
+}
 
 function toTimestamp(iso: string | null | undefined): number {
   if (!iso) return 0;
@@ -269,6 +322,60 @@ export function SearchResultsView({
   );
 
   const articles = result?.articles ?? [];
+
+  // Rank users, publishers, and communities together by username/slug -> name -> related,
+  // and cap the "Teratas" preview block strictly at 3 items total.
+  const topEntityPreview = useMemo<RankedEntityPreviewItem[]>(() => {
+    if (!result) return [];
+    const combined: RankedEntityPreviewItem[] = [
+      ...result.users.map((user) => ({
+        kind: "user" as const,
+        key: `u-${user.id}`,
+        tier: scoreEntityRelevance(debouncedQuery, user.username, user.name),
+        isVerified: user.authorStatus === "verified",
+        followerCount: user.followerCount ?? 0,
+        kindPriority: 0 as const,
+        user,
+      })),
+      ...result.publishers.map((publisher) => ({
+        kind: "publisher" as const,
+        key: `p-${publisher.id}`,
+        tier: scoreEntityRelevance(
+          debouncedQuery,
+          publisher.slug,
+          publisher.name,
+        ),
+        isVerified: publisher.verificationStatus === "verified",
+        followerCount: publisher.followerCount ?? 0,
+        kindPriority: 1 as const,
+        publisher,
+      })),
+      ...result.communities.map((community) => ({
+        kind: "community" as const,
+        key: `c-${community.id}`,
+        tier: scoreEntityRelevance(
+          debouncedQuery,
+          community.slug,
+          community.name,
+        ),
+        isVerified: community.verificationStatus === "verified",
+        followerCount: community.followerCount ?? 0,
+        kindPriority: 2 as const,
+        community,
+      })),
+    ];
+
+    combined.sort((a, b) => {
+      if (a.tier !== b.tier) return a.tier - b.tier;
+      if (a.isVerified !== b.isVerified) return a.isVerified ? -1 : 1;
+      if (b.followerCount !== a.followerCount) {
+        return b.followerCount - a.followerCount;
+      }
+      return a.kindPriority - b.kindPriority;
+    });
+
+    return combined.slice(0, 3);
+  }, [debouncedQuery, result]);
 
   const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -551,30 +658,36 @@ export function SearchResultsView({
                     </div>
 
                     <div className="divide-y divide-[var(--color-rule)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] overflow-hidden">
-                      {result.users.slice(0, 3).map((user) => (
-                        <UserSearchRow
-                          key={`u-${user.id}`}
-                          user={user}
-                          isSelf={Boolean(
-                            currentUserId && currentUserId === user.id,
-                          )}
-                          isSignedIn={isSignedIn}
-                        />
-                      ))}
-                      {result.publishers.slice(0, 2).map((pub) => (
-                        <PublisherSearchRow
-                          key={`p-${pub.id}`}
-                          publisher={pub}
-                          isSignedIn={isSignedIn}
-                        />
-                      ))}
-                      {result.communities.slice(0, 2).map((comm) => (
-                        <CommunitySearchRow
-                          key={`c-${comm.id}`}
-                          community={comm}
-                          isSignedIn={isSignedIn}
-                        />
-                      ))}
+                      {topEntityPreview.map((item) => {
+                        if (item.kind === "user") {
+                          return (
+                            <UserSearchRow
+                              key={item.key}
+                              user={item.user}
+                              isSelf={Boolean(
+                                currentUserId && currentUserId === item.user.id,
+                              )}
+                              isSignedIn={isSignedIn}
+                            />
+                          );
+                        }
+                        if (item.kind === "publisher") {
+                          return (
+                            <PublisherSearchRow
+                              key={item.key}
+                              publisher={item.publisher}
+                              isSignedIn={isSignedIn}
+                            />
+                          );
+                        }
+                        return (
+                          <CommunitySearchRow
+                            key={item.key}
+                            community={item.community}
+                            isSignedIn={isSignedIn}
+                          />
+                        );
+                      })}
                     </div>
                   </section>
                 ) : null}
