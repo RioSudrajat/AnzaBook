@@ -9,10 +9,7 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
-import type {
-  CreatorPostDto,
-  ExplorePostItemDto,
-} from "@starter/shared/types";
+import type { CreatorPostDto, ExplorePostItemDto } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
 import { ExploreSkeleton } from "@/components/ui/page-skeletons";
 import { BookCover } from "@/features/books/components/book-cover";
@@ -357,7 +354,8 @@ export function ExploreDiscoveryView({
                       Rak Kategori Buku
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                      Pilih rak untuk menelusuri katalog buku dan bacaan terkait.
+                      Pilih rak untuk menelusuri katalog buku dan bacaan
+                      terkait.
                     </p>
                   </div>
 
@@ -437,8 +435,8 @@ export function ExploreDiscoveryView({
                         Utasan, Kutipan &amp; Sesi Baca Pilihan
                       </h2>
                       <p className="text-xs text-muted-foreground">
-                        Catatan singkat, kutipan paragraf, dan jejak baca terbaru
-                        dari komunitas.
+                        Catatan singkat, kutipan paragraf, dan jejak baca
+                        terbaru dari komunitas.
                       </p>
                     </div>
                     <Link
@@ -471,7 +469,10 @@ export function ExploreDiscoveryView({
               ) : null}
 
               {/* BAND 4: Ruang Esai & Artikel */}
-              <section aria-label="Ruang Esai dan Artikel" className="space-y-4">
+              <section
+                aria-label="Ruang Esai dan Artikel"
+                className="space-y-4"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-serif text-lg font-bold text-foreground">
                     Ruang Esai &amp; Artikel
@@ -505,9 +506,9 @@ export function ExploreDiscoveryView({
                         aria-hidden="true"
                       />
                       <p className="text-xs sm:text-sm leading-relaxed text-muted-foreground">
-                        Ruang Esai &amp; Buletin Panjang segera dibuka. Sementara
-                        itu, ikuti penulis favoritmu atau mulai dari Utasan dan
-                        Buku.
+                        Ruang Esai &amp; Buletin Panjang segera dibuka.
+                        Sementara itu, ikuti penulis favoritmu atau mulai dari
+                        Utasan dan Buku.
                       </p>
                     </div>
                     <Link
@@ -604,9 +605,7 @@ export function ExploreDiscoveryView({
                             <Users className="size-3.5" aria-hidden="true" />
                             <span>
                               {ev.attendeeCount} peserta
-                              {remaining !== null
-                                ? ` · sisa ${remaining}`
-                                : ""}
+                              {remaining !== null ? ` · sisa ${remaining}` : ""}
                             </span>
                           </div>
                         </Link>

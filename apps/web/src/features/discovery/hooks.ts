@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   addRecentSearch,
@@ -91,21 +97,20 @@ export function useAutoMarkFollowingSeen(params: {
 }
 
 export function useSearchSuggestions(rawQuery: string, enabled = true) {
-  const [debounced, setDebounced] = useState(rawQuery.trim());
+  const trimmed = rawQuery.trim();
+  const [debounced, setDebounced] = useState(trimmed);
 
   useEffect(() => {
-    const trimmed = rawQuery.trim();
-    if (trimmed.length < 2) {
-      setDebounced("");
-      return;
-    }
+    if (trimmed.length < 2) return;
     const timer = window.setTimeout(() => setDebounced(trimmed), 200);
     return () => window.clearTimeout(timer);
-  }, [rawQuery]);
+  }, [trimmed]);
+
+  const effectiveQuery = trimmed.length >= 2 ? debounced : "";
 
   return useQuery({
-    ...searchSuggestQuery(debounced),
-    enabled: enabled && debounced.length >= 2,
+    ...searchSuggestQuery(effectiveQuery),
+    enabled: enabled && effectiveQuery.length >= 2,
   });
 }
 
@@ -126,73 +131,106 @@ export function useExploreOverview(
   });
 }
 
+const RECENT_SEARCH_EVENT = "anzabook:recent-searches-change";
+const EMPTY_RECENT_SEARCHES: string[] = [];
+const recentSearchCache = new Map<
+  string,
+  { raw: string | null; parsed: string[] }
+>();
+
 function getRecentStorageKey(userId?: string | null) {
   return `anzabook:recent-searches:${userId?.trim() || "guest"}`;
 }
 
+function readRecentSearchesSnapshot(storageKey: string): string[] {
+  if (typeof window === "undefined") return EMPTY_RECENT_SEARCHES;
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(storageKey);
+  } catch {
+    return EMPTY_RECENT_SEARCHES;
+  }
+  const cached = recentSearchCache.get(storageKey);
+  if (cached && cached.raw === raw) {
+    return cached.parsed;
+  }
+  const parsed = parseRecentSearches(raw);
+  const stable = parsed.length === 0 ? EMPTY_RECENT_SEARCHES : parsed;
+  recentSearchCache.set(storageKey, { raw, parsed: stable });
+  return stable;
+}
+
+function writeRecentSearches(storageKey: string, next: string[]) {
+  if (typeof window === "undefined") return;
+  const serialized = JSON.stringify(next);
+  recentSearchCache.set(storageKey, {
+    raw: serialized,
+    parsed: next.length === 0 ? EMPTY_RECENT_SEARCHES : next,
+  });
+  try {
+    window.localStorage.setItem(storageKey, serialized);
+  } catch {
+    // Ignore storage quota or private-mode failures.
+  }
+  window.dispatchEvent(
+    new CustomEvent(RECENT_SEARCH_EVENT, { detail: storageKey }),
+  );
+}
+
 export function useRecentSearches(userId?: string | null) {
   const storageKey = getRecentStorageKey(userId);
-  const [items, setItems] = useState<string[]>([]);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      setItems(parseRecentSearches(window.localStorage.getItem(storageKey)));
-    } catch {
-      setItems([]);
-    }
-  }, [storageKey]);
-
-  const persist = useCallback(
-    (next: string[]) => {
-      setItems(next);
-      if (typeof window === "undefined") return;
-      try {
-        window.localStorage.setItem(storageKey, JSON.stringify(next));
-      } catch {
-        // Ignore storage quota or private-mode failures.
-      }
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (typeof window === "undefined") return () => {};
+      const handleStorage = (event: StorageEvent) => {
+        if (!event.key || event.key === storageKey) {
+          onStoreChange();
+        }
+      };
+      const handleLocal = (event: Event) => {
+        const detail = (event as CustomEvent<string>).detail;
+        if (!detail || detail === storageKey) {
+          onStoreChange();
+        }
+      };
+      window.addEventListener("storage", handleStorage);
+      window.addEventListener(RECENT_SEARCH_EVENT, handleLocal);
+      return () => {
+        window.removeEventListener("storage", handleStorage);
+        window.removeEventListener(RECENT_SEARCH_EVENT, handleLocal);
+      };
     },
     [storageKey],
   );
 
+  const items = useSyncExternalStore(
+    subscribe,
+    () => readRecentSearchesSnapshot(storageKey),
+    () => EMPTY_RECENT_SEARCHES,
+  );
+
   const addSearch = useCallback(
     (term: string) => {
-      setItems((prev) => {
-        const next = addRecentSearch(prev, term);
-        if (typeof window !== "undefined") {
-          try {
-            window.localStorage.setItem(storageKey, JSON.stringify(next));
-          } catch {
-            // Ignore storage failures.
-          }
-        }
-        return next;
-      });
+      const current = readRecentSearchesSnapshot(storageKey);
+      const next = addRecentSearch(current, term);
+      writeRecentSearches(storageKey, next);
     },
     [storageKey],
   );
 
   const removeSearch = useCallback(
     (term: string) => {
-      setItems((prev) => {
-        const next = removeRecentSearch(prev, term);
-        if (typeof window !== "undefined") {
-          try {
-            window.localStorage.setItem(storageKey, JSON.stringify(next));
-          } catch {
-            // Ignore storage failures.
-          }
-        }
-        return next;
-      });
+      const current = readRecentSearchesSnapshot(storageKey);
+      const next = removeRecentSearch(current, term);
+      writeRecentSearches(storageKey, next);
     },
     [storageKey],
   );
 
   const clearAll = useCallback(() => {
-    persist([]);
-  }, [persist]);
+    writeRecentSearches(storageKey, []);
+  }, [storageKey]);
 
   return { items, addSearch, removeSearch, clearAll };
 }

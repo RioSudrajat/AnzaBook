@@ -86,8 +86,12 @@ export function FollowingActivityWidget({
   limit = 12,
 }: FollowingActivityWidgetProps) {
   const [isRelationsOpen, setIsRelationsOpen] = useState(false);
-  const { data: items = [], isLoading, isError, refetch } =
-    useFollowingActivity(isSignedIn, limit);
+  const {
+    data: items = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useFollowingActivity(isSignedIn, limit);
   const { data: myProfile } = useMySocialProfile(isSignedIn);
   const markSeen = useMarkFollowingSeen();
 

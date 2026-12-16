@@ -15,10 +15,7 @@ describe("recent searches pure helpers", () => {
     expect(list).toHaveLength(MAX_RECENT_SEARCHES);
     expect(list[0]).toBe(`topik ${MAX_RECENT_SEARCHES + 3}`);
 
-    const deduped = addRecentSearch(
-      ["Filsafat", "Sastra"],
-      "  filsafat  ",
-    );
+    const deduped = addRecentSearch(["Filsafat", "Sastra"], "  filsafat  ");
     expect(deduped).toEqual(["filsafat", "Sastra"]);
 
     expect(addRecentSearch(["Sastra"], "   ")).toEqual(["Sastra"]);
@@ -29,9 +26,8 @@ describe("recent searches pure helpers", () => {
       "Sastra",
     ]);
     expect(parseRecentSearches("not-json")).toEqual([]);
-    expect(parseRecentSearches(JSON.stringify(["  a ", "", 123, "A", "b"]))).toEqual([
-      "a",
-      "b",
-    ]);
+    expect(
+      parseRecentSearches(JSON.stringify(["  a ", "", 123, "A", "b"])),
+    ).toEqual(["a", "b"]);
   });
 });

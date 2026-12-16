@@ -185,21 +185,21 @@ describe("GET /api/social/explore/overview", () => {
           status: "published",
           bodyText: `Utasan utama overview ${suffix}`,
           topicTag: `TopikOV${suffix}`,
-          publishedAt: new Date(now.getTime() + 60_000),
+          publishedAt: now,
         },
         {
           authorUserId: blockedAuthorId,
           postType: "note",
           status: "published",
           bodyText: `Utasan dari penulis terblokir ${suffix}`,
-          publishedAt: new Date(now.getTime() + 120_000),
+          publishedAt: now,
         },
         {
           authorUserId: visibleAuthorId,
           postType: "note",
           status: "published",
           bodyText: `Utasan dimoderasi ${suffix}`,
-          publishedAt: new Date(now.getTime() + 130_000),
+          publishedAt: now,
           moderatedAt: now,
         },
         {
@@ -209,7 +209,7 @@ describe("GET /api/social/explore/overview", () => {
           title: `Esai Literasi ${suffix}`,
           excerpt: `Cuplikan esai ${suffix}`,
           bodyText: `Isi panjang esai literasi untuk overview ${suffix}`,
-          publishedAt: new Date(now.getTime() + 60_000),
+          publishedAt: now,
         },
         {
           authorUserId: visibleAuthorId,
@@ -231,7 +231,7 @@ describe("GET /api/social/explore/overview", () => {
           chapterNumber: 1,
           selectedText: `Kutipan publik overview ${suffix}`,
           isPosted: true,
-          postedAt: new Date(now.getTime() + 60_000),
+          postedAt: now,
         },
         {
           userId: visibleAuthorId,
@@ -239,7 +239,7 @@ describe("GET /api/social/explore/overview", () => {
           chapterNumber: 1,
           selectedText: `Kutipan dimoderasi overview ${suffix}`,
           isPosted: true,
-          postedAt: new Date(now.getTime() + 90_000),
+          postedAt: now,
           moderatedAt: now,
         },
       ])
@@ -254,7 +254,7 @@ describe("GET /api/social/explore/overview", () => {
         pagesRead: 12,
         avgWpm: 210,
         isPosted: true,
-        postedAt: new Date(now.getTime() + 120_000),
+        postedAt: now,
       })
       .returning({ id: readingSessions.id });
 
@@ -386,7 +386,8 @@ describe("GET /api/social/explore/overview", () => {
     expect(filteredShelf!.previewBooks[0]?.slug).toBe(`ov-book-2-${suffix}`);
     expect(
       filtered.topBooks.every(
-        (b) => b.accessTier === "premium" && b.availableLanguages.includes("en"),
+        (b) =>
+          b.accessTier === "premium" && b.availableLanguages.includes("en"),
       ),
     ).toBe(true);
 

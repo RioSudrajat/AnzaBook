@@ -1540,12 +1540,7 @@ export type HomeRecommendationsDto = {
 };
 
 export type FollowingActivityKind =
-  | "note"
-  | "article"
-  | "quote"
-  | "session"
-  | "book"
-  | "event";
+  "note" | "article" | "quote" | "session" | "book" | "event";
 
 export type FollowingActivityItemDto = {
   entityType: EntityKind;

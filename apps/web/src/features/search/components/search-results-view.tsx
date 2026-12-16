@@ -2,10 +2,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, FileText, Hash, Search, X } from "lucide-react";
-import type {
-  CreatorPostDto,
-  ExplorePostItemDto,
-} from "@starter/shared/types";
+import type { CreatorPostDto, ExplorePostItemDto } from "@starter/shared/types";
 import type { ListBooksInput } from "@starter/shared/validators/books";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -687,7 +684,9 @@ export function SearchResultsView({
               <section aria-label="Buku Terkait" className="space-y-6">
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <label className="space-y-1 text-xs font-mono text-muted-foreground">
-                    <span className="text-foreground font-semibold">Bahasa</span>
+                    <span className="text-foreground font-semibold">
+                      Bahasa
+                    </span>
                     <select
                       className={SELECT_CLASS}
                       value={language}

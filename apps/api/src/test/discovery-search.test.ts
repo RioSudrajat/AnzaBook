@@ -230,28 +230,30 @@ describe("Discovery search engine, autocomplete suggestions & trending topics", 
     expect(matchedAuthor?.isFollowing).toBe(true);
     expect(matchedAuthor?.followerCount).toBeGreaterThanOrEqual(1);
 
-    expect(explore.publishers.some((p) => p.id === pub!.id && p.isFollowing)).toBe(
-      true,
-    );
+    expect(
+      explore.publishers.some((p) => p.id === pub!.id && p.isFollowing),
+    ).toBe(true);
     expect(explore.communities.some((c) => c.id === comm!.id)).toBe(true);
     expect(explore.books.some((b) => b.id === book!.id)).toBe(true);
 
     // Creator posts & articles returned; moderated & blocked excluded
     const creatorPostsList = explore.creatorPosts ?? [];
     expect(
-      creatorPostsList.some((p) => p.bodyText.includes(`Utasan penting soal ${token}`)),
+      creatorPostsList.some((p) =>
+        p.bodyText.includes(`Utasan penting soal ${token}`),
+      ),
     ).toBe(true);
     expect(
       creatorPostsList.some((p) => p.bodyText.includes("termoderasi")),
     ).toBe(false);
-    expect(
-      creatorPostsList.some((p) => p.authorUserId === blockedId),
-    ).toBe(false);
+    expect(creatorPostsList.some((p) => p.authorUserId === blockedId)).toBe(
+      false,
+    );
 
     const articlesList = explore.articles ?? [];
-    expect(articlesList.some((a) => a.title === `Artikel Publik ${token}`)).toBe(
-      true,
-    );
+    expect(
+      articlesList.some((a) => a.title === `Artikel Publik ${token}`),
+    ).toBe(true);
     const paidArticle = articlesList.find(
       (a) => a.title === `Artikel Eksklusif ${token}`,
     );

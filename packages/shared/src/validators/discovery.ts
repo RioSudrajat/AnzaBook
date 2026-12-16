@@ -74,11 +74,14 @@ export const unifiedExploreQuerySchema = z
 export const exploreOverviewQuerySchema = z
   .object({
     category: optionalTrimmedString(64),
-    language: z.preprocess((value) => {
-      if (typeof value !== "string") return value;
-      const trimmed = value.trim().toLowerCase();
-      return trimmed.length === 0 || trimmed === "all" ? undefined : trimmed;
-    }, z.enum(["id", "en"]).optional()),
+    language: z.preprocess(
+      (value) => {
+        if (typeof value !== "string") return value;
+        const trimmed = value.trim().toLowerCase();
+        return trimmed.length === 0 || trimmed === "all" ? undefined : trimmed;
+      },
+      z.enum(["id", "en"]).optional(),
+    ),
     accessTier: z.enum(["all", "free", "premium"]).default("all"),
   })
   .strict();

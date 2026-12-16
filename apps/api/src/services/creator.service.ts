@@ -3,7 +3,6 @@ import {
   asc,
   desc,
   eq,
-  gt,
   gte,
   inArray,
   isNull,
@@ -11,7 +10,6 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { hasStaffAccess } from "@starter/shared/permissions";
 import type {
   CreatorPostDetailDto,
   CreatorPostDto,
@@ -54,13 +52,11 @@ import {
   creatorPostReplyLikes,
   creatorPosts,
   eventRsvps,
-  memberships,
   publisherApprovedWriters,
   publisherFollowers,
   publisherMembers,
   publishers,
   readingSessions,
-  readingSpots,
   user,
   userBlocks,
   userFollows,

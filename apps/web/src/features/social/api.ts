@@ -112,13 +112,7 @@ export async function exploreReaders(
 }
 
 export type UnifiedExploreScope =
-  | "top"
-  | "latest"
-  | "posts"
-  | "books"
-  | "articles"
-  | "groups"
-  | "people";
+  "top" | "latest" | "posts" | "books" | "articles" | "groups" | "people";
 
 export type UnifiedExploreParams = {
   q?: string;

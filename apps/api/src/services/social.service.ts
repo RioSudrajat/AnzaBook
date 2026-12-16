@@ -1,4 +1,15 @@
-import { and, desc, eq, ilike, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { db } from "../db";
 import {
   authorApplications,
@@ -23,7 +34,10 @@ import {
   userFollows,
   userShelves,
 } from "../db/schema";
-import { hasStaffAccess, INTERNAL_STAFF_ROLES } from "@starter/shared/permissions";
+import {
+  hasStaffAccess,
+  INTERNAL_STAFF_ROLES,
+} from "@starter/shared/permissions";
 import { HttpError } from "../lib/http-error";
 import { escapeLikePattern } from "../lib/sql-utils";
 import { incrementAnalyticsRollup } from "./analytics-rollup.service";
@@ -1535,8 +1549,7 @@ export async function unifiedExplore(
 
   const scope = params.scope;
   const needUsers = !scope || scope === "top" || scope === "people";
-  const needBooks =
-    !scope || scope === "top" || scope === "books";
+  const needBooks = !scope || scope === "top" || scope === "books";
   const needGroups = !scope || scope === "top" || scope === "groups";
   const needSocialPosts =
     !scope || scope === "top" || scope === "latest" || scope === "posts";
@@ -1688,7 +1701,9 @@ export async function unifiedExplore(
     or(isNull(user.banned), eq(user.banned, false))!,
   ];
   if (blockedIds.length > 0) {
-    creatorPostConditions.push(notInArray(creatorPosts.authorUserId, blockedIds));
+    creatorPostConditions.push(
+      notInArray(creatorPosts.authorUserId, blockedIds),
+    );
   }
   if (scope === "articles") {
     creatorPostConditions.push(eq(creatorPosts.postType, "article"));
@@ -2656,7 +2671,9 @@ export async function listPublicFeedSocialPosts(options: {
       .innerJoin(books, eq(bookHighlights.bookId, books.id))
       .where(and(...quoteConditions))
       .orderBy(
-        desc(sql`COALESCE(${bookHighlights.postedAt}, ${bookHighlights.createdAt})`),
+        desc(
+          sql`COALESCE(${bookHighlights.postedAt}, ${bookHighlights.createdAt})`,
+        ),
         desc(bookHighlights.id),
       )
       .limit(limit),
@@ -2700,7 +2717,9 @@ export async function listPublicFeedSocialPosts(options: {
       .innerJoin(books, eq(readingSessions.bookId, books.id))
       .where(and(...sessionConditions))
       .orderBy(
-        desc(sql`COALESCE(${readingSessions.postedAt}, ${readingSessions.createdAt})`),
+        desc(
+          sql`COALESCE(${readingSessions.postedAt}, ${readingSessions.createdAt})`,
+        ),
         desc(readingSessions.id),
       )
       .limit(limit),

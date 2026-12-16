@@ -287,9 +287,7 @@ export async function getFollowingActivity(
       lastSeenAt: u.lastSeenAt ? u.lastSeenAt.toISOString() : null,
       hasUnreadUpdate,
       isFollowing: true,
-      sortTimestamp: act
-        ? act.latestAt.getTime()
-        : u.followCreatedAt.getTime(),
+      sortTimestamp: act ? act.latestAt.getTime() : u.followCreatedAt.getTime(),
     });
   }
 
@@ -311,9 +309,7 @@ export async function getFollowingActivity(
       lastSeenAt: p.lastSeenAt ? p.lastSeenAt.toISOString() : null,
       hasUnreadUpdate,
       isFollowing: true,
-      sortTimestamp: act
-        ? act.latestAt.getTime()
-        : p.followCreatedAt.getTime(),
+      sortTimestamp: act ? act.latestAt.getTime() : p.followCreatedAt.getTime(),
     });
   }
 
@@ -335,9 +331,7 @@ export async function getFollowingActivity(
       lastSeenAt: c.lastSeenAt ? c.lastSeenAt.toISOString() : null,
       hasUnreadUpdate,
       isFollowing: true,
-      sortTimestamp: act
-        ? act.latestAt.getTime()
-        : c.followCreatedAt.getTime(),
+      sortTimestamp: act ? act.latestAt.getTime() : c.followCreatedAt.getTime(),
     });
   }
 
@@ -397,15 +391,26 @@ export async function getFollowingActivity(
   ]);
 
   const countMap = new Map<string, number>();
-  for (const r of userCounts) countMap.set(`user:${r.id}`, Number(r.count || 0));
+  for (const r of userCounts)
+    countMap.set(`user:${r.id}`, Number(r.count || 0));
   for (const r of pubCounts)
     countMap.set(`publisher:${r.id}`, Number(r.count || 0));
   for (const r of commCounts)
     countMap.set(`community:${r.id}`, Number(r.count || 0));
 
-  return sliced.map(({ sortTimestamp: _unused, ...item }) => ({
-    ...item,
-    followerCount: countMap.get(`${item.entityType}:${item.id}`) ?? 0,
+  return sliced.map((candidate) => ({
+    entityType: candidate.entityType,
+    id: candidate.id,
+    name: candidate.name,
+    handleOrSlug: candidate.handleOrSlug,
+    avatarUrl: candidate.avatarUrl,
+    isVerified: candidate.isVerified,
+    latestActivityAt: candidate.latestActivityAt,
+    latestActivityKind: candidate.latestActivityKind,
+    lastSeenAt: candidate.lastSeenAt,
+    hasUnreadUpdate: candidate.hasUnreadUpdate,
+    isFollowing: candidate.isFollowing,
+    followerCount: countMap.get(`${candidate.entityType}:${candidate.id}`) ?? 0,
   }));
 }
 
@@ -637,7 +642,10 @@ export async function getSearchSuggestions(
         .where(
           and(
             eq(publishers.verificationStatus, "verified"),
-            or(ilike(publishers.name, pattern), ilike(publishers.city, pattern)),
+            or(
+              ilike(publishers.name, pattern),
+              ilike(publishers.city, pattern),
+            ),
           ),
         )
         .orderBy(
@@ -982,7 +990,9 @@ export async function getExploreOverview(
       .from(creatorPosts)
       .where(inArray(creatorPosts.id, postIds))
       .orderBy(
-        desc(sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`),
+        desc(
+          sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`,
+        ),
         desc(creatorPosts.id),
       );
 

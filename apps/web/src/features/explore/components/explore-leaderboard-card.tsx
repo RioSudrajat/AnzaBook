@@ -105,7 +105,9 @@ export function ExploreLeaderboardCard({
                       {book.author}
                     </p>
                     <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground tabular-nums">
-                      <span>{book.readCount.toLocaleString("id-ID")} dibaca</span>
+                      <span>
+                        {book.readCount.toLocaleString("id-ID")} dibaca
+                      </span>
                       {book.ratingAvg > 0 ? (
                         <span className="inline-flex items-center gap-0.5">
                           ·

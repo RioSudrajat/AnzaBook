@@ -617,7 +617,9 @@ export function ArticleFeedCard({
     openDetail();
   };
 
-  const readMinutes = estimateReadingMinutes(post.bodyText || post.excerpt || "");
+  const readMinutes = estimateReadingMinutes(
+    post.bodyText || post.excerpt || "",
+  );
   const hasCover = isUsableAssetUrl(post.coverUrl);
 
   return (

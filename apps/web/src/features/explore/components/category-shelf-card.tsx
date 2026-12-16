@@ -2,11 +2,7 @@ import { Link } from "@tanstack/react-router";
 import type { CategoryShelfDto } from "@starter/shared/types";
 import { BookCover } from "@/features/books/components/book-cover";
 
-export function CategoryShelfCard({
-  shelf,
-}: {
-  shelf: CategoryShelfDto;
-}) {
+export function CategoryShelfCard({ shelf }: { shelf: CategoryShelfDto }) {
   const books = shelf.previewBooks.slice(0, 3);
 
   return (
@@ -20,7 +16,11 @@ export function CategoryShelfCard({
       <div className="relative flex items-end justify-center pt-5 px-4 h-[132px] bg-[var(--color-paper)] overflow-hidden">
         {books.length === 1 && books[0] ? (
           <div className="w-[74px] translate-y-2 transition-transform duration-200 group-hover:-translate-y-0.5 motion-reduce:transform-none">
-            <BookCover book={books[0]} decorative className="w-full shadow-md" />
+            <BookCover
+              book={books[0]}
+              decorative
+              className="w-full shadow-md"
+            />
           </div>
         ) : books.length === 2 && books[0] && books[1] ? (
           <div className="flex items-end justify-center">

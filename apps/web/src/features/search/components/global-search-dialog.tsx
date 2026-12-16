@@ -73,11 +73,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return Boolean(target.closest("[contenteditable='true']"));
 }
 
-function isPointOutsideRect(
-  x: number,
-  y: number,
-  rect: DOMRect,
-): boolean {
+function isPointOutsideRect(x: number, y: number, rect: DOMRect): boolean {
   return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom;
 }
 
@@ -157,6 +153,15 @@ export function GlobalSearchDialog({
 
   const [query, setQuery] = useState(initialQuery);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setQuery(initialQuery);
+      setActiveIndex(-1);
+    }
+  }
 
   const trimmedQuery = query.trim();
   const isTypingMode = trimmedQuery.length >= 2;
@@ -168,17 +173,14 @@ export function GlobalSearchDialog({
   const markSeen = useMarkFollowingSeen();
   const { data: trendingTopics = [], isLoading: loadingTrends } =
     useTrendingTopics(5, open && !isTypingMode);
-  const { items: recentSearches, addSearch, removeSearch, clearAll } =
-    useRecentSearches(userId);
+  const {
+    items: recentSearches,
+    addSearch,
+    removeSearch,
+    clearAll,
+  } = useRecentSearches(userId);
   const { data: suggestions, isFetching: fetchingSuggestions } =
     useSearchSuggestions(trimmedQuery, open && isTypingMode);
-
-  useEffect(() => {
-    if (open) {
-      setQuery(initialQuery);
-      setActiveIndex(-1);
-    }
-  }, [open, initialQuery]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -305,7 +307,11 @@ export function GlobalSearchDialog({
         });
       }
       for (const person of suggestions.people) {
-        list.push({ id: `suggest-user-${person.id}`, kind: "user", user: person });
+        list.push({
+          id: `suggest-user-${person.id}`,
+          kind: "user",
+          user: person,
+        });
       }
       for (const publisher of suggestions.publishers) {
         list.push({
@@ -334,10 +340,6 @@ export function GlobalSearchDialog({
 
     return list;
   }, [isTypingMode, trendingTopics, recentSearches, suggestions, trimmedQuery]);
-
-  useEffect(() => {
-    setActiveIndex(-1);
-  }, [trimmedQuery, isTypingMode]);
 
   const executeAction = useCallback(
     (item: SearchActionItem) => {
@@ -390,18 +392,14 @@ export function GlobalSearchDialog({
     if (event.key === "ArrowDown") {
       if (actionItems.length === 0) return;
       event.preventDefault();
-      setActiveIndex((prev) =>
-        prev < actionItems.length - 1 ? prev + 1 : 0,
-      );
+      setActiveIndex((prev) => (prev < actionItems.length - 1 ? prev + 1 : 0));
       return;
     }
 
     if (event.key === "ArrowUp") {
       if (actionItems.length === 0) return;
       event.preventDefault();
-      setActiveIndex((prev) =>
-        prev > 0 ? prev - 1 : actionItems.length - 1,
-      );
+      setActiveIndex((prev) => (prev > 0 ? prev - 1 : actionItems.length - 1));
       return;
     }
 
@@ -454,7 +452,10 @@ export function GlobalSearchDialog({
             ref={inputRef}
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActiveIndex(-1);
+            }}
             onKeyDown={handleInputKeyDown}
             placeholder="Cari orang, penulis, penerbit, komunitas, buku, atau topik..."
             aria-label="Kata kunci pencarian AnzaBook"
@@ -474,6 +475,7 @@ export function GlobalSearchDialog({
               type="button"
               onClick={() => {
                 setQuery("");
+                setActiveIndex(-1);
                 inputRef.current?.focus();
               }}
               aria-label="Bersihkan kata kunci"
@@ -556,8 +558,8 @@ export function GlobalSearchDialog({
                   </div>
                 ) : trendingTopics.length === 0 ? (
                   <p className="px-2 py-2 text-xs text-muted-foreground">
-                    Mulai ketik untuk mencari buku, penulis, penerbit, komunitas,
-                    atau topik bacaan.
+                    Mulai ketik untuk mencari buku, penulis, penerbit,
+                    komunitas, atau topik bacaan.
                   </p>
                 ) : (
                   <ul className="space-y-0.5">
