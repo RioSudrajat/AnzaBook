@@ -22,9 +22,7 @@ import {
   ArticleFeedCard,
   NoteFeedCard,
 } from "@/features/creator/components/feed-cards";
-import { HomeRecommendationRail } from "@/features/creator/components/home-recommendation-rail";
 import { useRecentSearches } from "@/features/discovery/hooks";
-import { TrendingTopicsCard } from "@/features/explore/components/trending-topics-card";
 import type { UnifiedExploreScope } from "@/features/social/api";
 import {
   useMySocialProfile,
@@ -459,563 +457,538 @@ export function SearchResultsView({
   );
 
   return (
-    <div className="pb-20 lg:grid lg:grid-cols-[minmax(0,1fr)_312px] xl:grid-cols-[minmax(0,1fr)_336px] lg:gap-8">
-      {/* Main Column */}
-      <div className="min-w-0 space-y-5">
-        {/* Search Bar + Back to Explore */}
-        <div className="flex items-center gap-2.5">
-          {showBackToExplore && hasActiveFilter ? (
+    <div className="min-w-0 space-y-5">
+      {/* Search Bar + Back to Explore */}
+      <div className="flex items-center gap-2.5">
+        {showBackToExplore && hasActiveFilter ? (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchInput("");
+              setDebouncedQuery("");
+              void navigate({
+                to: "/app",
+                search: { tab: "explore" },
+              });
+            }}
+            aria-label="Kembali ke beranda Jelajahi"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-[var(--color-rule)] bg-[var(--color-paper-2)] text-muted-foreground hover:text-foreground hover:bg-[var(--color-paper-3)] transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+          </button>
+        ) : null}
+
+        <div className="relative flex-1 flex items-center">
+          <Search
+            className="absolute left-4 size-4 text-muted-foreground pointer-events-none"
+            aria-hidden="true"
+          />
+          <Input
+            id="explore-search-input"
+            name="exploreSearch"
+            type="search"
+            value={searchInput}
+            onChange={(event) => {
+              const value = event.target.value;
+              setSearchInput(value);
+              if (!value.trim()) {
+                setDebouncedQuery("");
+                setBookPageOffset(0);
+              }
+            }}
+            onKeyDown={handleInputKeyDown}
+            placeholder="Cari buku, utasan, artikel, penulis, penerbit, komunitas, atau topik..."
+            className="w-full h-11 pl-11 pr-10 rounded-full bg-[var(--color-paper-2)] border border-[var(--color-rule)] text-sm focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+            aria-label="Cari di AnzaBook"
+          />
+          {searchInput ? (
             <button
               type="button"
               onClick={() => {
                 setSearchInput("");
                 setDebouncedQuery("");
-                void navigate({
-                  to: "/app",
-                  search: { tab: "explore" },
-                });
+                setBookPageOffset(0);
+                updateSearchParams({ q: undefined }, { replace: true });
               }}
-              aria-label="Kembali ke beranda Jelajahi"
-              className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-[var(--color-rule)] bg-[var(--color-paper-2)] text-muted-foreground hover:text-foreground hover:bg-[var(--color-paper-3)] transition-colors cursor-pointer"
+              className="absolute right-2.5 inline-flex size-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-[var(--color-paper-3)] transition-colors cursor-pointer"
+              aria-label="Bersihkan pencarian"
             >
-              <ArrowLeft className="size-4" aria-hidden="true" />
+              <X className="size-4" aria-hidden="true" />
             </button>
           ) : null}
+        </div>
+      </div>
 
-          <div className="relative flex-1 flex items-center">
-            <Search
-              className="absolute left-4 size-4 text-muted-foreground pointer-events-none"
-              aria-hidden="true"
-            />
-            <Input
-              id="explore-search-input"
-              name="exploreSearch"
-              type="search"
-              value={searchInput}
-              onChange={(event) => {
-                const value = event.target.value;
-                setSearchInput(value);
-                if (!value.trim()) {
-                  setDebouncedQuery("");
-                  setBookPageOffset(0);
-                }
-              }}
-              onKeyDown={handleInputKeyDown}
-              placeholder="Cari buku, utasan, artikel, penulis, penerbit, komunitas, atau topik..."
-              className="w-full h-11 pl-11 pr-10 rounded-full bg-[var(--color-paper-2)] border border-[var(--color-rule)] text-sm focus-visible:ring-2 focus-visible:ring-ring transition-colors"
-              aria-label="Cari di AnzaBook"
-            />
-            {searchInput ? (
+      {/* Active Topic / Category Chips */}
+      {topic || category ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {topic ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] px-3 py-1 text-xs font-medium text-foreground">
+              <Hash className="size-3.5" aria-hidden="true" />
+              <span>Topik: {topic}</span>
+              <button
+                type="button"
+                onClick={() => updateSearchParams({ topic: undefined })}
+                aria-label={`Hapus filter topik ${topic}`}
+                className="ml-0.5 inline-flex size-5 items-center justify-center rounded-full hover:bg-black/10 cursor-pointer"
+              >
+                <X className="size-3" aria-hidden="true" />
+              </button>
+            </span>
+          ) : null}
+
+          {category ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-rule)] bg-[var(--color-paper-3)] px-3 py-1 text-xs font-medium text-foreground">
+              <span>Kategori: {category}</span>
               <button
                 type="button"
                 onClick={() => {
-                  setSearchInput("");
-                  setDebouncedQuery("");
                   setBookPageOffset(0);
-                  updateSearchParams({ q: undefined }, { replace: true });
+                  updateSearchParams({ category: undefined });
                 }}
-                className="absolute right-2.5 inline-flex size-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-[var(--color-paper-3)] transition-colors cursor-pointer"
-                aria-label="Bersihkan pencarian"
+                aria-label={`Hapus filter kategori ${category}`}
+                className="ml-0.5 inline-flex size-5 items-center justify-center rounded-full hover:bg-black/10 cursor-pointer"
               >
-                <X className="size-4" aria-hidden="true" />
+                <X className="size-3" aria-hidden="true" />
               </button>
-            ) : null}
-          </div>
+            </span>
+          ) : null}
         </div>
+      ) : null}
 
-        {/* Active Topic / Category Chips */}
-        {topic || category ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {topic ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] px-3 py-1 text-xs font-medium text-foreground">
-                <Hash className="size-3.5" aria-hidden="true" />
-                <span>Topik: {topic}</span>
-                <button
-                  type="button"
-                  onClick={() => updateSearchParams({ topic: undefined })}
-                  aria-label={`Hapus filter topik ${topic}`}
-                  className="ml-0.5 inline-flex size-5 items-center justify-center rounded-full hover:bg-black/10 cursor-pointer"
-                >
-                  <X className="size-3" aria-hidden="true" />
-                </button>
-              </span>
-            ) : null}
+      {/* 7 Horizontal Search Tabs */}
+      <nav
+        aria-label="Filter Hasil Pencarian"
+        className="flex items-center gap-1 border-b border-[var(--color-rule)] overflow-x-auto scrollbar-none scroll-smooth"
+      >
+        {SEARCH_TABS.map((tab) => {
+          const isActive = activeScope === tab.scope;
+          return (
+            <button
+              key={tab.scope}
+              type="button"
+              aria-current={isActive ? "page" : undefined}
+              onClick={() =>
+                updateSearchParams({ scope: tab.scope }, { replace: true })
+              }
+              className={`relative min-h-11 px-3.5 py-2.5 text-sm whitespace-nowrap transition-colors cursor-pointer ${
+                isActive
+                  ? "text-foreground font-semibold"
+                  : "text-muted-foreground hover:text-foreground font-medium"
+              }`}
+            >
+              {tab.label}
+              {isActive ? (
+                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--color-accent)] rounded-full" />
+              ) : null}
+            </button>
+          );
+        })}
+      </nav>
 
-            {category ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-rule)] bg-[var(--color-paper-3)] px-3 py-1 text-xs font-medium text-foreground">
-                <span>Kategori: {category}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBookPageOffset(0);
-                    updateSearchParams({ category: undefined });
-                  }}
-                  aria-label={`Hapus filter kategori ${category}`}
-                  className="ml-0.5 inline-flex size-5 items-center justify-center rounded-full hover:bg-black/10 cursor-pointer"
-                >
-                  <X className="size-3" aria-hidden="true" />
-                </button>
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* 7 Horizontal Search Tabs */}
-        <nav
-          aria-label="Filter Hasil Pencarian"
-          className="flex items-center gap-1 border-b border-[var(--color-rule)] overflow-x-auto scrollbar-none scroll-smooth"
+      {/* Category Pills */}
+      <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5">
+        <button
+          type="button"
+          onClick={() => {
+            setBookPageOffset(0);
+            updateSearchParams({ category: undefined, topic: undefined });
+          }}
+          className={`min-h-9 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors shrink-0 cursor-pointer ${
+            !category && !topic
+              ? "bg-foreground text-background font-semibold"
+              : "bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-muted-foreground hover:text-foreground border border-[var(--color-rule)]"
+          }`}
         >
-          {SEARCH_TABS.map((tab) => {
-            const isActive = activeScope === tab.scope;
-            return (
-              <button
-                key={tab.scope}
-                type="button"
-                aria-current={isActive ? "page" : undefined}
-                onClick={() =>
-                  updateSearchParams({ scope: tab.scope }, { replace: true })
-                }
-                className={`relative min-h-11 px-3.5 py-2.5 text-sm whitespace-nowrap transition-colors cursor-pointer ${
-                  isActive
-                    ? "text-foreground font-semibold"
-                    : "text-muted-foreground hover:text-foreground font-medium"
-                }`}
-              >
-                {tab.label}
-                {isActive ? (
-                  <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--color-accent)] rounded-full" />
-                ) : null}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Category Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5">
+          Semua Topik
+        </button>
+        {categories.data?.map((cat) => (
           <button
+            key={cat.name}
             type="button"
             onClick={() => {
               setBookPageOffset(0);
-              updateSearchParams({ category: undefined, topic: undefined });
+              updateSearchParams({
+                category: category === cat.name ? undefined : cat.name,
+              });
             }}
             className={`min-h-9 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors shrink-0 cursor-pointer ${
-              !category && !topic
+              category === cat.name
                 ? "bg-foreground text-background font-semibold"
                 : "bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-muted-foreground hover:text-foreground border border-[var(--color-rule)]"
             }`}
           >
-            Semua Topik
+            {cat.name}
           </button>
-          {categories.data?.map((cat) => (
-            <button
-              key={cat.name}
-              type="button"
-              onClick={() => {
-                setBookPageOffset(0);
-                updateSearchParams({
-                  category: category === cat.name ? undefined : cat.name,
-                });
-              }}
-              className={`min-h-9 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors shrink-0 cursor-pointer ${
-                category === cat.name
-                  ? "bg-foreground text-background font-semibold"
-                  : "bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)] text-muted-foreground hover:text-foreground border border-[var(--color-rule)]"
-              }`}
-            >
-              {cat.name}
-            </button>
-          ))}
-        </div>
-
-        {/* Main Result Area */}
-        {activeScope !== "books" && exploreQuery.isPending && !result ? (
-          <ExploreSkeleton />
-        ) : activeScope !== "books" && exploreQuery.isError ? (
-          <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] py-12 px-6 text-center space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Gagal memuat hasil pencarian.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void exploreQuery.refetch()}
-            >
-              Coba lagi
-            </Button>
-          </div>
-        ) : (
-          <div className="space-y-8">
-            {/* TAB: TERATAS */}
-            {activeScope === "top" ? (
-              <div className="space-y-8">
-                {/* People, Publishers & Communities Preview */}
-                {rankedEntities.length > 0 ? (
-                  <section
-                    aria-label="Orang, Penulis, Penerbit dan Komunitas"
-                    className="space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-muted-foreground">
-                        Orang, Penulis, Penerbit &amp; Komunitas
-                      </h2>
-                      {rankedEntities.length > 3 ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateSearchParams({ scope: "people" })
-                          }
-                          className="text-xs text-[var(--color-accent-text)] hover:underline font-medium cursor-pointer shrink-0"
-                        >
-                          Lihat semua ({rankedEntities.length})
-                        </button>
-                      ) : null}
-                    </div>
-
-                    <div className="divide-y divide-[var(--color-rule)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] overflow-hidden">
-                      {topEntityPreview.map(renderEntityItem)}
-                    </div>
-                  </section>
-                ) : null}
-
-                {/* Books Preview */}
-                {result && result.books.length > 0 ? (
-                  <section aria-label="Buku Terkait" className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-muted-foreground">
-                        Buku &amp; Naskah
-                      </h2>
-                      {result.books.length > 4 ? (
-                        <button
-                          type="button"
-                          onClick={() => updateSearchParams({ scope: "books" })}
-                          className="text-xs text-[var(--color-accent-text)] hover:underline font-medium cursor-pointer"
-                        >
-                          Lihat semua ({result.books.length})
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                      {result.books.slice(0, 4).map((book) => (
-                        <BookCatalogCard key={book.id} book={book} />
-                      ))}
-                    </div>
-                  </section>
-                ) : null}
-
-                {/* Combined Notes, Articles, Quotes, Sessions, Reviews */}
-                {mergedLatestItems.length > 0 ? (
-                  <section
-                    aria-label="Utasan, Artikel, dan Kutipan"
-                    className="space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-muted-foreground">
-                        Utasan, Artikel &amp; Kutipan
-                      </h2>
-                      {mergedLatestItems.length > 5 ? (
-                        <button
-                          type="button"
-                          onClick={() => updateSearchParams({ scope: "posts" })}
-                          className="text-xs text-[var(--color-accent-text)] hover:underline font-medium cursor-pointer"
-                        >
-                          Lihat semua ({mergedLatestItems.length})
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="space-y-4">
-                      {mergedLatestItems.slice(0, 5).map(renderFeedItem)}
-                    </div>
-                  </section>
-                ) : null}
-
-                {/* Overall Empty State */}
-                {result &&
-                result.users.length === 0 &&
-                result.publishers.length === 0 &&
-                result.communities.length === 0 &&
-                result.books.length === 0 &&
-                mergedLatestItems.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-10 text-center space-y-2.5">
-                    <p className="font-serif text-base font-semibold text-foreground">
-                      {debouncedQuery
-                        ? `Tidak ditemukan hasil untuk "${debouncedQuery}"`
-                        : topic
-                          ? `Belum ada kiriman untuk topik "${topic}"`
-                          : "Belum ada hasil yang cocok."}
-                    </p>
-                    <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                      Coba kata kunci lain, nama penulis, penerbit, atau pilih
-                      kategori buku di atas.
-                    </p>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {/* TAB: TERBARU */}
-            {activeScope === "latest" ? (
-              <div className="space-y-4">
-                {mergedLatestItems.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[var(--color-rule)] p-8 text-center text-sm text-muted-foreground">
-                    Belum ada utasan, artikel, kutipan, atau ulasan terbaru saat
-                    ini.
-                  </div>
-                ) : (
-                  mergedLatestItems.map(renderFeedItem)
-                )}
-              </div>
-            ) : null}
-
-            {/* TAB: UTASAN & POSTINGAN */}
-            {activeScope === "posts" ? (
-              <div className="space-y-4">
-                {mergedNonArticleItems.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[var(--color-rule)] p-8 text-center text-sm text-muted-foreground">
-                    Tidak ada utasan, kutipan, sesi baca, atau ulasan yang cocok
-                    dengan filter ini.
-                  </div>
-                ) : (
-                  mergedNonArticleItems.map(renderFeedItem)
-                )}
-              </div>
-            ) : null}
-
-            {/* TAB: BUKU */}
-            {activeScope === "books" ? (
-              <section aria-label="Buku Terkait" className="space-y-6">
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <label className="space-y-1 text-xs font-mono text-muted-foreground">
-                    <span className="text-foreground font-semibold">
-                      Bahasa
-                    </span>
-                    <select
-                      className={SELECT_CLASS}
-                      value={language}
-                      onChange={(event) => {
-                        setLanguage(event.target.value);
-                        setBookPageOffset(0);
-                      }}
-                    >
-                      <option value="">Semua bahasa</option>
-                      <option value="id">Bahasa Indonesia</option>
-                      <option value="en">Bahasa Inggris</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1 text-xs font-mono text-muted-foreground">
-                    <span className="text-foreground font-semibold">
-                      Tingkat Akses
-                    </span>
-                    <select
-                      className={SELECT_CLASS}
-                      value={accessTier}
-                      onChange={(event) => {
-                        const val = event.target.value;
-                        setAccessTier(
-                          val === "free" || val === "premium" ? val : "all",
-                        );
-                        setBookPageOffset(0);
-                      }}
-                    >
-                      <option value="all">Semua jenis akses</option>
-                      <option value="free">Gratis Terbuka</option>
-                      <option value="premium">Nakama Premium</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1 text-xs font-mono text-muted-foreground">
-                    <span className="text-foreground font-semibold">
-                      Skema Distribusi
-                    </span>
-                    <select
-                      className={SELECT_CLASS}
-                      value={digitalPolicy}
-                      onChange={(event) => {
-                        setDigitalPolicy(
-                          event.target.value as ListBooksInput["digitalPolicy"],
-                        );
-                        setBookPageOffset(0);
-                      }}
-                    >
-                      <option value="all">Semua Skema</option>
-                      <option value="nakama_subscription">
-                        Langganan Nakama
-                      </option>
-                      <option value="single_purchase">
-                        Beli Satuan Digital
-                      </option>
-                      <option value="free_open">Gratis Terbuka</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1 text-xs font-mono text-muted-foreground">
-                    <span className="text-foreground font-semibold">
-                      Mitra Penerbit
-                    </span>
-                    <select
-                      className={SELECT_CLASS}
-                      value={selectedPublisher}
-                      onChange={(event) => {
-                        setSelectedPublisher(event.target.value);
-                        setBookPageOffset(0);
-                      }}
-                    >
-                      <option value="">Semua Penerbit</option>
-                      {publishers.data?.map((pub) => (
-                        <option key={pub.id} value={pub.id}>
-                          {pub.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                {catalog.isPending ? (
-                  <BookGridSkeleton count={8} />
-                ) : catalog.isError ? (
-                  <div className="space-y-2 py-6 text-center">
-                    <p className="text-sm text-muted-foreground">
-                      Katalog buku gagal dimuat.
-                    </p>
-                    <Button
-                      variant="outline"
-                      onClick={() => void catalog.refetch()}
-                    >
-                      Coba lagi
-                    </Button>
-                  </div>
-                ) : catalog.data.data.length === 0 ? (
-                  <p className="rounded-2xl border border-dashed border-[var(--color-rule)] p-8 text-center text-sm text-muted-foreground">
-                    Belum ada buku yang cocok dengan filter ini.
-                  </p>
-                ) : (
-                  <>
-                    <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                      {catalog.data.data.map((book) => (
-                        <li key={book.id}>
-                          <BookCatalogCard book={book} />
-                        </li>
-                      ))}
-                    </ul>
-
-                    {(bookPageOffset > 0 || catalog.data.meta.hasMore) && (
-                      <div className="flex flex-wrap gap-2 pt-2">
-                        <Button
-                          className="min-h-11"
-                          variant="outline"
-                          disabled={bookPageOffset === 0}
-                          onClick={() =>
-                            setBookPageOffset(
-                              Math.max(0, bookPageOffset - PAGE_SIZE),
-                            )
-                          }
-                        >
-                          Halaman sebelumnya
-                        </Button>
-                        <Button
-                          className="min-h-11"
-                          variant="outline"
-                          disabled={!catalog.data.meta.hasMore}
-                          onClick={() =>
-                            setBookPageOffset(bookPageOffset + PAGE_SIZE)
-                          }
-                        >
-                          Halaman berikutnya
-                        </Button>
-                      </div>
-                    )}
-                  </>
-                )}
-              </section>
-            ) : null}
-
-            {/* TAB: ARTIKEL */}
-            {activeScope === "articles" ? (
-              <div className="space-y-4">
-                {articles.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-8 text-center space-y-3">
-                    <FileText
-                      className="size-7 mx-auto text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <div className="space-y-1">
-                      <p className="font-serif text-base font-semibold text-foreground">
-                        Belum ada artikel yang cocok
-                      </p>
-                      <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                        Ruang penulisan esai dan artikel panjang sedang dibuka
-                        secara bertahap. Sementara itu, telusuri Utasan atau
-                        katalog Buku terkait.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="min-h-10"
-                        onClick={() => updateSearchParams({ scope: "posts" })}
-                      >
-                        Lihat Utasan &amp; Postingan
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="min-h-10"
-                        onClick={() => updateSearchParams({ scope: "books" })}
-                      >
-                        Lihat Katalog Buku
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  articles.map((article) => (
-                    <ArticleFeedCard
-                      key={article.id}
-                      post={article}
-                      likedByMe={Boolean(article.likedByMe)}
-                      isSignedIn={isSignedIn}
-                    />
-                  ))
-                )}
-              </div>
-            ) : null}
-
-            {/* TAB: ORANG (UNIFIED: PEMBACA, PENULIS, PENERBIT & KOMUNITAS) */}
-            {activeScope === "people" ? (
-              <div>
-                {result && rankedEntities.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[var(--color-rule)] p-8 text-center text-sm text-muted-foreground">
-                    Tidak ada orang, penulis, penerbit, atau komunitas yang
-                    cocok dengan pencarian ini.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-[var(--color-rule)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] overflow-hidden">
-                    {rankedEntities.map(renderEntityItem)}
-                  </div>
-                )}
-              </div>
-            ) : null}
-          </div>
-        )}
+        ))}
       </div>
 
-      {/* Right Rail */}
-      <aside
-        aria-label="Topik populer dan rekomendasi"
-        className="hidden lg:block sticky top-20 self-start space-y-4"
-      >
-        <TrendingTopicsCard
-          topics={
-            result?.topics && result.topics.length > 0
-              ? result.topics
-              : undefined
-          }
-          limit={6}
-        />
-        <HomeRecommendationRail isSignedIn={isSignedIn} />
-      </aside>
+      {/* Main Result Area */}
+      {activeScope !== "books" && exploreQuery.isPending && !result ? (
+        <ExploreSkeleton />
+      ) : activeScope !== "books" && exploreQuery.isError ? (
+        <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] py-12 px-6 text-center space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Gagal memuat hasil pencarian.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void exploreQuery.refetch()}
+          >
+            Coba lagi
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-8">
+          {/* TAB: TERATAS */}
+          {activeScope === "top" ? (
+            <div className="space-y-8">
+              {/* People, Publishers & Communities Preview */}
+              {rankedEntities.length > 0 ? (
+                <section
+                  aria-label="Orang, Penulis, Penerbit dan Komunitas"
+                  className="space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-muted-foreground">
+                      Orang, Penulis, Penerbit &amp; Komunitas
+                    </h2>
+                    {rankedEntities.length > 3 ? (
+                      <button
+                        type="button"
+                        onClick={() => updateSearchParams({ scope: "people" })}
+                        className="text-xs text-[var(--color-accent-text)] hover:underline font-medium cursor-pointer shrink-0"
+                      >
+                        Lihat semua ({rankedEntities.length})
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div className="divide-y divide-[var(--color-rule)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] overflow-hidden">
+                    {topEntityPreview.map(renderEntityItem)}
+                  </div>
+                </section>
+              ) : null}
+
+              {/* Books Preview */}
+              {result && result.books.length > 0 ? (
+                <section aria-label="Buku Terkait" className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-muted-foreground">
+                      Buku &amp; Naskah
+                    </h2>
+                    {result.books.length > 4 ? (
+                      <button
+                        type="button"
+                        onClick={() => updateSearchParams({ scope: "books" })}
+                        className="text-xs text-[var(--color-accent-text)] hover:underline font-medium cursor-pointer"
+                      >
+                        Lihat semua ({result.books.length})
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                    {result.books.slice(0, 4).map((book) => (
+                      <BookCatalogCard key={book.id} book={book} />
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              {/* Combined Notes, Articles, Quotes, Sessions, Reviews */}
+              {mergedLatestItems.length > 0 ? (
+                <section
+                  aria-label="Utasan, Artikel, dan Kutipan"
+                  className="space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-muted-foreground">
+                      Utasan, Artikel &amp; Kutipan
+                    </h2>
+                    {mergedLatestItems.length > 5 ? (
+                      <button
+                        type="button"
+                        onClick={() => updateSearchParams({ scope: "posts" })}
+                        className="text-xs text-[var(--color-accent-text)] hover:underline font-medium cursor-pointer"
+                      >
+                        Lihat semua ({mergedLatestItems.length})
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="space-y-4">
+                    {mergedLatestItems.slice(0, 5).map(renderFeedItem)}
+                  </div>
+                </section>
+              ) : null}
+
+              {/* Overall Empty State */}
+              {result &&
+              result.users.length === 0 &&
+              result.publishers.length === 0 &&
+              result.communities.length === 0 &&
+              result.books.length === 0 &&
+              mergedLatestItems.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-10 text-center space-y-2.5">
+                  <p className="font-serif text-base font-semibold text-foreground">
+                    {debouncedQuery
+                      ? `Tidak ditemukan hasil untuk "${debouncedQuery}"`
+                      : topic
+                        ? `Belum ada kiriman untuk topik "${topic}"`
+                        : "Belum ada hasil yang cocok."}
+                  </p>
+                  <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                    Coba kata kunci lain, nama penulis, penerbit, atau pilih
+                    kategori buku di atas.
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* TAB: TERBARU */}
+          {activeScope === "latest" ? (
+            <div className="space-y-4">
+              {mergedLatestItems.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--color-rule)] p-8 text-center text-sm text-muted-foreground">
+                  Belum ada utasan, artikel, kutipan, atau ulasan terbaru saat
+                  ini.
+                </div>
+              ) : (
+                mergedLatestItems.map(renderFeedItem)
+              )}
+            </div>
+          ) : null}
+
+          {/* TAB: UTASAN & POSTINGAN */}
+          {activeScope === "posts" ? (
+            <div className="space-y-4">
+              {mergedNonArticleItems.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--color-rule)] p-8 text-center text-sm text-muted-foreground">
+                  Tidak ada utasan, kutipan, sesi baca, atau ulasan yang cocok
+                  dengan filter ini.
+                </div>
+              ) : (
+                mergedNonArticleItems.map(renderFeedItem)
+              )}
+            </div>
+          ) : null}
+
+          {/* TAB: BUKU */}
+          {activeScope === "books" ? (
+            <section aria-label="Buku Terkait" className="space-y-6">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <label className="space-y-1 text-xs font-mono text-muted-foreground">
+                  <span className="text-foreground font-semibold">Bahasa</span>
+                  <select
+                    className={SELECT_CLASS}
+                    value={language}
+                    onChange={(event) => {
+                      setLanguage(event.target.value);
+                      setBookPageOffset(0);
+                    }}
+                  >
+                    <option value="">Semua bahasa</option>
+                    <option value="id">Bahasa Indonesia</option>
+                    <option value="en">Bahasa Inggris</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1 text-xs font-mono text-muted-foreground">
+                  <span className="text-foreground font-semibold">
+                    Tingkat Akses
+                  </span>
+                  <select
+                    className={SELECT_CLASS}
+                    value={accessTier}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      setAccessTier(
+                        val === "free" || val === "premium" ? val : "all",
+                      );
+                      setBookPageOffset(0);
+                    }}
+                  >
+                    <option value="all">Semua jenis akses</option>
+                    <option value="free">Gratis Terbuka</option>
+                    <option value="premium">Nakama Premium</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1 text-xs font-mono text-muted-foreground">
+                  <span className="text-foreground font-semibold">
+                    Skema Distribusi
+                  </span>
+                  <select
+                    className={SELECT_CLASS}
+                    value={digitalPolicy}
+                    onChange={(event) => {
+                      setDigitalPolicy(
+                        event.target.value as ListBooksInput["digitalPolicy"],
+                      );
+                      setBookPageOffset(0);
+                    }}
+                  >
+                    <option value="all">Semua Skema</option>
+                    <option value="nakama_subscription">
+                      Langganan Nakama
+                    </option>
+                    <option value="single_purchase">Beli Satuan Digital</option>
+                    <option value="free_open">Gratis Terbuka</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1 text-xs font-mono text-muted-foreground">
+                  <span className="text-foreground font-semibold">
+                    Mitra Penerbit
+                  </span>
+                  <select
+                    className={SELECT_CLASS}
+                    value={selectedPublisher}
+                    onChange={(event) => {
+                      setSelectedPublisher(event.target.value);
+                      setBookPageOffset(0);
+                    }}
+                  >
+                    <option value="">Semua Penerbit</option>
+                    {publishers.data?.map((pub) => (
+                      <option key={pub.id} value={pub.id}>
+                        {pub.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {catalog.isPending ? (
+                <BookGridSkeleton count={8} />
+              ) : catalog.isError ? (
+                <div className="space-y-2 py-6 text-center">
+                  <p className="text-sm text-muted-foreground">
+                    Katalog buku gagal dimuat.
+                  </p>
+                  <Button
+                    variant="outline"
+                    onClick={() => void catalog.refetch()}
+                  >
+                    Coba lagi
+                  </Button>
+                </div>
+              ) : catalog.data.data.length === 0 ? (
+                <p className="rounded-2xl border border-dashed border-[var(--color-rule)] p-8 text-center text-sm text-muted-foreground">
+                  Belum ada buku yang cocok dengan filter ini.
+                </p>
+              ) : (
+                <>
+                  <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                    {catalog.data.data.map((book) => (
+                      <li key={book.id}>
+                        <BookCatalogCard book={book} />
+                      </li>
+                    ))}
+                  </ul>
+
+                  {(bookPageOffset > 0 || catalog.data.meta.hasMore) && (
+                    <div className="flex flex-wrap gap-2 pt-2">
+                      <Button
+                        className="min-h-11"
+                        variant="outline"
+                        disabled={bookPageOffset === 0}
+                        onClick={() =>
+                          setBookPageOffset(
+                            Math.max(0, bookPageOffset - PAGE_SIZE),
+                          )
+                        }
+                      >
+                        Halaman sebelumnya
+                      </Button>
+                      <Button
+                        className="min-h-11"
+                        variant="outline"
+                        disabled={!catalog.data.meta.hasMore}
+                        onClick={() =>
+                          setBookPageOffset(bookPageOffset + PAGE_SIZE)
+                        }
+                      >
+                        Halaman berikutnya
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          ) : null}
+
+          {/* TAB: ARTIKEL */}
+          {activeScope === "articles" ? (
+            <div className="space-y-4">
+              {articles.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-8 text-center space-y-3">
+                  <FileText
+                    className="size-7 mx-auto text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-1">
+                    <p className="font-serif text-base font-semibold text-foreground">
+                      Belum ada artikel yang cocok
+                    </p>
+                    <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                      Ruang penulisan esai dan artikel panjang sedang dibuka
+                      secara bertahap. Sementara itu, telusuri Utasan atau
+                      katalog Buku terkait.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-10"
+                      onClick={() => updateSearchParams({ scope: "posts" })}
+                    >
+                      Lihat Utasan &amp; Postingan
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-10"
+                      onClick={() => updateSearchParams({ scope: "books" })}
+                    >
+                      Lihat Katalog Buku
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                articles.map((article) => (
+                  <ArticleFeedCard
+                    key={article.id}
+                    post={article}
+                    likedByMe={Boolean(article.likedByMe)}
+                    isSignedIn={isSignedIn}
+                  />
+                ))
+              )}
+            </div>
+          ) : null}
+
+          {/* TAB: ORANG (UNIFIED: PEMBACA, PENULIS, PENERBIT & KOMUNITAS) */}
+          {activeScope === "people" ? (
+            <div>
+              {result && rankedEntities.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--color-rule)] p-8 text-center text-sm text-muted-foreground">
+                  Tidak ada orang, penulis, penerbit, atau komunitas yang cocok
+                  dengan pencarian ini.
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--color-rule)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] overflow-hidden">
+                  {rankedEntities.map(renderEntityItem)}
+                </div>
+              )}
+            </div>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

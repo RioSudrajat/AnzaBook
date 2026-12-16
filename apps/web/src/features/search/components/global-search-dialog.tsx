@@ -49,11 +49,23 @@ type GlobalSearchModalContextValue = {
   closeSearch: () => void;
 };
 
+type GlobalSearchActionsContextValue = {
+  openSearch: (initialQuery?: string) => void;
+  closeSearch: () => void;
+};
+
 const GlobalSearchModalContext =
   createContext<GlobalSearchModalContextValue | null>(null);
 
+const GlobalSearchActionsContext =
+  createContext<GlobalSearchActionsContextValue | null>(null);
+
 export function useGlobalSearchModal() {
   return useContext(GlobalSearchModalContext);
+}
+
+export function useGlobalSearchActions() {
+  return useContext(GlobalSearchActionsContext);
 }
 
 type SearchActionItem =
@@ -114,22 +126,29 @@ export function GlobalSearchProvider({
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
   }, []);
 
+  const actionsValue = useMemo(
+    () => ({ openSearch, closeSearch }),
+    [openSearch, closeSearch],
+  );
+
   const contextValue = useMemo(
     () => ({ isOpen, openSearch, closeSearch }),
     [isOpen, openSearch, closeSearch],
   );
 
   return (
-    <GlobalSearchModalContext.Provider value={contextValue}>
-      {children}
-      <GlobalSearchDialog
-        open={isOpen}
-        onOpenChange={setIsOpen}
-        initialQuery={seedQuery}
-        userId={userId}
-        isSignedIn={isSignedIn}
-      />
-    </GlobalSearchModalContext.Provider>
+    <GlobalSearchActionsContext.Provider value={actionsValue}>
+      <GlobalSearchModalContext.Provider value={contextValue}>
+        {children}
+        <GlobalSearchDialog
+          open={isOpen}
+          onOpenChange={setIsOpen}
+          initialQuery={seedQuery}
+          userId={userId}
+          isSignedIn={isSignedIn}
+        />
+      </GlobalSearchModalContext.Provider>
+    </GlobalSearchActionsContext.Provider>
   );
 }
 

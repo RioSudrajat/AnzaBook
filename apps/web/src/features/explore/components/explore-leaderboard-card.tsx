@@ -1,21 +1,31 @@
-import { useState } from "react";
+import { memo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Star, Users } from "lucide-react";
 import type { BookSummaryDto } from "@starter/shared/types";
 import { formatCompactMetric } from "@/features/books/book-metrics";
 import { BookCover } from "@/features/books/components/book-cover";
 import { RecommendedPeopleList } from "@/features/creator/components/home-recommendation-rail";
+import { exploreOverviewQuery } from "@/features/discovery/queries";
 
-export function ExploreLeaderboardCard({
-  topBooks,
+export const ExploreLeaderboardCard = memo(function ExploreLeaderboardCard({
+  topBooks: providedTopBooks,
   isSignedIn = false,
 }: {
-  topBooks: BookSummaryDto[];
+  topBooks?: BookSummaryDto[];
   isSignedIn?: boolean;
 }) {
-  const [mode, setMode] = useState<"books" | "people">(
-    topBooks.length > 0 ? "books" : "people",
-  );
+  const [mode, setMode] = useState<"books" | "people">("books");
+
+  const { data: fetchedTopBooks, isPending } = useQuery({
+    ...exploreOverviewQuery(),
+    enabled: providedTopBooks === undefined,
+    select: (data) => data.topBooks,
+  });
+
+  const topBooks = providedTopBooks ?? fetchedTopBooks ?? [];
+  const isLoadingBooks =
+    providedTopBooks === undefined && isPending && topBooks.length === 0;
 
   return (
     <section
@@ -73,9 +83,22 @@ export function ExploreLeaderboardCard({
       </div>
 
       {mode === "books" ? (
-        topBooks.length === 0 ? (
+        isLoadingBooks ? (
+          <div className="space-y-3 py-1" aria-label="Memuat buku terpopuler">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <div key={n} className="flex items-center gap-2.5">
+                <div className="h-3.5 w-4 rounded bg-muted animate-pulse motion-reduce:animate-none shrink-0" />
+                <div className="h-12 w-9 rounded bg-muted animate-pulse motion-reduce:animate-none shrink-0" />
+                <div className="flex-1 space-y-1.5">
+                  <div className="h-3.5 w-36 rounded bg-muted animate-pulse motion-reduce:animate-none" />
+                  <div className="h-3 w-24 rounded bg-muted/70 animate-pulse motion-reduce:animate-none" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : topBooks.length === 0 ? (
           <p className="text-xs text-muted-foreground py-2">
-            Belum ada data buku terpopuler untuk filter ini.
+            Belum ada data buku terpopuler saat ini.
           </p>
         ) : (
           <ol className="divide-y divide-[var(--color-rule)]">
@@ -142,4 +165,4 @@ export function ExploreLeaderboardCard({
       )}
     </section>
   );
-}
+});

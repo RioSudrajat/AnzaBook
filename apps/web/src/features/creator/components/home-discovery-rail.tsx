@@ -1,38 +1,54 @@
+import { memo, useCallback } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { useGlobalSearchModal } from "@/features/search/components/global-search-dialog";
+import { ExploreLeaderboardCard } from "@/features/explore/components/explore-leaderboard-card";
+import { TrendingTopicsCard } from "@/features/explore/components/trending-topics-card";
+import { useGlobalSearchActions } from "@/features/search/components/global-search-dialog";
 import { GlobalSearchTrigger } from "@/features/search/components/global-search-trigger";
 import { FollowingActivityWidget } from "./following-activity-widget";
-import { HomeRecommendationRail } from "./home-recommendation-rail";
 
 type HomeDiscoveryRailProps = {
   isSignedIn: boolean;
-  onOpenSearch?: () => void;
+  mode?: "discovery" | "search";
 };
 
-export function HomeDiscoveryRail({
+/**
+ * Persistent memoized right rail shared across Home, Explore, and Search.
+ * Rendered in a separate sibling branch from the center column so switching
+ * between Home and Explore keeps the rail mounted without re-rendering.
+ */
+export const HomeDiscoveryRail = memo(function HomeDiscoveryRail({
   isSignedIn,
-  onOpenSearch,
+  mode = "discovery",
 }: HomeDiscoveryRailProps) {
   const navigate = useNavigate();
-  const searchModal = useGlobalSearchModal();
+  const searchActions = useGlobalSearchActions();
 
-  const handleOpenSearch = () => {
-    if (onOpenSearch) {
-      onOpenSearch();
-      return;
-    }
-    if (searchModal) {
-      searchModal.openSearch();
+  const handleOpenSearch = useCallback(() => {
+    if (searchActions) {
+      searchActions.openSearch();
       return;
     }
     void navigate({ to: "/app", search: { tab: "explore" } });
-  };
+  }, [navigate, searchActions]);
 
   return (
-    <div className="space-y-4">
-      <GlobalSearchTrigger variant="bar" onClick={handleOpenSearch} />
-      <FollowingActivityWidget isSignedIn={isSignedIn} variant="card" />
-      <HomeRecommendationRail isSignedIn={isSignedIn} />
-    </div>
+    <aside
+      aria-label={
+        mode === "search"
+          ? "Topik sedang tren dan rekomendasi untukmu"
+          : "Pencarian, akun diikuti, dan rekomendasi untukmu"
+      }
+      className="hidden lg:block sticky top-20 self-start space-y-4"
+    >
+      {mode === "discovery" ? (
+        <>
+          <GlobalSearchTrigger variant="bar" onClick={handleOpenSearch} />
+          <FollowingActivityWidget isSignedIn={isSignedIn} variant="card" />
+        </>
+      ) : (
+        <TrendingTopicsCard limit={6} />
+      )}
+      <ExploreLeaderboardCard isSignedIn={isSignedIn} />
+    </aside>
   );
-}
+});

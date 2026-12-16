@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/config/site";
 import { useCatalogBooks } from "@/features/books/hooks";
 import { useReadingSessions, useUserShelves } from "@/features/community/hooks";
+import { HomeDiscoveryRail } from "@/features/creator/components/home-discovery-rail";
 import { prefetchAppTab } from "@/features/dashboard/prefetch";
 import { AllHighlightsDialog } from "@/features/dashboard/components/all-highlights-dialog";
 import { AppShell } from "@/features/dashboard/components/app-shell";
@@ -272,60 +273,72 @@ function AppPage() {
       : (TAB_TITLES[activeTab] ?? "Settings");
 
   const isGuestBlockedTab = !isSignedIn && PRIVATE_APP_TABS.has(activeTab);
+  const isDiscoveryTab =
+    !isGuestBlockedTab && (activeTab === "home" || activeTab === "explore");
+  const isExploreSearchMode =
+    activeTab === "explore" &&
+    (Boolean(search.q?.trim()) ||
+      Boolean(search.topic?.trim()) ||
+      Boolean(search.category?.trim()) ||
+      Boolean(search.collection?.trim()) ||
+      Boolean(search.scope && search.scope !== "top"));
 
   return (
-    <AppShell
-      user={sessionUser}
-      activeTab={sidebarTab}
-      title={title}
-      wide
-      fluid={activeTab === "home"}
-    >
-      {activeTab === "home" &&
-        isSignedIn &&
-        membership?.status === "expired" && (
-          <section
-            aria-label="Keanggotaan Nakama"
-            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4"
-          >
-            <p className="text-sm">
-              Masa aktif Nakama sudah berakhir. Perpanjang untuk melanjutkan
-              buku Premium dari posisi terakhir.
-            </p>
-            <button
-              type="button"
-              onClick={() => handleTabChange("settings")}
-              className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              Perpanjang Nakama
-            </button>
-          </section>
-        )}
-
+    <AppShell user={sessionUser} activeTab={sidebarTab} title={title} wide>
       {isGuestBlockedTab ? (
         <GuestTabAuthPrompt tab={activeTab} />
+      ) : isDiscoveryTab ? (
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_312px] xl:grid-cols-[minmax(0,1fr)_336px] gap-6 xl:gap-8 items-start pb-20">
+          {/* Independent Center Column */}
+          <div className="min-w-0">
+            {activeTab === "home" &&
+              isSignedIn &&
+              membership?.status === "expired" && (
+                <section
+                  aria-label="Keanggotaan Nakama"
+                  className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4"
+                >
+                  <p className="text-sm">
+                    Masa aktif Nakama sudah berakhir. Perpanjang untuk
+                    melanjutkan buku Premium dari posisi terakhir.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange("settings")}
+                    className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    Perpanjang Nakama
+                  </button>
+                </section>
+              )}
+
+            {activeTab === "home" ? (
+              <DashboardHome
+                books={books}
+                currentlyReading={currentlyReading}
+                isSignedIn={isSignedIn}
+                isLoading={isBooksPending || (isSignedIn && isShelvesPending)}
+              />
+            ) : (
+              <DashboardExplore
+                category={search.category}
+                topic={search.topic}
+                collection={search.collection}
+                q={search.q}
+                scope={search.scope}
+                isSignedIn={isSignedIn}
+              />
+            )}
+          </div>
+
+          {/* Persistent Memoized Right Rail */}
+          <HomeDiscoveryRail
+            isSignedIn={isSignedIn}
+            mode={isExploreSearchMode ? "search" : "discovery"}
+          />
+        </div>
       ) : (
         <>
-          {activeTab === "home" && (
-            <DashboardHome
-              books={books}
-              currentlyReading={currentlyReading}
-              isSignedIn={isSignedIn}
-              isLoading={isBooksPending || (isSignedIn && isShelvesPending)}
-            />
-          )}
-
-          {activeTab === "explore" && (
-            <DashboardExplore
-              category={search.category}
-              topic={search.topic}
-              collection={search.collection}
-              q={search.q}
-              scope={search.scope}
-              isSignedIn={isSignedIn}
-            />
-          )}
-
           {activeTab === "events" && (
             <DashboardEvents
               key={search.view === "hosting" ? "hosting" : "default"}
