@@ -2,6 +2,7 @@ import { Router } from "express";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
 import {
+  exploreOverviewQuerySchema,
   followingActivityQuerySchema,
   markFollowingSeenSchema,
   searchSuggestQuerySchema,
@@ -30,6 +31,7 @@ import {
   publicExploreRateLimit,
 } from "../middleware/spot-rate-limit";
 import {
+  getExploreOverview,
   getFollowingActivity,
   getSearchSuggestions,
   getTrendingTopics,
@@ -172,6 +174,19 @@ socialRouter.get(
     const viewerUserId = req.auth?.user.id ?? null;
     const { limit } = trendingTopicsQuerySchema.parse(req.query);
     const data = await getTrendingTopics(viewerUserId, limit);
+    res.json({ data });
+  },
+);
+
+// Curated Explore discovery overview with category book shelves (private, no-store)
+socialRouter.get(
+  "/explore/overview",
+  optionalAuth,
+  publicExploreRateLimit,
+  async (req, res) => {
+    const viewerUserId = req.auth?.user.id ?? null;
+    const query = exploreOverviewQuerySchema.parse(req.query);
+    const data = await getExploreOverview(viewerUserId, query);
     res.json({ data });
   },
 );

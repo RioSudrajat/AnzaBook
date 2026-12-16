@@ -2590,16 +2590,27 @@ export async function getPublicSocialPost(
 export async function listPublicFeedSocialPosts(options: {
   limit: number;
   cursorDate?: Date | null;
+  excludeUserIds?: Set<string>;
 }): Promise<ExplorePostItemDto[]> {
-  const { limit, cursorDate } = options;
+  const { limit, cursorDate, excludeUserIds } = options;
+  const blockedArr =
+    excludeUserIds && excludeUserIds.size > 0 ? [...excludeUserIds] : [];
   const quoteConditions = [
     eq(bookHighlights.isPosted, true),
+    isNull(bookHighlights.moderatedAt),
     eq(books.isArchived, false),
+    or(isNull(user.banned), eq(user.banned, false)),
   ];
   const sessionConditions = [
     eq(readingSessions.isPosted, true),
+    isNull(readingSessions.moderatedAt),
     eq(books.isArchived, false),
+    or(isNull(user.banned), eq(user.banned, false)),
   ];
+  if (blockedArr.length > 0) {
+    quoteConditions.push(notInArray(bookHighlights.userId, blockedArr));
+    sessionConditions.push(notInArray(readingSessions.userId, blockedArr));
+  }
   if (cursorDate) {
     quoteConditions.push(
       sql`COALESCE(${bookHighlights.postedAt}, ${bookHighlights.createdAt}) <= ${cursorDate}`,
@@ -2644,7 +2655,10 @@ export async function listPublicFeedSocialPosts(options: {
       .innerJoin(user, eq(bookHighlights.userId, user.id))
       .innerJoin(books, eq(bookHighlights.bookId, books.id))
       .where(and(...quoteConditions))
-      .orderBy(desc(bookHighlights.createdAt), desc(bookHighlights.id))
+      .orderBy(
+        desc(sql`COALESCE(${bookHighlights.postedAt}, ${bookHighlights.createdAt})`),
+        desc(bookHighlights.id),
+      )
       .limit(limit),
     db
       .select({
@@ -2685,7 +2699,10 @@ export async function listPublicFeedSocialPosts(options: {
       .innerJoin(user, eq(readingSessions.userId, user.id))
       .innerJoin(books, eq(readingSessions.bookId, books.id))
       .where(and(...sessionConditions))
-      .orderBy(desc(readingSessions.createdAt), desc(readingSessions.id))
+      .orderBy(
+        desc(sql`COALESCE(${readingSessions.postedAt}, ${readingSessions.createdAt})`),
+        desc(readingSessions.id),
+      )
       .limit(limit),
   ]);
 

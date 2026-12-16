@@ -11,6 +11,11 @@ import {
 } from "drizzle-orm";
 import { INTERNAL_STAFF_ROLES } from "@starter/shared/permissions";
 import type {
+  CommunityEventSummaryDto,
+  CreatorPostDto,
+  ExploreOverviewDto,
+  ExplorePostItemDto,
+  ExploreSpotlightDto,
   ExploreUserItemDto,
   FollowingActivityItemDto,
   FollowingActivityKind,
@@ -19,10 +24,16 @@ import type {
   SearchSuggestResponseDto,
   TrendingTopicDto,
 } from "@starter/shared/types";
-import type { MarkFollowingSeenInput } from "@starter/shared/validators/discovery";
+import type {
+  ExploreOverviewQuery,
+  MarkFollowingSeenInput,
+} from "@starter/shared/validators/discovery";
 import { db } from "../db";
 import { escapeLikePattern } from "../lib/sql-utils";
-import { toBookSummary } from "./books.service";
+import { listCategoryShelves, toBookSummary } from "./books.service";
+import { getHomeRecommendations } from "./creator.service";
+import { listEvents } from "./events.service";
+import { listPublicFeedSocialPosts } from "./social.service";
 import {
   bookHighlights,
   books,
@@ -36,7 +47,10 @@ import {
   user,
   userFollows,
 } from "../db/schema";
-import { getBlockedUserIds } from "./creator-post-hydration";
+import {
+  getBlockedUserIds,
+  hydrateCreatorPosts,
+} from "./creator-post-hydration";
 
 const MAX_FOLLOWS_PER_TYPE = 200;
 
@@ -863,5 +877,255 @@ export async function getSearchSuggestions(
     books: bookRows.map(({ book, publisher }) =>
       toBookSummary(book, publisher),
     ),
+  };
+}
+
+export async function getExploreOverview(
+  viewerUserId: string | null,
+  query: ExploreOverviewQuery,
+): Promise<ExploreOverviewDto> {
+  // Wave 1 (max 4 parallel tasks to protect pg.Pool max: 10):
+  // blockedIds, categoryShelves, trendingTopics, topBooks.
+  const topBookConditions = [eq(books.isArchived, false)];
+  if (query.language) {
+    topBookConditions.push(
+      sql`${books.availableLanguages} @> ${JSON.stringify([query.language])}::jsonb`,
+    );
+  }
+  if (query.accessTier === "free" || query.accessTier === "premium") {
+    topBookConditions.push(eq(books.accessTier, query.accessTier));
+  }
+  if (query.category) {
+    topBookConditions.push(
+      sql`${books.categories} @> ${JSON.stringify([query.category])}::jsonb`,
+    );
+  }
+
+  const [blockedIds, categoryShelves, trendingTopics, topBookRows] =
+    await Promise.all([
+      getBlockedUserIds(viewerUserId),
+      listCategoryShelves({
+        language: query.language,
+        accessTier: query.accessTier,
+        limit: 18,
+      }),
+      getTrendingTopics(viewerUserId, 6),
+      db
+        .select({
+          book: books,
+          publisher: {
+            slug: publishers.slug,
+            name: publishers.name,
+            logoUrl: publishers.logoUrl,
+          },
+        })
+        .from(books)
+        .leftJoin(publishers, eq(books.publisherId, publishers.id))
+        .where(and(...topBookConditions))
+        .orderBy(
+          desc(books.readCount),
+          desc(books.ratingAvg),
+          desc(books.createdAt),
+        )
+        .limit(5),
+    ]);
+
+  const topBooks = topBookRows.map(({ book, publisher }) =>
+    toBookSummary(book, publisher),
+  );
+
+  // Wave 2 (max 4 parallel tasks):
+  // upcoming public events on verified calendars, featured notes + articles,
+  // featured public social posts (quotes/sessions), and top creators.
+  const fetchFeaturedCreatorPosts = async (): Promise<{
+    featuredNotes: CreatorPostDto[];
+    featuredArticles: CreatorPostDto[];
+  }> => {
+    const blockedArr = [...blockedIds];
+    const blockedSql =
+      blockedArr.length > 0
+        ? sql`AND cp.author_user_id NOT IN (${sql.join(
+            blockedArr.map((id) => sql`${id}`),
+            sql`, `,
+          )})`
+        : sql``;
+
+    const rankedIds = await db.execute<{ id: string; post_type: string }>(sql`
+      WITH ranked AS (
+        SELECT cp.id,
+               cp.post_type,
+               ROW_NUMBER() OVER (
+                 PARTITION BY cp.post_type
+                 ORDER BY COALESCE(cp.published_at, cp.created_at) DESC, cp.id DESC
+               ) AS rn
+        FROM ${creatorPosts} cp
+        INNER JOIN ${user} u ON u.id = cp.author_user_id
+        WHERE cp.status = 'published'
+          AND cp.moderated_at IS NULL
+          AND (u.banned IS NULL OR u.banned = false)
+          ${blockedSql}
+      )
+      SELECT id, post_type
+      FROM ranked
+      WHERE (post_type = 'note' AND rn <= 4)
+         OR (post_type = 'article' AND rn <= 3)
+      ORDER BY post_type, rn
+    `);
+
+    const postIds = rankedIds.rows.map((r) => r.id);
+    if (postIds.length === 0) {
+      return { featuredNotes: [], featuredArticles: [] };
+    }
+
+    const rawRows = await db
+      .select()
+      .from(creatorPosts)
+      .where(inArray(creatorPosts.id, postIds))
+      .orderBy(
+        desc(sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`),
+        desc(creatorPosts.id),
+      );
+
+    const hydrated = await hydrateCreatorPosts(rawRows, { viewerUserId });
+    return {
+      featuredNotes: hydrated.filter((p) => p.postType === "note").slice(0, 4),
+      featuredArticles: hydrated
+        .filter((p) => p.postType === "article")
+        .slice(0, 3),
+    };
+  };
+
+  const fetchVerifiedUpcomingEvents = async (): Promise<
+    CommunityEventSummaryDto[]
+  > => {
+    // Pass undefined viewerUserId so listEvents strictly enforces published + public visibility.
+    const { data: candidates } = await listEvents(
+      { filter: "upcoming", limit: 6, offset: 0 },
+      undefined,
+    );
+    const publicCandidates = candidates.filter(
+      (ev) => ev.status === "published" && ev.visibility === "public",
+    );
+    if (publicCandidates.length === 0) return [];
+
+    const calIds = [...new Set(publicCandidates.map((ev) => ev.calendarId))];
+    const verifiedCals = await db
+      .select({ id: communityCalendars.id })
+      .from(communityCalendars)
+      .where(
+        and(
+          inArray(communityCalendars.id, calIds),
+          eq(communityCalendars.verificationStatus, "verified"),
+        ),
+      );
+    const verifiedSet = new Set(verifiedCals.map((c) => c.id));
+    return publicCandidates
+      .filter((ev) => verifiedSet.has(ev.calendarId))
+      .slice(0, 3);
+  };
+
+  const fetchFeaturedSocialPosts = async (): Promise<ExplorePostItemDto[]> => {
+    const items = await listPublicFeedSocialPosts({
+      limit: 4,
+      excludeUserIds: blockedIds,
+    });
+    return items
+      .sort(
+        (a, b) =>
+          Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
+          b.id.localeCompare(a.id),
+      )
+      .slice(0, 4);
+  };
+
+  const [
+    upcomingEvents,
+    { featuredNotes, featuredArticles },
+    featuredSocialPosts,
+    recommendations,
+  ] = await Promise.all([
+    fetchVerifiedUpcomingEvents(),
+    fetchFeaturedCreatorPosts(),
+    fetchFeaturedSocialPosts(),
+    getHomeRecommendations(viewerUserId),
+  ]);
+
+  const topCreators = [
+    ...recommendations.users,
+    ...recommendations.publishers,
+    ...recommendations.communities,
+  ]
+    .sort((a, b) => (b.followerCount ?? 0) - (a.followerCount ?? 0))
+    .slice(0, 5);
+
+  let spotlight: ExploreSpotlightDto | null = null;
+  const leadArticle = featuredArticles[0];
+  const leadEvent = upcomingEvents[0];
+  const leadBook = topBooks[0];
+  const leadNote = featuredNotes[0];
+
+  if (leadArticle) {
+    spotlight = {
+      kind: "article",
+      id: leadArticle.id,
+      title: leadArticle.title || "Esai Pilihan AnzaBook",
+      subtitle:
+        leadArticle.excerpt ||
+        leadArticle.bodyText.slice(0, 160) ||
+        `Oleh ${leadArticle.author.name}`,
+      href: `/discussions/article/${encodeURIComponent(leadArticle.id)}`,
+      coverBook: null,
+      imageUrl: leadArticle.coverUrl,
+      badgeLabel: "Esai Pilihan",
+    };
+  } else if (leadBook) {
+    spotlight = {
+      kind: "book",
+      id: leadBook.id,
+      title: leadBook.title,
+      subtitle: leadBook.synopsis
+        ? leadBook.synopsis.slice(0, 160)
+        : `Ditulis oleh ${leadBook.author}`,
+      href: `/books/${encodeURIComponent(leadBook.slug)}`,
+      coverBook: leadBook,
+      imageUrl: leadBook.coverUrl || null,
+      badgeLabel: "Pustaka Sorotan",
+    };
+  } else if (leadEvent) {
+    spotlight = {
+      kind: "event",
+      id: leadEvent.id,
+      title: leadEvent.title,
+      subtitle: leadEvent.description.slice(0, 160),
+      href: `/events/${encodeURIComponent(leadEvent.slug)}`,
+      coverBook: leadEvent.bookSummary ?? null,
+      imageUrl: leadEvent.coverUrl || null,
+      badgeLabel: "Agenda Terdekat",
+    };
+  } else if (leadNote) {
+    spotlight = {
+      kind: "note",
+      id: leadNote.id,
+      title: leadNote.topicTag
+        ? `Diskusi ${leadNote.topicTag}`
+        : `Utasan oleh ${leadNote.author.name}`,
+      subtitle: leadNote.bodyText.slice(0, 160),
+      href: `/notes/${encodeURIComponent(leadNote.id)}`,
+      coverBook: null,
+      imageUrl: leadNote.mediaUrls[0] ?? null,
+      badgeLabel: "Utasan Pilihan",
+    };
+  }
+
+  return {
+    spotlight,
+    trendingTopics,
+    categoryShelves,
+    featuredNotes,
+    featuredSocialPosts,
+    featuredArticles,
+    upcomingEvents,
+    topBooks,
+    topCreators,
   };
 }
