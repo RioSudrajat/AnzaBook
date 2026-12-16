@@ -11,11 +11,13 @@ import {
 } from "drizzle-orm";
 import { INTERNAL_STAFF_ROLES } from "@starter/shared/permissions";
 import type {
+  BookSummaryDto,
   CommunityEventSummaryDto,
   CreatorPostDto,
   ExploreOverviewDto,
   ExplorePostItemDto,
   ExploreSpotlightDto,
+  ExploreTrendingHighlightDto,
   ExploreUserItemDto,
   FollowingActivityItemDto,
   FollowingActivityKind,
@@ -475,31 +477,62 @@ export async function getTrendingTopics(
 ): Promise<TrendingTopicDto[]> {
   const blockedSet = await getBlockedUserIds(viewerUserId);
   const blockedIds = [...blockedSet];
+  const blockedPostSql =
+    blockedIds.length > 0
+      ? sql`AND cp.author_user_id NOT IN (${sql.join(
+          blockedIds.map((id) => sql`${id}`),
+          sql`, `,
+        )})`
+      : sql``;
 
-  const postWhere = [
-    eq(creatorPosts.status, "published"),
-    isNull(creatorPosts.moderatedAt),
-    sql`${creatorPosts.topicTag} IS NOT NULL AND btrim(${creatorPosts.topicTag}) <> ''`,
-    or(isNull(user.banned), eq(user.banned, false))!,
-  ];
-  if (blockedIds.length > 0) {
-    postWhere.push(notInArray(creatorPosts.authorUserId, blockedIds));
-  }
+  const [postTopicResult, bookCatRows] = await Promise.all([
+    db.execute<{
+      key: string;
+      label: string;
+      post_count: string | number;
+      thumbnail_url: string | null;
+    }>(sql`
+      WITH raw_post_tags AS (
+        SELECT
+          cp.id AS post_id,
+          lower(btrim(cp.topic_tag)) AS key,
+          btrim(cp.topic_tag) AS label,
+          cp.cover_url AS thumbnail_url
+        FROM ${creatorPosts} cp
+        INNER JOIN ${user} u ON u.id = cp.author_user_id
+        WHERE cp.status = 'published'
+          AND cp.moderated_at IS NULL
+          AND (u.banned IS NULL OR u.banned = false)
+          AND cp.topic_tag IS NOT NULL
+          AND btrim(cp.topic_tag) <> ''
+          ${blockedPostSql}
 
-  const [postTopicRows, bookCatRows] = await Promise.all([
-    db
-      .select({
-        key: sql<string>`lower(btrim(${creatorPosts.topicTag}))`,
-        label: sql<string>`min(btrim(${creatorPosts.topicTag}))`,
-        postCount: sql<number>`count(*)::int`,
-        thumbnailUrl: sql<string | null>`max(${creatorPosts.coverUrl})`,
-      })
-      .from(creatorPosts)
-      .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
-      .where(and(...postWhere))
-      .groupBy(sql`lower(btrim(${creatorPosts.topicTag}))`)
-      .orderBy(sql`count(*) DESC`)
-      .limit(12),
+        UNION
+
+        SELECT
+          cp.id AS post_id,
+          lower(m[1]) AS key,
+          m[1] AS label,
+          cp.cover_url AS thumbnail_url
+        FROM ${creatorPosts} cp
+        INNER JOIN ${user} u ON u.id = cp.author_user_id
+        CROSS JOIN LATERAL regexp_matches(cp.body_text, '#([A-Za-z0-9_]{2,40})', 'g') AS m
+        WHERE cp.status = 'published'
+          AND cp.moderated_at IS NULL
+          AND (u.banned IS NULL OR u.banned = false)
+          AND cp.body_text LIKE '%#%'
+          ${blockedPostSql}
+      )
+      SELECT
+        key,
+        min(label) AS label,
+        count(DISTINCT post_id)::int AS post_count,
+        max(thumbnail_url) AS thumbnail_url
+      FROM raw_post_tags
+      GROUP BY key
+      ORDER BY count(DISTINCT post_id) DESC
+      LIMIT 12
+    `),
     db.execute<{
       key: string;
       label: string;
@@ -523,14 +556,14 @@ export async function getTrendingTopics(
   ]);
 
   const merged = new Map<string, TrendingTopicDto>();
-  for (const row of postTopicRows) {
+  for (const row of postTopicResult.rows) {
     merged.set(row.key, {
       slug: row.key,
       label: row.label,
       kind: "topic",
-      postCount: Number(row.postCount || 0),
+      postCount: Number(row.post_count || 0),
       bookCount: 0,
-      thumbnailUrl: row.thumbnailUrl ?? null,
+      thumbnailUrl: row.thumbnail_url ?? null,
     });
   }
   for (const row of bookCatRows.rows) {
@@ -555,8 +588,9 @@ export async function getTrendingTopics(
 
   return [...merged.values()]
     .sort((a, b) => {
-      const scoreB = b.postCount * 2 + b.bookCount;
-      const scoreA = a.postCount * 2 + a.bookCount;
+      // Weight live discussion posts above static book-only categories so active topics surface immediately.
+      const scoreB = b.postCount * 10 + b.bookCount;
+      const scoreA = a.postCount * 10 + a.bookCount;
       if (scoreB !== scoreA) return scoreB - scoreA;
       return a.label.localeCompare(b.label, "id");
     })
@@ -1250,8 +1284,20 @@ export async function getExploreOverview(
     };
   }
 
+  const trendingHighlights = buildTrendingHighlights({
+    spotlight,
+    featuredArticles,
+    featuredNotes,
+    featuredSocialPosts,
+    upcomingEvents,
+    topBooks,
+    topCreators,
+    limit: 3,
+  });
+
   return {
     spotlight,
+    trendingHighlights,
     trendingTopics,
     categoryShelves,
     featuredNotes,
@@ -1261,4 +1307,213 @@ export async function getExploreOverview(
     topBooks,
     topCreators,
   };
+}
+
+function summarizeSnippet(text: string, maxLen = 110): string {
+  const compact = text.replace(/\s+/g, " ").trim();
+  if (compact.length <= maxLen) return compact;
+  return `${compact.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+function buildTrendingHighlights(input: {
+  spotlight: ExploreSpotlightDto | null;
+  featuredArticles: CreatorPostDto[];
+  featuredNotes: CreatorPostDto[];
+  featuredSocialPosts: ExplorePostItemDto[];
+  upcomingEvents: CommunityEventSummaryDto[];
+  topBooks: BookSummaryDto[];
+  topCreators: HomeRecommendationItemDto[];
+  limit: number;
+}): ExploreTrendingHighlightDto[] {
+  const spotlightKey = input.spotlight
+    ? `${input.spotlight.kind}:${input.spotlight.id}`
+    : null;
+
+  const articleBucket: ExploreTrendingHighlightDto[] = input.featuredArticles
+    .filter((post) => `article:${post.id}` !== spotlightKey)
+    .map((post) => {
+      const interactions =
+        post.likeCount + post.commentCount + post.repostCount;
+      return {
+        id: post.id,
+        kind: "article",
+        title: post.title?.trim() || summarizeSnippet(post.bodyText, 96),
+        categoryLabel: post.topicTag?.trim() || "Artikel",
+        metricLabel:
+          interactions > 0 ? `${interactions} interaksi` : post.author.name,
+        publishedAt: post.publishedAt ?? post.createdAt,
+        href: `/discussions/article/${encodeURIComponent(post.id)}`,
+        imageUrl: post.coverUrl ?? null,
+        coverBook: null,
+        authors: [
+          {
+            kind: "user",
+            name: post.author.name,
+            avatarUrl: post.author.image ?? null,
+          },
+        ],
+      };
+    });
+
+  const noteBucket: ExploreTrendingHighlightDto[] = input.featuredNotes
+    .filter((post) => `note:${post.id}` !== spotlightKey)
+    .map((post) => {
+      const interactions =
+        post.likeCount + post.commentCount + post.repostCount;
+      const bodyHeadline = summarizeSnippet(post.bodyText, 110);
+      return {
+        id: post.id,
+        kind: "note",
+        title:
+          bodyHeadline ||
+          (post.topicTag
+            ? `Diskusi ${post.topicTag}`
+            : `Utasan ${post.author.name}`),
+        categoryLabel: post.topicTag?.trim() || "Utasan",
+        metricLabel:
+          interactions > 0 ? `${interactions} interaksi` : post.author.name,
+        publishedAt: post.publishedAt ?? post.createdAt,
+        href: `/notes/${encodeURIComponent(post.id)}`,
+        imageUrl: post.mediaUrls[0] ?? null,
+        coverBook: null,
+        authors: [
+          {
+            kind: "user",
+            name: post.author.name,
+            avatarUrl: post.author.image ?? null,
+          },
+        ],
+      };
+    });
+
+  const eventBucket: ExploreTrendingHighlightDto[] = input.upcomingEvents
+    .filter((ev) => `event:${ev.id}` !== spotlightKey)
+    .map((ev) => ({
+      id: ev.id,
+      kind: "event",
+      title: ev.title,
+      categoryLabel: "Agenda",
+      metricLabel:
+        ev.attendeeCount > 0
+          ? `${ev.attendeeCount.toLocaleString("id-ID")} peserta`
+          : ev.format === "online"
+            ? "Daring"
+            : ev.city || "Luring",
+      publishedAt: ev.startsAt,
+      href: `/events/${encodeURIComponent(ev.slug)}`,
+      imageUrl: ev.coverUrl ?? null,
+      coverBook: ev.bookSummary ?? null,
+      authors: [
+        {
+          kind: "community",
+          name: ev.calendarName,
+          avatarUrl: null,
+        },
+      ],
+    }));
+
+  const socialBucket: ExploreTrendingHighlightDto[] =
+    input.featuredSocialPosts.map((post) => {
+      const likes = post.likeCount ?? 0;
+      return {
+        id: post.id,
+        kind: post.type === "quote" ? "quote" : "session",
+        title:
+          summarizeSnippet(post.content, 110) ||
+          `${post.type === "quote" ? "Kutipan" : "Sesi baca"} · ${post.book.title}`,
+        categoryLabel: post.type === "quote" ? "Kutipan" : "Sesi Baca",
+        metricLabel:
+          likes > 0 ? `${likes.toLocaleString("id-ID")} suka` : post.book.title,
+        publishedAt: post.createdAt,
+        href: `/post/${post.type}/${encodeURIComponent(post.id)}`,
+        imageUrl: post.book.coverUrl ?? null,
+        coverBook: null,
+        authors: [
+          {
+            kind: "user",
+            name: post.author.name,
+            avatarUrl: post.author.image ?? null,
+          },
+        ],
+      };
+    });
+
+  const bookBucket: ExploreTrendingHighlightDto[] = input.topBooks
+    .filter((book) => `book:${book.id}` !== spotlightKey)
+    .map((book) => ({
+      id: book.id,
+      kind: "book",
+      title: book.title,
+      categoryLabel: book.categories?.[0]?.trim() || "Buku",
+      metricLabel:
+        book.ratingCount > 0
+          ? `${book.ratingCount.toLocaleString("id-ID")} ulasan`
+          : book.readCount > 0
+            ? `${book.readCount.toLocaleString("id-ID")} pembaca`
+            : book.author,
+      publishedAt: null,
+      href: `/books/${encodeURIComponent(book.slug)}`,
+      imageUrl: book.coverUrl || null,
+      coverBook: book,
+      authors: [
+        {
+          kind: "user",
+          name: book.author,
+          avatarUrl: book.authorAvatar ?? null,
+        },
+      ],
+    }));
+
+  const communityBucket: ExploreTrendingHighlightDto[] = input.topCreators
+    .filter((item) => item.entityType === "community")
+    .map((comm) => {
+      const followers = comm.followerCount ?? 0;
+      return {
+        id: comm.id,
+        kind: "community",
+        title: comm.name,
+        categoryLabel: "Komunitas",
+        metricLabel:
+          followers > 0
+            ? `${followers.toLocaleString("id-ID")} anggota`
+            : comm.subtitle.replace(/^Komunitas\s*·\s*/i, ""),
+        publishedAt: null,
+        href: `/c/${encodeURIComponent(comm.handleOrSlug)}`,
+        imageUrl: comm.avatarUrl ?? null,
+        coverBook: null,
+        authors: [
+          {
+            kind: "community",
+            name: comm.name,
+            avatarUrl: comm.avatarUrl ?? null,
+          },
+        ],
+      };
+    });
+
+  // Round-robin across distinct content formats so trending highlights stay diverse, not book-only.
+  const buckets = [
+    articleBucket,
+    noteBucket,
+    eventBucket,
+    socialBucket,
+    bookBucket,
+    communityBucket,
+  ];
+  const result: ExploreTrendingHighlightDto[] = [];
+  let depth = 0;
+  while (result.length < input.limit) {
+    let addedInPass = false;
+    for (const bucket of buckets) {
+      const candidate = bucket[depth];
+      if (!candidate) continue;
+      result.push(candidate);
+      addedInPass = true;
+      if (result.length >= input.limit) break;
+    }
+    if (!addedInPass) break;
+    depth += 1;
+  }
+
+  return result;
 }

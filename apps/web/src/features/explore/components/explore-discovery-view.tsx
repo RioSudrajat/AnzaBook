@@ -6,7 +6,6 @@ import {
   Compass,
   FileText,
   MapPin,
-  TrendingUp,
   Users,
 } from "lucide-react";
 import type { CreatorPostDto, ExplorePostItemDto } from "@starter/shared/types";
@@ -26,6 +25,7 @@ import { GlobalSearchTrigger } from "@/features/search/components/global-search-
 import { isUsableAssetUrl } from "@/lib/media-url";
 import { CategoryShelfCard } from "./category-shelf-card";
 import { ExploreLeaderboardCard } from "./explore-leaderboard-card";
+import { ExploreTrendingSection } from "./explore-trending-section";
 
 type CuratedStreamItem =
   | { kind: "note"; sortTime: number; id: string; post: CreatorPostDto }
@@ -245,7 +245,7 @@ export function ExploreDiscoveryView({
           ) : (
             <>
               {/* BAND 1: Sorotan Literasi */}
-              {overview.spotlight || overview.trendingTopics.length > 0 ? (
+              {overview.spotlight ? (
                 <section aria-label="Sorotan Literasi" className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-serif text-lg font-bold text-foreground">
@@ -257,93 +257,47 @@ export function ExploreDiscoveryView({
                   </div>
 
                   <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] overflow-hidden">
-                    {overview.spotlight ? (
-                      <Link
-                        to={overview.spotlight.href as never}
-                        className="group grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_132px] gap-4 p-5 items-center hover:bg-[var(--color-paper-3)]/40 transition-colors"
-                      >
-                        <div className="min-w-0 space-y-2">
-                          <span className="inline-flex items-center rounded-full border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[var(--color-accent-text)]">
-                            {overview.spotlight.badgeLabel}
-                          </span>
-                          <h3 className="font-serif text-xl sm:text-2xl font-bold leading-snug text-foreground group-hover:text-[var(--color-accent-text)] transition-colors line-clamp-2">
-                            {overview.spotlight.title}
-                          </h3>
-                          <p className="text-sm leading-relaxed text-muted-foreground line-clamp-2">
-                            {overview.spotlight.subtitle}
-                          </p>
+                    <Link
+                      to={overview.spotlight.href as never}
+                      className="group grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_132px] gap-4 p-5 items-center hover:bg-[var(--color-paper-3)]/40 transition-colors"
+                    >
+                      <div className="min-w-0 space-y-2">
+                        <h3 className="font-serif text-xl sm:text-2xl font-bold leading-snug text-foreground group-hover:text-[var(--color-accent-text)] transition-colors line-clamp-2">
+                          {overview.spotlight.title}
+                        </h3>
+                        <p className="text-sm leading-relaxed text-muted-foreground line-clamp-2">
+                          {overview.spotlight.subtitle}
+                        </p>
+                      </div>
+
+                      {overview.spotlight.coverBook ? (
+                        <div className="w-[104px] sm:w-[116px] justify-self-start sm:justify-self-end">
+                          <BookCover
+                            book={overview.spotlight.coverBook}
+                            decorative
+                            className="w-full shadow-md"
+                          />
                         </div>
-
-                        {overview.spotlight.coverBook ? (
-                          <div className="w-[104px] sm:w-[116px] justify-self-start sm:justify-self-end">
-                            <BookCover
-                              book={overview.spotlight.coverBook}
-                              decorative
-                              className="w-full shadow-md"
-                            />
-                          </div>
-                        ) : isUsableAssetUrl(overview.spotlight.imageUrl) ? (
-                          <div className="aspect-[16/10] w-full overflow-hidden rounded-xl border border-[var(--color-rule)] bg-muted">
-                            <img
-                              src={overview.spotlight.imageUrl!}
-                              alt={overview.spotlight.title}
-                              className="size-full object-cover"
-                              loading="lazy"
-                            />
-                          </div>
-                        ) : null}
-                      </Link>
-                    ) : null}
-
-                    {overview.trendingTopics.length > 0 ? (
-                      <ul className="divide-y divide-[var(--color-rule)] border-t border-[var(--color-rule)]">
-                        {overview.trendingTopics.slice(0, 3).map((topic) => {
-                          const meta =
-                            topic.postCount > 0 && topic.bookCount > 0
-                              ? `${topic.postCount} kiriman · ${topic.bookCount} buku`
-                              : topic.postCount > 0
-                                ? `${topic.postCount} kiriman`
-                                : `${topic.bookCount} buku`;
-                          return (
-                            <li key={`${topic.kind}:${topic.slug}`}>
-                              <Link
-                                to="/app"
-                                search={
-                                  topic.kind === "category"
-                                    ? {
-                                        tab: "explore",
-                                        category: topic.label,
-                                        scope: "top",
-                                      }
-                                    : {
-                                        tab: "explore",
-                                        topic: topic.label,
-                                        scope: "top",
-                                      }
-                                }
-                                className="flex min-h-12 items-center justify-between gap-3 px-5 py-3 hover:bg-[var(--color-paper-3)]/50 transition-colors"
-                              >
-                                <span className="flex items-center gap-2.5 min-w-0">
-                                  <TrendingUp
-                                    className="size-4 text-[var(--color-accent-text)] shrink-0"
-                                    aria-hidden="true"
-                                  />
-                                  <span className="truncate text-sm font-medium text-foreground">
-                                    {topic.label}
-                                  </span>
-                                </span>
-                                <span className="font-mono text-[11px] text-muted-foreground shrink-0">
-                                  {meta}
-                                </span>
-                              </Link>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    ) : null}
+                      ) : isUsableAssetUrl(overview.spotlight.imageUrl) ? (
+                        <div className="aspect-[16/10] w-full overflow-hidden rounded-xl border border-[var(--color-rule)] bg-muted">
+                          <img
+                            src={overview.spotlight.imageUrl!}
+                            alt={overview.spotlight.title}
+                            className="size-full object-cover"
+                            loading="lazy"
+                          />
+                        </div>
+                      ) : null}
+                    </Link>
                   </div>
                 </section>
               ) : null}
+
+              {/* BAND 2: Sedang Ramai & Topik Tren */}
+              <ExploreTrendingSection
+                highlights={overview.trendingHighlights ?? []}
+                topics={overview.trendingTopics}
+              />
 
               {/* BAND 2: Rak Kategori Buku */}
               <section aria-label="Rak Kategori Buku" className="space-y-4">

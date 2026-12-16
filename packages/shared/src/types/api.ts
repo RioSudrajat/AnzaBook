@@ -1584,8 +1584,31 @@ export type ExploreSpotlightDto = {
   badgeLabel: string;
 };
 
+export type ExploreTrendingHighlightKind =
+  "article" | "note" | "quote" | "session" | "event" | "book" | "community";
+
+export type ExploreTrendingHighlightAuthorDto = {
+  kind: EntityKind;
+  name: string;
+  avatarUrl: string | null;
+};
+
+export type ExploreTrendingHighlightDto = {
+  id: string;
+  kind: ExploreTrendingHighlightKind;
+  title: string;
+  categoryLabel: string;
+  metricLabel: string | null;
+  publishedAt: string | null;
+  href: string;
+  imageUrl: string | null;
+  coverBook: BookSummaryDto | null;
+  authors: ExploreTrendingHighlightAuthorDto[];
+};
+
 export type ExploreOverviewDto = {
   spotlight: ExploreSpotlightDto | null;
+  trendingHighlights?: ExploreTrendingHighlightDto[];
   trendingTopics: TrendingTopicDto[];
   categoryShelves: CategoryShelfDto[];
   featuredNotes: CreatorPostDto[];

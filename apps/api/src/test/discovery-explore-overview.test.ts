@@ -185,7 +185,7 @@ describe("GET /api/social/explore/overview", () => {
           authorUserId: visibleAuthorId,
           postType: "note",
           status: "published",
-          bodyText: `Utasan utama overview ${suffix}`,
+          bodyText: `Utasan utama overview ${suffix} #TagTrend${suffix}`,
           topicTag: `TopikOV${suffix}`,
           publishedAt: now,
         },
@@ -439,6 +439,40 @@ describe("GET /api/social/explore/overview", () => {
       ).toBe(false);
       expect(
         overview.upcomingEvents.every((e) => e.visibility === "public"),
+      ).toBe(true);
+
+      // Trending highlights mix multiple formats (not book-only), exclude the spotlight item, and respect blocks/moderation
+      expect(overview.trendingHighlights).toBeDefined();
+      expect(overview.trendingHighlights!.length).toBeGreaterThanOrEqual(2);
+      expect(overview.trendingHighlights!.length).toBeLessThanOrEqual(3);
+      if (overview.spotlight) {
+        expect(
+          overview.trendingHighlights!.some(
+            (h) =>
+              h.kind === overview.spotlight!.kind &&
+              h.id === overview.spotlight!.id,
+          ),
+        ).toBe(false);
+      }
+      const highlightKinds = new Set(
+        overview.trendingHighlights!.map((h) => h.kind),
+      );
+      expect(highlightKinds.size).toBeGreaterThanOrEqual(2);
+      expect(overview.trendingHighlights!.some((h) => h.kind !== "book")).toBe(
+        true,
+      );
+      expect(
+        overview.trendingHighlights!.some(
+          (h) => h.id === blockedNote!.id || h.id === moderatedNote!.id,
+        ),
+      ).toBe(false);
+
+      // Trending topics prioritize live discussion tags and inline #hashtags above static book-only categories
+      expect(
+        overview.trendingTopics.some((t) => t.slug === `topikov${suffix}`),
+      ).toBe(true);
+      expect(
+        overview.trendingTopics.some((t) => t.slug === `tagtrend${suffix}`),
       ).toBe(true);
 
       // Top creators rank globally by real follower count and include already-followed creators with isFollowing: true
