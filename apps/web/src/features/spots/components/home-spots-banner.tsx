@@ -23,7 +23,7 @@ const HOME_SPOTS_BOUNDS_PADDING = (w: number): MapBoundsPadding =>
 
 /**
  * Compact, uncluttered Home & Landing map card positioned above Buletin Mingguan.
- * Auto-detects viewer country, shows real spot count + "Buka Peta" CTA in header,
+ * Auto-detects viewer country, shows title + country badge and "Buka Peta" CTA in header,
  * omits any persistent footer or mobile city pills, and reveals a floating pin
  * preview only when a marker is actively selected.
  */
@@ -61,11 +61,7 @@ export const HomeSpotsBanner = memo(function HomeSpotsBanner() {
     });
   }, [activeCountryCode, countryBounds]);
 
-  const {
-    data: spotsResponse,
-    isPending,
-    isFetching,
-  } = useSpots({
+  const { data: spotsResponse, isFetching } = useSpots({
     countryCode: activeCountryCode,
     lat: viewerRegion.latitude,
     lng: viewerRegion.longitude,
@@ -74,8 +70,6 @@ export const HomeSpotsBanner = memo(function HomeSpotsBanner() {
   });
 
   const spots = spotsResponse?.data ?? EMPTY_SPOTS;
-  const totalMatches = spotsResponse?.meta?.total ?? spots.length;
-  const isTruncated = spots.length > 0 && spots.length < totalMatches;
   const selectedSpot = spots.find((item) => item.slug === selectedSlug) ?? null;
 
   const initialCenter = useMemo(
@@ -114,7 +108,7 @@ export const HomeSpotsBanner = memo(function HomeSpotsBanner() {
           bottomControlsOffsetClass="bottom-2.5 sm:bottom-3"
         />
 
-        <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-10 flex items-start justify-between gap-2 sm:inset-x-4 sm:top-4">
+        <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-10 flex items-center justify-between gap-2 sm:inset-x-4 sm:top-4">
           <div className="pointer-events-auto min-w-0 max-w-[66%] sm:max-w-sm rounded-lg sm:rounded-xl border border-foreground/10 bg-card/90 px-2 py-1.5 sm:px-3 sm:py-2 shadow-md backdrop-blur-md">
             <div className="flex flex-wrap items-center gap-1 sm:gap-2">
               <h2
@@ -133,15 +127,6 @@ export const HomeSpotsBanner = memo(function HomeSpotsBanner() {
                 </span>
               </span>
             </div>
-            <p className="mt-0.5 truncate font-mono text-[9.5px] sm:text-xs text-muted-foreground">
-              {isPending && totalMatches === 0
-                ? "Memuat titik sudut baca..."
-                : isTruncated
-                  ? `Menampilkan ${spots.length} dari ${totalMatches} sudut baca di ${countryLabel}`
-                  : totalMatches > 0
-                    ? `${totalMatches} titik sudut baca di ${countryLabel}`
-                    : `Jelajahi kafe buku, perpus & TBM di ${countryLabel}`}
-            </p>
           </div>
 
           <Link
