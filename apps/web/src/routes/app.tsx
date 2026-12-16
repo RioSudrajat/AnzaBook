@@ -69,10 +69,11 @@ const appSearchSchema = z.object({
     .optional()
     .catch(undefined),
   category: z.string().min(1).max(50).optional().catch(undefined),
+  topic: z.string().min(1).max(64).optional().catch(undefined),
   collection: z.string().min(1).max(120).optional().catch(undefined),
   q: z.string().max(120).optional().catch(undefined),
   scope: z
-    .enum(["top", "latest", "posts", "books", "people", "groups"])
+    .enum(["top", "latest", "posts", "books", "articles", "people", "groups"])
     .optional()
     .catch(undefined),
 });
@@ -82,7 +83,10 @@ export const Route = createFileRoute("/app")({
   loaderDeps: ({ search }) => ({
     tab: search.tab ?? "home",
     category: search.category,
+    topic: search.topic,
     collection: search.collection,
+    q: search.q,
+    scope: search.scope,
   }),
   loader: ({ context, deps }) => {
     const work = prefetchAppTab(
@@ -90,7 +94,10 @@ export const Route = createFileRoute("/app")({
       deps.tab,
       {
         category: deps.category,
+        topic: deps.topic,
         collection: deps.collection,
+        q: deps.q,
+        scope: deps.scope,
       },
       Boolean(context.session?.user),
     );

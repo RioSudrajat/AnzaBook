@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check } from "lucide-react";
 import type { EntityKind } from "@starter/shared/types";
+import { discoveryKeys } from "@/features/discovery/queries";
 import { toggleFollowCalendar } from "@/features/events/api";
 import { eventsKeys } from "@/features/events/queries";
 import {
@@ -51,6 +52,12 @@ export function useEntityFollowMutation({
       });
       void queryClient.invalidateQueries({
         queryKey: ["creator", "discussion"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: discoveryKeys.followingActivityRoot(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...discoveryKeys.all, "explore-overview"],
       });
       onSuccess?.();
     },

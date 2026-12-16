@@ -33,6 +33,7 @@ import { BookCatalogCard } from "@/features/books/components/book-catalog-card";
 import { useBooks } from "@/features/books/hooks";
 import { booksListQuery } from "@/features/books/queries";
 import { PageFrame } from "@/features/dashboard/components/page-frame";
+import { useAutoMarkFollowingSeen } from "@/features/discovery/hooks";
 import { canAccessPublisherStudio } from "@/features/publisher/publisher-helpers";
 import {
   useCreateManuscriptDraft,
@@ -298,6 +299,12 @@ function PublisherPublicProfilePage() {
   const [activeTab, setActiveTab] = useState<"books" | "about">("books");
   const [isDraftPickerOpen, setIsDraftPickerOpen] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
+
+  useAutoMarkFollowingSeen({
+    enabled: Boolean(sessionUser && publisher?.isFollowing),
+    entityType: "publisher",
+    entityId: publisher?.id,
+  });
 
   if (!publisher) return null;
 

@@ -29,6 +29,7 @@ import {
 } from "@/components/profile/profile-tabs";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { StudioAnalyticsPanel } from "@/features/creator/components/studio-analytics-panel";
+import { useAutoMarkFollowingSeen } from "@/features/discovery/hooks";
 import { PartnerFinancePanel } from "@/features/partner-finance/components/partner-finance-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -97,6 +98,12 @@ export function CommunityHubView({
   const addMemberMutation = useAddCalendarMember(slug);
   const updateMemberRoleMutation = useUpdateCalendarMemberRole(slug);
   const removeMemberMutation = useRemoveCalendarMember(slug);
+
+  useAutoMarkFollowingSeen({
+    enabled: Boolean(currentUserId && calendar?.isFollowing),
+    entityType: "community",
+    entityId: calendar?.id,
+  });
 
   const [localTab, setLocalTab] = React.useState<CommunityTab>(tab ?? "agenda");
   const [selectedEventSlug, setSelectedEventSlug] = React.useState<

@@ -14,6 +14,8 @@ import {
   NoteFeedCard,
   SocialPostFeedCard,
 } from "@/features/creator/components/feed-cards";
+import { FollowingActivityWidget } from "@/features/creator/components/following-activity-widget";
+import { HomeDiscoveryRail } from "@/features/creator/components/home-discovery-rail";
 import { HomeRecommendationRail } from "@/features/creator/components/home-recommendation-rail";
 import { useInfiniteHomeFeed } from "@/features/creator/hooks";
 import { HomeSpotsBanner } from "@/features/spots/components/home-spots-banner";
@@ -115,6 +117,11 @@ export function DashboardHome({
     <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_312px] xl:grid-cols-[minmax(0,1fr)_336px] gap-6 xl:gap-8 items-start pb-16">
       {/* Kolom Tengah: Aliran Berselang-seling */}
       <div className="min-w-0 space-y-8">
+        {/* Strip Mengikuti pada layar kecil/tablet */}
+        <div className="lg:hidden">
+          <FollowingActivityWidget isSignedIn={isSignedIn} variant="strip" />
+        </div>
+
         {/* 1. Peta Sudut Baca di bagian paling atas */}
         <HomeSpotsBanner />
 
@@ -308,9 +315,9 @@ export function DashboardHome({
         </div>
       </div>
 
-      {/* Kolom Kanan (Sticky Desktop): Rekomendasi Penulis, Penerbit & Komunitas */}
+      {/* Kolom Kanan (Sticky Desktop): Pencarian, Mengikuti & Rekomendasi */}
       <div className="hidden lg:block sticky top-20 self-start">
-        <HomeRecommendationRail isSignedIn={isSignedIn} />
+        <HomeDiscoveryRail isSignedIn={isSignedIn} />
       </div>
     </div>
   );

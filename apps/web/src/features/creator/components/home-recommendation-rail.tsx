@@ -97,7 +97,7 @@ export function HomeRecommendationRail({
                       src={entity.avatarUrl}
                       name={entity.name}
                       size="sm"
-                      shape="circle"
+                      shape={entity.kind === "user" ? "circle" : "rounded"}
                       fit={entity.kind === "publisher" ? "contain" : "cover"}
                     />
                   </Link>

@@ -48,7 +48,15 @@ import { unifiedExploreQuery } from "@/features/social/queries";
 
 type ExploreFilters = Pick<ListBooksInput, "category" | "collection"> & {
   q?: string;
-  scope?: "top" | "latest" | "posts" | "books" | "people" | "groups";
+  topic?: string;
+  scope?:
+    | "top"
+    | "latest"
+    | "posts"
+    | "books"
+    | "articles"
+    | "people"
+    | "groups";
   isSignedIn?: boolean;
 };
 type UnifiedSubTab = "teratas" | "terbaru" | "postingan" | "buku" | "orang";

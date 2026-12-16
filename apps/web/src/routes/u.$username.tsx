@@ -3,6 +3,7 @@ import { z } from "zod";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { PageFrame } from "@/features/dashboard/components/page-frame";
 import { PublicProfileView } from "@/features/dashboard/components/public-profile-view";
+import { useAutoMarkFollowingSeen } from "@/features/discovery/hooks";
 import { useUserProfile } from "@/features/social/hooks";
 import { userProfileQuery } from "@/features/social/queries";
 import { ApiError } from "@/lib/api/client";
@@ -45,6 +46,12 @@ function PublicUserProfilePage() {
   const currentUserId = sessionUser?.id;
 
   const { data: profile } = useUserProfile(cleanUsername);
+
+  useAutoMarkFollowingSeen({
+    enabled: Boolean(currentUserId && profile?.isFollowing),
+    entityType: "user",
+    entityId: profile?.id,
+  });
 
   if (!profile) return null;
 

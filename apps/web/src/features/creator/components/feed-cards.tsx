@@ -13,6 +13,9 @@ import {
   X,
 } from "lucide-react";
 import type { CreatorPostDto, ExplorePostItemDto } from "@starter/shared/types";
+import { EntityAvatar } from "@/components/profile/entity-avatar";
+import { VerifiedBadge } from "@/components/profile/verified-badge";
+import { BookCover } from "@/features/books/components/book-cover";
 import { QuotePostCard } from "@/features/share/components/quote-post-card";
 import { SessionPostCard } from "@/features/share/components/session-post-card";
 import { useMySocialProfile } from "@/features/social/hooks";
@@ -40,6 +43,11 @@ function formatRelativeDate(iso: string | null): string {
   });
 }
 
+function estimateReadingMinutes(bodyText: string): number {
+  const words = bodyText.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 220));
+}
+
 function AuthorAvatar({
   name,
   image,
@@ -50,13 +58,7 @@ function AuthorAvatar({
   username: string | null;
 }) {
   const avatar = (
-    <div className="size-9 rounded-full border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)] flex items-center justify-center overflow-hidden font-serif font-bold text-xs text-[var(--color-ink)] shrink-0">
-      {isUsableAssetUrl(image) ? (
-        <img src={image} alt={name} className="size-full object-cover" />
-      ) : (
-        <span>{name.slice(0, 1).toUpperCase()}</span>
-      )}
-    </div>
+    <EntityAvatar src={image} name={name} size="sm" shape="circle" />
   );
 
   if (!username) return avatar;
@@ -72,7 +74,13 @@ function AuthorAvatar({
   );
 }
 
-function FeedAuthorHeader({ post }: { post: CreatorPostDto }) {
+function FeedAuthorHeader({
+  post,
+  extraMeta,
+}: {
+  post: CreatorPostDto;
+  extraMeta?: string;
+}) {
   const authorHref = post.author.username ? `/u/${post.author.username}` : null;
   const dateLabel = formatRelativeDate(post.publishedAt ?? post.createdAt);
 
@@ -85,7 +93,7 @@ function FeedAuthorHeader({ post }: { post: CreatorPostDto }) {
           username={post.author.username}
         />
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             {authorHref ? (
               <Link
                 to="/u/$username"
@@ -99,8 +107,12 @@ function FeedAuthorHeader({ post }: { post: CreatorPostDto }) {
                 {post.author.name}
               </span>
             )}
+            {post.author.authorStatus === "verified" && (
+              <VerifiedBadge entityType="author" size="xs" />
+            )}
             <span className="text-xs text-muted-foreground font-mono">
               · {dateLabel}
+              {extraMeta ? ` · ${extraMeta}` : ""}
             </span>
           </div>
           {post.author.username && (
@@ -112,7 +124,7 @@ function FeedAuthorHeader({ post }: { post: CreatorPostDto }) {
       </div>
 
       {post.accessTier === "paid" && (
-        <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-foreground">
+        <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-foreground shrink-0">
           <Lock className="size-3" aria-hidden="true" />
           Berbayar
         </span>
@@ -361,15 +373,23 @@ export function NoteFeedCard({
                 </span>
               )}
 
+              {post.author.authorStatus === "verified" && (
+                <VerifiedBadge entityType="author" size="xs" />
+              )}
+
               {post.topicTag && (
                 <>
                   <ChevronRight
                     className="size-3.5 shrink-0 text-muted-foreground"
                     aria-hidden="true"
                   />
-                  <span className="font-medium text-[var(--color-accent-text)] truncate max-w-[12rem]">
+                  <Link
+                    to="/app"
+                    search={{ tab: "explore", topic: post.topicTag }}
+                    className="font-medium text-[var(--color-accent-text)] hover:underline truncate max-w-[12rem]"
+                  >
                     {post.topicTag}
-                  </span>
+                  </Link>
                 </>
               )}
 
@@ -503,8 +523,18 @@ export function NoteFeedCard({
             <Link
               to="/books/$slug"
               params={{ slug: post.quotedBook.slug }}
-              className="flex items-center gap-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-3 hover:border-foreground/30 transition-colors"
+              className="flex items-center gap-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-2.5 hover:border-foreground/30 transition-colors"
             >
+              <div className="w-9 shrink-0">
+                <BookCover
+                  book={{
+                    title: post.quotedBook.title,
+                    author: post.quotedBook.author,
+                    coverUrl: post.quotedBook.coverUrl,
+                    coverColor: post.quotedBook.coverColor,
+                  }}
+                />
+              </div>
               <div className="min-w-0 flex-1">
                 <p className="font-serif text-sm font-bold text-foreground truncate">
                   {post.quotedBook.title}
@@ -587,6 +617,9 @@ export function ArticleFeedCard({
     openDetail();
   };
 
+  const readMinutes = estimateReadingMinutes(post.bodyText || post.excerpt || "");
+  const hasCover = isUsableAssetUrl(post.coverUrl);
+
   return (
     <article
       onClick={handleCardClick}
@@ -594,7 +627,10 @@ export function ArticleFeedCard({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <FeedAuthorHeader post={post} />
+          <FeedAuthorHeader
+            post={post}
+            extraMeta={`Artikel · ${readMinutes} mnt baca`}
+          />
         </div>
         <ContentMoreMenu
           targetType="post"
@@ -617,27 +653,17 @@ export function ArticleFeedCard({
         />
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)]">
-        {isUsableAssetUrl(post.coverUrl) && (
-          <div className="aspect-[16/9] w-full overflow-hidden border-b border-[var(--color-rule)] bg-muted">
-            <img
-              src={post.coverUrl}
-              alt={post.title || "Sampul artikel"}
-              className="size-full object-cover"
-              loading="lazy"
-            />
-          </div>
-        )}
-
-        <div className="p-4 space-y-2">
-          <div className="min-w-0 space-y-1">
-            <p className="text-[11px] font-mono text-muted-foreground">
-              Artikel · {post.author.name}
-            </p>
-            <h3 className="font-serif text-lg sm:text-xl font-bold leading-snug text-foreground">
-              {post.title || "Artikel Tanpa Judul"}
-            </h3>
-          </div>
+      <div
+        className={
+          hasCover
+            ? "grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_148px] gap-4 items-start"
+            : "space-y-2"
+        }
+      >
+        <div className="min-w-0 space-y-2">
+          <h3 className="font-serif text-lg sm:text-xl font-bold leading-snug text-foreground line-clamp-2">
+            {post.title || "Artikel Tanpa Judul"}
+          </h3>
 
           {post.isPaywalled ? (
             <PaywalledPostCta authorName={post.author.name} />
@@ -646,7 +672,30 @@ export function ArticleFeedCard({
               {post.excerpt || post.bodyText}
             </p>
           )}
+
+          {post.topicTag && (
+            <div className="pt-0.5">
+              <Link
+                to="/app"
+                search={{ tab: "explore", topic: post.topicTag }}
+                className="inline-flex items-center rounded-full border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-accent-text)] hover:underline"
+              >
+                {post.topicTag}
+              </Link>
+            </div>
+          )}
         </div>
+
+        {hasCover && (
+          <div className="aspect-[16/10] w-full overflow-hidden rounded-xl border border-[var(--color-rule)] bg-muted shrink-0">
+            <img
+              src={post.coverUrl!}
+              alt={post.title || "Sampul artikel"}
+              className="size-full object-cover"
+              loading="lazy"
+            />
+          </div>
+        )}
       </div>
 
       <FeedActionBar

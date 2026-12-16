@@ -8,6 +8,7 @@ import {
   homeFeedInfiniteQuery,
   homeRecommendationsQuery,
 } from "@/features/creator/queries";
+import { followingActivityQuery } from "@/features/discovery/queries";
 import { calendarsQuery, eventsQuery } from "@/features/events/queries";
 import {
   mySocialProfileQuery,
@@ -35,7 +36,13 @@ export type PrefetchableAppTab =
 export async function prefetchAppTab(
   queryClient: QueryClient,
   tab: PrefetchableAppTab,
-  options?: { category?: string; collection?: string },
+  options?: {
+    category?: string;
+    topic?: string;
+    collection?: string;
+    q?: string;
+    scope?: string;
+  },
   isSignedIn = true,
 ) {
   const normalizedTab =
@@ -47,7 +54,12 @@ export async function prefetchAppTab(
         queryClient.prefetchInfiniteQuery(homeFeedInfiniteQuery(12)),
         queryClient.prefetchQuery(homeRecommendationsQuery()),
         queryClient.prefetchQuery(booksListQuery()),
-        ...(isSignedIn ? [queryClient.prefetchQuery(userShelvesQuery())] : []),
+        ...(isSignedIn
+          ? [
+              queryClient.prefetchQuery(userShelvesQuery()),
+              queryClient.prefetchQuery(followingActivityQuery()),
+            ]
+          : []),
       ]);
       return;
     case "explore":
