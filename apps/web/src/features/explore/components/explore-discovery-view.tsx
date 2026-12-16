@@ -241,53 +241,91 @@ export function ExploreDiscoveryView({
         ) : (
           <>
             {/* BAND 1: Sorotan Literasi */}
-            {overview.spotlight ? (
-              <section aria-label="Sorotan Literasi" className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-serif text-lg font-bold text-foreground">
-                    Sorotan Literasi
-                  </h2>
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                    Kurasi AnzaBook
-                  </span>
-                </div>
+            {overview.spotlight
+              ? (() => {
+                  const spotlight = overview.spotlight;
+                  const hasCoverBook = Boolean(spotlight.coverBook);
+                  const hasHeroImage =
+                    !hasCoverBook && isUsableAssetUrl(spotlight.imageUrl);
+                  const hasVisual = hasCoverBook || hasHeroImage;
 
-                <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] overflow-hidden">
-                  <Link
-                    to={overview.spotlight.href as never}
-                    className="group grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_132px] gap-4 p-5 items-center hover:bg-[var(--color-paper-3)]/40 transition-colors"
-                  >
-                    <div className="min-w-0 space-y-2">
-                      <h3 className="font-serif text-xl sm:text-2xl font-bold leading-snug text-foreground group-hover:text-[var(--color-accent-text)] transition-colors line-clamp-2">
-                        {overview.spotlight.title}
-                      </h3>
-                      <p className="text-sm leading-relaxed text-muted-foreground line-clamp-2">
-                        {overview.spotlight.subtitle}
-                      </p>
-                    </div>
+                  return (
+                    <section
+                      aria-label="Sorotan Literasi"
+                      className="space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-serif text-lg font-bold text-foreground">
+                          Sorotan Literasi
+                        </h2>
+                        <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+                          Kurasi AnzaBook
+                        </span>
+                      </div>
 
-                    {overview.spotlight.coverBook ? (
-                      <div className="w-[104px] sm:w-[116px] justify-self-start sm:justify-self-end">
-                        <BookCover
-                          book={overview.spotlight.coverBook}
-                          decorative
-                          className="w-full shadow-md"
+                      <Link
+                        to={spotlight.href as never}
+                        className={`group relative flex w-full flex-col justify-end overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--book-cover-base)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+                          hasVisual
+                            ? "min-h-[268px] sm:min-h-[304px]"
+                            : "min-h-[168px]"
+                        }`}
+                      >
+                        {hasCoverBook && spotlight.coverBook ? (
+                          <>
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_36%,oklch(34%_0.028_55/0.88)_0%,oklch(17%_0.014_55/0.98)_76%)]"
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-x-0 top-5 sm:top-6 flex justify-center"
+                            >
+                              <div className="w-[152px] sm:w-[176px] transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:transform-none">
+                                <BookCover
+                                  book={spotlight.coverBook}
+                                  decorative
+                                  className="w-full shadow-[0_24px_48px_-12px_rgba(0,0,0,0.75)]"
+                                />
+                              </div>
+                            </div>
+                          </>
+                        ) : hasHeroImage ? (
+                          <img
+                            src={spotlight.imageUrl!}
+                            alt=""
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:transform-none"
+                            loading="lazy"
+                          />
+                        ) : null}
+
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 z-10"
+                          style={{
+                            background:
+                              "linear-gradient(to bottom, rgba(16, 13, 10, 0.02) 0%, rgba(16, 13, 10, 0.14) 36%, rgba(16, 13, 10, 0.68) 64%, rgba(16, 13, 10, 0.94) 100%)",
+                          }}
                         />
-                      </div>
-                    ) : isUsableAssetUrl(overview.spotlight.imageUrl) ? (
-                      <div className="aspect-[16/10] w-full overflow-hidden rounded-xl border border-[var(--color-rule)] bg-muted">
-                        <img
-                          src={overview.spotlight.imageUrl!}
-                          alt={overview.spotlight.title}
-                          className="size-full object-cover"
-                          loading="lazy"
-                        />
-                      </div>
-                    ) : null}
-                  </Link>
-                </div>
-              </section>
-            ) : null}
+
+                        <div
+                          className={`relative z-20 p-5 sm:p-6 space-y-1.5 ${
+                            hasVisual ? "pt-32 sm:pt-36" : "pt-6"
+                          }`}
+                        >
+                          <h3 className="font-serif text-xl sm:text-2xl font-bold leading-snug text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)] line-clamp-2">
+                            {spotlight.title}
+                          </h3>
+                          <p className="text-xs sm:text-sm leading-relaxed text-white/85 line-clamp-2">
+                            {spotlight.subtitle}
+                          </p>
+                        </div>
+                      </Link>
+                    </section>
+                  );
+                })()
+              : null}
 
             {/* BAND 2: Topik Sedang Tren */}
             <ExploreTrendingSection topics={overview.trendingTopics} />

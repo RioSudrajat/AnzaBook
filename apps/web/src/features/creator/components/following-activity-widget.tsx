@@ -55,25 +55,40 @@ function FollowingTile({
       to={href}
       title={label}
       onClick={() => onSelect(item)}
-      className={`group flex flex-col items-center gap-1.5 rounded-xl p-1 text-center transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
-        compact ? "w-16 shrink-0 snap-start" : "min-w-0"
+      className={`group flex flex-col items-center gap-1.5 rounded-xl text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+        compact
+          ? "w-[72px] shrink-0 snap-start py-0.5"
+          : "min-w-0 p-1 hover:bg-muted/60"
       }`}
     >
       <span className="relative inline-flex">
         <EntityAvatar
           src={entity.avatarUrl}
           name={entity.name}
-          size="lg"
+          size={compact ? "xl" : "lg"}
           shape={entity.kind === "user" ? "circle" : "rounded"}
           fit={entity.kind === "publisher" ? "contain" : "cover"}
+          className={
+            compact && entity.kind !== "user" ? "rounded-2xl" : undefined
+          }
         />
         {item.hasUnreadUpdate && (
-          <span className="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-[var(--color-green)] ring-2 ring-[var(--color-paper-2)]">
+          <span
+            className={`absolute -top-0.5 -right-0.5 rounded-full bg-[var(--color-green)] ring-2 ${
+              compact
+                ? "size-3.5 ring-background"
+                : "size-3 ring-[var(--color-paper-2)]"
+            }`}
+          >
             <span className="sr-only">Ada pembaruan baru</span>
           </span>
         )}
       </span>
-      <span className="w-full truncate text-[11px] font-medium leading-tight text-muted-foreground group-hover:text-foreground">
+      <span
+        className={`w-full truncate font-medium leading-tight text-muted-foreground group-hover:text-foreground ${
+          compact ? "text-xs" : "text-[11px]"
+        }`}
+      >
         {entity.name}
       </span>
     </Link>
@@ -110,33 +125,8 @@ export function FollowingActivityWidget({
     if (isLoading || isError || items.length === 0) return null;
 
     return (
-      <section
-        aria-label="Akun yang Anda ikuti"
-        className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-3 space-y-2"
-      >
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2">
-            <h2 className="font-serif text-sm font-bold text-foreground">
-              Mengikuti
-            </h2>
-            {unreadCount > 0 && (
-              <span className="font-mono text-[11px] font-semibold text-[var(--color-green)] tabular-nums">
-                {unreadCount} baru
-              </span>
-            )}
-          </div>
-          {profileHandle && (
-            <button
-              type="button"
-              onClick={() => setIsRelationsOpen(true)}
-              className="text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
-            >
-              Lihat semua
-            </button>
-          )}
-        </div>
-
-        <div className="flex gap-2.5 overflow-x-auto pb-1 scrollbar-none snap-x snap-mandatory">
+      <section aria-label="Akun yang Anda ikuti" className="-mx-4 sm:-mx-8">
+        <div className="flex items-start gap-3.5 overflow-x-auto px-4 sm:px-8 py-1 scrollbar-none snap-x snap-mandatory">
           {items.map((item) => (
             <FollowingTile
               key={`${item.entityType}:${item.id}`}
@@ -146,16 +136,6 @@ export function FollowingActivityWidget({
             />
           ))}
         </div>
-
-        {profileHandle && (
-          <SocialRelationsDialog
-            isOpen={isRelationsOpen}
-            onClose={() => setIsRelationsOpen(false)}
-            targetUsername={profileHandle}
-            initialTab="following"
-            currentUserId={myProfile?.id}
-          />
-        )}
       </section>
     );
   }
