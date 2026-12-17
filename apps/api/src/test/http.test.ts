@@ -45,7 +45,8 @@ describe("HTTP plumbing", () => {
     const unsafe = await request(app)
       .get("/api/health")
       .set("X-Request-Id", "bad id <script>");
-    expect(unsafe.headers["x-request-id"]).not.toContain("bad");
+    expect(unsafe.headers["x-request-id"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(unsafe.headers["x-request-id"]).not.toContain("<script>");
   });
 
   it("refuses oversized Better Auth bodies before they are read", async () => {
