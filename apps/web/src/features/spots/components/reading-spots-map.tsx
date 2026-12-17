@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   DataDrivenPropertyValueSpecification,
   GeoJSONSource,
@@ -99,7 +99,102 @@ type ReadingSpotsMapProps = {
   scrollZoom?: boolean;
   compactControls?: boolean;
   bottomControlsOffsetClass?: string;
+  /** Optional pool key to keep the live WebGL MapLibre instance across tab/route switches. */
+  cacheKey?: string;
 };
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+type CachedMapCallbacks = {
+  onSelectSpot: (slug: string) => void;
+  onViewportChange?: (bounds: MapBoundsPayload) => void;
+  getSpots: () => ReadingSpotSummaryDto[];
+  getSelectedSlug: () => string;
+  isProgrammaticMove: () => boolean;
+  clearProgrammaticMove: () => void;
+  markUserInteracted: () => void;
+  isProgrammaticMoveDepthActive: () => boolean;
+};
+
+type CachedMapInstance = {
+  key: string;
+  hostEl: HTMLDivElement;
+  map: MapLibreMap;
+  maplibregl: typeof import("maplibre-gl");
+  hoverPopup: Popup;
+  userMarker: Marker | null;
+  loadedOnce: boolean;
+  attached: boolean;
+  contextLost: boolean;
+  lastWidth: number;
+  lastHeight: number;
+  lastSyncedSpotsRef: ReadingSpotSummaryDto[] | null;
+  lastSyncedSlug: string | null;
+  userInteracted: boolean;
+  activeAutoBounds: {
+    bounds: readonly [number, number, number, number];
+    maxZoom: number;
+  } | null;
+  callbacks: CachedMapCallbacks;
+};
+
+const MAX_CACHED_MAPS = 2;
+const cachedMapPool = new Map<string, CachedMapInstance>();
+
+function destroyCachedMapEntry(entry: CachedMapInstance) {
+  try {
+    entry.userMarker?.remove();
+    entry.userMarker = null;
+  } catch {
+    // Ignore cleanup errors on already-disposed markers.
+  }
+  try {
+    entry.hoverPopup.remove();
+  } catch {
+    // Ignore cleanup errors on already-disposed popups.
+  }
+  try {
+    entry.map.remove();
+  } catch {
+    // Ignore cleanup errors on already-disposed WebGL contexts.
+  }
+  entry.hostEl.remove();
+}
+
+function storeCachedMapEntry(entry: CachedMapInstance) {
+  cachedMapPool.delete(entry.key);
+  cachedMapPool.set(entry.key, entry);
+  while (cachedMapPool.size > MAX_CACHED_MAPS) {
+    let evicted = false;
+    for (const [k, candidate] of cachedMapPool.entries()) {
+      if (!candidate.attached && k !== entry.key) {
+        cachedMapPool.delete(k);
+        destroyCachedMapEntry(candidate);
+        evicted = true;
+        break;
+      }
+    }
+    if (!evicted) break;
+  }
+}
+
+function isCachedMapReady(cacheKey?: string): boolean {
+  if (!cacheKey || typeof window === "undefined") return false;
+  const entry = cachedMapPool.get(cacheKey);
+  return Boolean(
+    entry && entry.loadedOnce && !entry.attached && !entry.contextLost,
+  );
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    for (const entry of cachedMapPool.values()) {
+      destroyCachedMapEntry(entry);
+    }
+    cachedMapPool.clear();
+  });
+}
 
 function resolveSafeBoundsPadding(
   container: HTMLElement | null,
@@ -535,14 +630,16 @@ export function ReadingSpotsMap({
   scrollZoom = true,
   compactControls = false,
   bottomControlsOffsetClass = "bottom-4",
+  cacheKey,
 }: ReadingSpotsMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const maplibreRef = useRef<typeof import("maplibre-gl") | null>(null);
   const hoverPopupRef = useRef<Popup | null>(null);
   const userMarkerRef = useRef<Marker | null>(null);
+  const activeCacheEntryRef = useRef<CachedMapInstance | null>(null);
   const [mapState, setMapState] = useState<"loading" | "ready" | "fallback">(
-    "loading",
+    () => (isCachedMapReady(cacheKey) ? "ready" : "loading"),
   );
 
   const spotsRef = useRef(spots);
@@ -638,13 +735,164 @@ export function ReadingSpotsMap({
     };
   }, []);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     let cancelled = false;
     let loadedOnce = false;
     let moveEndTimer: ReturnType<typeof setTimeout> | null = null;
+    let localCacheEntry: CachedMapInstance | null = null;
+
+    const buildLiveCallbacks = (): CachedMapCallbacks => ({
+      onSelectSpot: (slug) => onSelectSpotRef.current(slug),
+      onViewportChange: (bounds) => onViewportChangeRef.current?.(bounds),
+      getSpots: () => spotsRef.current,
+      getSelectedSlug: () => selectedSlugRef.current,
+      isProgrammaticMove: () => programmaticMoveRef.current,
+      clearProgrammaticMove: () => {
+        programmaticMoveRef.current = false;
+      },
+      markUserInteracted: () => {
+        userInteractedRef.current = true;
+        programmaticMoveRef.current = false;
+      },
+      isProgrammaticMoveDepthActive: () => programmaticMoveDepthRef.current > 0,
+    });
+
+    const detachCallbacks = (): CachedMapCallbacks => ({
+      onSelectSpot: () => {},
+      onViewportChange: undefined,
+      getSpots: () => [],
+      getSelectedSlug: () => "",
+      isProgrammaticMove: () => false,
+      clearProgrammaticMove: () => {},
+      markUserInteracted: () => {},
+      isProgrammaticMoveDepthActive: () => false,
+    });
+
+    // Fast path: synchronously re-attach a cached live MapLibre instance before paint
+    // so tab/route switches back to this map render with zero WebGL reload or spinner.
+    const existingCached = cacheKey ? cachedMapPool.get(cacheKey) : undefined;
+    if (
+      existingCached &&
+      existingCached.loadedOnce &&
+      !existingCached.attached &&
+      !existingCached.contextLost
+    ) {
+      existingCached.attached = true;
+      existingCached.callbacks = buildLiveCallbacks();
+      localCacheEntry = existingCached;
+      activeCacheEntryRef.current = existingCached;
+      storeCachedMapEntry(existingCached);
+
+      mapRef.current = existingCached.map;
+      maplibreRef.current = existingCached.maplibregl;
+      hoverPopupRef.current = existingCached.hoverPopup;
+      userMarkerRef.current = existingCached.userMarker;
+      userInteractedRef.current = existingCached.userInteracted;
+      activeAutoBoundsRef.current = existingCached.activeAutoBounds;
+
+      // Read layout dimensions before mutating the container to avoid forced synchronous reflow.
+      const nextW = container.clientWidth;
+      const nextH = container.clientHeight;
+
+      container.replaceChildren(existingCached.hostEl);
+
+      if (scrollZoomRef.current) {
+        existingCached.map.scrollZoom.enable();
+      } else {
+        existingCached.map.scrollZoom.disable();
+      }
+
+      if (
+        nextW > 0 &&
+        nextH > 0 &&
+        (Math.abs(nextW - existingCached.lastWidth) > 1 ||
+          Math.abs(nextH - existingCached.lastHeight) > 1)
+      ) {
+        existingCached.lastWidth = nextW;
+        existingCached.lastHeight = nextH;
+        lastContainerSizeRef.current = { w: nextW, h: nextH };
+        existingCached.map.resize();
+        const activeBounds = activeAutoBoundsRef.current;
+        if (activeBounds && !userInteractedRef.current) {
+          const [minLng, minLat, maxLng, maxLat] = activeBounds.bounds;
+          const padding = resolveSafeBoundsPadding(
+            container,
+            boundsPaddingRef.current,
+          );
+          executeProgrammaticMapMove(
+            existingCached.map,
+            programmaticMoveDepthRef,
+            programmaticMoveRef,
+            () => {
+              existingCached.map.fitBounds(
+                [
+                  [minLng, minLat],
+                  [maxLng, maxLat],
+                ],
+                { padding, maxZoom: activeBounds.maxZoom, duration: 0 },
+              );
+            },
+          );
+        }
+      } else {
+        lastContainerSizeRef.current = {
+          w: existingCached.lastWidth,
+          h: existingCached.lastHeight,
+        };
+      }
+
+      if (
+        existingCached.lastSyncedSpotsRef !== spotsRef.current ||
+        existingCached.lastSyncedSlug !== selectedSlugRef.current ||
+        !existingCached.map.getSource(SOURCE_ID)
+      ) {
+        try {
+          syncSpotsSourceAndLayers(
+            existingCached.map,
+            spotsRef.current,
+            selectedSlugRef.current,
+            true,
+          );
+          existingCached.lastSyncedSpotsRef = spotsRef.current;
+          existingCached.lastSyncedSlug = selectedSlugRef.current;
+        } catch {
+          // Follow-up spots effect will retry if style is busy.
+        }
+      }
+
+      existingCached.map.triggerRepaint();
+      // Sync state to ready in case this mount initialized as "loading" (e.g. Fast Refresh or
+      // in-place remount where the prior mount detached during commit right before this layout effect).
+      queueMicrotask(() => {
+        if (!cancelled) {
+          setMapState("ready");
+        }
+      });
+
+      return () => {
+        cancelled = true;
+        appliedCameraSeqRef.current = 0;
+        existingCached.userInteracted = userInteractedRef.current;
+        existingCached.activeAutoBounds = activeAutoBoundsRef.current;
+        existingCached.userMarker = userMarkerRef.current;
+        existingCached.callbacks = detachCallbacks();
+        existingCached.hoverPopup.remove();
+        existingCached.attached = false;
+        existingCached.hostEl.remove();
+        activeCacheEntryRef.current = null;
+        mapRef.current = null;
+        hoverPopupRef.current = null;
+        userMarkerRef.current = null;
+        maplibreRef.current = null;
+      };
+    }
+
+    const callbacksBox: { current: CachedMapCallbacks } = {
+      current: buildLiveCallbacks(),
+    };
 
     async function initMap() {
       const testCanvas = document.createElement("canvas");
@@ -699,8 +947,12 @@ export function ReadingSpotsMap({
           );
         };
 
+        const hostEl = document.createElement("div");
+        hostEl.className = "size-full";
+        containerRef.current.replaceChildren(hostEl);
+
         const map = new maplibregl.Map({
-          container: containerRef.current,
+          container: hostEl,
           style,
           center: [startCenter.lng, startCenter.lat],
           zoom: startCenter.zoom,
@@ -727,10 +979,43 @@ export function ReadingSpotsMap({
 
         mapRef.current = map;
         hoverPopupRef.current = hoverPopup;
-        lastContainerSizeRef.current = {
-          w: containerRef.current.clientWidth,
-          h: containerRef.current.clientHeight,
-        };
+        const initialW = containerRef.current.clientWidth;
+        const initialH = containerRef.current.clientHeight;
+        lastContainerSizeRef.current = { w: initialW, h: initialH };
+
+        if (cacheKey) {
+          const entry: CachedMapInstance = {
+            key: cacheKey,
+            hostEl,
+            map,
+            maplibregl,
+            hoverPopup,
+            userMarker: null,
+            loadedOnce: false,
+            attached: true,
+            contextLost: false,
+            lastWidth: initialW,
+            lastHeight: initialH,
+            lastSyncedSpotsRef: null,
+            lastSyncedSlug: null,
+            userInteracted: userInteractedRef.current,
+            activeAutoBounds: activeAutoBoundsRef.current,
+            get callbacks() {
+              return callbacksBox.current;
+            },
+            set callbacks(next: CachedMapCallbacks) {
+              callbacksBox.current = next;
+            },
+          };
+          localCacheEntry = entry;
+          activeCacheEntryRef.current = entry;
+          map.getCanvas().addEventListener("webglcontextlost", () => {
+            entry.contextLost = true;
+            if (cachedMapPool.get(cacheKey) === entry) {
+              cachedMapPool.delete(cacheKey);
+            }
+          });
+        }
 
         if (
           cameraRequestRef.current &&
@@ -749,22 +1034,21 @@ export function ReadingSpotsMap({
 
         const handleUserInteraction = (event: { originalEvent?: unknown }) => {
           if (event.originalEvent) {
-            userInteractedRef.current = true;
-            programmaticMoveRef.current = false;
+            callbacksBox.current.markUserInteracted();
           }
         };
         map.on("dragstart", handleUserInteraction);
         map.on("zoomstart", handleUserInteraction);
 
         const handleSyncLayers = () => {
-          if (cancelled || !mapRef.current) return;
+          const currentSpots = callbacksBox.current.getSpots();
+          const currentSlug = callbacksBox.current.getSelectedSlug();
           try {
-            syncSpotsSourceAndLayers(
-              map,
-              spotsRef.current,
-              selectedSlugRef.current,
-              true,
-            );
+            syncSpotsSourceAndLayers(map, currentSpots, currentSlug, true);
+            if (localCacheEntry) {
+              localCacheEntry.lastSyncedSpotsRef = currentSpots;
+              localCacheEntry.lastSyncedSlug = currentSlug;
+            }
           } catch {
             // Style may still be initializing; subsequent load/spots effect will retry.
           }
@@ -780,12 +1064,8 @@ export function ReadingSpotsMap({
         });
 
         map.on("idle", () => {
-          if (
-            !cancelled &&
-            mapRef.current &&
-            spotsRef.current.length > 0 &&
-            !map.getSource(SOURCE_ID)
-          ) {
+          const currentSpots = callbacksBox.current.getSpots();
+          if (currentSpots.length > 0 && !map.getSource(SOURCE_ID)) {
             handleSyncLayers();
           }
         });
@@ -794,6 +1074,14 @@ export function ReadingSpotsMap({
           if (cancelled) return;
           loadedOnce = true;
           map.resize();
+          if (containerRef.current && localCacheEntry) {
+            localCacheEntry.lastWidth = containerRef.current.clientWidth;
+            localCacheEntry.lastHeight = containerRef.current.clientHeight;
+            lastContainerSizeRef.current = {
+              w: localCacheEntry.lastWidth,
+              h: localCacheEntry.lastHeight,
+            };
+          }
           if (activeAutoBoundsRef.current && !userInteractedRef.current) {
             executeProgrammaticMapMove(
               map,
@@ -811,6 +1099,10 @@ export function ReadingSpotsMap({
             );
           }
           handleSyncLayers();
+          if (localCacheEntry) {
+            localCacheEntry.loadedOnce = true;
+            storeCachedMapEntry(localCacheEntry);
+          }
           setMapState("ready");
         });
 
@@ -837,7 +1129,6 @@ export function ReadingSpotsMap({
           void source
             .getClusterExpansionZoom(clusterId)
             .then((zoom) => {
-              if (cancelled || !mapRef.current) return;
               if (cluster.geometry.type !== "Point") return;
               const [lng, lat] = cluster.geometry.coordinates as [
                 number,
@@ -861,7 +1152,7 @@ export function ReadingSpotsMap({
           });
           const slug = features[0]?.properties?.slug;
           if (typeof slug === "string" && slug.length > 0) {
-            onSelectSpotRef.current(slug);
+            callbacksBox.current.onSelectSpot(slug);
           }
         });
 
@@ -905,13 +1196,13 @@ export function ReadingSpotsMap({
 
         map.on("moveend", () => {
           if (moveEndTimer) clearTimeout(moveEndTimer);
-          if (programmaticMoveDepthRef.current > 0) return;
-          if (programmaticMoveRef.current) {
-            programmaticMoveRef.current = false;
+          if (callbacksBox.current.isProgrammaticMoveDepthActive()) return;
+          if (callbacksBox.current.isProgrammaticMove()) {
+            callbacksBox.current.clearProgrammaticMove();
             return;
           }
           moveEndTimer = setTimeout(() => {
-            if (cancelled || !mapRef.current) return;
+            if (!callbacksBox.current.onViewportChange) return;
             const rawBounds = map.getBounds();
             const clamped = clampMapBounds({
               minLat: rawBounds.getSouth(),
@@ -920,7 +1211,7 @@ export function ReadingSpotsMap({
               maxLng: rawBounds.getEast(),
             });
             const center = map.getCenter();
-            onViewportChangeRef.current?.({
+            callbacksBox.current.onViewportChange({
               ...clamped,
               centerLat: Math.max(-90, Math.min(90, center.lat)),
               centerLng: Math.max(-180, Math.min(180, center.lng)),
@@ -941,6 +1232,32 @@ export function ReadingSpotsMap({
       cancelled = true;
       appliedCameraSeqRef.current = 0;
       if (moveEndTimer) clearTimeout(moveEndTimer);
+
+      // Park loaded cached instances instead of destroying their WebGL context & tiles.
+      if (localCacheEntry && localCacheEntry.loadedOnce) {
+        localCacheEntry.userInteracted = userInteractedRef.current;
+        localCacheEntry.activeAutoBounds = activeAutoBoundsRef.current;
+        localCacheEntry.userMarker = userMarkerRef.current;
+        localCacheEntry.callbacks = detachCallbacks();
+        localCacheEntry.hoverPopup.remove();
+        localCacheEntry.attached = false;
+        localCacheEntry.hostEl.remove();
+        activeCacheEntryRef.current = null;
+        mapRef.current = null;
+        hoverPopupRef.current = null;
+        userMarkerRef.current = null;
+        maplibreRef.current = null;
+        return;
+      }
+
+      if (
+        localCacheEntry &&
+        cachedMapPool.get(localCacheEntry.key) === localCacheEntry
+      ) {
+        cachedMapPool.delete(localCacheEntry.key);
+      }
+      activeCacheEntryRef.current = null;
+
       if (userMarkerRef.current) {
         userMarkerRef.current.remove();
         userMarkerRef.current = null;
@@ -955,15 +1272,28 @@ export function ReadingSpotsMap({
       }
       maplibreRef.current = null;
     };
-  }, []);
+  }, [cacheKey]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || mapState !== "ready") return;
+    const cached = activeCacheEntryRef.current;
+    if (
+      cached &&
+      cached.lastSyncedSpotsRef === spots &&
+      cached.lastSyncedSlug === selectedSpotSlug &&
+      map.getSource(SOURCE_ID)
+    ) {
+      return;
+    }
     try {
       syncSpotsSourceAndLayers(map, spots, selectedSpotSlug, true);
+      if (cached) {
+        cached.lastSyncedSpotsRef = spots;
+        cached.lastSyncedSlug = selectedSpotSlug;
+      }
     } catch {
-      // Style may be mid-transition; style.load / idle handlers will retry.
+      // Style may still be mid-transition; style.load / idle handlers will retry.
     }
   }, [spots, selectedSpotSlug, mapState]);
 

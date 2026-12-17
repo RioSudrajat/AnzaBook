@@ -1323,6 +1323,7 @@ export function SpotsExplorerView({
         </div>
 
         <ReadingSpotsMap
+          cacheKey="spots-explorer"
           spots={spots}
           selectedSpotSlug={selectedSlug}
           userLocation={userLocation}

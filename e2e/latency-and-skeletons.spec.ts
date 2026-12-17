@@ -19,7 +19,7 @@ test.describe("Latency & Skeleton Loading System", () => {
       releaseExplore = resolve;
     });
 
-    await page.route("**/api/social/explore*", async (route) => {
+    await page.route("**/api/social/explore**", async (route) => {
       await exploreGate;
       await route.continue();
     });

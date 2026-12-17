@@ -3,15 +3,14 @@ import {
   asc,
   desc,
   eq,
-  gt,
   gte,
   inArray,
   isNull,
   ne,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
-import { hasStaffAccess } from "@starter/shared/permissions";
 import type {
   CreatorPostDetailDto,
   CreatorPostDto,
@@ -20,6 +19,7 @@ import type {
   DiscussionTargetType,
   ExplorePostItemDto,
   HomeFeedItemDto,
+  HomeFeedMode,
   HomeFeedResponseDto,
   HomeRecommendationItemDto,
   HomeRecommendationsDto,
@@ -54,13 +54,11 @@ import {
   creatorPostReplyLikes,
   creatorPosts,
   eventRsvps,
-  memberships,
   publisherApprovedWriters,
   publisherFollowers,
   publisherMembers,
   publishers,
   readingSessions,
-  readingSpots,
   user,
   userBlocks,
   userFollows,
@@ -69,9 +67,32 @@ import {
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
 import {
+  normalizeFeedTopicLabel,
+  normalizeFeedTopicSlug,
+} from "@starter/shared/feed-topics";
+import {
+  applyAuthorDiversityDamping,
+  buildRuleMatchProfile,
+  buildTopicMatchProfile,
+  extractPublicFeedText,
+  getActiveFeedSignalsForUser,
+  getHomeFeedItemAuthorId,
+  getHomeFeedItemBookId,
+  matchesExtractedFeedText,
+  scoreForYouFeedItem,
+  type FeedBookMeta,
+} from "./feed-preferences.service";
+import {
+  getBlockedUserIds,
+  hydrateCreatorPosts,
+  viewerHasPaidCreatorAccess,
+} from "./creator-post-hydration";
+import {
   getPublicSocialPost,
   listPublicFeedSocialPosts,
 } from "./social.service";
+
+export { getBlockedUserIds };
 
 async function canUsePaidCreatorTier(userId: string): Promise<boolean> {
   const [account] = await db
@@ -105,171 +126,6 @@ async function canUsePaidCreatorTier(userId: string): Promise<boolean> {
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export async function getBlockedUserIds(
-  viewerUserId: string | null | undefined,
-): Promise<Set<string>> {
-  if (!viewerUserId) return new Set();
-  const rows = await db
-    .select({
-      blockerUserId: userBlocks.blockerUserId,
-      blockedUserId: userBlocks.blockedUserId,
-    })
-    .from(userBlocks)
-    .where(
-      or(
-        eq(userBlocks.blockerUserId, viewerUserId),
-        eq(userBlocks.blockedUserId, viewerUserId),
-      ),
-    );
-  const blocked = new Set<string>();
-  for (const row of rows) {
-    if (row.blockerUserId !== viewerUserId) blocked.add(row.blockerUserId);
-    if (row.blockedUserId !== viewerUserId) blocked.add(row.blockedUserId);
-  }
-  return blocked;
-}
-
-async function viewerHasPaidCreatorAccess(
-  viewerUserId: string | null | undefined,
-): Promise<boolean> {
-  if (!viewerUserId) return false;
-  const now = new Date();
-  const [[activeMembership], [account]] = await Promise.all([
-    db
-      .select({ userId: memberships.userId })
-      .from(memberships)
-      .where(
-        and(
-          eq(memberships.userId, viewerUserId),
-          gt(memberships.expiresAt, now),
-          isNull(memberships.canceledAt),
-        ),
-      )
-      .limit(1),
-    db
-      .select({ role: user.role })
-      .from(user)
-      .where(eq(user.id, viewerUserId))
-      .limit(1),
-  ]);
-  return Boolean(activeMembership) || hasStaffAccess(account?.role);
-}
-
-async function hydrateCreatorPosts(
-  rows: Array<typeof creatorPosts.$inferSelect>,
-  viewerContext?: {
-    viewerUserId?: string | null;
-    viewerHasPaidAccess?: boolean;
-  },
-): Promise<CreatorPostDto[]> {
-  if (rows.length === 0) return [];
-
-  const authorIds = [...new Set(rows.map((r) => r.authorUserId))];
-  const bookIds = [
-    ...new Set(rows.map((r) => r.quotedBookId).filter(Boolean) as string[]),
-  ];
-  const spotIds = [
-    ...new Set(rows.map((r) => r.spotId).filter(Boolean) as string[]),
-  ];
-
-  const [authors, quotedBooks, taggedSpots] = await Promise.all([
-    db
-      .select({
-        id: user.id,
-        name: user.name,
-        username: user.username,
-        image: user.image,
-        authorStatus: user.authorStatus,
-      })
-      .from(user)
-      .where(inArray(user.id, authorIds)),
-    bookIds.length > 0
-      ? db
-          .select({
-            id: books.id,
-            slug: books.slug,
-            title: books.title,
-            author: books.author,
-            coverUrl: books.coverUrl,
-            coverColor: books.coverColor,
-          })
-          .from(books)
-          .where(inArray(books.id, bookIds))
-      : Promise.resolve([]),
-    spotIds.length > 0
-      ? db
-          .select({
-            id: readingSpots.id,
-            slug: readingSpots.slug,
-            name: readingSpots.name,
-            city: readingSpots.city,
-          })
-          .from(readingSpots)
-          .where(inArray(readingSpots.id, spotIds))
-      : Promise.resolve([]),
-  ]);
-
-  const authorMap = new Map(authors.map((a) => [a.id, a]));
-  const bookMap = new Map(quotedBooks.map((b) => [b.id, b]));
-  const spotMap = new Map(taggedSpots.map((s) => [s.id, s]));
-
-  return rows.map((row) => {
-    const author = authorMap.get(row.authorUserId) ?? {
-      id: row.authorUserId,
-      name: "Pembaca AnzaBook",
-      username: null,
-      image: null,
-      authorStatus: "none" as const,
-    };
-    const quotedBook = row.quotedBookId
-      ? (bookMap.get(row.quotedBookId) ?? null)
-      : null;
-    const spot = row.spotId ? (spotMap.get(row.spotId) ?? null) : null;
-
-    const mediaUrls =
-      Array.isArray(row.mediaUrls) && row.mediaUrls.length > 0
-        ? row.mediaUrls
-        : row.coverUrl
-          ? [row.coverUrl]
-          : [];
-
-    const isPaywalled =
-      row.accessTier === "paid" &&
-      viewerContext !== undefined &&
-      viewerContext.viewerUserId !== row.authorUserId &&
-      !viewerContext.viewerHasPaidAccess;
-
-    return {
-      id: row.id,
-      authorUserId: row.authorUserId,
-      postType: row.postType,
-      status: row.status,
-      accessTier: row.accessTier,
-      isPaywalled,
-      title: row.title ?? null,
-      excerpt: row.excerpt ?? null,
-      coverUrl: row.coverUrl ?? null,
-      mediaUrls: isPaywalled ? [] : mediaUrls,
-      bodyText: isPaywalled ? "" : row.bodyText,
-      bodyJson: isPaywalled ? null : (row.bodyJson ?? null),
-      topicTag: row.topicTag ?? null,
-      quoteText: row.quoteText ?? null,
-      quotedBookId: row.quotedBookId ?? null,
-      quotedBook,
-      spotId: row.spotId ?? null,
-      spot,
-      hasSpoiler: row.hasSpoiler,
-      likeCount: row.likeCount,
-      commentCount: row.commentCount,
-      repostCount: row.repostCount,
-      publishedAt: row.publishedAt ? row.publishedAt.toISOString() : null,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-      author,
-    };
-  });
-}
 
 export async function createCreatorPost(
   userId: string,
@@ -1648,46 +1504,75 @@ function encodeFeedCursor(tsIso: string, id: string): string {
   );
 }
 
-export async function getHomeFeed(
-  viewerUserId: string | null,
-  query: HomeFeedQuery,
-): Promise<HomeFeedResponseDto> {
-  const decodedCursor = decodeFeedCursor(query.cursor);
-  const fetchWindow = decodedCursor
-    ? query.limit + 12
-    : query.offset + query.limit + 12;
+function compareIdsDesc(a: string, b: string): number {
+  if (b > a) return 1;
+  if (b < a) return -1;
+  return 0;
+}
 
-  const creatorConditions = [eq(creatorPosts.status, "published")];
-  if (decodedCursor) {
-    creatorConditions.push(
-      sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt}) <= ${decodedCursor.ts}`,
-    );
+function decodeSnapshotCursor(
+  raw: string | undefined,
+  expectedKind: "fy" | "tp",
+  expectedTopicSlug?: string,
+): { offset: number; asOf: Date } | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(raw, "base64url").toString("utf8"),
+    ) as { v?: unknown; offset?: unknown; asOf?: unknown; topic?: unknown };
+    if (
+      parsed.v !== expectedKind ||
+      typeof parsed.offset !== "number" ||
+      !Number.isInteger(parsed.offset) ||
+      parsed.offset < 0 ||
+      typeof parsed.asOf !== "string"
+    ) {
+      return null;
+    }
+    if (
+      expectedKind === "tp" &&
+      expectedTopicSlug &&
+      parsed.topic !== expectedTopicSlug
+    ) {
+      return null;
+    }
+    const asOf = new Date(parsed.asOf);
+    if (Number.isNaN(asOf.getTime())) return null;
+    return { offset: parsed.offset, asOf };
+  } catch {
+    return null;
   }
+}
 
-  const [publishedCreatorRows, rawSocialPosts, blockedUserIds, hasPaidAccess] =
-    await Promise.all([
-      db
-        .select()
-        .from(creatorPosts)
-        .where(and(...creatorConditions))
-        .orderBy(
-          desc(creatorPosts.publishedAt),
-          desc(creatorPosts.createdAt),
-          desc(creatorPosts.id),
-        )
-        .limit(fetchWindow),
-      listPublicFeedSocialPosts({
-        limit: fetchWindow,
-        cursorDate: decodedCursor?.ts ?? null,
-      }),
-      getBlockedUserIds(viewerUserId),
-      viewerHasPaidCreatorAccess(viewerUserId),
-    ]);
+function encodeSnapshotCursor(
+  kind: "fy" | "tp",
+  offset: number,
+  asOfIso: string,
+  topicSlug?: string,
+): string {
+  const payload =
+    kind === "tp" && topicSlug
+      ? { v: kind, offset, asOf: asOfIso, topic: topicSlug }
+      : { v: kind, offset, asOf: asOfIso };
+  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+}
 
-  const visibleCreatorRows = publishedCreatorRows.filter(
-    (row) => !blockedUserIds.has(row.authorUserId),
-  );
-  const hydratedCreatorPosts = await hydrateCreatorPosts(visibleCreatorRows, {
+const FOR_YOU_CREATOR_CANDIDATE_LIMIT = 200;
+const FOR_YOU_SOCIAL_CANDIDATE_LIMIT = 100;
+const TOPIC_CREATOR_CANDIDATE_LIMIT = 240;
+const TOPIC_SOCIAL_CANDIDATE_LIMIT = 140;
+
+async function hydrateFeedItemsWithStats(params: {
+  creatorRows: (typeof creatorPosts.$inferSelect)[];
+  socialPosts: ExplorePostItemDto[];
+  viewerUserId: string | null;
+  hasPaidAccess: boolean;
+}): Promise<{
+  items: HomeFeedItemDto[];
+  bookMetaMap: Map<string, FeedBookMeta>;
+}> {
+  const { creatorRows, socialPosts, viewerUserId, hasPaidAccess } = params;
+  const hydratedCreatorPosts = await hydrateCreatorPosts(creatorRows, {
     viewerUserId,
     viewerHasPaidAccess: hasPaidAccess,
   });
@@ -1699,79 +1584,99 @@ export async function getHomeFeed(
     .filter((cp) => cp.postType === "article")
     .map((cp) => cp.id);
 
-  const visibleSocialPosts = rawSocialPosts.filter(
-    (p) => !blockedUserIds.has(p.author.id),
-  );
-  const quoteIds = visibleSocialPosts
+  const quoteIds = socialPosts
     .filter((p) => p.type === "quote")
     .map((p) => p.id);
-  const sessionIds = visibleSocialPosts
+  const sessionIds = socialPosts
     .filter((p) => p.type === "session")
     .map((p) => p.id);
   const socialPostIds = [...quoteIds, ...sessionIds];
 
+  const referencedBookIds = [
+    ...new Set([
+      ...creatorRows
+        .map((r) => r.quotedBookId)
+        .filter((id): id is string => Boolean(id)),
+      ...socialPosts
+        .map((p) => p.book?.id)
+        .filter((id): id is string => Boolean(id)),
+    ]),
+  ];
+
   // Always constrain by target_type so PostgreSQL uses (target_type, post_id) indexes cleanly.
-  const [socialLikeCounts, socialReplyCounts, viewerLikes] = await Promise.all([
-    socialPostIds.length > 0
-      ? db
-          .select({
-            targetType: creatorPostLikes.targetType,
-            postId: creatorPostLikes.postId,
-            count: sql<number>`count(*)::int`,
-          })
-          .from(creatorPostLikes)
-          .where(
-            and(
-              inArray(creatorPostLikes.targetType, ["quote", "session"]),
-              inArray(creatorPostLikes.postId, socialPostIds),
-            ),
-          )
-          .groupBy(creatorPostLikes.targetType, creatorPostLikes.postId)
-      : Promise.resolve([]),
-    socialPostIds.length > 0
-      ? db
-          .select({
-            targetType: creatorPostReplies.targetType,
-            postId: creatorPostReplies.postId,
-            count: sql<number>`count(*)::int`,
-          })
-          .from(creatorPostReplies)
-          .where(
-            and(
-              inArray(creatorPostReplies.targetType, ["quote", "session"]),
-              inArray(creatorPostReplies.postId, socialPostIds),
-            ),
-          )
-          .groupBy(creatorPostReplies.targetType, creatorPostReplies.postId)
-      : Promise.resolve([]),
-    viewerUserId &&
-    (creatorNoteIds.length > 0 ||
-      creatorArticleIds.length > 0 ||
-      socialPostIds.length > 0)
-      ? db
-          .select({
-            targetType: creatorPostLikes.targetType,
-            postId: creatorPostLikes.postId,
-          })
-          .from(creatorPostLikes)
-          .where(
-            and(
-              eq(creatorPostLikes.userId, viewerUserId),
-              inArray(creatorPostLikes.targetType, [
-                "note",
-                "article",
-                "quote",
-                "session",
-              ]),
-              inArray(creatorPostLikes.postId, [
-                ...creatorNoteIds,
-                ...creatorArticleIds,
-                ...socialPostIds,
-              ]),
-            ),
-          )
-      : Promise.resolve([]),
-  ]);
+  const [socialLikeCounts, socialReplyCounts, viewerLikes, bookMetaRows] =
+    await Promise.all([
+      socialPostIds.length > 0
+        ? db
+            .select({
+              targetType: creatorPostLikes.targetType,
+              postId: creatorPostLikes.postId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(creatorPostLikes)
+            .where(
+              and(
+                inArray(creatorPostLikes.targetType, ["quote", "session"]),
+                inArray(creatorPostLikes.postId, socialPostIds),
+              ),
+            )
+            .groupBy(creatorPostLikes.targetType, creatorPostLikes.postId)
+        : Promise.resolve([]),
+      socialPostIds.length > 0
+        ? db
+            .select({
+              targetType: creatorPostReplies.targetType,
+              postId: creatorPostReplies.postId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(creatorPostReplies)
+            .where(
+              and(
+                inArray(creatorPostReplies.targetType, ["quote", "session"]),
+                inArray(creatorPostReplies.postId, socialPostIds),
+              ),
+            )
+            .groupBy(creatorPostReplies.targetType, creatorPostReplies.postId)
+        : Promise.resolve([]),
+      viewerUserId &&
+      (creatorNoteIds.length > 0 ||
+        creatorArticleIds.length > 0 ||
+        socialPostIds.length > 0)
+        ? db
+            .select({
+              targetType: creatorPostLikes.targetType,
+              postId: creatorPostLikes.postId,
+            })
+            .from(creatorPostLikes)
+            .where(
+              and(
+                eq(creatorPostLikes.userId, viewerUserId),
+                inArray(creatorPostLikes.targetType, [
+                  "note",
+                  "article",
+                  "quote",
+                  "session",
+                ]),
+                inArray(creatorPostLikes.postId, [
+                  ...creatorNoteIds,
+                  ...creatorArticleIds,
+                  ...socialPostIds,
+                ]),
+              ),
+            )
+        : Promise.resolve([]),
+      referencedBookIds.length > 0
+        ? db
+            .select({
+              id: books.id,
+              categories: books.categories,
+              genres: books.genres,
+              publisherId: books.publisherId,
+            })
+            .from(books)
+            .where(inArray(books.id, referencedBookIds))
+        : Promise.resolve([]),
+    ]);
 
   const socialLikeMap = new Map(
     socialLikeCounts.map((r) => [`${r.targetType}:${r.postId}`, r.count]),
@@ -1782,6 +1687,16 @@ export async function getHomeFeed(
   const viewerLikedKeys = new Set(
     viewerLikes.map((r) => `${r.targetType}:${r.postId}`),
   );
+  const bookMetaMap = new Map<string, FeedBookMeta>(
+    bookMetaRows.map((b) => [
+      b.id,
+      {
+        categories: b.categories ?? [],
+        genres: b.genres ?? [],
+        publisherId: b.publisherId ?? null,
+      },
+    ]),
+  );
 
   const creatorItems: HomeFeedItemDto[] = hydratedCreatorPosts.map((cp) => ({
     kind: cp.postType,
@@ -1791,8 +1706,8 @@ export async function getHomeFeed(
     likedByMe: viewerLikedKeys.has(`${cp.postType}:${cp.id}`),
   }));
 
-  const socialItems: HomeFeedItemDto[] =
-    visibleSocialPosts.flatMap<HomeFeedItemDto>((post) => {
+  const socialItems: HomeFeedItemDto[] = socialPosts.flatMap<HomeFeedItemDto>(
+    (post) => {
       if (post.type === "quote") {
         const key = `quote:${post.id}`;
         return [
@@ -1822,46 +1737,502 @@ export async function getHomeFeed(
         ];
       }
       return [];
+    },
+  );
+
+  return {
+    items: [...creatorItems, ...socialItems],
+    bookMetaMap,
+  };
+}
+
+export async function getHomeFeed(
+  viewerUserId: string | null,
+  query: HomeFeedQuery,
+): Promise<HomeFeedResponseDto> {
+  const mode: HomeFeedMode = query.mode ?? "for_you";
+  const activeTopic =
+    mode === "topic" && query.topic
+      ? normalizeFeedTopicLabel(query.topic)
+      : null;
+
+  if (mode === "following") {
+    const asOfIso = new Date().toISOString();
+    if (!viewerUserId) {
+      return {
+        items: [],
+        total: 0,
+        limit: query.limit,
+        offset: 0,
+        hasMore: false,
+        nextCursor: null,
+        mode: "following",
+        activeTopic: null,
+        asOf: asOfIso,
+        requiresAuth: true,
+      };
+    }
+
+    const decodedCursor = decodeFeedCursor(query.cursor);
+    const fetchWindow = decodedCursor
+      ? query.limit + 12
+      : query.offset + query.limit + 12;
+
+    const [followedUsers, followedPubs, blockedUserIds, hasPaidAccess] =
+      await Promise.all([
+        db
+          .select({ id: userFollows.followingUserId })
+          .from(userFollows)
+          .where(eq(userFollows.followerUserId, viewerUserId)),
+        db
+          .select({ id: publisherFollowers.publisherId })
+          .from(publisherFollowers)
+          .where(eq(publisherFollowers.userId, viewerUserId)),
+        getBlockedUserIds(viewerUserId),
+        viewerHasPaidCreatorAccess(viewerUserId),
+      ]);
+
+    const blockedArr = [...blockedUserIds];
+    const allowedAuthorIds = [
+      viewerUserId,
+      ...followedUsers.map((r) => r.id),
+    ].filter((id) => !blockedUserIds.has(id));
+    const followedPubIds = followedPubs.map((r) => r.id);
+
+    const followedPubBookIds =
+      followedPubIds.length > 0
+        ? (
+            await db
+              .select({ id: books.id })
+              .from(books)
+              .where(
+                and(
+                  inArray(books.publisherId, followedPubIds),
+                  eq(books.isArchived, false),
+                ),
+              )
+          ).map((r) => r.id)
+        : [];
+
+    const ownershipChecks = [];
+    if (allowedAuthorIds.length > 0) {
+      ownershipChecks.push(
+        inArray(creatorPosts.authorUserId, allowedAuthorIds),
+      );
+    }
+    if (followedPubBookIds.length > 0) {
+      ownershipChecks.push(
+        inArray(creatorPosts.quotedBookId, followedPubBookIds),
+      );
+    }
+
+    const creatorConditions = [
+      eq(creatorPosts.status, "published"),
+      isNull(creatorPosts.moderatedAt),
+      or(isNull(user.banned), eq(user.banned, false)),
+    ];
+    if (blockedArr.length > 0) {
+      creatorConditions.push(notInArray(creatorPosts.authorUserId, blockedArr));
+    }
+    if (ownershipChecks.length > 0) {
+      creatorConditions.push(
+        ownershipChecks.length === 1
+          ? ownershipChecks[0]!
+          : or(...ownershipChecks)!,
+      );
+    }
+    if (decodedCursor) {
+      creatorConditions.push(
+        sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt}) <= ${decodedCursor.ts}`,
+      );
+    }
+
+    const [creatorJoinRows, rawSocialPosts] = await Promise.all([
+      ownershipChecks.length > 0
+        ? db
+            .select({ post: creatorPosts })
+            .from(creatorPosts)
+            .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
+            .where(and(...creatorConditions))
+            .orderBy(
+              desc(
+                sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`,
+              ),
+              desc(creatorPosts.id),
+            )
+            .limit(fetchWindow)
+        : Promise.resolve([]),
+      listPublicFeedSocialPosts({
+        limit: fetchWindow,
+        cursorDate: decodedCursor?.ts ?? null,
+        excludeUserIds: blockedUserIds,
+        includeAuthorIds: allowedAuthorIds,
+        includePublisherIds: followedPubIds,
+      }),
+    ]);
+
+    const visibleCreatorRows = creatorJoinRows.map((r) => r.post);
+
+    const { items } = await hydrateFeedItemsWithStats({
+      creatorRows: visibleCreatorRows,
+      socialPosts: rawSocialPosts,
+      viewerUserId,
+      hasPaidAccess,
     });
 
-  let merged = [...creatorItems, ...socialItems].sort((a, b) => {
-    const diff =
-      new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
-    if (diff !== 0) return diff;
-    return b.id.localeCompare(a.id);
+    let merged = items.sort((a, b) => {
+      const diff =
+        new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+      if (diff !== 0) return diff;
+      return compareIdsDesc(a.id, b.id);
+    });
+
+    if (decodedCursor) {
+      const cursorMs = decodedCursor.ts.getTime();
+      merged = merged.filter((item) => {
+        const itemMs = new Date(item.publishedAt).getTime();
+        if (itemMs < cursorMs) return true;
+        if (itemMs === cursorMs && item.id < decodedCursor.id) {
+          return true;
+        }
+        return false;
+      });
+    }
+
+    const page = decodedCursor
+      ? merged.slice(0, query.limit)
+      : merged.slice(query.offset, query.offset + query.limit);
+    const hasMore = decodedCursor
+      ? merged.length > query.limit
+      : query.offset + page.length < merged.length;
+    const lastItem = page[page.length - 1];
+    const nextCursor =
+      hasMore && lastItem
+        ? encodeFeedCursor(lastItem.publishedAt, lastItem.id)
+        : null;
+
+    return {
+      items: page,
+      total: merged.length,
+      limit: query.limit,
+      offset: decodedCursor ? 0 : query.offset,
+      hasMore,
+      nextCursor,
+      mode: "following",
+      activeTopic: null,
+      asOf: asOfIso,
+      requiresAuth: false,
+    };
+  }
+
+  // Resolve viewer blocks and paid access before querying so blocked rows never consume SQL LIMIT slots.
+  const [blockedUserIds, hasPaidAccess] = await Promise.all([
+    getBlockedUserIds(viewerUserId),
+    viewerHasPaidCreatorAccess(viewerUserId),
+  ]);
+  const blockedArr = [...blockedUserIds];
+
+  if (mode === "topic" && activeTopic) {
+    const topicSlug = normalizeFeedTopicSlug(activeTopic);
+    const decodedTopicCursor = decodeSnapshotCursor(
+      query.cursor,
+      "tp",
+      topicSlug,
+    );
+    const asOfDate =
+      decodedTopicCursor?.asOf ??
+      (query.asOf ? new Date(query.asOf) : new Date());
+    const asOfIso = asOfDate.toISOString();
+    const effectiveOffset = decodedTopicCursor
+      ? decodedTopicCursor.offset
+      : query.offset;
+    const profile = buildTopicMatchProfile(activeTopic);
+
+    const baseCreatorConditions = [
+      eq(creatorPosts.status, "published"),
+      isNull(creatorPosts.moderatedAt),
+      or(isNull(user.banned), eq(user.banned, false)),
+      sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt}) <= ${asOfDate}`,
+    ];
+    if (blockedArr.length > 0) {
+      baseCreatorConditions.push(
+        notInArray(creatorPosts.authorUserId, blockedArr),
+      );
+    }
+
+    // Constant candidate window per asOf snapshot guarantees stable, duplicate-free pagination.
+    const [recentCreatorRows, exactTagCreatorRows, rawSocialPosts] =
+      await Promise.all([
+        db
+          .select({ post: creatorPosts })
+          .from(creatorPosts)
+          .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
+          .where(and(...baseCreatorConditions))
+          .orderBy(
+            desc(
+              sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`,
+            ),
+            desc(creatorPosts.id),
+          )
+          .limit(TOPIC_CREATOR_CANDIDATE_LIMIT),
+        profile.sqlTagVariants.length > 0
+          ? db
+              .select({ post: creatorPosts })
+              .from(creatorPosts)
+              .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
+              .where(
+                and(
+                  ...baseCreatorConditions,
+                  inArray(
+                    sql`lower(ltrim(${creatorPosts.topicTag}, '#'))`,
+                    profile.sqlTagVariants,
+                  ),
+                ),
+              )
+              .orderBy(
+                desc(
+                  sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`,
+                ),
+                desc(creatorPosts.id),
+              )
+              .limit(TOPIC_CREATOR_CANDIDATE_LIMIT)
+          : Promise.resolve([]),
+        listPublicFeedSocialPosts({
+          limit: TOPIC_SOCIAL_CANDIDATE_LIMIT,
+          cursorDate: asOfDate,
+          excludeUserIds: blockedUserIds,
+        }),
+      ]);
+
+    const creatorById = new Map<string, typeof creatorPosts.$inferSelect>();
+    for (const row of [...exactTagCreatorRows, ...recentCreatorRows]) {
+      creatorById.set(row.post.id, row.post);
+    }
+
+    const { items, bookMetaMap } = await hydrateFeedItemsWithStats({
+      creatorRows: [...creatorById.values()],
+      socialPosts: rawSocialPosts,
+      viewerUserId,
+      hasPaidAccess,
+    });
+
+    const matched = items
+      .map((item) => {
+        const bookId = getHomeFeedItemBookId(item);
+        const bookMeta = bookId ? bookMetaMap.get(bookId) : undefined;
+        const fields = extractPublicFeedText(item, bookMeta);
+        const result = matchesExtractedFeedText(fields, profile);
+        return { item, ...result };
+      })
+      .filter((entry) => entry.matched)
+      .sort((a, b) => {
+        if (a.exactTagMatch !== b.exactTagMatch) {
+          return a.exactTagMatch ? -1 : 1;
+        }
+        const diff =
+          new Date(b.item.publishedAt).getTime() -
+          new Date(a.item.publishedAt).getTime();
+        if (diff !== 0) return diff;
+        return compareIdsDesc(a.item.id, b.item.id);
+      })
+      .map((entry) => entry.item);
+
+    const page = matched.slice(effectiveOffset, effectiveOffset + query.limit);
+    const hasMore = effectiveOffset + page.length < matched.length;
+    const nextCursor = hasMore
+      ? encodeSnapshotCursor(
+          "tp",
+          effectiveOffset + page.length,
+          asOfIso,
+          topicSlug,
+        )
+      : null;
+
+    return {
+      items: page,
+      total: matched.length,
+      limit: query.limit,
+      offset: effectiveOffset,
+      hasMore,
+      nextCursor,
+      mode: "topic",
+      activeTopic,
+      asOf: asOfIso,
+      requiresAuth: false,
+    };
+  }
+
+  // Default mode: "for_you" (deterministic ranked feed over a fixed asOf candidate snapshot)
+  const decodedFyCursor = decodeSnapshotCursor(query.cursor, "fy");
+  const decodedLegacyCursor = decodedFyCursor
+    ? null
+    : decodeFeedCursor(query.cursor);
+  const asOfDate =
+    decodedFyCursor?.asOf ??
+    (query.asOf
+      ? new Date(query.asOf)
+      : (decodedLegacyCursor?.ts ?? new Date()));
+  const asOfIso = asOfDate.toISOString();
+  const asOfMs = asOfDate.getTime();
+  const effectiveOffset = decodedFyCursor
+    ? decodedFyCursor.offset
+    : query.offset;
+
+  const forYouCreatorConditions = [
+    eq(creatorPosts.status, "published"),
+    isNull(creatorPosts.moderatedAt),
+    or(isNull(user.banned), eq(user.banned, false)),
+    sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt}) <= ${asOfDate}`,
+  ];
+  if (blockedArr.length > 0) {
+    forYouCreatorConditions.push(
+      notInArray(creatorPosts.authorUserId, blockedArr),
+    );
+  }
+
+  const [
+    creatorJoinRows,
+    rawSocialPosts,
+    followedUsers,
+    followedPubs,
+    activeSignals,
+  ] = await Promise.all([
+    db
+      .select({ post: creatorPosts })
+      .from(creatorPosts)
+      .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
+      .where(and(...forYouCreatorConditions))
+      .orderBy(
+        desc(
+          sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`,
+        ),
+        desc(creatorPosts.id),
+      )
+      .limit(FOR_YOU_CREATOR_CANDIDATE_LIMIT),
+    listPublicFeedSocialPosts({
+      limit: FOR_YOU_SOCIAL_CANDIDATE_LIMIT,
+      cursorDate: asOfDate,
+      excludeUserIds: blockedUserIds,
+    }),
+    viewerUserId
+      ? db
+          .select({ id: userFollows.followingUserId })
+          .from(userFollows)
+          .where(eq(userFollows.followerUserId, viewerUserId))
+      : Promise.resolve([]),
+    viewerUserId
+      ? db
+          .select({ id: publisherFollowers.publisherId })
+          .from(publisherFollowers)
+          .where(eq(publisherFollowers.userId, viewerUserId))
+      : Promise.resolve([]),
+    viewerUserId
+      ? getActiveFeedSignalsForUser(viewerUserId, asOfDate)
+      : Promise.resolve({ pinnedTimelines: [], rules: [] }),
+  ]);
+
+  const visibleCreatorRows = creatorJoinRows.map((r) => r.post);
+
+  const { items, bookMetaMap } = await hydrateFeedItemsWithStats({
+    creatorRows: visibleCreatorRows,
+    socialPosts: rawSocialPosts,
+    viewerUserId,
+    hasPaidAccess,
   });
 
-  if (decodedCursor) {
-    const cursorMs = decodedCursor.ts.getTime();
-    merged = merged.filter((item) => {
+  const followedUserIds = new Set(followedUsers.map((r) => r.id));
+  if (viewerUserId) {
+    // Keep the signed-in user's own fresh posts visible in For You rather than buried behind other accounts.
+    followedUserIds.add(viewerUserId);
+  }
+  const followedPublisherIds = new Set(followedPubs.map((r) => r.id));
+  const boostProfiles = activeSignals.rules
+    .filter((r) => r.action === "boost")
+    .map(buildRuleMatchProfile);
+  const muteProfiles = activeSignals.rules
+    .filter((r) => r.action === "mute")
+    .map(buildRuleMatchProfile);
+  const pinnedProfiles = activeSignals.pinnedTimelines.map((pin) =>
+    buildTopicMatchProfile(pin.topicLabel),
+  );
+  const needsTextExtraction =
+    boostProfiles.length > 0 ||
+    muteProfiles.length > 0 ||
+    pinnedProfiles.length > 0;
+
+  const scored = items
+    .map((item) => {
+      const bookId = getHomeFeedItemBookId(item);
+      const bookMeta = bookId ? bookMetaMap.get(bookId) : undefined;
+      const extractedText = needsTextExtraction
+        ? extractPublicFeedText(item, bookMeta)
+        : undefined;
+      const score = scoreForYouFeedItem({
+        item,
+        bookMeta,
+        extractedText,
+        asOfMs,
+        followedUserIds,
+        followedPublisherIds,
+        boostProfiles,
+        muteProfiles,
+        pinnedProfiles,
+      });
+      return { item, score };
+    })
+    .sort((a, b) => {
+      const scoreDiff = b.score - a.score;
+      if (Math.abs(scoreDiff) > 1e-9) return scoreDiff;
+      const timeDiff =
+        new Date(b.item.publishedAt).getTime() -
+        new Date(a.item.publishedAt).getTime();
+      if (timeDiff !== 0) return timeDiff;
+      return compareIdsDesc(a.item.id, b.item.id);
+    });
+
+  let diverseItems = applyAuthorDiversityDamping(
+    scored,
+    (entry) => getHomeFeedItemAuthorId(entry.item),
+    2,
+  ).map((entry) => entry.item);
+
+  if (decodedLegacyCursor) {
+    const cursorMs = decodedLegacyCursor.ts.getTime();
+    diverseItems = diverseItems.filter((item) => {
       const itemMs = new Date(item.publishedAt).getTime();
       if (itemMs < cursorMs) return true;
-      if (itemMs === cursorMs && item.id.localeCompare(decodedCursor.id) < 0) {
+      if (itemMs === cursorMs && item.id < decodedLegacyCursor.id) {
         return true;
       }
       return false;
     });
   }
 
-  const page = decodedCursor
-    ? merged.slice(0, query.limit)
-    : merged.slice(query.offset, query.offset + query.limit);
-  const hasMore = decodedCursor
-    ? merged.length > query.limit
-    : query.offset + page.length < merged.length;
-  const lastItem = page[page.length - 1];
-  const nextCursor =
-    hasMore && lastItem
-      ? encodeFeedCursor(lastItem.publishedAt, lastItem.id)
-      : null;
+  const page = decodedLegacyCursor
+    ? diverseItems.slice(0, query.limit)
+    : diverseItems.slice(effectiveOffset, effectiveOffset + query.limit);
+  const hasMore = decodedLegacyCursor
+    ? diverseItems.length > query.limit
+    : effectiveOffset + page.length < diverseItems.length;
+  const nextCursor = hasMore
+    ? encodeSnapshotCursor(
+        "fy",
+        decodedLegacyCursor ? query.limit : effectiveOffset + page.length,
+        asOfIso,
+      )
+    : null;
 
   return {
     items: page,
-    total: merged.length,
+    total: diverseItems.length,
     limit: query.limit,
-    offset: decodedCursor ? 0 : query.offset,
+    offset: decodedLegacyCursor ? 0 : effectiveOffset,
     hasMore,
     nextCursor,
+    mode: "for_you",
+    activeTopic: null,
+    asOf: asOfIso,
+    requiresAuth: false,
   };
 }
 
@@ -1943,53 +2314,116 @@ export async function getHomeRecommendations(
         .limit(8),
     ]);
 
-  const usersRecs: HomeRecommendationItemDto[] = candidateUsers
+  const filteredUsers = candidateUsers
     .filter(
       (u) =>
         u.username && !followedUserSet.has(u.id) && !blockedUserIds.has(u.id),
     )
-    .slice(0, 4)
-    .map((u) => ({
-      entityType: "user",
-      id: u.id,
-      name: u.name,
-      handleOrSlug: u.username!,
-      subtitle:
-        u.authorStatus === "verified"
-          ? "Penulis Resmi AnzaBook"
-          : u.bio?.trim() || "Pembaca AnzaBook",
-      avatarUrl: u.image,
-      isVerified: u.authorStatus === "verified",
-      isFollowing: false,
-    }));
-
-  const publisherRecs: HomeRecommendationItemDto[] = candidatePublishers
+    .slice(0, 4);
+  const filteredPubs = candidatePublishers
     .filter((p) => !followedPubSet.has(p.id))
-    .slice(0, 3)
-    .map((p) => ({
-      entityType: "publisher",
-      id: p.id,
-      name: p.name,
-      handleOrSlug: p.slug,
-      subtitle: p.city ? `Penerbit · ${p.city}` : "Penerbit Mitra",
-      avatarUrl: p.logoUrl,
-      isVerified: true,
-      isFollowing: false,
-    }));
-
-  const communityRecs: HomeRecommendationItemDto[] = candidateCommunities
+    .slice(0, 3);
+  const filteredComms = candidateCommunities
     .filter((c) => !followedCommSet.has(c.id))
-    .slice(0, 3)
-    .map((c) => ({
-      entityType: "community",
-      id: c.id,
-      name: c.name,
-      handleOrSlug: c.slug,
-      subtitle: c.city ? `Komunitas · ${c.city}` : "Komunitas Literasi",
-      avatarUrl: c.avatarUrl,
-      isVerified: true,
-      isFollowing: false,
-    }));
+    .slice(0, 3);
+
+  const [userFollowerCounts, pubFollowerCounts, commFollowerCounts] =
+    await Promise.all([
+      filteredUsers.length > 0
+        ? db
+            .select({
+              id: userFollows.followingUserId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(userFollows)
+            .where(
+              inArray(
+                userFollows.followingUserId,
+                filteredUsers.map((u) => u.id),
+              ),
+            )
+            .groupBy(userFollows.followingUserId)
+        : Promise.resolve([]),
+      filteredPubs.length > 0
+        ? db
+            .select({
+              id: publisherFollowers.publisherId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(publisherFollowers)
+            .where(
+              inArray(
+                publisherFollowers.publisherId,
+                filteredPubs.map((p) => p.id),
+              ),
+            )
+            .groupBy(publisherFollowers.publisherId)
+        : Promise.resolve([]),
+      filteredComms.length > 0
+        ? db
+            .select({
+              id: communityCalendarFollowers.calendarId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(communityCalendarFollowers)
+            .where(
+              inArray(
+                communityCalendarFollowers.calendarId,
+                filteredComms.map((c) => c.id),
+              ),
+            )
+            .groupBy(communityCalendarFollowers.calendarId)
+        : Promise.resolve([]),
+    ]);
+
+  const userCountMap = new Map(
+    userFollowerCounts.map((r) => [r.id, Number(r.count || 0)]),
+  );
+  const pubCountMap = new Map(
+    pubFollowerCounts.map((r) => [r.id, Number(r.count || 0)]),
+  );
+  const commCountMap = new Map(
+    commFollowerCounts.map((r) => [r.id, Number(r.count || 0)]),
+  );
+
+  const usersRecs: HomeRecommendationItemDto[] = filteredUsers.map((u) => ({
+    entityType: "user",
+    id: u.id,
+    name: u.name,
+    handleOrSlug: u.username!,
+    subtitle:
+      u.authorStatus === "verified"
+        ? "Penulis Resmi AnzaBook"
+        : u.bio?.trim() || "Pembaca AnzaBook",
+    avatarUrl: u.image,
+    isVerified: u.authorStatus === "verified",
+    isFollowing: false,
+    followerCount: userCountMap.get(u.id) ?? 0,
+  }));
+
+  const publisherRecs: HomeRecommendationItemDto[] = filteredPubs.map((p) => ({
+    entityType: "publisher",
+    id: p.id,
+    name: p.name,
+    handleOrSlug: p.slug,
+    subtitle: p.city ? `Penerbit · ${p.city}` : "Penerbit Mitra",
+    avatarUrl: p.logoUrl,
+    isVerified: true,
+    isFollowing: false,
+    followerCount: pubCountMap.get(p.id) ?? 0,
+  }));
+
+  const communityRecs: HomeRecommendationItemDto[] = filteredComms.map((c) => ({
+    entityType: "community",
+    id: c.id,
+    name: c.name,
+    handleOrSlug: c.slug,
+    subtitle: c.city ? `Komunitas · ${c.city}` : "Komunitas Literasi",
+    avatarUrl: c.avatarUrl,
+    isVerified: true,
+    isFollowing: false,
+    followerCount: commCountMap.get(c.id) ?? 0,
+  }));
 
   return {
     users: usersRecs,

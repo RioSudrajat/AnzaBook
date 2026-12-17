@@ -2,6 +2,7 @@ import type {
   EntityIdentityDto,
   EntityKind,
   ExploreUserItemDto,
+  FollowingActivityItemDto,
   HomeRecommendationItemDto,
   ManagedCommunitySummaryDto,
   ManagedPublisherSummaryDto,
@@ -116,7 +117,22 @@ export function recommendationToEntityIdentity(
     handle: item.handleOrSlug,
     avatarUrl: item.avatarUrl,
     isVerified: item.isVerified,
-    followerCount: 0,
+    followerCount: item.followerCount ?? 0,
+    isFollowing: item.isFollowing,
+  };
+}
+
+export function followingActivityToEntityIdentity(
+  item: FollowingActivityItemDto,
+): EntityIdentityDto {
+  return {
+    kind: item.entityType,
+    id: item.id,
+    name: item.name,
+    handle: item.handleOrSlug,
+    avatarUrl: item.avatarUrl,
+    isVerified: item.isVerified,
+    followerCount: item.followerCount,
     isFollowing: item.isFollowing,
   };
 }

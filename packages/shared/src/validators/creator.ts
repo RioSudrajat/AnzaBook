@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  FEED_TOPIC_ICON_KEYS,
+  MAX_PINNED_TIMELINES,
+  normalizeFeedTopicLabel,
+  normalizeFeedTopicSlug,
+} from "../feed-topics";
 
 function isSafeHttpOrUploadUrl(value: string): boolean {
   if (value.startsWith("/uploads/") || value.startsWith("/api/media/")) {
@@ -149,11 +155,133 @@ export const listMyCreatorPostsQuerySchema = z
   })
   .strict();
 
+export const homeFeedModeSchema = z.enum(["for_you", "following", "topic"]);
+
 export const homeFeedQuerySchema = z
   .object({
+    mode: homeFeedModeSchema.default("for_you"),
+    topic: z
+      .string()
+      .optional()
+      .transform((val) => {
+        if (val === undefined) return undefined;
+        const normalized = normalizeFeedTopicLabel(val);
+        return normalized.length > 0 ? normalized : undefined;
+      })
+      .pipe(
+        z
+          .string()
+          .min(2, "Topik minimal 2 karakter")
+          .max(64, "Topik maksimal 64 karakter")
+          .refine((val) => normalizeFeedTopicSlug(val).length > 0, {
+            message: "Topik harus mengandung huruf atau angka",
+          })
+          .optional(),
+      ),
+    asOf: z.string().datetime({ offset: true }).optional(),
     limit: z.coerce.number().int().min(1).max(40).default(15),
     offset: z.coerce.number().int().min(0).max(200).default(0),
     cursor: z.string().trim().max(160).optional(),
+  })
+  .strict()
+  .superRefine((val, ctx) => {
+    if (val.mode === "topic" && !val.topic) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["topic"],
+        message: "Topik wajib diisi untuk mode linimasa topik",
+      });
+    }
+  });
+
+export const feedTopicIconKeySchema = z.enum(FEED_TOPIC_ICON_KEYS);
+
+export const pinFeedTopicSchema = z
+  .object({
+    label: z
+      .string()
+      .transform((val) => normalizeFeedTopicLabel(val))
+      .pipe(
+        z
+          .string()
+          .min(2, "Topik minimal 2 karakter")
+          .max(64, "Topik maksimal 64 karakter"),
+      )
+      .refine((val) => normalizeFeedTopicSlug(val).length > 0, {
+        message: "Topik harus mengandung huruf atau angka",
+      }),
+    iconKey: feedTopicIconKeySchema.optional(),
+  })
+  .strict();
+
+export const feedPinSlugParamSchema = z
+  .object({
+    topicSlug: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[a-z0-9-]+$/, "Slug topik tidak valid"),
+  })
+  .strict();
+
+export const reorderFeedPinsSchema = z
+  .object({
+    slugs: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .max(64)
+          .regex(/^[a-z0-9-]+$/, "Slug topik tidak valid"),
+      )
+      .min(1)
+      .max(MAX_PINNED_TIMELINES),
+  })
+  .strict();
+
+export const feedRuleActionSchema = z.enum(["boost", "mute"]);
+
+export const createFeedRuleSchema = z
+  .object({
+    action: feedRuleActionSchema,
+    topicText: z
+      .string()
+      .transform((val) => normalizeFeedTopicLabel(val))
+      .pipe(
+        z
+          .string()
+          .min(2, "Minat atau topik minimal 2 karakter")
+          .max(80, "Minat atau topik maksimal 80 karakter")
+          .refine((val) => normalizeFeedTopicSlug(val).length > 0, {
+            message: "Minat atau topik harus mengandung huruf atau angka",
+          }),
+      ),
+    durationDays: z
+      .union([z.literal(7), z.literal(30), z.null()])
+      .optional()
+      .default(7),
+  })
+  .strict();
+
+export const feedRuleIdParamSchema = z
+  .object({
+    id: z.string().uuid("ID aturan linimasa tidak valid"),
+  })
+  .strict();
+
+export const feedTopicsQuerySchema = z
+  .object({
+    q: z
+      .string()
+      .optional()
+      .transform((val) => {
+        if (val === undefined) return undefined;
+        const trimmed = val.trim();
+        return trimmed.length > 0 ? trimmed : undefined;
+      })
+      .pipe(z.string().max(64).optional()),
   })
   .strict();
 
@@ -241,5 +369,10 @@ export type UpdateCreatorPostInput = z.infer<typeof updateCreatorPostSchema>;
 export type ListMyCreatorPostsQuery = z.infer<
   typeof listMyCreatorPostsQuerySchema
 >;
+export type HomeFeedModeInput = z.infer<typeof homeFeedModeSchema>;
 export type HomeFeedQuery = z.infer<typeof homeFeedQuerySchema>;
+export type PinFeedTopicInput = z.infer<typeof pinFeedTopicSchema>;
+export type ReorderFeedPinsInput = z.infer<typeof reorderFeedPinsSchema>;
+export type CreateFeedRuleInput = z.infer<typeof createFeedRuleSchema>;
+export type FeedTopicsQuery = z.infer<typeof feedTopicsQuerySchema>;
 export type StudioAnalyticsQuery = z.infer<typeof studioAnalyticsQuerySchema>;

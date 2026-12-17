@@ -1,15 +1,24 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Lock, LogIn, UserPlus } from "lucide-react";
 import { z } from "zod";
 import type {
   BookHighlightDto,
+  HomeFeedMode,
   ReadingSessionDto,
 } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/config/site";
 import { useCatalogBooks } from "@/features/books/hooks";
 import { useReadingSessions, useUserShelves } from "@/features/community/hooks";
+import { communityKeys } from "@/features/community/queries";
+import { HomeDiscoveryRail } from "@/features/creator/components/home-discovery-rail";
+import { HomeTimelineSwitcher } from "@/features/creator/components/home-timeline-switcher";
+import { creatorKeys } from "@/features/creator/queries";
+import { discoveryKeys } from "@/features/discovery/queries";
+import { eventsKeys } from "@/features/events/queries";
+import { socialKeys } from "@/features/social/queries";
 import { prefetchAppTab } from "@/features/dashboard/prefetch";
 import { AllHighlightsDialog } from "@/features/dashboard/components/all-highlights-dialog";
 import { AppShell } from "@/features/dashboard/components/app-shell";
@@ -68,11 +77,14 @@ const appSearchSchema = z.object({
     ])
     .optional()
     .catch(undefined),
+  feed: z.enum(["for_you", "following", "topic"]).optional().catch(undefined),
+  feedTopic: z.string().min(1).max(64).optional().catch(undefined),
   category: z.string().min(1).max(50).optional().catch(undefined),
+  topic: z.string().min(1).max(64).optional().catch(undefined),
   collection: z.string().min(1).max(120).optional().catch(undefined),
   q: z.string().max(120).optional().catch(undefined),
   scope: z
-    .enum(["top", "latest", "posts", "books", "people", "groups"])
+    .enum(["top", "latest", "posts", "books", "articles", "people", "groups"])
     .optional()
     .catch(undefined),
 });
@@ -81,16 +93,26 @@ export const Route = createFileRoute("/app")({
   validateSearch: appSearchSchema,
   loaderDeps: ({ search }) => ({
     tab: search.tab ?? "home",
+    feed: search.feed,
+    feedTopic: search.feedTopic,
     category: search.category,
+    topic: search.topic,
     collection: search.collection,
+    q: search.q,
+    scope: search.scope,
   }),
   loader: ({ context, deps }) => {
     const work = prefetchAppTab(
       context.queryClient,
       deps.tab,
       {
+        feed: deps.feed,
+        feedTopic: deps.feedTopic,
         category: deps.category,
+        topic: deps.topic,
         collection: deps.collection,
+        q: deps.q,
+        scope: deps.scope,
       },
       Boolean(context.session?.user),
     );
@@ -160,6 +182,7 @@ function AppPage() {
   const isSignedIn = Boolean(sessionUser);
   const search = Route.useSearch();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const currentTabRaw = search.tab || "home";
   const activeTab: AppTab =
@@ -265,59 +288,167 @@ function AppPage() {
       : (TAB_TITLES[activeTab] ?? "Settings");
 
   const isGuestBlockedTab = !isSignedIn && PRIVATE_APP_TABS.has(activeTab);
+  const isDiscoveryTab =
+    !isGuestBlockedTab && (activeTab === "home" || activeTab === "explore");
+  const isExploreSearchMode =
+    activeTab === "explore" &&
+    (Boolean(search.q?.trim()) ||
+      Boolean(search.topic?.trim()) ||
+      Boolean(search.category?.trim()) ||
+      Boolean(search.collection?.trim()) ||
+      Boolean(search.scope && search.scope !== "top"));
+
+  const activeFeedMode: HomeFeedMode =
+    search.feed === "topic" && search.feedTopic?.trim()
+      ? "topic"
+      : search.feed === "following"
+        ? "following"
+        : "for_you";
+  const activeFeedTopic =
+    activeFeedMode === "topic" ? (search.feedTopic?.trim() ?? null) : null;
+
+  const handleSelectTimeline = useCallback(
+    (next: { mode: HomeFeedMode; topic?: string | null }) => {
+      void navigate({
+        to: "/app",
+        search: {
+          tab: "home",
+          feed: next.mode === "for_you" ? undefined : next.mode,
+          feedTopic:
+            next.mode === "topic" && next.topic?.trim()
+              ? next.topic.trim()
+              : undefined,
+        },
+        resetScroll: false,
+      });
+    },
+    [navigate],
+  );
+
+  const handleRequireHomeAuth = useCallback(() => {
+    void navigate({
+      to: "/sign-in",
+      search: { redirect: "/app?tab=home" },
+    });
+  }, [navigate]);
+
+  const handleMobileRefresh = useCallback(async () => {
+    if (activeTab === "home") {
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: creatorKeys.feeds() }),
+        ...(isSignedIn
+          ? [
+              queryClient.invalidateQueries({
+                queryKey: discoveryKeys.followingActivityRoot(),
+              }),
+              queryClient.invalidateQueries({
+                queryKey: creatorKeys.feedPreferences(),
+              }),
+            ]
+          : []),
+      ]);
+      return;
+    }
+    if (activeTab === "explore") {
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: discoveryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: socialKeys.all }),
+      ]);
+      return;
+    }
+    if (activeTab === "events" || activeTab === "community") {
+      await queryClient.invalidateQueries({ queryKey: eventsKeys.all });
+      return;
+    }
+    if (activeTab === "library" || activeTab === "profile") {
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: communityKeys.all }),
+        queryClient.invalidateQueries({ queryKey: socialKeys.all }),
+        ...(activeTab === "profile"
+          ? [queryClient.invalidateQueries({ queryKey: creatorKeys.myPosts() })]
+          : []),
+      ]);
+    }
+  }, [activeTab, isSignedIn, queryClient]);
 
   return (
     <AppShell
       user={sessionUser}
       activeTab={sidebarTab}
       title={title}
-      wide
-      fluid={activeTab === "home"}
+      headerLeading={
+        activeTab === "home" && !isGuestBlockedTab ? (
+          <HomeTimelineSwitcher
+            mode={activeFeedMode}
+            topic={activeFeedTopic}
+            isAuthenticated={isSignedIn}
+            onSelectTimeline={handleSelectTimeline}
+            onRequireAuth={handleRequireHomeAuth}
+          />
+        ) : undefined
+      }
+      onMobileRefresh={handleMobileRefresh}
+      fluid={isDiscoveryTab}
+      wide={!isDiscoveryTab}
     >
-      {activeTab === "home" &&
-        isSignedIn &&
-        membership?.status === "expired" && (
-          <section
-            aria-label="Keanggotaan Nakama"
-            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4"
-          >
-            <p className="text-sm">
-              Masa aktif Nakama sudah berakhir. Perpanjang untuk melanjutkan
-              buku Premium dari posisi terakhir.
-            </p>
-            <button
-              type="button"
-              onClick={() => handleTabChange("settings")}
-              className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              Perpanjang Nakama
-            </button>
-          </section>
-        )}
-
       {isGuestBlockedTab ? (
         <GuestTabAuthPrompt tab={activeTab} />
+      ) : isDiscoveryTab ? (
+        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-evenly lg:gap-8 pb-20">
+          {/* Independent Center Column */}
+          <div className="w-full min-w-0 lg:flex-1 lg:max-w-[720px] 2xl:max-w-[760px]">
+            {activeTab === "home" &&
+              isSignedIn &&
+              membership?.status === "expired" && (
+                <section
+                  aria-label="Keanggotaan Nakama"
+                  className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4"
+                >
+                  <p className="text-sm">
+                    Masa aktif Nakama sudah berakhir. Perpanjang untuk
+                    melanjutkan buku Premium dari posisi terakhir.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange("settings")}
+                    className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    Perpanjang Nakama
+                  </button>
+                </section>
+              )}
+
+            {activeTab === "home" ? (
+              <DashboardHome
+                books={books}
+                currentlyReading={currentlyReading}
+                isSignedIn={isSignedIn}
+                isLoading={isBooksPending || (isSignedIn && isShelvesPending)}
+                feedMode={activeFeedMode}
+                feedTopic={activeFeedTopic}
+                onSelectTimeline={handleSelectTimeline}
+                onRequireAuth={handleRequireHomeAuth}
+              />
+            ) : (
+              <DashboardExplore
+                category={search.category}
+                topic={search.topic}
+                collection={search.collection}
+                q={search.q}
+                scope={search.scope}
+                isSignedIn={isSignedIn}
+              />
+            )}
+          </div>
+
+          {/* Persistent Memoized Right Rail */}
+          <HomeDiscoveryRail
+            isSignedIn={isSignedIn}
+            mode={isExploreSearchMode ? "search" : "discovery"}
+          />
+        </div>
       ) : (
         <>
-          {activeTab === "home" && (
-            <DashboardHome
-              books={books}
-              currentlyReading={currentlyReading}
-              isSignedIn={isSignedIn}
-              isLoading={isBooksPending || (isSignedIn && isShelvesPending)}
-            />
-          )}
-
-          {activeTab === "explore" && (
-            <DashboardExplore
-              category={search.category}
-              collection={search.collection}
-              q={search.q}
-              scope={search.scope}
-              isSignedIn={isSignedIn}
-            />
-          )}
-
           {activeTab === "events" && (
             <DashboardEvents
               key={search.view === "hosting" ? "hosting" : "default"}
@@ -415,9 +546,9 @@ function AppPage() {
         </>
       )}
 
-      {isSignedIn && (
+      {isSignedIn && isAllHighlightsOpen && (
         <AllHighlightsDialog
-          isOpen={isAllHighlightsOpen}
+          isOpen
           onClose={() => setIsAllHighlightsOpen(false)}
           onOpenStory={(hl) => {
             setIsAllHighlightsOpen(false);
@@ -426,30 +557,31 @@ function AppPage() {
         />
       )}
 
-      {(() => {
-        const flexMeta = resolveBookMeta(
-          flexStoryState.session?.bookId,
-          flexStoryState.bookTitle || flexStoryState.session?.bookTitle,
-          flexStoryState.session?.bookCoverUrl,
-        );
-        return (
-          <FlexReadingDialog
-            isOpen={flexStoryState.isOpen}
-            session={flexStoryState.session}
-            bookTitle={flexMeta.title}
-            bookAuthor={flexMeta.author}
-            bookSlug={flexMeta.slug}
-            bookCoverUrl={flexMeta.coverUrl}
-            bookCoverColor={flexMeta.coverColor}
-            streakDays={streakDays}
-            recentSessions={recentSessions}
-            userName={sessionUser?.name ?? "Pembaca"}
-            onClose={() =>
-              setFlexStoryState((prev) => ({ ...prev, isOpen: false }))
-            }
-          />
-        );
-      })()}
+      {flexStoryState.isOpen &&
+        (() => {
+          const flexMeta = resolveBookMeta(
+            flexStoryState.session?.bookId,
+            flexStoryState.bookTitle || flexStoryState.session?.bookTitle,
+            flexStoryState.session?.bookCoverUrl,
+          );
+          return (
+            <FlexReadingDialog
+              isOpen
+              session={flexStoryState.session}
+              bookTitle={flexMeta.title}
+              bookAuthor={flexMeta.author}
+              bookSlug={flexMeta.slug}
+              bookCoverUrl={flexMeta.coverUrl}
+              bookCoverColor={flexMeta.coverColor}
+              streakDays={streakDays}
+              recentSessions={recentSessions}
+              userName={sessionUser?.name ?? "Pembaca"}
+              onClose={() =>
+                setFlexStoryState((prev) => ({ ...prev, isOpen: false }))
+              }
+            />
+          );
+        })()}
 
       {quoteStoryState.highlight &&
         (() => {

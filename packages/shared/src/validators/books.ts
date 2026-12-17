@@ -3,7 +3,8 @@ import { z } from "zod";
 export const listBooksQuerySchema = z
   .object({
     search: z.string().max(100).optional(),
-    category: z.string().max(50).optional(),
+    category: z.string().max(64).optional(),
+    topic: z.string().trim().min(1).max(64).optional(),
     language: z.string().max(10).optional(),
     accessTier: z.enum(["all", "free", "premium"]).optional().default("all"),
     digitalPolicy: z
@@ -67,6 +68,7 @@ export const claimPrintCodeSchema = z
 export type ListBooksInput = {
   search?: string;
   category?: string;
+  topic?: string;
   language?: string;
   accessTier?: "all" | "free" | "premium";
   digitalPolicy?:

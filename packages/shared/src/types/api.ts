@@ -648,6 +648,18 @@ export type ExplorePostItemDto = {
   highlightsCount?: number;
   postCaption?: string | null;
   postConfig?: QuotePostConfig | SessionPostConfig | null;
+  likeCount?: number;
+  commentCount?: number;
+  likedByMe?: boolean;
+};
+
+export type TrendingTopicDto = {
+  slug: string;
+  label: string;
+  kind: "topic" | "category";
+  postCount: number;
+  bookCount: number;
+  thumbnailUrl: string | null;
 };
 
 export type UnifiedExploreResultDto = {
@@ -656,6 +668,9 @@ export type UnifiedExploreResultDto = {
   posts: ExplorePostItemDto[];
   communities: ManagedCommunitySummaryDto[];
   publishers: ManagedPublisherSummaryDto[];
+  creatorPosts?: CreatorPostDto[];
+  articles?: CreatorPostDto[];
+  topics?: TrendingTopicDto[];
 };
 
 // ---------------- Publisher & B2B2C DTOs ---------------- //
@@ -1400,6 +1415,7 @@ export type CreatorPostDto = {
   spot: CreatorPostSpotDto | null;
   hasSpoiler: boolean;
   likeCount: number;
+  likedByMe?: boolean;
   commentCount: number;
   repostCount: number;
   publishedAt: string | null;
@@ -1489,6 +1505,47 @@ export type HomeFeedItemDto =
       likedByMe?: boolean;
     };
 
+export type HomeFeedMode = "for_you" | "following" | "topic";
+
+export type FeedRuleAction = "boost" | "mute";
+
+export type PinnedTimelineDto = {
+  id: string;
+  topicSlug: string;
+  topicLabel: string;
+  iconKey: string | null;
+  position: number;
+  createdAt: string;
+};
+
+export type FeedRuleDto = {
+  id: string;
+  action: FeedRuleAction;
+  topicText: string;
+  durationDays: 7 | 30 | null;
+  expiresAt: string | null;
+  createdAt: string;
+};
+
+export type FeedPreferencesDto = {
+  pinnedTimelines: PinnedTimelineDto[];
+  rules: FeedRuleDto[];
+};
+
+export type FeedTopicOptionDto = {
+  slug: string;
+  label: string;
+  iconKey: string;
+  postCount: number;
+  bookCount: number;
+  source: "curated" | "live";
+};
+
+export type FeedTopicsDirectoryDto = {
+  curatedTopics: FeedTopicOptionDto[];
+  liveTopics: FeedTopicOptionDto[];
+};
+
 export type HomeFeedResponseDto = {
   items: HomeFeedItemDto[];
   total: number;
@@ -1496,6 +1553,10 @@ export type HomeFeedResponseDto = {
   offset: number;
   hasMore: boolean;
   nextCursor?: string | null;
+  mode?: HomeFeedMode;
+  activeTopic?: string | null;
+  asOf?: string;
+  requiresAuth?: boolean;
 };
 
 export type BlockedUserItemDto = {
@@ -1515,12 +1576,69 @@ export type HomeRecommendationItemDto = {
   avatarUrl: string | null;
   isVerified: boolean;
   isFollowing: boolean;
+  followerCount?: number;
 };
 
 export type HomeRecommendationsDto = {
   users: HomeRecommendationItemDto[];
   publishers: HomeRecommendationItemDto[];
   communities: HomeRecommendationItemDto[];
+};
+
+export type FollowingActivityKind =
+  "note" | "article" | "quote" | "session" | "book" | "event";
+
+export type FollowingActivityItemDto = {
+  entityType: EntityKind;
+  id: string;
+  name: string;
+  handleOrSlug: string;
+  avatarUrl: string | null;
+  isVerified: boolean;
+  latestActivityAt: string | null;
+  latestActivityKind: FollowingActivityKind | null;
+  lastSeenAt: string | null;
+  hasUnreadUpdate: boolean;
+  followerCount: number;
+  isFollowing: true;
+};
+
+export type SearchSuggestResponseDto = {
+  topics: TrendingTopicDto[];
+  people: ExploreUserItemDto[];
+  publishers: ManagedPublisherSummaryDto[];
+  communities: ManagedCommunitySummaryDto[];
+  books: BookSummaryDto[];
+};
+
+export type CategoryShelfDto = {
+  name: string;
+  slug: string;
+  bookCount: number;
+  previewBooks: BookSummaryDto[];
+};
+
+export type ExploreSpotlightDto = {
+  kind: "book" | "note" | "article" | "event";
+  id: string;
+  title: string;
+  subtitle: string;
+  href: string;
+  coverBook?: BookSummaryDto | null;
+  imageUrl?: string | null;
+  badgeLabel: string;
+};
+
+export type ExploreOverviewDto = {
+  spotlight: ExploreSpotlightDto | null;
+  trendingTopics: TrendingTopicDto[];
+  categoryShelves: CategoryShelfDto[];
+  featuredNotes: CreatorPostDto[];
+  featuredSocialPosts: ExplorePostItemDto[];
+  featuredArticles: CreatorPostDto[];
+  upcomingEvents: CommunityEventSummaryDto[];
+  topBooks: BookSummaryDto[];
+  topCreators: HomeRecommendationItemDto[];
 };
 
 export type StudioAnalyticsDailyPointDto = {

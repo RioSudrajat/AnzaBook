@@ -80,6 +80,7 @@ import type {
   BookPurchaseOrderDto,
   BookReaderPayloadDto,
   BookSummaryDto,
+  CategoryShelfDto,
   CommunityEventSummaryDto,
   EditionTier,
   PartnerType,
@@ -1376,6 +1377,18 @@ export async function listBooks(query: ListBooksQuery) {
       sql`${books.categories} @> ${JSON.stringify([query.category])}::jsonb`,
     );
   }
+  if (query.topic) {
+    const topicPattern = `%${escapeLikePattern(query.topic)}%`;
+    conditions.push(
+      sql`(
+        (jsonb_typeof(${books.categories}) = 'array' AND exists (
+          select 1 from jsonb_array_elements_text(${books.categories}) as cat where cat ilike ${topicPattern}
+        )) OR (jsonb_typeof(${books.genres}) = 'array' AND exists (
+          select 1 from jsonb_array_elements_text(${books.genres}) as g where g ilike ${topicPattern}
+        )) OR ${books.title} ilike ${topicPattern}
+      )`,
+    );
+  }
   if (query.language) {
     conditions.push(
       sql`${books.availableLanguages} @> ${JSON.stringify([query.language])}::jsonb`,
@@ -1417,6 +1430,7 @@ export async function listBooks(query: ListBooksQuery) {
   const hasFilters = Boolean(
     query.search ||
     query.category ||
+    query.topic ||
     query.language ||
     (query.accessTier && query.accessTier !== "all") ||
     (query.digitalPolicy && query.digitalPolicy !== "all") ||
@@ -2192,4 +2206,129 @@ export async function listCategories() {
     name: row.name,
     bookCount: Number(row.book_count || 0),
   }));
+}
+
+export async function listCategoryShelves(filters?: {
+  language?: "id" | "en";
+  accessTier?: "all" | "free" | "premium";
+  limit?: number;
+}): Promise<CategoryShelfDto[]> {
+  const maxShelves = Math.min(Math.max(filters?.limit ?? 18, 1), 40);
+  const filterClauses = [
+    sql`${books.isArchived} = false`,
+    sql`jsonb_typeof(${books.categories}) = 'array'`,
+  ];
+
+  if (filters?.language) {
+    filterClauses.push(
+      sql`${books.availableLanguages} @> ${JSON.stringify([filters.language])}::jsonb`,
+    );
+  }
+  if (filters?.accessTier === "free" || filters?.accessTier === "premium") {
+    filterClauses.push(sql`${books.accessTier} = ${filters.accessTier}`);
+  }
+
+  const whereFiltered = sql.join(filterClauses, sql` AND `);
+
+  type ShelfRankRow = {
+    cat_name: string;
+    book_count: string | number;
+    book_id: string;
+    rn: string | number;
+  };
+
+  const rankedResult = await db.execute<ShelfRankRow>(sql`
+    WITH filtered_books AS (
+      SELECT ${books.id} AS id,
+             ${books.categories} AS categories,
+             ${books.readCount} AS read_count,
+             ${books.ratingAvg} AS rating_avg,
+             ${books.createdAt} AS created_at
+      FROM ${books}
+      WHERE ${whereFiltered}
+    ),
+    expanded AS (
+      SELECT DISTINCT
+             NULLIF(btrim(cat), '') AS cat_name,
+             fb.id AS book_id,
+             fb.read_count,
+             fb.rating_avg,
+             fb.created_at
+      FROM filtered_books fb
+      CROSS JOIN LATERAL jsonb_array_elements_text(fb.categories) AS cat
+      WHERE NULLIF(btrim(cat), '') IS NOT NULL
+    ),
+    ranked AS (
+      SELECT cat_name,
+             book_id,
+             COUNT(*) OVER (PARTITION BY cat_name)::int AS book_count,
+             ROW_NUMBER() OVER (
+               PARTITION BY cat_name
+               ORDER BY read_count DESC, rating_avg DESC, created_at DESC, book_id ASC
+             ) AS rn
+      FROM expanded
+    ),
+    top_cats AS (
+      SELECT cat_name, MAX(book_count)::int AS book_count
+      FROM ranked
+      GROUP BY cat_name
+      ORDER BY MAX(book_count) DESC, cat_name ASC
+      LIMIT ${maxShelves}
+    )
+    SELECT r.cat_name, tc.book_count, r.book_id, r.rn
+    FROM ranked r
+    INNER JOIN top_cats tc ON tc.cat_name = r.cat_name
+    WHERE r.rn <= 3
+    ORDER BY tc.book_count DESC, r.cat_name ASC, r.rn ASC
+  `);
+
+  if (rankedResult.rows.length === 0) {
+    return [];
+  }
+
+  const uniqueBookIds = [
+    ...new Set(rankedResult.rows.map((row) => row.book_id)),
+  ];
+  const bookRows = await db
+    .select({
+      book: books,
+      publisher: {
+        slug: publishers.slug,
+        name: publishers.name,
+        logoUrl: publishers.logoUrl,
+      },
+    })
+    .from(books)
+    .leftJoin(publishers, eq(books.publisherId, publishers.id))
+    .where(inArray(books.id, uniqueBookIds));
+
+  const bookMap = new Map<string, BookSummaryDto>();
+  for (const row of bookRows) {
+    bookMap.set(row.book.id, toBookSummary(row.book, row.publisher));
+  }
+
+  const shelvesMap = new Map<string, CategoryShelfDto>();
+  for (const row of rankedResult.rows) {
+    const book = bookMap.get(row.book_id);
+    if (!book) continue;
+    let shelf = shelvesMap.get(row.cat_name);
+    if (!shelf) {
+      const slug = row.cat_name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      shelf = {
+        name: row.cat_name,
+        slug: slug || row.cat_name.toLowerCase(),
+        bookCount: Number(row.book_count || 0),
+        previewBooks: [],
+      };
+      shelvesMap.set(row.cat_name, shelf);
+    }
+    if (shelf.previewBooks.length < 3) {
+      shelf.previewBooks.push(book);
+    }
+  }
+
+  return [...shelvesMap.values()];
 }

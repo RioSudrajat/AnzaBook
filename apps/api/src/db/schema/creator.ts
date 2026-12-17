@@ -18,7 +18,9 @@ import type {
   CreatorPostAccessTier,
   CreatorPostStatus,
   CreatorPostType,
+  FeedRuleAction,
 } from "@starter/shared/types";
+import type { FeedTopicIconKey } from "@starter/shared/feed-topics";
 import { books } from "./anzabook";
 import { readingSpots } from "./spots";
 import { user } from "./user";
@@ -95,6 +97,29 @@ export const creatorPosts = pgTable(
       table.publishedAt.desc(),
       table.createdAt.desc(),
     ),
+    index("creator_posts_topic_tag_lower_idx")
+      .on(sql`lower(${table.topicTag})`)
+      .where(sql`${table.topicTag} IS NOT NULL`),
+    index("creator_posts_title_trgm_idx")
+      .using("gin", table.title.op("gin_trgm_ops"))
+      .where(sql`${table.title} IS NOT NULL`),
+    index("creator_posts_public_fts_idx").using(
+      "gin",
+      sql`to_tsvector('simple', coalesce(${table.title}, '') || ' ' || coalesce(${table.excerpt}, '') || ' ' || coalesce(${table.topicTag}, '') || ' ' || coalesce(${table.quoteText}, ''))`,
+    ),
+    index("creator_posts_free_body_fts_idx")
+      .using("gin", sql`to_tsvector('simple', coalesce(${table.bodyText}, ''))`)
+      .where(
+        sql`${table.status} = 'published' AND ${table.accessTier} = 'free' AND ${table.moderatedAt} IS NULL`,
+      ),
+    index("creator_posts_author_activity_idx")
+      .on(
+        table.authorUserId,
+        sql`COALESCE(${table.publishedAt}, ${table.createdAt}) DESC`,
+      )
+      .where(
+        sql`${table.status} = 'published' AND ${table.moderatedAt} IS NULL`,
+      ),
   ],
 );
 
@@ -285,5 +310,67 @@ export const analyticsDailyRollups = pgTable(
       table.entityType,
       table.entityId,
     ),
+  ],
+);
+
+export const userPinnedTimelines = pgTable(
+  "user_pinned_timelines",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    topicSlug: varchar("topic_slug", { length: 64 }).notNull(),
+    topicLabel: varchar("topic_label", { length: 64 }).notNull(),
+    iconKey: varchar("icon_key", {
+      length: 32,
+    }).$type<FeedTopicIconKey | null>(),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("user_pinned_timelines_user_slug_unique").on(
+      table.userId,
+      table.topicSlug,
+    ),
+    index("user_pinned_timelines_user_pos_idx").on(
+      table.userId,
+      table.position,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const userFeedRules = pgTable(
+  "user_feed_rules",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    action: varchar("action", { length: 16 }).$type<FeedRuleAction>().notNull(),
+    topicText: varchar("topic_text", { length: 80 }).notNull(),
+    normalizedTerms: jsonb("normalized_terms")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    durationDays: integer("duration_days"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "user_feed_rules_action_check",
+      sql`${table.action} IN ('boost', 'mute')`,
+    ),
+    check(
+      "user_feed_rules_duration_check",
+      sql`${table.durationDays} IS NULL OR ${table.durationDays} IN (7, 30)`,
+    ),
+    index("user_feed_rules_user_expires_idx").on(table.userId, table.expiresAt),
   ],
 );

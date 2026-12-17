@@ -315,6 +315,13 @@
   * {
     @apply border-border;
   }
+  html {
+    scrollbar-gutter: stable;
+  }
+  html:has(.reader-book),
+  html:has([data-full-bleed="true"]) {
+    scrollbar-gutter: auto;
+  }
   html,
   body {
     overflow-x: clip;
@@ -842,7 +849,9 @@ dialog::backdrop {
   overscroll-behavior: contain;
 }
 
-.sidebar-profile-popover[popover] {
+.sidebar-profile-popover[popover],
+.header-profile-popover[popover],
+.timeline-switcher-popover[popover] {
   color: var(--popover-foreground);
   background: var(--popover);
   border: 1px solid var(--border);
@@ -853,7 +862,16 @@ dialog::backdrop {
   max-width: calc(100vw - 1.5rem);
   max-height: calc(100dvh - 5.5rem);
   overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
+}
+
+.header-profile-popover[popover] {
+  width: 268px;
+}
+
+.timeline-switcher-popover[popover] {
+  width: 264px;
 }
 
 @supports (position-area: block-start) {
@@ -866,10 +884,32 @@ dialog::backdrop {
       flip-inline,
       flip-block flip-inline;
   }
+
+  .header-profile-popover[popover] {
+    inset: auto;
+    margin: 0.5rem 0 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+
+  .timeline-switcher-popover[popover] {
+    inset: auto;
+    margin: 0.5rem 0 0 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
 }
 
 @supports not (position-area: block-start) {
-  .sidebar-profile-popover[popover] {
+  .sidebar-profile-popover[popover],
+  .header-profile-popover[popover],
+  .timeline-switcher-popover[popover] {
     position: fixed;
     inset: auto;
     margin: 0;
@@ -877,7 +917,9 @@ dialog::backdrop {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .sidebar-profile-popover[popover] {
+  .sidebar-profile-popover[popover],
+  .header-profile-popover[popover],
+  .timeline-switcher-popover[popover] {
     opacity: 0;
     transition: opacity, translate, display, overlay;
     transition-duration: 0.14s;
@@ -889,7 +931,14 @@ dialog::backdrop {
       translate: 0 0.35rem;
     }
 
-    .sidebar-profile-popover[popover]:popover-open {
+    .header-profile-popover[popover],
+    .timeline-switcher-popover[popover] {
+      translate: 0 -0.35rem;
+    }
+
+    .sidebar-profile-popover[popover]:popover-open,
+    .header-profile-popover[popover]:popover-open,
+    .timeline-switcher-popover[popover]:popover-open {
       opacity: 1;
       translate: 0 0;
       transition-duration: 0.11s;
@@ -899,5 +948,20 @@ dialog::backdrop {
         translate: 0 0.35rem;
       }
     }
+
+    .header-profile-popover[popover]:popover-open,
+    .timeline-switcher-popover[popover]:popover-open {
+      @starting-style {
+        opacity: 0;
+        translate: 0 -0.35rem;
+      }
+    }
+  }
+}
+
+@media (max-width: 767px) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
   }
 }

@@ -7,6 +7,7 @@ import { AppShell } from "@/features/dashboard/components/app-shell";
 import type { AppTab } from "@/features/dashboard/components/app-sidebar";
 
 type FrameUser = {
+  id?: string;
   name: string;
   email: string;
   role?: string | null;

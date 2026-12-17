@@ -302,6 +302,27 @@
       "when": 1797124654625,
       "tag": "0042_young_loki",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797417893571,
+      "tag": "0043_enable_pg_trgm",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797417904147,
+      "tag": "0044_discovery_last_seen_and_search_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797452885129,
+      "tag": "0045_feed_personalization_timelines_and_rules",
+      "breakpoints": true
     }
   ]
 }

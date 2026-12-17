@@ -29,6 +29,7 @@ import {
   NOTE_MAX_IMAGES,
   NOTE_MAX_LENGTH,
 } from "@starter/shared/validators/creator";
+import { EntityAvatar } from "@/components/profile/entity-avatar";
 import { booksListQuery } from "@/features/books/queries";
 import {
   useMySocialProfile,
@@ -383,9 +384,9 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
         if (event.target === dialogRef.current) requestClose();
       }}
       style={{ viewTransitionName: "note-composer" }}
-      className="m-auto w-[min(94vw,38rem)] max-h-[92dvh] overflow-y-auto rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-2xl backdrop:bg-black/55"
+      className="m-auto w-[min(94vw,38rem)] max-h-[92dvh] overflow-y-auto overflow-x-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-2xl backdrop:bg-black/55"
     >
-      <div className="relative">
+      <div className="relative overflow-x-clip">
         <section
           inert={view !== "compose"}
           aria-hidden={view !== "compose"}
@@ -424,7 +425,12 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
 
           <div className="flex gap-3 px-4 pt-4 sm:px-5">
             <div className="flex flex-col items-center">
-              <ComposerAvatar name={displayName} imageUrl={avatarUrl} />
+              <EntityAvatar
+                src={avatarUrl}
+                name={displayName}
+                size="md"
+                shape="circle"
+              />
               <span
                 className="mt-2 w-px flex-1 bg-[var(--color-rule)]"
                 aria-hidden="true"
@@ -900,24 +906,6 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
         </section>
       </div>
     </dialog>
-  );
-}
-
-function ComposerAvatar({
-  name,
-  imageUrl,
-}: {
-  name: string;
-  imageUrl: string | null;
-}) {
-  return (
-    <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)] font-serif text-sm font-bold text-[var(--color-ink)]">
-      {isUsableAssetUrl(imageUrl) ? (
-        <img src={imageUrl} alt="" className="size-full object-cover" />
-      ) : (
-        <span aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
-      )}
-    </div>
   );
 }
 

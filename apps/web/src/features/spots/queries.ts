@@ -48,7 +48,9 @@ export function spotsListQuery(params: ListSpotsQueryInput = {}) {
   return queryOptions({
     queryKey: spotKeys.list(params),
     queryFn: ({ signal }) => listSpots(params, signal),
-    staleTime: 30_000,
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -57,6 +59,8 @@ export function spotCitiesQuery(countryCode?: string) {
     queryKey: spotKeys.cities(countryCode),
     queryFn: ({ signal }) => listSpotCities(countryCode, signal),
     staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -65,6 +69,8 @@ export function spotCountriesQuery() {
     queryKey: spotKeys.countries(),
     queryFn: ({ signal }) => listSpotCountries(signal),
     staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -73,6 +79,8 @@ export function viewerRegionQuery() {
     queryKey: spotKeys.viewerRegion(),
     queryFn: ({ signal }) => getViewerRegion(signal),
     staleTime: 30 * 60_000,
+    gcTime: 60 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 

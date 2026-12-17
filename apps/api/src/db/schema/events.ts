@@ -76,6 +76,10 @@ export const communityCalendars = pgTable(
     ),
     index("community_calendars_type_idx").on(table.type),
     index("community_calendars_creator_idx").on(table.createdByUserId),
+    index("community_calendars_name_trgm_idx").using(
+      "gin",
+      table.name.op("gin_trgm_ops"),
+    ),
     check(
       "community_calendars_verification_status_check",
       sql`${table.verificationStatus} in ('pending', 'verified', 'rejected')`,
@@ -120,6 +124,7 @@ export const communityCalendarFollowers = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -222,6 +227,11 @@ export const communityEvents = pgTable(
       table.visibility,
       table.startsAt,
     ),
+    index("community_events_cal_public_created_idx")
+      .on(table.calendarId, table.createdAt.desc())
+      .where(
+        sql`${table.status} = 'published' AND ${table.visibility} = 'public'`,
+      ),
   ],
 );
 
