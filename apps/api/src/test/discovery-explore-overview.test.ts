@@ -177,8 +177,11 @@ describe("GET /api/social/explore/overview", () => {
     const firstBookId = bookRows[0]!.id;
 
     // Seed notes (visible, blocked, moderated) + published article + draft article
+    // Plus 5 older trend notes so TopikOV & #TagTrend deterministically clear global Top-6 across 70 parallel test files
+    // without displacing visibleNote from featuredNotes (rn <= 4).
     const now = new Date();
-    const [visibleNote, blockedNote, moderatedNote, publishedArticle] = await db
+    const olderTrendAt = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const insertedCreatorPosts = await db
       .insert(creatorPosts)
       .values([
         {
@@ -220,11 +223,22 @@ describe("GET /api/social/explore/overview", () => {
           title: `Draf Esai ${suffix}`,
           bodyText: "Belum terbit",
         },
+        ...Array.from({ length: 5 }, (_, idx) => ({
+          authorUserId: visibleAuthorId,
+          postType: "note" as const,
+          status: "published" as const,
+          bodyText: `Utasan penguat tren ${idx} ${suffix} #TagTrend${suffix}`,
+          topicTag: `TopikOV${suffix}`,
+          publishedAt: olderTrendAt,
+        })),
       ])
       .returning({ id: creatorPosts.id });
+    const [visibleNote, blockedNote, moderatedNote, publishedArticle] =
+      insertedCreatorPosts;
+    const createdPostIds = insertedCreatorPosts.map((p) => p.id);
 
-    // Seed social posts: visible quote, blocked session, moderated quote
-    const [visibleQuote, moderatedQuote] = await db
+    // Seed social posts: visible quote, moderated quote, plus 5 older trend quotes so #KutipanTren & catName clear Top-6
+    const insertedHighlights = await db
       .insert(bookHighlights)
       .values([
         {
@@ -246,8 +260,19 @@ describe("GET /api/social/explore/overview", () => {
           postedAt: now,
           moderatedAt: now,
         },
+        ...Array.from({ length: 5 }, (_, idx) => ({
+          userId: visibleAuthorId,
+          bookId: firstBookId,
+          chapterNumber: 1,
+          selectedText: `Kutipan penguat tren ${idx} ${suffix}`,
+          postCaption: `Diskusi kutipan #KutipanTren${suffix}`,
+          isPosted: true,
+          postedAt: olderTrendAt,
+        })),
       ])
       .returning({ id: bookHighlights.id });
+    const [visibleQuote, moderatedQuote] = insertedHighlights;
+    const createdHighlightIds = insertedHighlights.map((h) => h.id);
 
     const [blockedSession] = await db
       .insert(readingSessions)
@@ -501,8 +526,37 @@ describe("GET /api/social/explore/overview", () => {
       expect(publicEvent!.id).toBeTruthy();
     } finally {
       await db
+        .delete(creatorPostLikes)
+        .where(inArray(creatorPostLikes.postId, createdPostIds));
+      await db
+        .delete(creatorPosts)
+        .where(inArray(creatorPosts.id, createdPostIds));
+      await db
+        .delete(bookHighlights)
+        .where(inArray(bookHighlights.id, createdHighlightIds));
+      if (blockedSession) {
+        await db
+          .delete(readingSessions)
+          .where(eq(readingSessions.id, blockedSession.id));
+      }
+      await db
         .delete(communityEvents)
         .where(inArray(communityEvents.id, createdEventIds));
+      await db
+        .delete(communityCalendars)
+        .where(
+          inArray(communityCalendars.id, [calendar!.id, pendingCalendar!.id]),
+        );
+      await db.delete(books).where(
+        inArray(
+          books.id,
+          bookRows.map((b) => b.id),
+        ),
+      );
+      await db
+        .delete(userFollows)
+        .where(eq(userFollows.followingUserId, visibleAuthorId));
+      await db.delete(userBlocks).where(eq(userBlocks.blockerUserId, viewerId));
     }
   });
 });

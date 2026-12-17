@@ -2141,6 +2141,10 @@ export async function getHomeFeed(
   });
 
   const followedUserIds = new Set(followedUsers.map((r) => r.id));
+  if (viewerUserId) {
+    // Keep the signed-in user's own fresh posts visible in For You rather than buried behind other accounts.
+    followedUserIds.add(viewerUserId);
+  }
   const followedPublisherIds = new Set(followedPubs.map((r) => r.id));
   const boostProfiles = activeSignals.rules
     .filter((r) => r.action === "boost")

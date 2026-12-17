@@ -708,7 +708,7 @@ export async function getTrendingTopics(
         max(thumbnail_url) AS thumbnail_url
       FROM raw_post_tags
       GROUP BY key
-      ORDER BY count(DISTINCT post_key) DESC
+      ORDER BY count(DISTINCT post_key) DESC, key ASC
       LIMIT 16
     `),
     db.execute<{
@@ -728,7 +728,7 @@ export async function getTrendingTopics(
         AND jsonb_typeof(${books.categories}) = 'array'
         AND btrim(cat) <> ''
       GROUP BY lower(btrim(cat))
-      ORDER BY count(*) DESC
+      ORDER BY count(*) DESC, lower(btrim(cat)) ASC
       LIMIT 16
     `),
   ]);
