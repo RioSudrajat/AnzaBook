@@ -177,10 +177,10 @@ describe("GET /api/social/explore/overview", () => {
     const firstBookId = bookRows[0]!.id;
 
     // Seed notes (visible, blocked, moderated) + published article + draft article
-    // Plus 5 older trend notes so TopikOV & #TagTrend deterministically clear global Top-6 across 70 parallel test files
-    // without displacing visibleNote from featuredNotes (rn <= 4).
+    // Plus 40 older (14d) trend notes so TopikOV & #TagTrend deterministically clear global Top-6 across 70 parallel test files
+    // without displacing visibleNote from featuredNotes (rn <= 4) or interfering with concurrent recent-feed tests.
     const now = new Date();
-    const olderTrendAt = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const olderTrendAt = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
     const insertedCreatorPosts = await db
       .insert(creatorPosts)
       .values([
@@ -223,7 +223,7 @@ describe("GET /api/social/explore/overview", () => {
           title: `Draf Esai ${suffix}`,
           bodyText: "Belum terbit",
         },
-        ...Array.from({ length: 5 }, (_, idx) => ({
+        ...Array.from({ length: 40 }, (_, idx) => ({
           authorUserId: visibleAuthorId,
           postType: "note" as const,
           status: "published" as const,
@@ -237,7 +237,7 @@ describe("GET /api/social/explore/overview", () => {
       insertedCreatorPosts;
     const createdPostIds = insertedCreatorPosts.map((p) => p.id);
 
-    // Seed social posts: visible quote, moderated quote, plus 5 older trend quotes so #KutipanTren & catName clear Top-6
+    // Seed social posts: visible quote, moderated quote, plus 40 older (14d) trend quotes so #KutipanTren & catName clear Top-6
     const insertedHighlights = await db
       .insert(bookHighlights)
       .values([
@@ -260,7 +260,7 @@ describe("GET /api/social/explore/overview", () => {
           postedAt: now,
           moderatedAt: now,
         },
-        ...Array.from({ length: 5 }, (_, idx) => ({
+        ...Array.from({ length: 40 }, (_, idx) => ({
           userId: visibleAuthorId,
           bookId: firstBookId,
           chapterNumber: 1,
