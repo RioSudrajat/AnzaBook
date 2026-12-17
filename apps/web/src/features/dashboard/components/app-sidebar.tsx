@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useId,
   useRef,
@@ -99,7 +100,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { tab: "profile", label: "Profil Saya", icon: User },
 ];
 
-export function AppSidebar({
+export const AppSidebar = memo(function AppSidebar({
   activeTab,
   onTabChange,
   onTabPrefetch,
@@ -261,7 +262,12 @@ export function AppSidebar({
           <Link
             to="/app"
             search={{ tab: "home" }}
-            onClick={() => onTabChange("home")}
+            onClick={(event) => {
+              if (activeTab === "home") {
+                event.preventDefault();
+                onTabChange("home");
+              }
+            }}
             className="flex items-center gap-2.5 group cursor-pointer focus-visible:outline-2 focus-visible:outline-ring rounded-xl min-w-0 w-full p-1"
             title="AnzaBook"
           >
@@ -447,4 +453,4 @@ export function AppSidebar({
       </div>
     </aside>
   );
-}
+});

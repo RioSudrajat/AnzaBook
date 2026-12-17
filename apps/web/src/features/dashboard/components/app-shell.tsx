@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -125,6 +126,26 @@ export function AppShell({
   const [isCartOpen, setIsCartOpen] = useState(false);
   const cartCount = 0;
 
+  const mountedRef = useRef(true);
+  const isNavigatingTabRef = useRef(false);
+  const queuedTabRef = useRef<SidebarTab | null>(null);
+  const activeTabRef = useRef(activeTab);
+  const currentLocationRef = useRef(currentLocation);
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+    currentLocationRef.current = currentLocation;
+  }, [activeTab, currentLocation]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      isNavigatingTabRef.current = false;
+      queuedTabRef.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     document.documentElement.classList.toggle("dark", isDark);
   }, [isDark]);
@@ -133,13 +154,87 @@ export function AppShell({
     setIsDark((prev) => !prev);
   };
 
-  const handleTabChange = (tab: SidebarTab) => {
-    void navigate({ to: "/app", search: { tab } });
-  };
+  const handleTabChange = useCallback(
+    (tab: SidebarTab) => {
+      const dispatchTab = (targetTab: SidebarTab) => {
+        const loc = currentLocationRef.current;
+        const isAlreadyCleanTab =
+          activeTabRef.current === targetTab &&
+          (loc === `/app?tab=${targetTab}` ||
+            (targetTab === "home" && loc === "/app"));
 
-  const handleTabPrefetch = (tab: SidebarTab) => {
-    void prefetchAppTab(queryClient, tab, undefined, isSignedIn);
-  };
+        if (isAlreadyCleanTab) {
+          if (typeof window !== "undefined" && window.scrollY > 0) {
+            const lenis = (
+              window as Window & {
+                __lenis?: { scrollTo?: (target: number) => void } | null;
+              }
+            ).__lenis;
+            if (lenis && typeof lenis.scrollTo === "function") {
+              lenis.scrollTo(0);
+            } else {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }
+          return;
+        }
+
+        // Coalesce rapid back-to-back tab clicks so intermediate stale targets
+        // never pile up and replay sequentially after the user stops clicking.
+        if (isNavigatingTabRef.current) {
+          queuedTabRef.current = targetTab;
+          return;
+        }
+
+        isNavigatingTabRef.current = true;
+        void Promise.resolve(
+          navigate({ to: "/app", search: { tab: targetTab } }),
+        ).finally(() => {
+          isNavigatingTabRef.current = false;
+          if (!mountedRef.current) return;
+          const nextQueued = queuedTabRef.current;
+          queuedTabRef.current = null;
+          if (nextQueued && nextQueued !== targetTab) {
+            dispatchTab(nextQueued);
+          }
+        });
+      };
+
+      dispatchTab(tab);
+    },
+    [navigate],
+  );
+
+  const handleTabPrefetch = useCallback(
+    (tab: SidebarTab) => {
+      if (tab === activeTabRef.current) return;
+      void prefetchAppTab(queryClient, tab, undefined, isSignedIn);
+    },
+    [queryClient, isSignedIn],
+  );
+
+  const handleOpenVoucher = useCallback(() => {
+    if (!isSignedIn) {
+      void navigate({
+        to: "/sign-in",
+        search: { redirect: redirectTarget },
+      });
+      return;
+    }
+    setIsVoucherOpen(true);
+  }, [isSignedIn, navigate, redirectTarget]);
+
+  const handleOpenAppDownload = useCallback((platform: "android" | "ios") => {
+    setAppDownloadPlatform(platform);
+  }, []);
+
+  const handleOpenProfile = useCallback(() => {
+    handleTabChange("profile");
+  }, [handleTabChange]);
+
+  const handleOpenSettings = useCallback(() => {
+    handleTabChange("settings");
+  }, [handleTabChange]);
 
   const membershipTier =
     membership?.status === "active" ? "Anggota Nakama" : "Akun Reguler";
@@ -162,26 +257,17 @@ export function AppShell({
           user={user}
           redirectTarget={redirectTarget}
           membershipTier={membershipTier}
-          onOpenVoucher={() => {
-            if (!user) {
-              void navigate({
-                to: "/sign-in",
-                search: { redirect: redirectTarget },
-              });
-              return;
-            }
-            setIsVoucherOpen(true);
-          }}
-          onOpenAppDownload={(platform) => setAppDownloadPlatform(platform)}
-          onOpenProfile={() => handleTabChange("profile")}
-          onOpenSettings={() => handleTabChange("settings")}
+          onOpenVoucher={handleOpenVoucher}
+          onOpenAppDownload={handleOpenAppDownload}
+          onOpenProfile={handleOpenProfile}
+          onOpenSettings={handleOpenSettings}
         />
 
         <div
           className={`flex-1 flex flex-col min-w-0 ${fullBleed ? "min-h-0" : ""}`}
         >
           <header className="sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md px-4 sm:px-6 py-3.5 flex items-center justify-between gap-2 select-none shrink-0">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0 min-h-11">
               <Link
                 to="/"
                 aria-label="Beranda AnzaBook"
@@ -318,8 +404,8 @@ export function AppShell({
                 id="main-content"
                 className={
                   fluid
-                    ? "flex-1 w-full px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-8"
-                    : `flex-1 w-full mx-auto px-4 sm:px-8 pt-6 pb-24 md:pb-8 ${
+                    ? "flex-1 min-h-[calc(100dvh-4.5rem)] w-full px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-8"
+                    : `flex-1 min-h-[calc(100dvh-4.5rem)] w-full mx-auto px-4 sm:px-8 pt-6 pb-24 md:pb-8 ${
                         wide ? "max-w-6xl" : "max-w-5xl"
                       }`
                 }
@@ -381,31 +467,39 @@ export function AppShell({
           />
         )}
 
-        <AppDownloadDialog
-          isOpen={appDownloadPlatform !== null}
-          platform={appDownloadPlatform}
-          onClose={() => setAppDownloadPlatform(null)}
-        />
+        {appDownloadPlatform !== null && (
+          <AppDownloadDialog
+            isOpen
+            platform={appDownloadPlatform}
+            onClose={() => setAppDownloadPlatform(null)}
+          />
+        )}
 
         {user ? (
           <>
-            <GiftVoucherDialog
-              isOpen={isVoucherOpen}
-              onClose={() => setIsVoucherOpen(false)}
-              userName={user.name}
-            />
-            <NotificationsDialog
-              isOpen={isNotificationsOpen}
-              onClose={() => setIsNotificationsOpen(false)}
-              unreadCount={unreadCount}
-              onMarkAllRead={() => setUnreadCount(0)}
-            />
-            <CartDialog
-              isOpen={isCartOpen}
-              onClose={() => setIsCartOpen(false)}
-              cartCount={cartCount}
-              onExplore={() => handleTabChange("explore")}
-            />
+            {isVoucherOpen && (
+              <GiftVoucherDialog
+                isOpen
+                onClose={() => setIsVoucherOpen(false)}
+                userName={user.name}
+              />
+            )}
+            {isNotificationsOpen && (
+              <NotificationsDialog
+                isOpen
+                onClose={() => setIsNotificationsOpen(false)}
+                unreadCount={unreadCount}
+                onMarkAllRead={() => setUnreadCount(0)}
+              />
+            )}
+            {isCartOpen && (
+              <CartDialog
+                isOpen
+                onClose={() => setIsCartOpen(false)}
+                cartCount={cartCount}
+                onExplore={() => handleTabChange("explore")}
+              />
+            )}
           </>
         ) : null}
       </div>

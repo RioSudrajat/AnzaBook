@@ -14,7 +14,7 @@ import {
   exploreOverviewQuery,
   followingActivityQuery,
 } from "@/features/discovery/queries";
-import { calendarsQuery, eventsQuery } from "@/features/events/queries";
+import { calendarsQuery, eventsInfiniteQuery } from "@/features/events/queries";
 import type { UnifiedExploreScope } from "@/features/social/api";
 import {
   mySocialProfileQuery,
@@ -118,8 +118,8 @@ export async function prefetchAppTab(
     case "community":
       await Promise.allSettled([
         queryClient.prefetchQuery(calendarsQuery()),
-        queryClient.prefetchQuery(
-          eventsQuery({ filter: "upcoming", limit: 8 }),
+        queryClient.prefetchInfiniteQuery(
+          eventsInfiniteQuery({ filter: "upcoming", limit: 8 }),
         ),
       ]);
       return;

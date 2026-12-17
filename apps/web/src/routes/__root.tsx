@@ -25,13 +25,34 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   // One session read per navigation (the API, via the auth middleware), shared
   // with every route as context. Layouts decide what to do with it; the API
   // still authenticates every request on its own.
-  beforeLoad: async ({ context }) => {
-    const session = await context.queryClient.ensureQueryData({
-      queryKey: ["auth", "session"],
-      queryFn: () => getSessionFn(),
-      staleTime: 60_000,
-    });
-    return { session };
+  beforeLoad: ({ context }) => {
+    if (typeof window !== "undefined") {
+      const state = context.queryClient.getQueryState<Session | null>([
+        "auth",
+        "session",
+      ]);
+      if (
+        state?.status === "success" &&
+        state.data !== undefined &&
+        !state.isInvalidated
+      ) {
+        if (Date.now() - state.dataUpdatedAt > 60_000) {
+          void context.queryClient.prefetchQuery({
+            queryKey: ["auth", "session"],
+            queryFn: () => getSessionFn(),
+            staleTime: 60_000,
+          });
+        }
+        return { session: state.data };
+      }
+    }
+    return context.queryClient
+      .ensureQueryData({
+        queryKey: ["auth", "session"],
+        queryFn: () => getSessionFn(),
+        staleTime: 60_000,
+      })
+      .then((session) => ({ session }));
   },
   head: () => ({
     meta: [

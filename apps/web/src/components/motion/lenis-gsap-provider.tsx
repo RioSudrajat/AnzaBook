@@ -3,11 +3,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { useRouterState } from "@tanstack/react-router";
+import { useRouter, useRouterState } from "@tanstack/react-router";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
@@ -35,13 +36,13 @@ export function useSmoothScroll() {
 }
 
 export function LenisGsapProvider({ children }: { children: ReactNode }) {
-  const [velocity, setVelocity] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const lenisRef = useRef<Lenis | null>(null);
+  const router = useRouter();
 
-  const routerState = useRouterState();
-  const pathname = routerState.location.pathname;
-  const isReaderRoute = pathname.startsWith("/read/");
+  const isReaderRoute = useRouterState({
+    select: (state) => state.location.pathname.startsWith("/read/"),
+  });
 
   useEffect(() => {
     const prefersReducedMotion = window.matchMedia(
@@ -80,11 +81,8 @@ export function LenisGsapProvider({ children }: { children: ReactNode }) {
       (window as Window & { __lenis?: Lenis | null }).__lenis = lenis;
     }
 
-    lenis.on("scroll", (e: { velocity: number }) => {
+    lenis.on("scroll", () => {
       ScrollTrigger.update();
-      if (typeof e.velocity === "number") {
-        setVelocity(Math.round(e.velocity * 10) / 10);
-      }
     });
 
     const updateTicker = (time: number) => {
@@ -94,7 +92,31 @@ export function LenisGsapProvider({ children }: { children: ReactNode }) {
     gsap.ticker.add(updateTicker);
     gsap.ticker.lagSmoothing(0);
 
+    let resizeRafId: number | null = null;
+    const cancelInertiaAndSync = () => {
+      lenis.scrollTo(window.scrollY, { immediate: true, force: true });
+    };
+
+    // Cancel stale wheel momentum before route/tab transitions and sync with
+    // TanStack Router scroll restoration after commit so pages never bounce.
+    const unsubBeforeNavigate = router.subscribe("onBeforeNavigate", () => {
+      cancelInertiaAndSync();
+    });
+
+    const unsubRendered = router.subscribe("onRendered", () => {
+      cancelInertiaAndSync();
+      lenis.resize();
+      if (resizeRafId !== null) window.cancelAnimationFrame(resizeRafId);
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = null;
+        lenis.resize();
+      });
+    });
+
     return () => {
+      unsubBeforeNavigate();
+      unsubRendered();
+      if (resizeRafId !== null) window.cancelAnimationFrame(resizeRafId);
       gsap.ticker.remove(updateTicker);
       lenis.destroy();
       lenisRef.current = null;
@@ -102,7 +124,7 @@ export function LenisGsapProvider({ children }: { children: ReactNode }) {
         (window as Window & { __lenis?: Lenis | null }).__lenis = null;
       }
     };
-  }, [isReaderRoute]);
+  }, [isReaderRoute, router]);
 
   const pauseScroll = useCallback(() => {
     if (lenisRef.current) {
@@ -120,16 +142,19 @@ export function LenisGsapProvider({ children }: { children: ReactNode }) {
 
   const getLenis = useCallback(() => lenisRef.current, []);
 
+  const contextValue = useMemo<SmoothScrollContextValue>(
+    () => ({
+      getLenis,
+      velocity: 0,
+      isPaused,
+      pauseScroll,
+      resumeScroll,
+    }),
+    [getLenis, isPaused, pauseScroll, resumeScroll],
+  );
+
   return (
-    <SmoothScrollContext.Provider
-      value={{
-        getLenis,
-        velocity,
-        isPaused,
-        pauseScroll,
-        resumeScroll,
-      }}
-    >
+    <SmoothScrollContext.Provider value={contextValue}>
       {children}
     </SmoothScrollContext.Provider>
   );

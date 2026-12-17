@@ -342,8 +342,6 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
     selectedFormat !== "all" ||
     (showCategoryChips && selectedEventType !== "all");
 
-  useBodyScrollLock(isHostGateOpen);
-
   React.useEffect(() => {
     if (!isHostGateOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {

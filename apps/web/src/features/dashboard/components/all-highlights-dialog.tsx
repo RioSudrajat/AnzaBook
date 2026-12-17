@@ -15,7 +15,7 @@ export function AllHighlightsDialog({
   onClose,
   onOpenStory,
 }: AllHighlightsDialogProps) {
-  const { data: highlights = [], isLoading } = useAllHighlights();
+  const { data: highlights = [], isLoading } = useAllHighlights(isOpen);
   const deleteMutation = useDeleteHighlight();
   const [filterColor, setFilterColor] = useState<"all" | HighlightColor>("all");
 

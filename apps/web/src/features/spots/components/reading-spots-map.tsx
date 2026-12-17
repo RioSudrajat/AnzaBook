@@ -793,6 +793,10 @@ export function ReadingSpotsMap({
       userInteractedRef.current = existingCached.userInteracted;
       activeAutoBoundsRef.current = existingCached.activeAutoBounds;
 
+      // Read layout dimensions before mutating the container to avoid forced synchronous reflow.
+      const nextW = container.clientWidth;
+      const nextH = container.clientHeight;
+
       container.replaceChildren(existingCached.hostEl);
 
       if (scrollZoomRef.current) {
@@ -801,13 +805,11 @@ export function ReadingSpotsMap({
         existingCached.map.scrollZoom.disable();
       }
 
-      const nextW = container.clientWidth;
-      const nextH = container.clientHeight;
       if (
         nextW > 0 &&
         nextH > 0 &&
-        (nextW !== existingCached.lastWidth ||
-          nextH !== existingCached.lastHeight)
+        (Math.abs(nextW - existingCached.lastWidth) > 1 ||
+          Math.abs(nextH - existingCached.lastHeight) > 1)
       ) {
         existingCached.lastWidth = nextW;
         existingCached.lastHeight = nextH;

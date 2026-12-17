@@ -546,9 +546,9 @@ function AppPage() {
         </>
       )}
 
-      {isSignedIn && (
+      {isSignedIn && isAllHighlightsOpen && (
         <AllHighlightsDialog
-          isOpen={isAllHighlightsOpen}
+          isOpen
           onClose={() => setIsAllHighlightsOpen(false)}
           onOpenStory={(hl) => {
             setIsAllHighlightsOpen(false);
@@ -557,30 +557,31 @@ function AppPage() {
         />
       )}
 
-      {(() => {
-        const flexMeta = resolveBookMeta(
-          flexStoryState.session?.bookId,
-          flexStoryState.bookTitle || flexStoryState.session?.bookTitle,
-          flexStoryState.session?.bookCoverUrl,
-        );
-        return (
-          <FlexReadingDialog
-            isOpen={flexStoryState.isOpen}
-            session={flexStoryState.session}
-            bookTitle={flexMeta.title}
-            bookAuthor={flexMeta.author}
-            bookSlug={flexMeta.slug}
-            bookCoverUrl={flexMeta.coverUrl}
-            bookCoverColor={flexMeta.coverColor}
-            streakDays={streakDays}
-            recentSessions={recentSessions}
-            userName={sessionUser?.name ?? "Pembaca"}
-            onClose={() =>
-              setFlexStoryState((prev) => ({ ...prev, isOpen: false }))
-            }
-          />
-        );
-      })()}
+      {flexStoryState.isOpen &&
+        (() => {
+          const flexMeta = resolveBookMeta(
+            flexStoryState.session?.bookId,
+            flexStoryState.bookTitle || flexStoryState.session?.bookTitle,
+            flexStoryState.session?.bookCoverUrl,
+          );
+          return (
+            <FlexReadingDialog
+              isOpen
+              session={flexStoryState.session}
+              bookTitle={flexMeta.title}
+              bookAuthor={flexMeta.author}
+              bookSlug={flexMeta.slug}
+              bookCoverUrl={flexMeta.coverUrl}
+              bookCoverColor={flexMeta.coverColor}
+              streakDays={streakDays}
+              recentSessions={recentSessions}
+              userName={sessionUser?.name ?? "Pembaca"}
+              onClose={() =>
+                setFlexStoryState((prev) => ({ ...prev, isOpen: false }))
+              }
+            />
+          );
+        })()}
 
       {quoteStoryState.highlight &&
         (() => {
