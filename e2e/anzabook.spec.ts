@@ -321,7 +321,7 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     // Check Home Tab Content (3-column interleaved feed + Peta Sudut Baca + Katalog Buku)
     await expect(page.getByText(/Peta Sudut Baca/i).first()).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: /Rekomendasi untuk Anda/i }),
+      page.getByRole("heading", { name: /Rekomendasi untukmu/i }),
     ).toBeVisible();
 
     // Switch to Explore Tab

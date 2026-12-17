@@ -318,6 +318,10 @@
   html {
     scrollbar-gutter: stable;
   }
+  html:has(.reader-book),
+  html:has([data-full-bleed="true"]) {
+    scrollbar-gutter: auto;
+  }
   html,
   body {
     overflow-x: clip;

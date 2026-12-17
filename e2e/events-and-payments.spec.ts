@@ -76,11 +76,12 @@ test.describe("Issue #6 Payments Alignment & Event Host / Co-Host Flows", () => 
     ).toBeVisible();
     await expect(ownerPage.getByText(`@${partnerUsername}`)).toBeVisible();
 
-    // 4. Invited admin opens Create Event dialog from /app?tab=events
+    // 4. Invited admin opens Create Event dialog from floating '+' composer menu on /app?tab=events
     await partnerPage.goto("/app?tab=events");
     await partnerPage.waitForLoadState("networkidle");
+    await partnerPage.getByRole("button", { name: "Buat karya baru" }).click();
     await partnerPage
-      .getByRole("button", { name: "Buat Acara", exact: true })
+      .locator('button[role="menuitem"]', { hasText: "Buat Acara" })
       .click();
 
     await expect(

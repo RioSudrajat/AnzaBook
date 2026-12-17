@@ -391,6 +391,7 @@ export function AppShell({
           {fullBleed ? (
             <main
               id="main-content"
+              data-full-bleed="true"
               className="flex-1 min-h-0 w-full flex flex-col pb-[61px] md:pb-0"
             >
               {children}
