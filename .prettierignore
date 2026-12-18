@@ -5,6 +5,9 @@ dist
 .tanstack
 .turbo
 .vercel
+.wrangler
+dist-worker
+worker-configuration.d.ts
 .data
 pnpm-lock.yaml
 apps/api/drizzle/meta

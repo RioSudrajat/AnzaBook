@@ -96,7 +96,13 @@ const schema = z
     GMAIL_FROM: z.email().optional(),
     RESEND_API_KEY: z.string().trim().min(1).optional(),
     EMAIL_FROM: z.string().trim().min(1).optional(),
-    STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+    ENABLE_EMAIL_PASSWORD_AUTH: z
+      .enum(["true", "false", "1", "0"])
+      .optional()
+      .transform((value) =>
+        value === undefined ? true : value === "true" || value === "1",
+      ),
+    STORAGE_DRIVER: z.enum(["local", "s3", "r2-binding"]).default("local"),
     STORAGE_LOCAL_DIR: z.string().trim().optional(),
     R2_ACCOUNT_ID: z.string().trim().min(1).optional(),
     R2_ACCESS_KEY_ID: z.string().trim().min(1).optional(),
@@ -162,13 +168,20 @@ if (!parsed.success) {
     .map((issue) => `  ${issue.path.join(".")}: ${issue.message}`)
     .join("\n");
   console.error(`Invalid API environment:\n${problems}`);
-  process.exit(1);
+  const isWorkersRuntime =
+    typeof navigator !== "undefined" &&
+    navigator.userAgent === "Cloudflare-Workers";
+  if (!isWorkersRuntime && typeof process.exit === "function") {
+    process.exit(1);
+  }
+  throw new Error(`Invalid API environment:\n${problems}`);
 }
 
 const values = parsed.data;
 
 export const env = {
   ...values,
+  enableEmailPasswordAuth: values.ENABLE_EMAIL_PASSWORD_AUTH,
   membershipTaxRateBps:
     values.MEMBERSHIP_TAX_RATE_BPS ??
     (values.MIDTRANS_ENV === "sandbox" ? 1100 : null),

@@ -92,7 +92,7 @@ export function QrProfileDialog({
         <div className="text-[11px] font-mono text-muted-foreground border-t border-border pt-3">
           <span>Bergabung sejak: {memberSince}</span>
           <span className="block text-[9px] uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mt-0.5">
-            Terverifikasi di Jaringan Toko Mitra
+            Anggota Terverifikasi AnzaBook
           </span>
         </div>
       </div>

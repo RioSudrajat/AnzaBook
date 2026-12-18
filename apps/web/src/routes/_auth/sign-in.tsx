@@ -13,7 +13,7 @@ function SignIn() {
     <AuthForm
       mode="sign-in"
       redirectTo={search.redirect}
-      socialError={!!search.error}
+      socialError={search.error}
       resetSuccess={search.reset === "success"}
     />
   );

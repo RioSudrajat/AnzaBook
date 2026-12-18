@@ -10,12 +10,12 @@ import {
   eventReports,
   eventRsvps,
   publishers,
-  storeBranches,
   user,
   walletAccounts,
   walletLedgerEntries,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
+import { getStorageService } from "../lib/storage";
 import { incrementAnalyticsRollup } from "./analytics-rollup.service";
 import { toBookSummary } from "./books.service";
 import {
@@ -1636,19 +1636,6 @@ export async function reportEvent(
 export async function getLocationSuggestions(): Promise<
   LocationSuggestionDto[]
 > {
-  const branches = await db
-    .select({
-      id: storeBranches.id,
-      branchName: storeBranches.branchName,
-      address: storeBranches.address,
-      city: storeBranches.city,
-      mapUrl: storeBranches.mapUrl,
-      latitude: storeBranches.latitude,
-      longitude: storeBranches.longitude,
-    })
-    .from(storeBranches)
-    .limit(10);
-
   const venues = await db
     .selectDistinctOn([communityEvents.venueName], {
       id: communityEvents.id,
@@ -1663,20 +1650,7 @@ export async function getLocationSuggestions(): Promise<
     .where(sql`${communityEvents.venueName} is not null`)
     .limit(10);
 
-  const partnerSuggestions: LocationSuggestionDto[] = branches.map((b) => ({
-    id: b.id,
-    name: b.branchName,
-    address: b.address,
-    city: b.city,
-    district: null,
-    latitude: b.latitude,
-    longitude: b.longitude,
-    mapsUrl: b.mapUrl || null,
-    source: "partner_store",
-    isStoreBranch: true,
-  }));
-
-  const recentSuggestions: LocationSuggestionDto[] = venues
+  return venues
     .filter(
       (v): v is typeof v & { venueName: string; venueAddress: string } =>
         !!v.venueName && !!v.venueAddress,
@@ -1693,8 +1667,6 @@ export async function getLocationSuggestions(): Promise<
       source: "recent_venue",
       isStoreBranch: false,
     }));
-
-  return [...recentSuggestions, ...partnerSuggestions];
 }
 
 export async function getEventAttendees(
@@ -2077,7 +2049,7 @@ export async function deleteEvent(
     canManageEventsRole(userRole) &&
     !(await isDirectCalendarManager(event.calendarId, hostUserId));
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [locked] = await tx
       .select({ id: communityEvents.id, status: communityEvents.status })
       .from(communityEvents)
@@ -2180,6 +2152,14 @@ export async function deleteEvent(
       message: "Acara berhasil dihapus.",
     };
   });
+
+  if (!result.softCanceled) {
+    await getStorageService()
+      .deleteObject(`og/events/${event.slug}.png`)
+      .catch(() => {});
+  }
+
+  return result;
 }
 
 export async function joinCalendar(

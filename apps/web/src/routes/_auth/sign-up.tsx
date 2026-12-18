@@ -13,7 +13,7 @@ function SignUp() {
     <AuthForm
       mode="sign-up"
       redirectTo={search.redirect}
-      socialError={!!search.error}
+      socialError={search.error}
     />
   );
 }

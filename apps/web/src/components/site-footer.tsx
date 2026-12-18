@@ -178,22 +178,20 @@ export const SiteFooter = memo(function SiteFooter() {
                   </a>
                 </li>
                 <li>
-                  <button
-                    type="button"
-                    onClick={() => setActiveModal("privacy")}
-                    className="hover:text-foreground transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs text-left"
+                  <Link
+                    to="/privacy"
+                    className="hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs"
                   >
                     Kebijakan Privasi
-                  </button>
+                  </Link>
                 </li>
                 <li>
-                  <button
-                    type="button"
-                    onClick={() => setActiveModal("terms")}
-                    className="hover:text-foreground transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs text-left"
+                  <Link
+                    to="/terms"
+                    className="hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs"
                   >
                     Ketentuan Penggunaan
-                  </button>
+                  </Link>
                 </li>
               </ul>
             </div>

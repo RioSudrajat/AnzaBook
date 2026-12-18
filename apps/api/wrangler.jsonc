@@ -1,0 +1,61 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "anzabook-api",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-19",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [
+    {
+      "pattern": "api.avens.my.id",
+      "custom_domain": true,
+    },
+  ],
+  // Explicit region hint matching Neon PostgreSQL (AWS Singapore ap-southeast-1).
+  "placement": {
+    "region": "aws:ap-southeast-1",
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05,
+    },
+  },
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "anzabook-media",
+    },
+  ],
+  // Replace placeholder IDs after creating Hyperdrive configs pointing to Neon (ap-southeast-1):
+  //   npx wrangler hyperdrive create anzabook-pg-fresh --connection-string="$DATABASE_URL" --caching-disabled
+  //   npx wrangler hyperdrive create anzabook-pg-cached --connection-string="$DATABASE_URL" --max-age=60 --swr=15
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE_FRESH",
+      "id": "58a867d7fa0649bf971075a8ac54be7a",
+    },
+    {
+      "binding": "HYPERDRIVE_CACHED",
+      "id": "a2daa029b79545e29d75f3c27b10705a",
+    },
+  ],
+  // Non-secret runtime variables. Store secrets via `wrangler secret put`:
+  //   BETTER_AUTH_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+  //   RESEND_API_KEY / GMAIL_*, MIDTRANS_SERVER_KEY, BANK_ENCRYPTION_KEY
+  "vars": {
+    "NODE_ENV": "production",
+    "BETTER_AUTH_URL": "https://api.avens.my.id",
+    "WEB_URL": "https://avens.my.id",
+    "COOKIE_DOMAIN": ".avens.my.id",
+    "TRUST_PROXY": "1",
+    "STORAGE_DRIVER": "r2-binding",
+    "R2_PUBLIC_DOMAIN": "https://assets.avens.my.id",
+    "ENABLE_EMAIL_PASSWORD_AUTH": "false",
+    "MIDTRANS_ENV": "sandbox",
+  },
+}

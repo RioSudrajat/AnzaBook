@@ -10,7 +10,6 @@ import {
   readingSpotBookmarks,
   readingSpotReviews,
   readingSpots,
-  storeBranches,
   user,
 } from "../db/schema";
 import { seedCatalog } from "../db/seed-catalog";
@@ -26,7 +25,7 @@ describe("Reading Spots Idempotent Seed & PostgreSQL Constraints (Issue #19)", (
     await seedCatalog(db);
   });
 
-  it("idempotently seeds 100+ spots, links store_branches and community_calendars, and preserves live metrics/closed status", async () => {
+  it("idempotently seeds 100+ spots, links community_calendars, and preserves live metrics/closed status", async () => {
     const rawDataset = JSON.parse(
       readFileSync(
         resolve(import.meta.dirname, "../db/seeds/reading-spots.json"),
@@ -40,22 +39,13 @@ describe("Reading Spots Idempotent Seed & PostgreSQL Constraints (Issue #19)", (
     const allSeeded = await db.select().from(readingSpots);
     expect(allSeeded.length).toBeGreaterThanOrEqual(rawDataset.length);
 
-    // Kineruku and Post Santa should link to their store_branches with partner badge
     const [kineruku] = await db
       .select()
       .from(readingSpots)
       .where(eq(readingSpots.slug, "kineruku-bandung"))
       .limit(1);
     expect(kineruku).toBeDefined();
-    expect(kineruku?.verifiedBadge).toBe("partner");
-    expect(kineruku?.linkedBranchId).toBeTruthy();
-
-    const [kinerukuBranch] = await db
-      .select()
-      .from(storeBranches)
-      .where(eq(storeBranches.id, kineruku!.linkedBranchId!))
-      .limit(1);
-    expect(kinerukuBranch?.branchName).toContain("Kineruku");
+    expect(kineruku?.linkedBranchId).toBeNull();
 
     const [postSanta] = await db
       .select()
@@ -64,8 +54,7 @@ describe("Reading Spots Idempotent Seed & PostgreSQL Constraints (Issue #19)", (
       .limit(1);
     expect(postSanta).toBeDefined();
     expect(postSanta?.city).toBe("Jakarta");
-    expect(postSanta?.verifiedBadge).toBe("partner");
-    expect(postSanta?.linkedBranchId).toBeTruthy();
+    expect(postSanta?.linkedBranchId).toBeNull();
 
     // Flagship community spot should link to seeded community calendar
     const [klubCalendar] = await db

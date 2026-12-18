@@ -37,6 +37,7 @@ import {
   normalizeOptionalHttpUrl,
 } from "../event-description-doc";
 import { useEventDetail, useUpdateEvent } from "../hooks";
+import { uploadEventOgCard } from "../event-og-renderer";
 import { getEventTypeLabel } from "../event-share";
 import { EventCoHostsField } from "./event-cohosts-field";
 import { EventDescriptionInlineEditor } from "./event-description-dialog";
@@ -308,7 +309,7 @@ function EditEventForm({ onClose, event }: EditEventFormProps) {
         detailLoaded ||
         dirtyFieldsRef.current.has("onlineMeetingUrl");
 
-      await updateMutation.mutateAsync({
+      const updated = await updateMutation.mutateAsync({
         title: title.trim(),
         description: description.trim(),
         ...(shouldSendLogistics
@@ -341,6 +342,7 @@ function EditEventForm({ onClose, event }: EditEventFormProps) {
         coHosts: sanitizedCoHosts,
       });
 
+      void uploadEventOgCard(updated);
       onClose();
     } catch (err: unknown) {
       showFormError(formatEventApiError(err, "Gagal memperbarui acara."));

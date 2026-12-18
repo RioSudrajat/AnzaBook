@@ -17,7 +17,6 @@ import type {
   SessionPostConfig,
   SocialProfileDto,
   SocialRelationItemDto,
-  StoreBranchDto,
   UnifiedExploreResultDto,
   UploadedMediaDto,
 } from "@starter/shared/types";
@@ -434,16 +433,6 @@ export async function removePublisherApprovedWriter(
     {
       method: "DELETE",
     },
-  );
-  return data;
-}
-
-export async function listStoreBranches(
-  signal?: AbortSignal,
-): Promise<StoreBranchDto[]> {
-  const { data } = await apiFetch<DataResponse<StoreBranchDto[]>>(
-    "/api/publisher/store-branches",
-    { signal },
   );
   return data;
 }

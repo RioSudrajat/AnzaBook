@@ -1,4 +1,6 @@
 import { Router } from "express";
+import type { AuthCapabilitiesDto } from "@starter/shared/types";
+import { env } from "../config/env";
 import { checkDatabase } from "../db";
 import { logger } from "../lib/logger";
 
@@ -19,4 +21,15 @@ healthRouter.get("/ready", async (_req, res) => {
     logger.warn({ err }, "Readiness check: PostgreSQL is unreachable");
     res.status(503).json({ status: "unavailable", database: "unreachable" });
   }
+});
+
+// Public non-secret auth capabilities so the web UI only offers active methods.
+healthRouter.get("/auth-config", (_req, res) => {
+  res.setHeader("Cache-Control", "public, max-age=60, s-maxage=300");
+  const capabilities: AuthCapabilitiesDto = {
+    googleEnabled: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+    passwordEnabled: env.enableEmailPasswordAuth,
+    emailOtpEnabled: true,
+  };
+  res.json({ data: capabilities });
 });

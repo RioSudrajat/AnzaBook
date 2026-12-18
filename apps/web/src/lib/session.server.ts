@@ -7,27 +7,34 @@ import {
 import { ac, roles } from "@starter/shared/permissions";
 import {
   apiBaseUrl,
+  apiFetchServer,
   forwardedHeaders,
   logUpstreamFailure,
 } from "@/lib/api/upstream.server";
 
-// A server-side Better Auth client pointed at the API's internal address.
-// Same plugins as the browser client, so the session type matches.
-const serverAuthClient = createAuthClient({
-  baseURL: apiBaseUrl(),
-  plugins: [adminClient({ ac, roles })],
-});
-
-export type Session = typeof serverAuthClient.$Infer.Session;
+function createServerAuthClient() {
+  return createAuthClient({
+    baseURL: apiBaseUrl(),
+    plugins: [adminClient({ ac, roles })],
+    fetchOptions: {
+      customFetchImpl: (input, init) =>
+        apiFetchServer(input as string | URL, init),
+    },
+  });
+}
 
 // The current visitor's session, read from the API with their own cookie.
-// The cookie set by the API also reaches this server: in development because
-// cookies ignore ports (localhost:4000 → localhost:3000), in production through
-// COOKIE_DOMAIN (api.example.com → app.example.com).
+// Uses Cloudflare Service Binding (`API_SERVICE`) when running on Workers,
+// otherwise calls `apiBaseUrl()`.
+export type Session = ReturnType<
+  typeof createServerAuthClient
+>["$Infer"]["Session"];
+
 export async function fetchSession(): Promise<Session | null> {
   const headers = forwardedHeaders();
   if (!headers.cookie) return null;
   try {
+    const serverAuthClient = createServerAuthClient();
     const { data, error } = await serverAuthClient.getSession({
       fetchOptions: {
         headers,

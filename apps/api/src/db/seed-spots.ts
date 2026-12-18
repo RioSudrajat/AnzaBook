@@ -36,17 +36,6 @@ type SeedSpotJson = {
   verifiedBadge: SpotVerifiedBadge;
 };
 
-const BRANCH_CITY_NORMALIZATION: Record<
-  string,
-  { city: string; district: string }
-> = {
-  "jakarta timur": { city: "Jakarta", district: "Jakarta Timur" },
-  "jakarta pusat": { city: "Jakarta", district: "Jakarta Pusat" },
-  "jakarta selatan": { city: "Jakarta", district: "Jakarta Selatan" },
-  "jakarta barat": { city: "Jakarta", district: "Jakarta Barat" },
-  "jakarta utara": { city: "Jakarta", district: "Jakarta Utara" },
-};
-
 const CALENDAR_BY_CITY: Record<string, string> = {
   jakarta: "klub-baca-anzabook",
   bandung: "lingkar-aksara-bandung",
@@ -62,84 +51,20 @@ const SPOT_CALENDAR_LINKS: Record<string, string> = {
   "buku-akik-yogyakarta": "kolektif-literasi-merdeka",
 };
 
-function resolveBranchIdForSeedSpot(
-  spotSlug: string,
-  spotName: string,
-  branches: ReadonlyArray<typeof schema.storeBranches.$inferSelect>,
-): string | null {
-  const lowerSlug = spotSlug.toLowerCase();
-  const lowerName = spotName.toLowerCase();
-
-  for (const branch of branches) {
-    const branchLower = branch.branchName.toLowerCase();
-    if (lowerSlug.includes("kineruku") && branchLower.includes("kineruku")) {
-      return branch.id;
-    }
-    if (
-      lowerSlug.includes("post-santa") &&
-      branchLower.includes("post santa")
-    ) {
-      return branch.id;
-    }
-    if (
-      lowerSlug.includes("gramedia-matraman") &&
-      branchLower.includes("matraman")
-    ) {
-      return branch.id;
-    }
-    if (
-      lowerSlug.includes("gramedia-grand-indonesia") &&
-      branchLower.includes("grand indonesia")
-    ) {
-      return branch.id;
-    }
-    if (
-      lowerSlug.includes("gramedia-merdeka") &&
-      branchLower.includes("merdeka")
-    ) {
-      return branch.id;
-    }
-    if (
-      lowerSlug.includes("gramedia-sudirman") &&
-      branchLower.includes("sudirman")
-    ) {
-      return branch.id;
-    }
-    if (lowerName === branchLower) {
-      return branch.id;
-    }
-  }
-  return null;
-}
-
-function normalizeBranchCity(rawCity: string): {
-  city: string;
-  district: string | null;
-} {
-  const mapped = BRANCH_CITY_NORMALIZATION[rawCity.trim().toLowerCase()];
-  if (mapped) {
-    return mapped;
-  }
-  return { city: rawCity.trim(), district: null };
-}
-
 function loadCuratedSpotSeeds(): SeedSpotJson[] {
   return curatedSpotsJson as SeedSpotJson[];
 }
 
 /**
- * Idempotently seeds 100+ curated Indonesian reading spots and links partner
- * store_branches & verified community_calendars without overwriting live
- * ratings, bookmark counts, or admin-closed spot status.
+ * Idempotently seeds 100+ curated Indonesian reading spots and links verified
+ * community_calendars without overwriting live ratings, bookmark counts, or
+ * admin-closed spot status.
  */
 export async function seedSpots(
   db: NodePgDatabase<typeof schema>,
-  suppliedBranches?: ReadonlyArray<typeof schema.storeBranches.$inferSelect>,
 ): Promise<void> {
   const curatedSeeds = loadCuratedSpotSeeds();
 
-  const branches =
-    suppliedBranches ?? (await db.select().from(schema.storeBranches));
   const calendars = await db
     .select({
       id: schema.communityCalendars.id,
@@ -148,20 +73,9 @@ export async function seedSpots(
     .from(schema.communityCalendars);
 
   const calendarIdBySlug = new Map(calendars.map((c) => [c.slug, c.id]));
-
-  const linkedBranchIds = new Set<string>();
   const rows: Array<typeof schema.readingSpots.$inferInsert> = [];
 
   for (const item of curatedSeeds) {
-    const linkedBranchId = resolveBranchIdForSeedSpot(
-      item.slug,
-      item.name,
-      branches,
-    );
-    if (linkedBranchId) {
-      linkedBranchIds.add(linkedBranchId);
-    }
-
     const calendarSlug =
       SPOT_CALENDAR_LINKS[item.slug] ??
       (item.verifiedBadge === "partner"
@@ -193,57 +107,10 @@ export async function seedSpots(
       coverUrl: item.coverUrl ?? null,
       source: item.source,
       externalSourceId: item.externalSourceId ?? null,
-      linkedBranchId,
+      linkedBranchId: null,
       linkedCalendarId,
       status: "published",
-      verifiedBadge: linkedBranchId ? "partner" : item.verifiedBadge,
-    });
-  }
-
-  // Layer 3 fallback: auto-create reading spot rows for any unlinked store_branches
-  for (const branch of branches) {
-    if (linkedBranchIds.has(branch.id)) {
-      continue;
-    }
-    const { city, district } = normalizeBranchCity(branch.city);
-    const slug = `mitra-${branch.branchName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")}`.slice(0, 150);
-
-    rows.push({
-      slug,
-      name: branch.branchName,
-      category:
-        branch.chainName === "komunitas" ? "book_cafe" : "indie_bookstore",
-      description: `Mitra cabang ${branch.branchName} yang terhubung dengan stok cetak AnzaBook.`,
-      address: branch.address,
-      district,
-      city,
-      province: city === "Jakarta" ? "DKI Jakarta" : city,
-      latitude: branch.latitude,
-      longitude: branch.longitude,
-      googleMapsUrl: branch.mapUrl ?? null,
-      googlePlaceId: null,
-      instagramHandle: null,
-      websiteUrl: null,
-      openingHoursText: "Sen-Min 09:00-21:00",
-      priceRange: "budget",
-      noiseLevel: "moderate",
-      facilities: {
-        hasBookCollection: true,
-        airConditioned: branch.chainName !== "komunitas",
-        parking: true,
-      },
-      coverUrl: null,
-      source: "store_branch",
-      externalSourceId: `branch:${branch.id}`,
-      linkedBranchId: branch.id,
-      linkedCalendarId:
-        calendarIdBySlug.get(CALENDAR_BY_CITY[city.toLowerCase()] ?? "") ??
-        null,
-      status: "published",
-      verifiedBadge: "partner",
+      verifiedBadge: item.verifiedBadge,
     });
   }
 
@@ -256,7 +123,6 @@ export async function seedSpots(
       .onConflictDoUpdate({
         target: schema.readingSpots.slug,
         set: {
-          linkedBranchId: sql`COALESCE(${schema.readingSpots.linkedBranchId}, excluded.linked_branch_id)`,
           linkedCalendarId: sql`COALESCE(${schema.readingSpots.linkedCalendarId}, excluded.linked_calendar_id)`,
         },
       });

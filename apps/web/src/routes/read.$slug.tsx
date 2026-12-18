@@ -1880,7 +1880,7 @@ function ReaderBook() {
       clearTimeout(pendingCheckpoint.current);
       pendingCheckpoint.current = setTimeout(
         () => saveProgress(position),
-        1800,
+        5000,
       );
     },
     [isGuest, saveProgress],

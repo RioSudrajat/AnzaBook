@@ -83,6 +83,7 @@ const appSearchSchema = z.object({
   topic: z.string().min(1).max(64).optional().catch(undefined),
   collection: z.string().min(1).max(120).optional().catch(undefined),
   q: z.string().max(120).optional().catch(undefined),
+  linkError: z.string().max(64).optional().catch(undefined),
   scope: z
     .enum(["top", "latest", "posts", "books", "articles", "people", "groups"])
     .optional()
@@ -536,6 +537,7 @@ function AppPage() {
               userRole={sessionUser.role ?? undefined}
               userImage={sessionUser.image}
               emailVerified={sessionUser.emailVerified}
+              linkError={search.linkError}
               memberSince={
                 typeof sessionUser.createdAt === "string"
                   ? sessionUser.createdAt

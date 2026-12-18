@@ -19,6 +19,7 @@ import {
   findCountryByNameOrCode,
 } from "@starter/shared/geo/countries";
 import type {
+  ListSpotPinsResponseDto,
   ListSpotsResponseDto,
   ReadingSpotDetailDto,
   ReadingSpotReportDto,
@@ -45,7 +46,7 @@ import {
   type SpotPlacesSearchQuery,
   type UpsertSpotReview,
 } from "@starter/shared/validators/spots";
-import { db } from "../db";
+import { db, getDbRead } from "../db";
 import {
   communityCalendarMembers,
   communityCalendars,
@@ -54,7 +55,6 @@ import {
   readingSpotReports,
   readingSpotReviews,
   readingSpots,
-  storeBranches,
   user,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
@@ -160,10 +160,7 @@ export function toSpotSummary(
   };
 }
 
-export async function listPublishedSpots(
-  query: ListSpotsQuery,
-  viewerUserId?: string,
-): Promise<ListSpotsResponseDto> {
+function buildPublishedSpotConditions(query: ListSpotsQuery) {
   const conditions = [eq(readingSpots.status, "published")];
 
   if (
@@ -241,11 +238,19 @@ export async function listPublishedSpots(
     );
   }
 
-  const rows = await db
-    .select()
-    .from(readingSpots)
-    .where(and(...conditions));
+  return conditions;
+}
 
+function scoreSortAndPaginateSpots<
+  T extends {
+    latitude: number;
+    longitude: number;
+    bookmarkCount: number;
+    ratingCount: number;
+    ratingAvg: number;
+    name: string;
+  },
+>(rows: T[], query: ListSpotsQuery) {
   const hasCoords = query.lat !== undefined && query.lng !== undefined;
   const maxRadiusMeters =
     query.radiusKm !== undefined ? query.radiusKm * 1000 : undefined;
@@ -281,7 +286,6 @@ export async function listPublishedSpots(
       const popB = b.row.bookmarkCount + b.row.ratingCount;
       if (popB !== popA) return popB - popA;
     }
-
     if (b.row.ratingAvg !== a.row.ratingAvg) {
       return b.row.ratingAvg - a.row.ratingAvg;
     }
@@ -291,8 +295,23 @@ export async function listPublishedSpots(
     return a.row.name.localeCompare(b.row.name, "id");
   });
 
-  const total = scored.length;
-  const paged = scored.slice(query.offset, query.offset + query.limit);
+  return {
+    total: scored.length,
+    paged: scored.slice(query.offset, query.offset + query.limit),
+  };
+}
+
+export async function listPublishedSpots(
+  query: ListSpotsQuery,
+  viewerUserId?: string,
+): Promise<ListSpotsResponseDto> {
+  const conditions = buildPublishedSpotConditions(query);
+  const rows = await db
+    .select()
+    .from(readingSpots)
+    .where(and(...conditions));
+
+  const { total, paged } = scoreSortAndPaginateSpots(rows, query);
 
   let bookmarkedIds = new Set<string>();
   if (viewerUserId && paged.length > 0) {
@@ -326,11 +345,64 @@ export async function listPublishedSpots(
   };
 }
 
+/**
+ * Lightweight map pin projection for compact map widgets (e.g. HomeSpotsBanner)
+ * to minimize database/network egress and skip per-user bookmark lookups.
+ */
+export async function listPublishedSpotPins(
+  query: ListSpotsQuery,
+): Promise<ListSpotPinsResponseDto> {
+  const conditions = buildPublishedSpotConditions(query);
+  const rows = await getDbRead()
+    .select({
+      id: readingSpots.id,
+      slug: readingSpots.slug,
+      name: readingSpots.name,
+      category: readingSpots.category,
+      city: readingSpots.city,
+      countryCode: readingSpots.countryCode,
+      latitude: readingSpots.latitude,
+      longitude: readingSpots.longitude,
+      verifiedBadge: readingSpots.verifiedBadge,
+      linkedBranchId: readingSpots.linkedBranchId,
+      ratingAvg: readingSpots.ratingAvg,
+      ratingCount: readingSpots.ratingCount,
+      bookmarkCount: readingSpots.bookmarkCount,
+    })
+    .from(readingSpots)
+    .where(and(...conditions));
+
+  const { total, paged } = scoreSortAndPaginateSpots(rows, query);
+
+  return {
+    data: paged.map(({ row, distanceMeters }) => ({
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      category: row.category,
+      city: row.city,
+      countryCode: row.countryCode,
+      latitude: row.latitude,
+      longitude: row.longitude,
+      verifiedBadge: row.verifiedBadge,
+      linkedBranchId: row.linkedBranchId,
+      ratingAvg: Number(row.ratingAvg ?? 0),
+      ratingCount: row.ratingCount,
+      ...(distanceMeters !== null ? { distanceMeters } : {}),
+    })),
+    meta: {
+      total,
+      limit: query.limit,
+      offset: query.offset,
+    },
+  };
+}
+
 export async function listSpotCities(
   countryCode?: string,
 ): Promise<SpotCitySummaryDto[]> {
   const normalizedCode = countryCode?.trim().toUpperCase();
-  const rows = await db
+  const rows = await getDbRead()
     .select({
       city: readingSpots.city,
       province: readingSpots.province,
@@ -442,15 +514,7 @@ export async function getSpotBySlug(
     return null;
   }
 
-  let linkedBranchName: string | null = null;
-  if (spot.linkedBranchId) {
-    const [branch] = await db
-      .select({ branchName: storeBranches.branchName })
-      .from(storeBranches)
-      .where(eq(storeBranches.id, spot.linkedBranchId))
-      .limit(1);
-    linkedBranchName = branch?.branchName ?? null;
-  }
+  const linkedBranchName: string | null = null;
 
   let linkedCalendarSlug: string | null = null;
   let linkedCalendarName: string | null = null;

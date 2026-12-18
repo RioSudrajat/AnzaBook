@@ -13,6 +13,7 @@ type CopyLinkButtonProps = {
   ariaLabel?: string;
   className?: string;
   compact?: boolean;
+  onCopy?: () => void;
 };
 
 export function CopyLinkButton({
@@ -23,6 +24,7 @@ export function CopyLinkButton({
   ariaLabel,
   className,
   compact = false,
+  onCopy,
 }: CopyLinkButtonProps) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
   const [liveMessage, setLiveMessage] = useState("");
@@ -52,6 +54,7 @@ export function CopyLinkButton({
 
     setStatus(ok ? "copied" : "failed");
     setLiveMessage(nextAnnouncement);
+    if (ok) onCopy?.();
 
     timerRef.current = window.setTimeout(() => {
       setStatus("idle");

@@ -3,7 +3,8 @@ import type {
   CommunityEventDetailDto,
   DataResponse,
 } from "@starter/shared/types";
-import { apiBaseUrl } from "@/lib/api/upstream.server";
+import { apiFetchServer } from "@/lib/api/upstream.server";
+import { resolveOgPreviewRedirect } from "@/lib/og-preview.server";
 import { checkPreviewRateLimit } from "@/lib/preview-rate-limit.server";
 
 const EVENT_SLUG_REGEX = /^[a-z0-9][a-z0-9-]{0,120}$/;
@@ -28,34 +29,33 @@ export const Route = createFileRoute("/event-preview/$slug")({
           return new Response(null, { status: 404 });
         }
 
-        const path = `/api/events/${encodeURIComponent(slug)}`;
-        const response = await fetch(new URL(path, apiBaseUrl()), {
-          signal: AbortSignal.any([
-            request.signal,
-            AbortSignal.timeout(10_000),
-          ]),
-        });
-        if (!response.ok) {
-          return new Response(null, {
-            status:
-              response.status === 404 || response.status === 422 ? 404 : 502,
-          });
+        let isPrivate = false;
+        try {
+          const res = await apiFetchServer(
+            `/api/events/${encodeURIComponent(slug)}`,
+            {
+              signal: AbortSignal.any([
+                request.signal,
+                AbortSignal.timeout(5_000),
+              ]),
+            },
+          );
+          if (res.status === 404 || res.status === 422) {
+            return new Response(null, { status: 404 });
+          }
+          if (res.ok) {
+            const payload =
+              (await res.json()) as DataResponse<CommunityEventDetailDto>;
+            isPrivate = payload?.data?.visibility === "private_link";
+          }
+        } catch {
+          // Proceed with redirect resolution fallback.
         }
 
-        const { data } =
-          (await response.json()) as DataResponse<CommunityEventDetailDto>;
-        const { renderEventPreview } =
-          await import("@/features/events/event-preview.server");
-        const png = await renderEventPreview(data);
-
-        return new Response(png, {
-          headers: {
-            "Content-Type": "image/png",
-            "Cache-Control":
-              data.visibility === "private_link"
-                ? "private, max-age=300"
-                : "public, max-age=1800, stale-while-revalidate=86400",
-          },
+        return resolveOgPreviewRedirect({
+          request,
+          query: { kind: "event", slug },
+          isPrivate,
         });
       },
     },

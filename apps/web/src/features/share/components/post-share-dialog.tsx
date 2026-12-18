@@ -34,6 +34,7 @@ import {
   shareCanvasNative,
 } from "@/features/share/web-share";
 import { CopyLinkButton } from "./copy-link-button";
+import { uploadOgCardPng } from "@/features/share/og-upload";
 
 type PostShareDialogProps = {
   post: ExplorePostItemDto | null;
@@ -67,6 +68,24 @@ function PostShareDialogContent({
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
   const [showInstagramGuide, setShowInstagramGuide] = useState(false);
   const activeRunRef = useRef(0);
+  const ogUploadedRef = useRef(false);
+
+  const scheduleOgUpload = (canvas: HTMLCanvasElement) => {
+    if ((!isQuote && !isSession) || ogUploadedRef.current) return;
+    ogUploadedRef.current = true;
+    void uploadOgCardPng({
+      endpoint: `/api/media/og/post/${encodeURIComponent(post.type)}/${encodeURIComponent(post.id)}`,
+      canvas,
+    });
+  };
+
+  const triggerLazyOgUpload = () => {
+    if ((!isQuote && !isSession) || ogUploadedRef.current) return;
+    const runId = ++activeRunRef.current;
+    void renderCurrentCardCanvas(runId).then((canvas) => {
+      if (canvas) scheduleOgUpload(canvas);
+    });
+  };
 
   const isQuote = post.type === "quote";
   const isSession = post.type === "session";
@@ -218,6 +237,7 @@ function PostShareDialogContent({
     try {
       const canvas = await renderCurrentCardCanvas(runId);
       if (!canvas || activeRunRef.current !== runId) return;
+      scheduleOgUpload(canvas);
 
       const filename = sanitizeShareFilename(
         post.type,
@@ -309,6 +329,7 @@ function PostShareDialogContent({
               label="Salin"
               copiedLabel="Disalin"
               className="shrink-0 bg-[var(--color-paper)]"
+              onCopy={triggerLazyOgUpload}
             />
           </div>
         </div>

@@ -45,6 +45,7 @@ import {
   normalizeOptionalHttpUrl,
 } from "../event-description-doc";
 import { useCalendars, useCreateEvent } from "../hooks";
+import { uploadEventOgCard } from "../event-og-renderer";
 import { getEventTypeLabel } from "../event-share";
 import { EventAtmosphereDock } from "./event-atmosphere-dock";
 import { EventCoHostsField } from "./event-cohosts-field";
@@ -543,6 +544,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
       }
 
       const res = await createEventMutation.mutateAsync(payload);
+      void uploadEventOgCard(res);
       onClose();
       onSuccess?.(res.slug);
     } catch (err: unknown) {

@@ -25,6 +25,7 @@ import {
   spotCountriesQuery,
   spotDetailQuery,
   spotKeys,
+  spotPinsQuery,
   spotPlaceSearchQuery,
   spotReviewsQuery,
   spotsListQuery,
@@ -43,6 +44,13 @@ import type {
 export function useSpots(params: ListSpotsQueryInput = {}) {
   return useQuery({
     ...spotsListQuery(params),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useSpotPins(params: ListSpotsQueryInput = {}) {
+  return useQuery({
+    ...spotPinsQuery(params),
     placeholderData: keepPreviousData,
   });
 }

@@ -29,6 +29,7 @@ import {
   geocodeIndonesiaLocation,
   getSpotBySlug,
   listMySpotActivity,
+  listPublishedSpotPins,
   listPublishedSpots,
   listSpotCities,
   listSpotCountries,
@@ -61,6 +62,17 @@ spotsRouter.get("/", spotsPublicCache, optionalAuth, async (req, res) => {
   const query = listSpotsQuerySchema.parse(req.query);
   const viewerUserId = req.auth?.user.id;
   const result = await listPublishedSpots(query, viewerUserId);
+  res.json(result);
+});
+
+// GET /api/spots/pins - Lightweight public map pin projection for compact map widgets
+spotsRouter.get("/pins", async (req, res) => {
+  res.setHeader(
+    "Cache-Control",
+    "public, max-age=30, s-maxage=120, stale-while-revalidate=300",
+  );
+  const query = listSpotsQuerySchema.parse(req.query);
+  const result = await listPublishedSpotPins(query);
   res.json(result);
 });
 

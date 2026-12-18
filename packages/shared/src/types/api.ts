@@ -1232,6 +1232,37 @@ export type ReadingSpotDetailDto = ReadingSpotSummaryDto & {
   rejectionReason?: string | null;
 };
 
+export type ReadingSpotMapPinDto = {
+  id: string;
+  slug: string;
+  name: string;
+  category: SpotCategory;
+  city: string;
+  countryCode: string;
+  latitude: number;
+  longitude: number;
+  verifiedBadge: SpotVerifiedBadge;
+  linkedBranchId: string | null;
+  ratingAvg: number;
+  ratingCount: number;
+  distanceMeters?: number | null;
+};
+
+export type ListSpotPinsResponseDto = {
+  data: ReadingSpotMapPinDto[];
+  meta: {
+    total: number;
+    limit?: number;
+    offset?: number;
+  };
+};
+
+export type AuthCapabilitiesDto = {
+  googleEnabled: boolean;
+  passwordEnabled: boolean;
+  emailOtpEnabled: boolean;
+};
+
 export type ListSpotsResponseDto = {
   data: ReadingSpotSummaryDto[];
   meta: {

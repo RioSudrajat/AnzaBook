@@ -7,6 +7,7 @@ import {
   listMySpotActivity,
   listSpotCities,
   listSpotCountries,
+  listSpotPins,
   listSpotReviews,
   listSpots,
   searchSpotPlaces,
@@ -17,6 +18,8 @@ export const spotKeys = {
   all: ["spots"] as const,
   lists: () => [...spotKeys.all, "list"] as const,
   list: (params: ListSpotsQueryInput) => [...spotKeys.lists(), params] as const,
+  pins: (params: ListSpotsQueryInput) =>
+    [...spotKeys.all, "pins", params] as const,
   cities: (countryCode?: string) =>
     [...spotKeys.all, "cities", countryCode ?? "ALL"] as const,
   countries: () => [...spotKeys.all, "countries"] as const,
@@ -48,6 +51,16 @@ export function spotsListQuery(params: ListSpotsQueryInput = {}) {
   return queryOptions({
     queryKey: spotKeys.list(params),
     queryFn: ({ signal }) => listSpots(params, signal),
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function spotPinsQuery(params: ListSpotsQueryInput = {}) {
+  return queryOptions({
+    queryKey: spotKeys.pins(params),
+    queryFn: ({ signal }) => listSpotPins(params, signal),
     staleTime: 5 * 60_000,
     gcTime: 30 * 60_000,
     refetchOnWindowFocus: false,

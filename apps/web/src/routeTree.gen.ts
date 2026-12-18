@@ -16,6 +16,8 @@ import { Route as AboutRouteImport } from './routes/about'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as MembershipRouteImport } from './routes/membership'
 import { Route as PartnerProgramRouteImport } from './routes/partner-program'
+import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
 import { Route as AuthResetPasswordRouteImport } from './routes/_auth/reset-password'
 import { Route as AuthSignInRouteImport } from './routes/_auth/sign-in'
@@ -86,6 +88,16 @@ const MembershipRoute = MembershipRouteImport.update({
 const PartnerProgramRoute = PartnerProgramRouteImport.update({
   id: '/partner-program',
   path: '/partner-program',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthForgotPasswordRoute = AuthForgotPasswordRouteImport.update({
@@ -291,6 +303,8 @@ export interface FileRoutesByFullPath {
   '/app': typeof AppRoute
   '/membership': typeof MembershipRoute
   '/partner-program': typeof PartnerProgramRoute
+  '/privacy': typeof PrivacyRoute
+  '/terms': typeof TermsRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
   '/reset-password': typeof AuthResetPasswordRoute
   '/sign-in': typeof AuthSignInRoute
@@ -336,6 +350,8 @@ export interface FileRoutesByTo {
   '/app': typeof AppRoute
   '/membership': typeof MembershipRoute
   '/partner-program': typeof PartnerProgramRoute
+  '/privacy': typeof PrivacyRoute
+  '/terms': typeof TermsRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
   '/reset-password': typeof AuthResetPasswordRoute
   '/sign-in': typeof AuthSignInRoute
@@ -383,6 +399,8 @@ export interface FileRoutesById {
   '/app': typeof AppRoute
   '/membership': typeof MembershipRoute
   '/partner-program': typeof PartnerProgramRoute
+  '/privacy': typeof PrivacyRoute
+  '/terms': typeof TermsRoute
   '/_auth/forgot-password': typeof AuthForgotPasswordRoute
   '/_auth/reset-password': typeof AuthResetPasswordRoute
   '/_auth/sign-in': typeof AuthSignInRoute
@@ -430,6 +448,8 @@ export interface FileRouteTypes {
     | '/app'
     | '/membership'
     | '/partner-program'
+    | '/privacy'
+    | '/terms'
     | '/forgot-password'
     | '/reset-password'
     | '/sign-in'
@@ -475,6 +495,8 @@ export interface FileRouteTypes {
     | '/app'
     | '/membership'
     | '/partner-program'
+    | '/privacy'
+    | '/terms'
     | '/forgot-password'
     | '/reset-password'
     | '/sign-in'
@@ -521,6 +543,8 @@ export interface FileRouteTypes {
     | '/app'
     | '/membership'
     | '/partner-program'
+    | '/privacy'
+    | '/terms'
     | '/_auth/forgot-password'
     | '/_auth/reset-password'
     | '/_auth/sign-in'
@@ -569,6 +593,8 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRoute
   MembershipRoute: typeof MembershipRoute
   PartnerProgramRoute: typeof PartnerProgramRoute
+  PrivacyRoute: typeof PrivacyRoute
+  TermsRoute: typeof TermsRoute
   BookPreviewSlugRoute: typeof BookPreviewSlugRoute
   BooksSlugRoute: typeof BooksSlugRoute
   CSlugRoute: typeof CSlugRoute
@@ -632,6 +658,20 @@ declare module '@tanstack/react-router' {
       path: '/partner-program'
       fullPath: '/partner-program'
       preLoaderRoute: typeof PartnerProgramRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_auth/forgot-password': {
@@ -993,6 +1033,8 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRoute,
   MembershipRoute: MembershipRoute,
   PartnerProgramRoute: PartnerProgramRoute,
+  PrivacyRoute: PrivacyRoute,
+  TermsRoute: TermsRoute,
   BookPreviewSlugRoute: BookPreviewSlugRoute,
   BooksSlugRoute: BooksSlugRoute,
   CSlugRoute: CSlugRoute,

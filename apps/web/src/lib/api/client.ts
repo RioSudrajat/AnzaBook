@@ -3,6 +3,7 @@ import type { ApiErrorBody } from "@starter/shared/types";
 import { API_URL } from "@/lib/env";
 import {
   apiBaseUrl,
+  apiFetchServer,
   forwardedHeaders,
   logUpstreamFailure,
 } from "@/lib/api/upstream.server";
@@ -39,34 +40,34 @@ type ApiRequest = {
 // branch (and its server-only imports) is compiled out of the browser bundle;
 // keep server-only names out of the .client() branch, even in types.
 // - Browser: the public API origin, with the visitor's cookies.
-// - Server (SSR loaders, e.g. queryClient.ensureQueryData during render): the
+// - Server (SSR loaders): uses Cloudflare Service Binding when present, or the
 //   internal API origin, forwarding the visitor's cookie and request ID.
-// Only GETs run on the server; mutations come from the browser, which sends
-// the Origin header the API's CSRF check requires.
 const target = createIsomorphicFn()
   .server(() => ({
     baseUrl: apiBaseUrl(),
     headers: forwardedHeaders(),
     onFailure: logUpstreamFailure as FailureLogger,
+    fetchImpl: apiFetchServer as typeof fetch,
   }))
   .client(() => ({
     baseUrl: API_URL,
     headers: {} as Record<string, string>,
     onFailure: (() => {}) as FailureLogger,
+    fetchImpl: fetch,
   }));
 
 export async function apiFetch<T>(
   path: string,
   { method = "GET", query, body, signal, keepalive }: ApiRequest = {},
 ): Promise<T> {
-  const { baseUrl, headers, onFailure } = target();
+  const { baseUrl, headers, onFailure, fetchImpl } = target();
   const url = new URL(path, baseUrl);
   for (const [key, value] of Object.entries(query ?? {}))
     if (value !== undefined) url.searchParams.set(key, String(value));
 
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await fetchImpl(url, {
       method,
       signal,
       keepalive,
