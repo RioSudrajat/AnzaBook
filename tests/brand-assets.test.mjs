@@ -77,9 +77,14 @@ test("BookCover, OG preview, Canvas renderer, and DESIGN.md consume the new Open
   assert.ok(bookCover.includes("AnzaLogoMark"));
 
   const ogPreview = readRepoFile(
-    "apps/web/src/features/books/book-preview.server.ts",
+    "apps/web/src/features/books/book-og-renderer.ts",
   );
-  assert.ok(ogPreview.includes("ANZA_ARCH_LOGO_PATHS"));
+  assert.ok(ogPreview.includes("drawAnzaBrandMark"));
+
+  const ogCanvasHelpers = readRepoFile(
+    "apps/web/src/features/share/og-canvas-helpers.ts",
+  );
+  assert.ok(ogCanvasHelpers.includes("ANZA_ARCH_LOGO_PATHS"));
 
   const postOgPreview = readRepoFile(
     "apps/web/src/features/share/post-preview-svg.ts",

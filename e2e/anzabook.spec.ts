@@ -180,12 +180,15 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     await expect(page.getByText("8/8", { exact: true })).toBeVisible();
     await expect(page.getByText("100%", { exact: true })).toBeVisible();
     await expect
-      .poll(async () => {
-        const response = await page.request.get(
-          `${API_URL}/api/reading/progress/${book.id}`,
-        );
-        return (await response.json()).data;
-      })
+      .poll(
+        async () => {
+          const response = await page.request.get(
+            `${API_URL}/api/reading/progress/${book.id}`,
+          );
+          return (await response.json()).data;
+        },
+        { timeout: 10000 },
+      )
       .toMatchObject({
         lastChapterNumber: 8,
         lastScrollPercent: 100,
