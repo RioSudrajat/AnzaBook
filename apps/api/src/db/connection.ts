@@ -38,8 +38,10 @@ export function databaseError(error: unknown) {
     "3D000": "The configured PostgreSQL database does not exist.",
     "42501": "The PostgreSQL role lacks the required permissions.",
   };
-  return (
-    (code && explanations[code]) ||
-    `PostgreSQL operation failed${code ? ` (${code})` : ""}. Check the connection, permissions, and migration SQL. Connection strings are not printed.`
-  );
+  if (code && explanations[code]) return explanations[code];
+  // pg's connectionTimeoutMillis rejects without a POSIX/SQLSTATE error code.
+  if (err.message?.toLowerCase().includes("connection timeout")) {
+    return explanations.ETIMEDOUT;
+  }
+  return `PostgreSQL operation failed${code ? ` (${code})` : ""}. Check the connection, permissions, and migration SQL. Connection strings are not printed.`;
 }
