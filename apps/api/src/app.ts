@@ -1,8 +1,6 @@
-import type { IncomingMessage } from "node:http";
-import express, { type Request } from "express";
+import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import { pinoHttp } from "pino-http";
 import { toNodeHandler } from "better-auth/node";
 import { env, trustProxySetting } from "./config/env";
 import { auth, CLIENT_IP_HEADER } from "./lib/auth";
@@ -10,6 +8,7 @@ import { logger as defaultLogger, type Logger } from "./lib/logger";
 import { requestContext } from "./lib/request-context";
 import { limitAuthBody } from "./middleware/body";
 import { errorHandler, notFound } from "./middleware/error-handler";
+import { createHttpLogger } from "./middleware/http-logger";
 import { apiRouter } from "./routes";
 
 export const SENSITIVE_QUERY =
@@ -25,10 +24,6 @@ export function safeUrl(url: string) {
   for (const key of params.keys())
     if (SENSITIVE_QUERY.test(key)) params.set(key, "[redacted]");
   return `${path}?${params.toString()}`;
-}
-
-function originalUrl(req: IncomingMessage) {
-  return (req as Partial<Request>).originalUrl ?? req.url ?? "";
 }
 
 export function createApp({
@@ -48,33 +43,7 @@ export function createApp({
   // Request ID + AsyncLocalStorage first, so every later log line (including
   // the access log below and anything a service writes) carries reqId.
   app.use(requestContext);
-  app.use(
-    pinoHttp({
-      logger,
-      genReqId: (req) => req.id,
-      // The logger's mixin already adds reqId/userId; keep the request object small.
-      serializers: {
-        req: (req) => ({
-          method: req.method,
-          url: safeUrl(req.originalUrl ?? req.url),
-          remoteAddress: req.remoteAddress,
-        }),
-        res: (res) => ({ statusCode: res.statusCode }),
-      },
-      customLogLevel: (req, res, err) => {
-        if (err || res.statusCode >= 500) return "error";
-        if (res.statusCode >= 400) return "warn";
-        // Liveness probes would flood the log at info. Routers rewrite
-        // req.url, so match on the original path.
-        if (originalUrl(req).startsWith("/api/health")) return "debug";
-        return "info";
-      },
-      customSuccessMessage: (req, res, responseTime) =>
-        `${req.method} ${safeUrl(originalUrl(req))} ${res.statusCode} ${Math.round(responseTime)}ms`,
-      customErrorMessage: (req, res) =>
-        `${req.method} ${safeUrl(originalUrl(req))} ${res.statusCode}`,
-    }),
-  );
+  app.use(createHttpLogger({ logger, safeUrl }));
 
   // The browser calls the API from WEB_URL (plus TRUSTED_ORIGINS) with
   // cookies. Other origins get no CORS headers, so browsers block them.

@@ -19,7 +19,7 @@ type ParserError = Error & { type?: string; status?: number };
 
 // The single place errors become HTTP responses. Expected failures map to the
 // shared envelope and are logged by the access log at warn. Anything else is
-// attached to the response as `res.err`, so pino-http logs it once — with the
+// attached to the response as `res.err`, so httpLogger logs it once — with the
 // stack, reqId, and request line — and the client gets a generic 500 that never
 // includes database errors, connection strings, or private values.
 export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {

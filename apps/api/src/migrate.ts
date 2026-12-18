@@ -28,7 +28,8 @@ try {
       process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL,
     ),
     max: 1,
-    connectionTimeoutMillis: 5000,
+    // Allow cross-region serverless Postgres (Neon Free) time to wake from suspend.
+    connectionTimeoutMillis: 20000,
   });
   pool.on("error", () =>
     console.error("The PostgreSQL migration connection was interrupted."),

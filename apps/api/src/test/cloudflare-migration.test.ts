@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { authDestination } from "../../../web/src/lib/auth-destination";
+import { databaseError } from "../db/connection";
 import { WorkersR2StorageProvider, storeValidatedOgPng } from "../lib/storage";
 import { runWithWorkerContext, type R2BucketLike } from "../lib/worker-context";
 
@@ -121,5 +122,15 @@ describe("authDestination expanded public routes", () => {
     expect(authDestination("//evil.example/app")).toBeUndefined();
     expect(authDestination("/events/../../admin")).toBeUndefined();
     expect(authDestination("/post/unknown/123")).toBeUndefined();
+  });
+});
+
+describe("databaseError timeout handling", () => {
+  it("reports pg connectionTimeoutMillis errors as timeouts without leaking URLs", () => {
+    const message = databaseError(
+      new Error("Connection terminated due to connection timeout"),
+    );
+    expect(message).toContain("timed out");
+    expect(message).not.toContain("postgres://");
   });
 });
