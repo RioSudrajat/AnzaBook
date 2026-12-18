@@ -45,6 +45,8 @@ pnpm-debug.log*
 
 # Deployments & Cloud
 .vercel/
+.wrangler/
+dist-worker/
 
 # Editor & AI Tooling Local Configs
 .idea/

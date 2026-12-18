@@ -29,7 +29,7 @@ import {
   spotsToGeoJson,
 } from "../spots-helpers";
 import type {
-  ReadingSpotSummaryDto,
+  ReadingSpotMapPinDto,
   SpotBoundaryGeoJson,
   SpotCategory,
 } from "../types";
@@ -79,7 +79,7 @@ export type MapBoundsPaddingInput =
   MapBoundsPadding | ((width: number, height: number) => MapBoundsPadding);
 
 type ReadingSpotsMapProps = {
-  spots: ReadingSpotSummaryDto[];
+  spots: ReadingSpotMapPinDto[];
   selectedSpotSlug?: string;
   userLocation?: MapCoordinates | null;
   initialCenter: { lat: number; lng: number; zoom: number };
@@ -109,7 +109,7 @@ const useIsomorphicLayoutEffect =
 type CachedMapCallbacks = {
   onSelectSpot: (slug: string) => void;
   onViewportChange?: (bounds: MapBoundsPayload) => void;
-  getSpots: () => ReadingSpotSummaryDto[];
+  getSpots: () => ReadingSpotMapPinDto[];
   getSelectedSlug: () => string;
   isProgrammaticMove: () => boolean;
   clearProgrammaticMove: () => void;
@@ -129,7 +129,7 @@ type CachedMapInstance = {
   contextLost: boolean;
   lastWidth: number;
   lastHeight: number;
-  lastSyncedSpotsRef: ReadingSpotSummaryDto[] | null;
+  lastSyncedSpotsRef: ReadingSpotMapPinDto[] | null;
   lastSyncedSlug: string | null;
   userInteracted: boolean;
   activeAutoBounds: {
@@ -486,7 +486,7 @@ function buildSpotTooltipElement(
 
 function syncSpotsSourceAndLayers(
   map: MapLibreMap,
-  spots: readonly ReadingSpotSummaryDto[],
+  spots: readonly ReadingSpotMapPinDto[],
   selectedSlug: string,
   force = false,
 ) {

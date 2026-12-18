@@ -1,4 +1,7 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { db } from "../db";
+import { books, storeBranches, storeInventories } from "../db/schema";
 import { agent, originHeader, signUp } from "./helpers";
 
 describe("AnzaBook Core API", () => {
@@ -66,13 +69,39 @@ describe("AnzaBook Core API", () => {
     expect(rakyatEdition.traditionalStorePriceIdr).toBe(79000);
     expect(rakyatEdition.savingsPercent).toBe(63);
 
-    // 4. Live stock tracker by city
-    const stockRes = await client.get(
-      "/api/books/revolusi-cetak-kedaulatan-membaca/stock?city=Jakarta",
-    );
-    expect(stockRes.status).toBe(200);
-    expect(stockRes.body.data.length).toBeGreaterThanOrEqual(1);
-    expect(stockRes.body.data[0].city).toContain("Jakarta");
+    // 4. Stock endpoint still filters by city when inventory rows exist
+    const [targetBook] = await db
+      .select({ id: books.id })
+      .from(books)
+      .where(eq(books.slug, "revolusi-cetak-kedaulatan-membaca"))
+      .limit(1);
+    expect(targetBook).toBeDefined();
+    const [testBranch] = await db
+      .insert(storeBranches)
+      .values({
+        chainName: "komunitas",
+        branchName: "Test Stok Jakarta",
+        city: "Jakarta Pusat",
+        address: "Jl. Uji Stok No. 1",
+      })
+      .returning();
+    try {
+      await db.insert(storeInventories).values({
+        branchId: testBranch.id,
+        bookId: targetBook!.id,
+        rakyatStock: 10,
+        standardStock: 5,
+        stockStatus: "available",
+      });
+      const stockRes = await client.get(
+        "/api/books/revolusi-cetak-kedaulatan-membaca/stock?city=Jakarta",
+      );
+      expect(stockRes.status).toBe(200);
+      expect(stockRes.body.data.length).toBeGreaterThanOrEqual(1);
+      expect(stockRes.body.data[0].city).toContain("Jakarta");
+    } finally {
+      await db.delete(storeBranches).where(eq(storeBranches.id, testBranch.id));
+    }
   });
 
   it("enforces digital access policies: allows sample/blueprint, blocks chapter 2 until claim code redeemed", async () => {

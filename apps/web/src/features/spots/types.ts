@@ -1,6 +1,8 @@
 export type {
+  ListSpotPinsResponseDto,
   ListSpotsResponseDto,
   ReadingSpotDetailDto,
+  ReadingSpotMapPinDto,
   ReadingSpotReportDto,
   ReadingSpotReviewDto,
   ReadingSpotSummaryDto,

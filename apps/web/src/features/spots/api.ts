@@ -2,6 +2,7 @@ import { ApiError, apiFetch } from "@/lib/api/client";
 import type {
   CreateSpotReportInput,
   CreateSpotSubmissionInput,
+  ListSpotPinsResponseDto,
   ListSpotsQueryInput,
   ListSpotsResponseDto,
   MySpotActivityDto,
@@ -50,6 +51,27 @@ export async function listSpots(
   signal?: AbortSignal,
 ): Promise<ListSpotsResponseDto> {
   const res = await apiFetch<ListSpotsResponseDto>("/api/spots", {
+    query: cleanQuery(params),
+    signal,
+  });
+  const rows = Array.isArray(res?.data) ? res.data : [];
+  const total =
+    typeof res?.meta?.total === "number" ? res.meta.total : rows.length;
+  return {
+    data: rows,
+    meta: {
+      total,
+      limit: res?.meta?.limit,
+      offset: res?.meta?.offset,
+    },
+  };
+}
+
+export async function listSpotPins(
+  params?: ListSpotsQueryInput,
+  signal?: AbortSignal,
+): Promise<ListSpotPinsResponseDto> {
+  const res = await apiFetch<ListSpotPinsResponseDto>("/api/spots/pins", {
     query: cleanQuery(params),
     signal,
   });

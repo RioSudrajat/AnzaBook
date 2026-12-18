@@ -8,7 +8,7 @@ import { originHeader, WEB_ORIGIN } from "./helpers";
 const app = createApp();
 
 describe("HTTP plumbing", () => {
-  it("reports liveness and readiness", async () => {
+  it("reports liveness, readiness, and public auth capabilities", async () => {
     expect((await request(app).get("/api/health")).body).toEqual({
       status: "ok",
     });
@@ -16,6 +16,16 @@ describe("HTTP plumbing", () => {
       status: "ok",
       database: "ok",
     });
+    const authConfig = await request(app).get("/api/health/auth-config");
+    expect(authConfig.status).toBe(200);
+    expect(authConfig.body).toEqual({
+      data: {
+        googleEnabled: expect.any(Boolean),
+        passwordEnabled: true,
+        emailOtpEnabled: true,
+      },
+    });
+    expect(authConfig.headers["cache-control"]).toContain("public");
   });
 
   it("allows CORS with credentials for the web origin only", async () => {

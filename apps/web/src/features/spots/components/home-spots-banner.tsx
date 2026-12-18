@@ -6,15 +6,15 @@ import {
   findCountryByCode,
 } from "@starter/shared/geo/countries";
 import { SPOT_CATEGORY_LABELS, formatDistanceMeters } from "../spots-helpers";
-import { useSpots, useViewerRegion } from "../hooks";
-import type { ReadingSpotSummaryDto } from "../types";
+import { useSpotPins, useViewerRegion } from "../hooks";
+import type { ReadingSpotMapPinDto } from "../types";
 import {
   ReadingSpotsMap,
   type MapBoundsPadding,
   type MapBoundsRequest,
 } from "./reading-spots-map";
 
-const EMPTY_SPOTS: ReadingSpotSummaryDto[] = [];
+const EMPTY_SPOTS: ReadingSpotMapPinDto[] = [];
 
 const HOME_SPOTS_BOUNDS_PADDING = (w: number): MapBoundsPadding =>
   w < 640
@@ -61,12 +61,12 @@ export const HomeSpotsBanner = memo(function HomeSpotsBanner() {
     });
   }, [activeCountryCode, countryBounds]);
 
-  const { data: spotsResponse, isFetching } = useSpots({
+  const { data: spotsResponse, isFetching } = useSpotPins({
     countryCode: activeCountryCode,
     lat: viewerRegion.latitude,
     lng: viewerRegion.longitude,
     sort: "nearest",
-    limit: 1000,
+    limit: 500,
   });
 
   const spots = spotsResponse?.data ?? EMPTY_SPOTS;

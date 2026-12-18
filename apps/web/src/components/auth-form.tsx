@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -11,11 +11,38 @@ import {
   Mail,
   X,
 } from "lucide-react";
+import type { AuthCapabilitiesDto } from "@starter/shared/types";
+import { apiFetch } from "@/lib/api/client";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { siteConfig } from "@/config/site";
+
+function translateSocialAuthError(code?: string): string {
+  if (!code) return "";
+  const normalized = code.trim().toLowerCase();
+  if (normalized === "access_denied") {
+    return "Proses masuk dengan Google dibatalkan. Coba lagi atau gunakan kode OTP email.";
+  }
+  if (normalized === "account_not_linked") {
+    return "Akun email ini belum dapat ditautkan otomatis ke Google. Masuk dulu dengan kode OTP email lalu tautkan Google dari Pengaturan.";
+  }
+  if (normalized === "unable_to_create_user") {
+    return "Akun baru belum dapat dibuat melalui Google saat ini. Coba lagi atau gunakan kode OTP email.";
+  }
+  if (
+    normalized === "state_mismatch" ||
+    normalized === "invalid_callback_request" ||
+    normalized === "oauth_code_verification_failed"
+  ) {
+    return "Sesi verifikasi Google sudah kedaluwarsa. Silakan ulangi proses masuk.";
+  }
+  if (normalized === "banned") {
+    return "Akun ini sedang dinonaktifkan. Hubungi tim dukungan AnzaBook.";
+  }
+  return "Masuk dengan Google gagal. Coba lagi atau gunakan kode OTP email.";
+}
 
 function translateAuthError(raw?: string | null, fallback?: string): string {
   const fallbackMsg =
@@ -57,13 +84,34 @@ export function AuthForm({
 }: {
   mode: "sign-in" | "sign-up";
   redirectTo?: string;
-  socialError?: boolean;
+  socialError?: string;
   resetSuccess?: boolean;
 }) {
   const signingUp = mode === "sign-up";
   const router = useRouter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { data: authCapabilities } = useQuery({
+    queryKey: ["auth", "capabilities"],
+    queryFn: async () => {
+      try {
+        const res = await apiFetch<{ data: AuthCapabilitiesDto }>(
+          "/api/health/auth-config",
+        );
+        return res.data;
+      } catch {
+        return {
+          googleEnabled: true,
+          passwordEnabled: true,
+          emailOtpEnabled: true,
+        };
+      }
+    },
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const googleEnabled = authCapabilities?.googleEnabled ?? true;
+  const passwordEnabled = authCapabilities?.passwordEnabled ?? true;
 
   const [authMethod, setAuthMethod] = useState<"otp" | "password">("otp");
   const [otpStep, setOtpStep] = useState<"email" | "verify">("email");
@@ -79,10 +127,8 @@ export function AuthForm({
   const legalDialogRef = useRef<HTMLDialogElement>(null);
   const oauthPendingRef = useRef(false);
   const [statusMessage, setStatusMessage] = useState("");
-  const [error, setError] = useState(
-    socialError
-      ? "Masuk dengan Google gagal. Coba lagi atau gunakan kode OTP email."
-      : "",
+  const [error, setError] = useState(() =>
+    translateSocialAuthError(socialError),
   );
 
   const isCoolingDown = resendCooldown > 0;
@@ -129,6 +175,10 @@ export function AuthForm({
   }
 
   async function signInWithGoogle() {
+    if (signingUp && !acceptedTerms) {
+      setError("Centang persetujuan Ketentuan Penggunaan terlebih dahulu.");
+      return;
+    }
     oauthPendingRef.current = true;
     setPending(true);
     setError("");
@@ -151,7 +201,9 @@ export function AuthForm({
     } catch {
       oauthPendingRef.current = false;
       setError(
-        "Masuk dengan Google belum tersedia atau gagal. Gunakan kode OTP email atau kata sandi.",
+        passwordEnabled
+          ? "Masuk dengan Google belum tersedia atau gagal. Gunakan kode OTP email atau kata sandi."
+          : "Masuk dengan Google belum tersedia atau gagal. Gunakan kode OTP email.",
       );
       setPending(false);
     }
@@ -659,54 +711,64 @@ export function AuthForm({
         </form>
       )}
 
-      <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
-        <span className="h-px flex-1 bg-border" aria-hidden="true" />
-        <span>ATAU</span>
-        <span className="h-px flex-1 bg-border" aria-hidden="true" />
-      </div>
+      {(googleEnabled || passwordEnabled) && (
+        <>
+          <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" aria-hidden="true" />
+            <span>ATAU</span>
+            <span className="h-px flex-1 bg-border" aria-hidden="true" />
+          </div>
 
-      <div className="space-y-2.5">
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          disabled={pending}
-          onClick={signInWithGoogle}
-          className="w-full"
-        >
-          Lanjutkan dengan Google
-        </Button>
+          <div className="space-y-2.5">
+            {googleEnabled && (
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                disabled={pending}
+                onClick={signInWithGoogle}
+                className="w-full"
+              >
+                Lanjutkan dengan Google
+              </Button>
+            )}
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="lg"
-          disabled={pending}
-          onClick={() => {
-            setAuthMethod((prev) => (prev === "otp" ? "password" : "otp"));
-            setOtpStep("email");
-            setError("");
-            setStatusMessage("");
-          }}
-          className="w-full text-muted-foreground hover:text-foreground"
-        >
-          {authMethod === "otp" ? (
-            <>
-              <KeyRound className="size-4" aria-hidden="true" />
-              {signingUp
-                ? "Daftar dengan kata sandi"
-                : "Masuk dengan kata sandi"}
-            </>
-          ) : (
-            <>
-              <Mail className="size-4" aria-hidden="true" />
-              {signingUp
-                ? "Daftar dengan kode OTP email"
-                : "Masuk dengan kode OTP email"}
-            </>
-          )}
-        </Button>
-      </div>
+            {passwordEnabled && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="lg"
+                disabled={pending}
+                onClick={() => {
+                  setAuthMethod((prev) =>
+                    prev === "otp" ? "password" : "otp",
+                  );
+                  setOtpStep("email");
+                  setError("");
+                  setStatusMessage("");
+                }}
+                className="w-full text-muted-foreground hover:text-foreground"
+              >
+                {authMethod === "otp" ? (
+                  <>
+                    <KeyRound className="size-4" aria-hidden="true" />
+                    {signingUp
+                      ? "Daftar dengan kata sandi"
+                      : "Masuk dengan kata sandi"}
+                  </>
+                ) : (
+                  <>
+                    <Mail className="size-4" aria-hidden="true" />
+                    {signingUp
+                      ? "Daftar dengan kode OTP email"
+                      : "Masuk dengan kode OTP email"}
+                  </>
+                )}
+              </Button>
+            )}
+          </div>
+        </>
+      )}
 
       <dialog
         ref={legalDialogRef}

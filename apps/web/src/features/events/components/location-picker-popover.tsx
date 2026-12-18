@@ -1,5 +1,5 @@
 import * as React from "react";
-import { MapPin, Search, Sliders, Store, Video, X } from "lucide-react";
+import { MapPin, Search, Sliders, Video, X } from "lucide-react";
 import {
   detectMeetingPlatform,
   getMeetingPlatformMeta,
@@ -413,17 +413,10 @@ export function LocationPickerPopover({
                       className="flex w-full min-h-11 items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-muted transition-colors cursor-pointer"
                     >
                       <div className="flex items-start gap-2.5 truncate">
-                        {sug.isStoreBranch ? (
-                          <Store
-                            className="mt-0.5 size-4 shrink-0 text-[var(--color-accent)]"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <MapPin
-                            className="mt-0.5 size-4 shrink-0 text-[var(--color-water)]"
-                            aria-hidden="true"
-                          />
-                        )}
+                        <MapPin
+                          className="mt-0.5 size-4 shrink-0 text-[var(--color-water)]"
+                          aria-hidden="true"
+                        />
                         <div className="truncate">
                           <div className="font-medium text-foreground">
                             {sug.name}
@@ -433,11 +426,6 @@ export function LocationPickerPopover({
                           </div>
                         </div>
                       </div>
-                      {sug.isStoreBranch && (
-                        <span className="shrink-0 rounded bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-foreground">
-                          Toko Rekanan
-                        </span>
-                      )}
                     </button>
                   ))}
                 </div>

@@ -271,7 +271,7 @@ function LandingPage() {
                           to="/books/$slug"
                           params={{ slug: bulletin.slug }}
                         >
-                          Detail & Cek Stok
+                          Lihat Detail Buku
                           <ArrowRight className="size-4 ml-2" />
                         </Link>
                       </Button>

@@ -75,7 +75,6 @@ import {
   publisherManuscriptsQuery,
   publisherMembersQuery,
   socialKeys,
-  storeBranchesQuery,
   submissionTargetsQuery,
   unifiedExploreQuery,
   userFollowersQuery,
@@ -321,13 +320,6 @@ export function useRemovePublisherApprovedWriter() {
         queryKey: publisherKeys.detail(variables.slug),
       });
     },
-  });
-}
-
-export function useStoreBranches(enabled = true) {
-  return useQuery({
-    ...storeBranchesQuery(),
-    enabled,
   });
 }
 

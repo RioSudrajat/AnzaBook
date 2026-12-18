@@ -534,107 +534,14 @@ export async function seedCatalog(
   db: NodePgDatabase<typeof schema>,
 ): Promise<void> {
   console.log(
-    "Menyelaraskan data katalog AnzaBook, toko rekanan, penulis resmi, komunitas, dan bab buku...",
+    "Menyelaraskan data katalog AnzaBook, penulis resmi, komunitas, dan bab buku...",
   );
 
   const anzabookPublisher = await ensureAnzaBookPublisher(db);
   const authorsByUsername = await upsertSeedAuthors(db);
   await ensureSeededCommunities(db, authorsByUsername);
 
-  // 1. Cabang Toko Mitra & Titik GPS Peta
-  const branchSeeds = [
-    {
-      chainName: "gramedia",
-      branchName: "Gramedia Matraman",
-      city: "Jakarta Timur",
-      address:
-        "Jl. Matraman Raya No.46-48, Kb. Manggis, Matraman, Jakarta Timur",
-      latitude: -6.2013,
-      longitude: 106.8576,
-      distanceKm: 3.2,
-      phone: "(021) 8581763",
-      mapUrl: "https://maps.google.com/?q=Gramedia+Matraman",
-    },
-    {
-      chainName: "gramedia",
-      branchName: "Gramedia Grand Indonesia",
-      city: "Jakarta Pusat",
-      address:
-        "Grand Indonesia West Mall Lt. 3, Jl. M.H. Thamrin No.1, Jakarta Pusat",
-      latitude: -6.1952,
-      longitude: 106.8208,
-      distanceKm: 5.8,
-      phone: "(021) 23580512",
-      mapUrl: "https://maps.google.com/?q=Gramedia+Grand+Indonesia",
-    },
-    {
-      chainName: "komunitas",
-      branchName: "Post Santa & Kolektif Buku Pasar",
-      city: "Jakarta Selatan",
-      address:
-        "Pasar Santa Lt. 1 Blok B, Jl. Cipaku I No.1, Petogogan, Kebayoran Baru",
-      latitude: -6.2395,
-      longitude: 106.816,
-      distanceKm: 7.1,
-      phone: "0812-8899-7711",
-      mapUrl: "https://maps.google.com/?q=Post+Santa+Jakarta",
-    },
-    {
-      chainName: "gramedia",
-      branchName: "Gramedia Merdeka Bandung",
-      city: "Bandung",
-      address: "Jl. Merdeka No.43, Babakan Ciamis, Sumur Bandung, Kota Bandung",
-      latitude: -6.9122,
-      longitude: 107.6105,
-      distanceKm: 142.0,
-      phone: "(022) 4235878",
-      mapUrl: "https://maps.google.com/?q=Gramedia+Merdeka+Bandung",
-    },
-    {
-      chainName: "gramedia",
-      branchName: "Gramedia Sudirman Yogyakarta",
-      city: "Yogyakarta",
-      address:
-        "Jl. Jend. Sudirman No.54-56, Kotabaru, Gondokusuman, Kota Yogyakarta",
-      latitude: -7.7828,
-      longitude: 110.3732,
-      distanceKm: 520.0,
-      phone: "(0274) 512621",
-      mapUrl: "https://maps.google.com/?q=Gramedia+Sudirman+Yogyakarta",
-    },
-    {
-      chainName: "komunitas",
-      branchName: "Kineruku & Kolektif Buku Hegarmanah",
-      city: "Bandung",
-      address: "Jl. Hegarmanah No.52, Hegarmanah, Cidadap, Kota Bandung",
-      latitude: -6.8775,
-      longitude: 107.5991,
-      distanceKm: 148.0,
-      phone: "(022) 2039601",
-      mapUrl: "https://maps.google.com/?q=Kineruku+Bandung",
-    },
-  ];
-
-  const allBranches: (typeof schema.storeBranches.$inferSelect)[] = [];
-  for (const b of branchSeeds) {
-    const [existing] = await db
-      .select()
-      .from(schema.storeBranches)
-      .where(eq(schema.storeBranches.branchName, b.branchName))
-      .limit(1);
-
-    if (existing) {
-      allBranches.push(existing);
-    } else {
-      const [inserted] = await db
-        .insert(schema.storeBranches)
-        .values(b)
-        .returning();
-      allBranches.push(inserted);
-    }
-  }
-
-  // 2. Masukkan atau Perbarui 13 Buku ke Database
+  // 1. Masukkan atau Perbarui 13 Buku ke Database
   for (const bookItem of allBooksData) {
     const {
       chapters,
@@ -781,34 +688,9 @@ export async function seedCatalog(
         }
       }
     }
-
-    // Masukkan stok toko fisik
-    for (const branch of allBranches) {
-      const isWarehouse = branch.chainName === "komunitas";
-      const [existingInv] = await db
-        .select({ id: schema.storeInventories.id })
-        .from(schema.storeInventories)
-        .where(
-          and(
-            eq(schema.storeInventories.branchId, branch.id),
-            eq(schema.storeInventories.bookId, bookId),
-          ),
-        )
-        .limit(1);
-
-      if (!existingInv) {
-        await db.insert(schema.storeInventories).values({
-          branchId: branch.id,
-          bookId,
-          rakyatStock: isWarehouse ? 450 : Math.floor(Math.random() * 25) + 8,
-          standardStock: isWarehouse ? 200 : Math.floor(Math.random() * 15) + 3,
-          stockStatus: "available",
-        });
-      }
-    }
   }
 
-  // 4. Pastikan akun Admin default tersedia
+  // 2. Pastikan akun Admin default tersedia
   const defaultAdminEmail = "admin@anzabook.id";
   const [existingAdmin] = await db
     .select()
@@ -840,8 +722,8 @@ export async function seedCatalog(
       .where(eq(schema.user.id, existingAdmin.id));
   }
 
-  // 5. Selaraskan Peta Sudut Baca Indonesia (100+ spot terkurasi + mitra toko)
-  await seedSpots(db, allBranches);
+  // 3. Selaraskan Peta Sudut Baca Indonesia (100+ spot terkurasi)
+  await seedSpots(db);
 
   console.log("Penyelarasan katalog AnzaBook selesai.");
 }

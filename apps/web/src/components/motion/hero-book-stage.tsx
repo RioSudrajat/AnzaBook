@@ -8,7 +8,6 @@ import {
   Play,
   Share2,
   Star,
-  Store,
   Users,
 } from "lucide-react";
 import type { BookSummaryDto } from "@starter/shared/types";
@@ -143,14 +142,6 @@ export function HeroBookStage({ books }: HeroBookStageProps) {
             <p className="text-sm text-muted-foreground mt-1 line-clamp-2 leading-relaxed">
               {activeBook.synopsis}
             </p>
-
-            <div className="flex items-center gap-2 text-xs font-mono text-emerald-800 dark:text-emerald-300 mt-2.5">
-              <Store className="size-3.5 shrink-0" />
-              <span>
-                Tersedia di Gramedia Matraman, Grand Indonesia & 4 cabang
-                lainnya
-              </span>
-            </div>
           </div>
 
           {/* Action CTAs with Real Catalog Metrics */}

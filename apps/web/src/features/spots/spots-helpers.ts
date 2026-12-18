@@ -7,6 +7,7 @@ import {
   INDONESIA_BBOX,
   INDONESIA_CITY_PRESETS,
   type CreateSpotSubmissionInput,
+  type ReadingSpotMapPinDto,
   type ReadingSpotSummaryDto,
   type SavedSpotRegion,
   type SpotCategory,
@@ -211,7 +212,7 @@ export type SpotGeoJsonCollection = {
 };
 
 export function spotsToGeoJson(
-  spots: readonly ReadingSpotSummaryDto[],
+  spots: readonly ReadingSpotMapPinDto[],
 ): SpotGeoJsonCollection {
   return {
     type: "FeatureCollection",

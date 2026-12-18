@@ -42,6 +42,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { BookCover } from "@/features/books/components/book-cover";
+import { uploadBookOgCard } from "@/features/books/book-og-renderer";
 import { ApiError } from "@/lib/api/client";
 import {
   formatAudioDuration,
@@ -1160,6 +1161,7 @@ export function AdminCatalogView({
       input: Parameters<typeof updateBookMutation.mutateAsync>[0]["input"],
     ) => {
       const updated = await updateBookMutation.mutateAsync({ bookId, input });
+      void uploadBookOgCard(updated);
       setFeedback(`Perubahan buku "${updated.title}" berhasil disimpan.`);
       closeInspector();
     },

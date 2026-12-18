@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { env } from "../config/env";
 import { HttpError } from "./http-error";
+import { getWorkerContext, type R2BucketLike } from "./worker-context";
 
 export type ValidatedImageType = {
   mime: "image/jpeg" | "image/png" | "image/webp";
@@ -13,6 +14,7 @@ export type ValidatedImageType = {
 export interface StorageProvider {
   putObject(key: string, buffer: Buffer, contentType: string): Promise<string>;
   readObject(key: string): Promise<Buffer | null>;
+  headObject(key: string): Promise<boolean>;
   deleteObject(key: string): Promise<void>;
   getPublicUrl(key: string): string;
 }
@@ -102,6 +104,19 @@ export class LocalStorageProvider implements StorageProvider {
     }
   }
 
+  async headObject(key: string): Promise<boolean> {
+    try {
+      const filePath = resolveSafeKeyPath(this.rootDir, key);
+      await fs.access(filePath);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        return false;
+      }
+      throw error;
+    }
+  }
+
   async deleteObject(key: string): Promise<void> {
     try {
       const filePath = resolveSafeKeyPath(this.rootDir, key);
@@ -163,7 +178,7 @@ export class R2StorageProvider implements StorageProvider {
   }
 
   private signAndFetch(
-    method: "GET" | "PUT" | "DELETE",
+    method: "GET" | "HEAD" | "PUT" | "DELETE",
     key: string,
     body?: Buffer,
     contentType?: string,
@@ -261,6 +276,22 @@ export class R2StorageProvider implements StorageProvider {
     return Buffer.from(await res.arrayBuffer());
   }
 
+  async headObject(key: string): Promise<boolean> {
+    const cleanKey = normalizeObjectKey(key);
+    const res = await this.signAndFetch("HEAD", cleanKey);
+    if (res.status === 404) {
+      return false;
+    }
+    if (!res.ok) {
+      throw new HttpError(
+        502,
+        "STORAGE_READ_FAILED",
+        "Gagal memeriksa media di penyimpanan objek.",
+      );
+    }
+    return true;
+  }
+
   async deleteObject(key: string): Promise<void> {
     const cleanKey = normalizeObjectKey(key);
     const res = await this.signAndFetch("DELETE", cleanKey);
@@ -283,12 +314,74 @@ export class R2StorageProvider implements StorageProvider {
   }
 }
 
+export class WorkersR2StorageProvider implements StorageProvider {
+  private readonly bucket: R2BucketLike;
+  private readonly publicDomain?: string;
+
+  constructor(options: { bucket: R2BucketLike; publicDomain?: string }) {
+    this.bucket = options.bucket;
+    this.publicDomain = options.publicDomain?.replace(/\/+$/, "");
+  }
+
+  async putObject(
+    key: string,
+    buffer: Buffer,
+    contentType: string,
+  ): Promise<string> {
+    const cleanKey = normalizeObjectKey(key);
+    await this.bucket.put(cleanKey, new Uint8Array(buffer), {
+      httpMetadata: {
+        contentType,
+        cacheControl: cleanKey.startsWith("images/")
+          ? "public, max-age=31536000, immutable"
+          : "public, max-age=3600, stale-while-revalidate=86400",
+      },
+    });
+    return cleanKey;
+  }
+
+  async readObject(key: string): Promise<Buffer | null> {
+    const cleanKey = normalizeObjectKey(key);
+    const obj = await this.bucket.get(cleanKey);
+    if (!obj) return null;
+    return Buffer.from(await obj.arrayBuffer());
+  }
+
+  async headObject(key: string): Promise<boolean> {
+    const cleanKey = normalizeObjectKey(key);
+    const obj = await this.bucket.head(cleanKey);
+    return obj !== null;
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    const cleanKey = normalizeObjectKey(key);
+    await this.bucket.delete(cleanKey);
+  }
+
+  getPublicUrl(key: string): string {
+    const cleanKey = normalizeObjectKey(key);
+    if (this.publicDomain) {
+      return `${this.publicDomain}/${cleanKey}`;
+    }
+    const base = env.BETTER_AUTH_URL.replace(/\/+$/, "");
+    return `${base}/api/media/${cleanKey}`;
+  }
+}
+
 export function getStorageDriverHealth(): {
-  driver: "s3" | "local";
+  driver: "s3" | "local" | "r2-binding";
   isConfigured: boolean;
   status: "healthy" | "dev_fallback" | "degraded";
   detail: string;
 } {
+  if (getWorkerContext()?.mediaBucket) {
+    return {
+      driver: "r2-binding",
+      isConfigured: true,
+      status: "healthy",
+      detail: "Cloudflare R2 binding aktif",
+    };
+  }
   const hasAllR2Credentials = Boolean(
     env.R2_ACCOUNT_ID &&
     env.R2_ACCESS_KEY_ID &&
@@ -303,7 +396,11 @@ export function getStorageDriverHealth(): {
       detail: "Cloudflare R2 aktif",
     };
   }
-  if (env.STORAGE_DRIVER === "s3" || env.NODE_ENV === "production") {
+  if (
+    env.STORAGE_DRIVER === "s3" ||
+    env.STORAGE_DRIVER === "r2-binding" ||
+    env.NODE_ENV === "production"
+  ) {
     return {
       driver: "local",
       isConfigured: false,
@@ -311,7 +408,9 @@ export function getStorageDriverHealth(): {
       detail:
         env.STORAGE_DRIVER === "s3"
           ? "Kredensial Cloudflare R2 belum lengkap (fallback lokal)"
-          : "Penyimpanan lokal aktif di produksi",
+          : env.STORAGE_DRIVER === "r2-binding"
+            ? "Binding Cloudflare R2 belum terpasang (fallback lokal)"
+            : "Penyimpanan lokal aktif di produksi",
     };
   }
   return {
@@ -325,6 +424,13 @@ export function getStorageDriverHealth(): {
 let cachedStorage: StorageProvider | null = null;
 
 export function getStorageService(): StorageProvider {
+  const workersBucket = getWorkerContext()?.mediaBucket;
+  if (workersBucket) {
+    return new WorkersR2StorageProvider({
+      bucket: workersBucket,
+      publicDomain: env.R2_PUBLIC_DOMAIN,
+    });
+  }
   if (!cachedStorage) {
     if (
       env.STORAGE_DRIVER === "s3" &&
@@ -345,6 +451,49 @@ export function getStorageService(): StorageProvider {
     }
   }
   return cachedStorage;
+}
+
+export async function storeValidatedOgPng(
+  key: string,
+  buffer: Buffer,
+): Promise<{
+  key: string;
+  url: string;
+  bytes: number;
+}> {
+  const cleanKey = normalizeObjectKey(key);
+  if (!cleanKey.startsWith("og/") || !cleanKey.endsWith(".png")) {
+    throw new HttpError(
+      400,
+      "INVALID_MEDIA_KEY",
+      "Kunci kartu pratinjau tidak valid.",
+    );
+  }
+  if (buffer.length === 0) {
+    throw new HttpError(400, "EMPTY_FILE", "Berkas gambar tidak boleh kosong.");
+  }
+  if (buffer.length > 1024 * 1024) {
+    throw new HttpError(
+      413,
+      "FILE_TOO_LARGE",
+      "Ukuran kartu pratinjau maksimal 1 MB.",
+    );
+  }
+  const detected = detectValidatedImageType(buffer);
+  if (!detected || detected.ext !== "png") {
+    throw new HttpError(
+      415,
+      "UNSUPPORTED_MEDIA_TYPE",
+      "Format kartu pratinjau harus PNG yang valid.",
+    );
+  }
+  const storage = getStorageService();
+  await storage.putObject(cleanKey, buffer, "image/png");
+  return {
+    key: cleanKey,
+    url: storage.getPublicUrl(cleanKey),
+    bytes: buffer.length,
+  };
 }
 
 export async function storeValidatedImage(buffer: Buffer): Promise<{

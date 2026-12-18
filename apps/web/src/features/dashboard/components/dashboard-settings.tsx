@@ -50,6 +50,7 @@ type DashboardSettingsProps = {
   userImage?: string | null;
   memberSince?: string;
   emailVerified?: boolean;
+  linkError?: string;
 };
 
 export function DashboardSettings({
@@ -58,6 +59,7 @@ export function DashboardSettings({
   userImage,
   memberSince,
   emailVerified = false,
+  linkError,
 }: DashboardSettingsProps) {
   const [activeSubTab, setActiveSubTab] = useState<
     | "account"
@@ -87,7 +89,7 @@ export function DashboardSettings({
   >("idle");
   const [googleLinkState, setGoogleLinkState] = useState<
     "idle" | "pending" | "error"
-  >("idle");
+  >(() => (linkError ? "error" : "idle"));
   const [linkedProviders, setLinkedProviders] = useState<string[] | null>(null);
 
   // Password management state (Set Password for OTP/OAuth users, Change Password for credential users)
@@ -829,6 +831,10 @@ export function DashboardSettings({
                               "/app?tab=settings",
                               window.location.origin,
                             ).href,
+                            errorCallbackURL: new URL(
+                              "/app?tab=settings&linkError=google",
+                              window.location.origin,
+                            ).href,
                           });
                           if (result.error) {
                             setGoogleLinkState("error");
@@ -851,8 +857,9 @@ export function DashboardSettings({
                         role="alert"
                         className="w-full text-xs text-destructive"
                       >
-                        Gagal menautkan akun Google. Pastikan login Google aktif
-                        di server lalu coba lagi.
+                        {linkError === "access_denied"
+                          ? "Penautan akun Google dibatalkan. Coba lagi jika ingin menghubungkannya."
+                          : "Gagal menautkan akun Google. Pastikan login Google aktif dan akun Anda memenuhi syarat penautan, lalu coba lagi."}
                       </p>
                     )}
                   </>

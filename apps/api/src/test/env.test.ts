@@ -33,4 +33,13 @@ describe("API environment", () => {
     expect(loadEnv({ TRUST_PROXY: "1" }).status).toBe(0);
     expect(loadEnv({ TRUST_PROXY: "loopback" }).status).toBe(0);
   });
+
+  it("accepts Cloudflare Workers storage driver and email/password toggle", () => {
+    expect(
+      loadEnv({
+        STORAGE_DRIVER: "r2-binding",
+        ENABLE_EMAIL_PASSWORD_AUTH: "false",
+      }).status,
+    ).toBe(0);
+  });
 });

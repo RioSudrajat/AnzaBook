@@ -12,7 +12,6 @@ import {
   Navigation,
   Share2,
   Star,
-  Store,
   Volume2,
   Wallet,
 } from "lucide-react";
@@ -387,23 +386,11 @@ export function SpotDetailPanel({
         </section>
       )}
 
-      {(detailSpot.linkedBranchName ||
-        detailSpot.linkedCalendarSlug ||
-        upcomingEvents.length > 0) && (
+      {(detailSpot.linkedCalendarSlug || upcomingEvents.length > 0) && (
         <section
           aria-label="Terhubung dengan ekosistem AnzaBook"
           className="rounded-xl border border-border bg-card p-4 space-y-2.5"
         >
-          {detailSpot.linkedBranchName && (
-            <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-              <Store
-                className="size-4 text-[var(--color-accent)]"
-                aria-hidden="true"
-              />
-              <span>Cabang / Mitra Buku: {detailSpot.linkedBranchName}</span>
-            </div>
-          )}
-
           {detailSpot.linkedCalendarSlug && (
             <Link
               to="/c/$slug"

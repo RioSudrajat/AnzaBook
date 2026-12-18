@@ -9,6 +9,7 @@ import type {
 import { DEFAULT_DIGITAL_BOOK_PRICE_IDR } from "@starter/shared/validators/publisher";
 import { StudioDrawer } from "@/components/profile/studio-drawer";
 import { BookCover } from "@/features/books/components/book-cover";
+import { uploadBookOgCard } from "@/features/books/book-og-renderer";
 import { ManuscriptCoverPlaceholder } from "@/features/books/components/manuscript-cover-placeholder";
 import { NetRevenueCalculator } from "@/features/partner-finance/components/net-revenue-calculator";
 import { hasManuscriptBodyContent } from "@/features/reader/editor/manuscript-json";
@@ -230,6 +231,7 @@ function PublishDialogFormContent({
         },
       });
       setPublishedResult(result);
+      void uploadBookOgCard(result.book);
       onPublished?.(result);
     } catch (error) {
       if (error instanceof ApiError) {
