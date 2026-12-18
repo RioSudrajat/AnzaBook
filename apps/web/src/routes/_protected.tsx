@@ -5,7 +5,7 @@ import {
   redirect,
   useLocation,
 } from "@tanstack/react-router";
-import { roleHasPermission } from "@starter/shared/permissions";
+import { hasStaffAccess } from "@starter/shared/permissions";
 import { Brand } from "@/components/brand";
 import { SiteFooter } from "@/components/site-footer";
 import { SignOutButton } from "@/components/sign-out-button";
@@ -35,7 +35,6 @@ function ProtectedLayout() {
   const location = useLocation();
   const isReader = location.pathname.startsWith("/read");
   const isApp =
-    location.pathname === "/app" ||
     location.pathname.startsWith("/admin") ||
     location.pathname.startsWith("/spots");
   const isStandalone =
@@ -51,7 +50,7 @@ function ProtectedLayout() {
   }
 
   // Presentation only; /admin guards itself and the API enforces the role.
-  const canAdmin = roleHasPermission(user.role, { notes: ["read-any"] });
+  const canAdmin = hasStaffAccess(user.role);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -62,9 +61,6 @@ function ProtectedLayout() {
             <nav aria-label="Main" className="flex gap-1">
               <Link to="/app" className={navLink}>
                 App
-              </Link>
-              <Link to="/notes" className={navLink}>
-                Notes
               </Link>
               {canAdmin && (
                 <Link to="/admin" className={navLink}>

@@ -1,9 +1,12 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -15,6 +18,7 @@ import type {
   ManuscriptSubmissionStatus,
   PublisherApprovedWriterStatus,
   PublisherMemberRole,
+  PublisherRegistrationType,
   PublisherVerificationStatus,
 } from "@starter/shared/types";
 import type { MembershipOrderStatus } from "@starter/shared/validators/membership";
@@ -28,6 +32,11 @@ export const publishers = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     slug: varchar("slug", { length: 120 }).notNull().unique(),
     name: varchar("name", { length: 255 }).notNull(),
+    countryCode: varchar("country_code", { length: 2 }).notNull().default("ID"),
+    registrationType: varchar("registration_type", {
+      length: 32,
+    }).$type<PublisherRegistrationType>(),
+    registrationNumber: varchar("registration_number", { length: 120 }),
     ikapiNumber: varchar("ikapi_number", { length: 80 }),
     description: text("description"),
     logoUrl: text("logo_url"),
@@ -68,8 +77,20 @@ export const publishers = pgTable(
       .notNull(),
   },
   (table) => [
-    index("publishers_slug_idx").on(table.slug),
     index("publishers_status_idx").on(table.verificationStatus),
+    index("publishers_status_created_idx").on(
+      table.verificationStatus,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("publishers_country_reg_idx").on(
+      table.countryCode,
+      table.registrationType,
+    ),
+    index("publishers_name_trgm_idx").using(
+      "gin",
+      table.name.op("gin_trgm_ops"),
+    ),
   ],
 );
 
@@ -109,6 +130,7 @@ export const publisherFollowers = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -207,6 +229,9 @@ export const manuscriptSubmissions = pgTable(
       .notNull(),
   },
   (table) => [
+    uniqueIndex("manuscript_submissions_slug_unique")
+      .on(table.slug)
+      .where(sql`${table.slug} IS NOT NULL`),
     index("manuscript_submissions_author_idx").on(table.authorUserId),
     index("manuscript_submissions_publisher_idx").on(table.publisherId),
     index("manuscript_submissions_status_idx").on(table.status),
@@ -249,10 +274,10 @@ export const bookClaimBatches = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     bookId: uuid("book_id")
       .notNull()
-      .references(() => books.id, { onDelete: "cascade" }),
+      .references(() => books.id, { onDelete: "restrict" }),
     publisherId: uuid("publisher_id")
       .notNull()
-      .references(() => publishers.id, { onDelete: "cascade" }),
+      .references(() => publishers.id, { onDelete: "restrict" }),
     batchName: varchar("batch_name", { length: 160 }).notNull(),
     totalCodes: integer("total_codes").notNull(),
     unitFeeIdr: integer("unit_fee_idr").notNull().default(0),
@@ -275,18 +300,19 @@ export const bookPurchases = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     requestId: uuid("request_id"),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     bookId: uuid("book_id")
       .notNull()
-      .references(() => books.id, { onDelete: "cascade" }),
+      .references(() => books.id, { onDelete: "restrict" }),
     priceIdr: integer("price_idr").notNull(),
     subtotalIdr: integer("subtotal_idr"),
     taxIdr: integer("tax_idr"),
     taxRateBps: integer("tax_rate_bps"),
     currency: text("currency").notNull().default("IDR"),
+    platformFeeBpsSnapshot: integer("platform_fee_bps_snapshot"),
     publisherShareIdr: integer("publisher_share_idr").notNull(),
+    authorShareIdr: integer("author_share_idr").notNull().default(0),
+    affiliateCampaignId: uuid("affiliate_campaign_id"),
     affiliateCalendarId: uuid("affiliate_calendar_id").references(
       () => communityCalendars.id,
       { onDelete: "set null" },
@@ -306,18 +332,75 @@ export const bookPurchases = pgTable(
     checkoutCreatedAt: timestamp("checkout_created_at", { withTimezone: true }),
     paidTransactionId: text("paid_transaction_id").unique(),
     paidAt: timestamp("paid_at", { withTimezone: true }),
+    accessRevokedAt: timestamp("access_revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
   (table) => [
+    check(
+      "book_purchases_bounds_check",
+      sql`
+      ${table.priceIdr} >= 0
+      AND ${table.publisherShareIdr} >= 0
+      AND ${table.authorShareIdr} >= 0
+      AND ${table.affiliateCommissionIdr} >= 0
+      AND ${table.anzabookNetIdr} >= 0
+      AND (
+        (${table.subtotalIdr} IS NULL AND ${table.taxIdr} IS NULL AND ${table.taxRateBps} IS NULL)
+        OR (${table.subtotalIdr} IS NOT NULL AND ${table.taxIdr} IS NOT NULL AND ${table.taxRateBps} IS NOT NULL
+          AND ${table.subtotalIdr} >= 0 AND ${table.taxIdr} >= 0 AND ${table.taxRateBps} BETWEEN 0 AND 10000
+          AND ${table.subtotalIdr} + ${table.taxIdr} = ${table.priceIdr})
+      )
+      `,
+    ),
     uniqueIndex("book_purchases_user_request_unique").on(
       table.userId,
       table.requestId,
     ),
     index("book_purchases_user_idx").on(table.userId),
+    index("book_purchases_user_created_idx").on(
+      table.userId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
     index("book_purchases_book_idx").on(table.bookId),
     index("book_purchases_affiliate_cal_idx").on(table.affiliateCalendarId),
+    index("book_purchases_affiliate_campaign_idx").on(
+      table.affiliateCampaignId,
+    ),
+    index("book_purchases_created_idx").on(
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("book_purchases_status_created_idx").on(
+      table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("book_purchases_status_paid_idx").on(table.status, table.paidAt),
+    index("book_purchases_paid_effective_at_idx")
+      .on(sql`COALESCE(${table.paidAt}, ${table.createdAt})`)
+      .where(sql`${table.status} = 'paid'`),
+  ],
+);
+
+export const bookPaymentEvents = pgTable(
+  "book_payment_events",
+  {
+    purchaseId: uuid("purchase_id")
+      .notNull()
+      .references(() => bookPurchases.id, { onDelete: "cascade" }),
+    transactionId: text("transaction_id").notNull(),
+    status: text("status").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.purchaseId, table.transactionId, table.status],
+    }),
   ],
 );
 
@@ -327,7 +410,7 @@ export const communityWalletLedgers = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     calendarId: uuid("calendar_id")
       .notNull()
-      .references(() => communityCalendars.id, { onDelete: "cascade" }),
+      .references(() => communityCalendars.id, { onDelete: "restrict" }),
     entryType: varchar("entry_type", { length: 40 })
       .$type<
         | "affiliate_nakama"

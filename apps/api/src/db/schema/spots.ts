@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import {
+  check,
   doublePrecision,
   index,
   integer,
@@ -40,6 +42,8 @@ export const readingSpots = pgTable(
     district: varchar("district", { length: 120 }),
     city: varchar("city", { length: 100 }).notNull(),
     province: varchar("province", { length: 100 }).notNull(),
+    countryCode: varchar("country_code", { length: 2 }).notNull().default("ID"),
+    country: varchar("country", { length: 100 }).notNull().default("Indonesia"),
     latitude: doublePrecision("latitude").notNull(),
     longitude: doublePrecision("longitude").notNull(),
     googleMapsUrl: text("google_maps_url"),
@@ -97,14 +101,38 @@ export const readingSpots = pgTable(
       .notNull(),
   },
   (table) => [
+    check(
+      "reading_spots_status_check",
+      sql`${table.status} IN ('pending_review', 'published', 'rejected', 'closed')`,
+    ),
+    check(
+      "reading_spots_coords_check",
+      sql`${table.latitude} >= -90 AND ${table.latitude} <= 90 AND ${table.longitude} >= -180 AND ${table.longitude} <= 180`,
+    ),
+    check(
+      "reading_spots_non_negative_counts_check",
+      sql`${table.ratingCount} >= 0 AND ${table.bookmarkCount} >= 0 AND ${table.ratingAvg} >= 0 AND ${table.ratingAvg} <= 5`,
+    ),
     index("reading_spots_status_lat_lng_idx").on(
       table.status,
       table.latitude,
       table.longitude,
     ),
+    index("reading_spots_status_created_id_idx").on(
+      table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
     index("reading_spots_status_city_idx").on(table.status, table.city),
+    index("reading_spots_status_country_city_idx").on(
+      table.status,
+      table.countryCode,
+      table.city,
+    ),
     index("reading_spots_status_category_idx").on(table.status, table.category),
     index("reading_spots_branch_idx").on(table.linkedBranchId),
+    index("reading_spots_submitted_by_idx").on(table.submittedByUserId),
+    index("reading_spots_linked_calendar_idx").on(table.linkedCalendarId),
     uniqueIndex("reading_spots_source_ext_unique").on(
       table.source,
       table.externalSourceId,
@@ -135,6 +163,10 @@ export const readingSpotReviews = pgTable(
       .notNull(),
   },
   (table) => [
+    check(
+      "reading_spot_reviews_rating_check",
+      sql`${table.rating} >= 1 AND ${table.rating} <= 5`,
+    ),
     uniqueIndex("reading_spot_reviews_spot_user_unique").on(
       table.spotId,
       table.userId,
@@ -143,6 +175,7 @@ export const readingSpotReviews = pgTable(
       table.spotId,
       table.createdAt.desc(),
     ),
+    index("reading_spot_reviews_user_idx").on(table.userId),
   ],
 );
 
@@ -190,14 +223,37 @@ export const readingSpotReports = pgTable(
       .$type<"open" | "resolved" | "dismissed">()
       .notNull()
       .default("open"),
+    resolvedByUserId: text("resolved_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    resolutionNote: text("resolution_note"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
   (table) => [
+    check(
+      "reading_spot_reports_status_check",
+      sql`${table.status} IN ('open', 'resolved', 'dismissed')`,
+    ),
     index("reading_spot_reports_spot_status_idx").on(
       table.spotId,
       table.status,
     ),
+    index("reading_spot_reports_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+    index("reading_spot_reports_review_idx").on(table.reviewId),
+    index("reading_spot_reports_reporter_idx").on(table.reporterUserId),
+    uniqueIndex("reading_spot_reports_open_unique")
+      .on(
+        table.spotId,
+        table.reporterUserId,
+        table.reasonType,
+        sql`COALESCE(${table.reviewId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+      )
+      .where(sql`${table.status} = 'open'`),
   ],
 );

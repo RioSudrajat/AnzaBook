@@ -34,6 +34,7 @@ export function ShareStudioPanel({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const titleInputId = useId();
+  const includeQrId = useId();
 
   const [config, setConfig] = useState<SessionPostConfig>({
     template: "cover_trail",
@@ -43,6 +44,7 @@ export function ShareStudioPanel({
     showPages: true,
     stickerInk: "light",
   });
+  const [includeQr, setIncludeQr] = useState(false);
   const [customTitle, setCustomTitle] = useState("");
   const [localPhotoUrl, setLocalPhotoUrl] = useState<string | null>(null);
 
@@ -62,6 +64,19 @@ export function ShareStudioPanel({
       fallbackBookTitle,
       latestSession?.createdAt ? new Date(latestSession.createdAt) : new Date(),
     );
+
+  const origin =
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "https://anzabook.id";
+  const shareUrl = latestSession
+    ? buildSharePostUrl({
+        origin,
+        postType: "session",
+        postId: latestSession.id,
+        isPosted: latestSession.isPosted,
+      })
+    : origin;
 
   useEffect(() => {
     if (!latestSession) return;
@@ -87,6 +102,8 @@ export function ShareStudioPanel({
         recentSessions,
         readerName: userName,
         config,
+        includeQr,
+        qrUrl: shareUrl,
       },
       { isCancelled: () => cancelled },
     );
@@ -98,9 +115,11 @@ export function ShareStudioPanel({
     config,
     effectiveTitle,
     fallbackBookTitle,
+    includeQr,
     latestSession,
     localPhotoUrl,
     recentSessions,
+    shareUrl,
     userName,
   ]);
 
@@ -118,16 +137,6 @@ export function ShareStudioPanel({
     );
   }
 
-  const origin =
-    typeof window !== "undefined"
-      ? window.location.origin
-      : "https://anzabook.id";
-  const shareUrl = buildSharePostUrl({
-    origin,
-    postType: "session",
-    postId: latestSession.id,
-    isPosted: latestSession.isPosted,
-  });
   const shareText = buildSessionShareCaption({
     title: effectiveTitle,
     bookTitle: fallbackBookTitle,
@@ -184,9 +193,10 @@ export function ShareStudioPanel({
             <button
               key={ratio.id}
               type="button"
-              onClick={() =>
-                setConfig((prev) => ({ ...prev, aspect: ratio.id }))
-              }
+              onClick={() => {
+                setConfig((prev) => ({ ...prev, aspect: ratio.id }));
+                setIncludeQr(ratio.id === "story");
+              }}
               className={`min-h-11 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
                 config.aspect === ratio.id
                   ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
@@ -251,6 +261,20 @@ export function ShareStudioPanel({
             className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:outline-none"
           />
         </div>
+
+        <label
+          htmlFor={includeQrId}
+          className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-[var(--color-ink)]"
+        >
+          <input
+            id={includeQrId}
+            type="checkbox"
+            checked={includeQr}
+            onChange={(e) => setIncludeQr(e.target.checked)}
+            className="h-4 w-4 rounded border-[var(--color-rule)] accent-[var(--color-accent)]"
+          />
+          <span>Sertakan QR Tautan AnzaBook di Kartu</span>
+        </label>
 
         <ComposerShareBar
           canvasRef={canvasRef}

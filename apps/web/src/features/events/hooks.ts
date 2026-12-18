@@ -199,6 +199,10 @@ export function useToggleFollowCalendar(slug: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: eventsKeys.calendar(slug) });
       queryClient.invalidateQueries({ queryKey: eventsKeys.calendars() });
+      queryClient.invalidateQueries({ queryKey: ["social"] });
+      queryClient.invalidateQueries({
+        queryKey: ["creator", "recommendations"],
+      });
     },
   });
 }

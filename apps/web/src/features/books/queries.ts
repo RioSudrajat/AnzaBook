@@ -135,10 +135,30 @@ export function bookStockQuery(slug: string, query?: StockInput) {
   });
 }
 
-export function bookReaderQuery(slug: string, query: ReadBookInput) {
+export const activeReaderVisitKeys = new Set<string>();
+
+export function bookReaderQuery(
+  slug: string,
+  query: ReadBookInput,
+  visitKey?: string,
+) {
+  const { trackRead, ...cacheKeyQuery } = query;
   return queryOptions({
-    queryKey: booksKeys.reader(slug, query),
-    queryFn: ({ signal }) => getBookReader(slug, query, signal),
+    queryKey: booksKeys.reader(slug, cacheKeyQuery),
+    queryFn: ({ signal }) => {
+      let nextTrackRead = trackRead;
+      if (visitKey) {
+        nextTrackRead = !activeReaderVisitKeys.has(visitKey);
+        if (nextTrackRead) {
+          activeReaderVisitKeys.add(visitKey);
+        }
+      }
+      return getBookReader(
+        slug,
+        { ...cacheKeyQuery, trackRead: nextTrackRead },
+        signal,
+      );
+    },
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: "always",

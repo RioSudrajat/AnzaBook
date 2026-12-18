@@ -46,6 +46,7 @@ import {
   submitManuscriptDraft,
   togglePostHighlight,
   togglePostSession,
+  type UnifiedExploreParams,
   unfollowPublisher,
   unfollowUser,
   updateCalendarProfile,
@@ -121,11 +122,7 @@ export function useExploreReaders(query?: string) {
 }
 
 export function useUnifiedExplore(
-  params?: {
-    q?: string;
-    category?: string;
-    sort?: "top" | "latest";
-  },
+  params?: UnifiedExploreParams,
   enabled = true,
 ) {
   return useQuery({
@@ -159,7 +156,13 @@ export function useFollowUser() {
       isSubscribedUpdates?: boolean;
     }) => followUser(targetUserId, isSubscribedUpdates),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      void queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      void queryClient.invalidateQueries({
+        queryKey: ["creator", "recommendations"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["creator", "discussion"],
+      });
     },
   });
 }
@@ -169,7 +172,13 @@ export function useUnfollowUser() {
   return useMutation({
     mutationFn: (targetUserId: string) => unfollowUser(targetUserId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      void queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      void queryClient.invalidateQueries({
+        queryKey: ["creator", "recommendations"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["creator", "discussion"],
+      });
     },
   });
 }
@@ -189,7 +198,8 @@ export function useApplyPublisher() {
   return useMutation({
     mutationFn: (input: ApplyPublisherInput) => applyPublisher(input),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: publisherKeys.all });
+      void queryClient.invalidateQueries({ queryKey: publisherKeys.all });
+      void queryClient.invalidateQueries({ queryKey: socialKeys.me() });
     },
   });
 }
@@ -230,6 +240,9 @@ export function useFollowPublisher(slug: string) {
       queryClient.invalidateQueries({ queryKey: publisherKeys.detail(slug) });
       queryClient.invalidateQueries({ queryKey: publisherKeys.verified() });
       queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      queryClient.invalidateQueries({
+        queryKey: ["creator", "recommendations"],
+      });
     },
   });
 }
@@ -242,6 +255,9 @@ export function useUnfollowPublisher(slug: string) {
       queryClient.invalidateQueries({ queryKey: publisherKeys.detail(slug) });
       queryClient.invalidateQueries({ queryKey: publisherKeys.verified() });
       queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      queryClient.invalidateQueries({
+        queryKey: ["creator", "recommendations"],
+      });
     },
   });
 }

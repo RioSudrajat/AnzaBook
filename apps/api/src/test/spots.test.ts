@@ -436,7 +436,23 @@ describe("Reading Spots API (/api/spots & /api/admin/spots)", () => {
       .send({ action: "mark_closed" });
     expect(closeRes.status).toBe(200);
     expect(closeRes.body.data.status).toBe("closed");
-    expect(closeRes.body.data.openReportsCount).toBe(0);
+    // Open reports must stay open until explicitly resolved per item with a resolution note.
+    expect(closeRes.body.data.openReportsCount).toBe(1);
+
+    const reportId = closeRes.body.data.recentReports[0]?.id as string;
+    expect(reportId).toBeTruthy();
+    const resolveReportRes = await admin
+      .patch(
+        `/api/admin/spots/${pendingSpot.id}/reports/${encodeURIComponent(reportId)}/resolve`,
+      )
+      .set(originHeader)
+      .send({
+        status: "resolved",
+        resolutionNote:
+          "Lokasi sudah ditandai tutup berdasarkan laporan pembaca.",
+      });
+    expect(resolveReportRes.status).toBe(200);
+    expect(resolveReportRes.body.data.status).toBe("resolved");
   });
 
   it("enforces security & RBAC boundaries (401, 403 origin/admin, Indonesia bbox, Google Maps URL allowlist)", async () => {
@@ -486,8 +502,8 @@ describe("Reading Spots API (/api/spots & /api/admin/spots)", () => {
       ).status,
     ).toBe(403);
 
-    // Out-of-Indonesia coordinates -> 400
-    const outOfBounds = await regularUser
+    // Global spots (e.g. Tokyo) are allowed globally, while invalid WGS84 coords are rejected (400).
+    const globalSpotRes = await regularUser
       .post("/api/spots")
       .set(originHeader)
       .send({
@@ -496,10 +512,26 @@ describe("Reading Spots API (/api/spots & /api/admin/spots)", () => {
         address: "Shibuya Crossing 1-1, Tokyo",
         city: "Tokyo",
         province: "Tokyo",
+        countryCode: "JP",
+        country: "Jepang",
         latitude: 35.6595,
         longitude: 139.7004,
       });
-    expect(outOfBounds.status).toBe(422);
+    expect(globalSpotRes.status).toBe(201);
+    expect(globalSpotRes.body.data.countryCode).toBe("JP");
+
+    const invalidWgsRes = await regularUser
+      .post("/api/spots")
+      .set(originHeader)
+      .send({
+        name: "Spot Koordinat Tidak Valid",
+        category: "book_cafe",
+        address: "Nowhere",
+        city: "Nowhere",
+        latitude: 99.5,
+        longitude: 200.5,
+      });
+    expect(invalidWgsRes.status).toBe(422);
 
     // Malicious googleMapsUrl (javascript: & phishing host) -> 400
     for (const badUrl of [

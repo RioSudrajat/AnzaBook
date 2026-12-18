@@ -8,10 +8,14 @@ import type {
   NearbyCheckQueryInput,
   ReadingSpotDetailDto,
   ReadingSpotReportDto,
+  SpotCityBoundaryDto,
   SpotCitySummaryDto,
+  SpotCountrySummaryDto,
   SpotGeocodeResultDto,
   SpotNearbyMatchDto,
+  SpotPlaceSearchResultDto,
   SpotReviewsResponseDto,
+  SpotViewerRegionDto,
   UpsertSpotReviewInput,
   UpsertSpotReviewResponseDto,
 } from "./types";
@@ -28,6 +32,8 @@ function cleanQuery(
     lat: params.lat,
     lng: params.lng,
     radiusKm: params.radiusKm,
+    countryCode: params.countryCode?.trim().toUpperCase() || undefined,
+    country: params.country?.trim() || undefined,
     city: params.city?.trim() || undefined,
     province: params.province?.trim() || undefined,
     category: params.category,
@@ -61,13 +67,92 @@ export async function listSpots(
 }
 
 export async function listSpotCities(
+  countryCode?: string,
   signal?: AbortSignal,
 ): Promise<SpotCitySummaryDto[]> {
   const res = await apiFetch<{ data?: SpotCitySummaryDto[] }>(
     "/api/spots/meta/cities",
+    {
+      query: countryCode?.trim()
+        ? { countryCode: countryCode.trim().toUpperCase() }
+        : undefined,
+      signal,
+    },
+  );
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function listSpotCountries(
+  signal?: AbortSignal,
+): Promise<SpotCountrySummaryDto[]> {
+  const res = await apiFetch<{ data?: SpotCountrySummaryDto[] }>(
+    "/api/spots/meta/countries",
     { signal },
   );
   return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function getViewerRegion(
+  signal?: AbortSignal,
+): Promise<SpotViewerRegionDto> {
+  const res = await apiFetch<{ data: SpotViewerRegionDto }>(
+    "/api/spots/viewer-region",
+    { signal },
+  );
+  return res.data;
+}
+
+export async function searchSpotPlaces(
+  params: {
+    q: string;
+    countryCode?: string;
+    kind?: "city" | "country" | "all";
+    limit?: number;
+  },
+  signal?: AbortSignal,
+): Promise<SpotPlaceSearchResultDto[]> {
+  const trimmed = params.q.trim();
+  if (trimmed.length < 2) return [];
+  const res = await apiFetch<{ data?: SpotPlaceSearchResultDto[] }>(
+    "/api/spots/places/search",
+    {
+      query: {
+        q: trimmed,
+        countryCode: params.countryCode?.trim().toUpperCase() || undefined,
+        kind: params.kind ?? "city",
+        limit: params.limit ?? 8,
+      },
+      signal,
+    },
+  );
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function getCityBoundary(
+  params: {
+    city?: string;
+    countryCode?: string;
+    kind?: "city" | "country";
+    bbox?: string;
+  },
+  signal?: AbortSignal,
+): Promise<SpotCityBoundaryDto | null> {
+  const kind = params.kind ?? "city";
+  const city = params.city?.trim() ?? "";
+  if (kind === "city" && !city) return null;
+  const res = await apiFetch<{ data: SpotCityBoundaryDto | null }>(
+    "/api/spots/places/boundary",
+    {
+      query: {
+        city: city || undefined,
+        countryCode: params.countryCode?.trim().toUpperCase() || undefined,
+        kind,
+        bbox: params.bbox,
+      },
+      signal,
+    },
+  );
+  return res?.data ?? null;
 }
 
 export async function getSpotBySlug(

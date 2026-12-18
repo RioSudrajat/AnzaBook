@@ -16,6 +16,7 @@ import type {
 } from "@starter/shared/validators/membership";
 import { user } from "./user";
 import { communityCalendars, communityEvents } from "./events";
+import { affiliateCampaigns } from "./finance";
 
 export const membershipOrders = pgTable(
   "membership_orders",
@@ -44,6 +45,14 @@ export const membershipOrders = pgTable(
     checkoutUrl: text("checkout_url"),
     checkoutCreatedAt: timestamp("checkout_created_at", { withTimezone: true }),
     paidTransactionId: text("paid_transaction_id").unique(),
+    platformFeeBpsSnapshot: integer("platform_fee_bps_snapshot"),
+    affiliateCampaignId: uuid("affiliate_campaign_id").references(
+      () => affiliateCampaigns.id,
+      { onDelete: "set null" },
+    ),
+    affiliateCommissionIdr: integer("affiliate_commission_idr")
+      .notNull()
+      .default(0),
     affiliateCalendarId: uuid("affiliate_calendar_id").references(
       () => communityCalendars.id,
       { onDelete: "set null" },
@@ -80,18 +89,80 @@ export const membershipOrders = pgTable(
       table.beneficiaryId,
       table.paidAt,
     ),
+    index("membership_orders_beneficiary_created_idx").on(
+      table.beneficiaryId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
     index("membership_orders_affiliate_cal_idx").on(table.affiliateCalendarId),
     index("membership_orders_affiliate_event_idx").on(table.affiliateEventId),
+    index("membership_orders_affiliate_campaign_idx").on(
+      table.affiliateCampaignId,
+    ),
+    index("membership_orders_status_paid_idx").on(table.status, table.paidAt),
+    index("membership_orders_created_idx").on(
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("membership_orders_status_created_idx").on(
+      table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("membership_orders_paid_effective_at_idx")
+      .on(sql`COALESCE(${table.paidAt}, ${table.createdAt})`)
+      .where(sql`${table.status} = 'paid'`),
   ],
 );
 
-export const memberships = pgTable("memberships", {
-  userId: text("user_id")
-    .primaryKey()
-    .references(() => user.id, { onDelete: "cascade" }),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  canceledAt: timestamp("canceled_at", { withTimezone: true }),
-});
+export const memberships = pgTable(
+  "memberships",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    canceledAt: timestamp("canceled_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("memberships_active_expires_idx")
+      .on(table.expiresAt)
+      .where(sql`${table.canceledAt} IS NULL`),
+  ],
+);
+
+export const membershipAdjustments = pgTable(
+  "membership_adjustments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id"),
+    actorUserId: text("actor_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    days: integer("days").notNull(),
+    reason: text("reason").notNull(),
+    grantedAt: timestamp("granted_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedByUserId: text("revoked_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    revokeReason: text("revoke_reason"),
+  },
+  (table) => [
+    check("membership_adjustments_days_positive_check", sql`${table.days} > 0`),
+    uniqueIndex("membership_adjustments_user_request_unique")
+      .on(table.userId, table.requestId)
+      .where(sql`${table.requestId} IS NOT NULL`),
+    index("membership_adjustments_user_active_idx")
+      .on(table.userId, table.grantedAt)
+      .where(sql`${table.revokedAt} IS NULL`),
+  ],
+);
 
 export const membershipPaymentEvents = pgTable(
   "membership_payment_events",

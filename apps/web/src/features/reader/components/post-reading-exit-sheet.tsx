@@ -30,6 +30,8 @@ type PostReadingExitSheetProps = {
   isPosted: boolean;
   isSubmittingPost: boolean;
   postError: string | null;
+  isSavingBackground?: boolean;
+  saveError?: string | null;
   nextChapter?: number;
   onSkipAndExit: () => void;
   onResumeReading: () => void;
@@ -43,6 +45,8 @@ function ExitSheetContent({
   isPosted,
   isSubmittingPost,
   postError,
+  isSavingBackground,
+  saveError,
   nextChapter,
   onSkipAndExit,
   onResumeReading,
@@ -114,9 +118,9 @@ function ExitSheetContent({
           type="button"
           variant="ghost"
           size="icon"
-          onClick={onResumeReading}
+          onClick={onSkipAndExit}
           className="size-11 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
-          aria-label="Tutup ringkasan dan lanjut membaca"
+          aria-label="Tutup ringkasan sesi"
         >
           <X className="size-4" aria-hidden="true" />
         </Button>
@@ -180,7 +184,11 @@ function ExitSheetContent({
       )}
 
       <p className="mt-3 text-xs text-muted-foreground">
-        Sesi baca ini disimpan privat secara bawaan.
+        {isSavingBackground
+          ? "Menyimpan progres & ringkasan sesi membaca di latar belakang..."
+          : saveError
+            ? `Catatan penyimpanan latar: ${saveError}`
+            : "Sesi baca ini disimpan privat secara bawaan."}
       </p>
 
       {isComposerOpen && !isPosted && summary.sessionId && (
@@ -324,7 +332,7 @@ function ExitSheetContent({
           onClick={onSkipAndExit}
           className="min-h-11 w-full font-sans text-sm font-medium"
         >
-          {isPosted ? "Kembali ke Home" : "Lewati & Keluar"}
+          {isPosted ? "Kembali ke Home" : "Tutup"}
         </Button>
 
         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -333,7 +341,6 @@ function ExitSheetContent({
             variant="ghost"
             onClick={onResumeReading}
             className="min-h-11 flex-1 font-sans text-sm text-muted-foreground hover:text-foreground"
-            autoFocus
           >
             Lanjut Membaca
           </Button>
@@ -369,7 +376,7 @@ export function PostReadingExitSheet({
   onOpenExternalComposer,
 }: PostReadingExitSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const skipResumeOnCloseRef = useRef(false);
+  const skipDismissOnCloseRef = useRef(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -377,10 +384,10 @@ export function PostReadingExitSheet({
 
     const shouldBeOpen = isOpen && Boolean(summary);
     if (shouldBeOpen && !dialog.open) {
-      skipResumeOnCloseRef.current = false;
+      skipDismissOnCloseRef.current = false;
       dialog.showModal();
     } else if (!shouldBeOpen && dialog.open) {
-      skipResumeOnCloseRef.current = true;
+      skipDismissOnCloseRef.current = true;
       dialog.close();
     }
   }, [isOpen, summary]);
@@ -424,21 +431,25 @@ export function PostReadingExitSheet({
   const handleDialogClose = () => {
     const dialog = dialogRef.current;
     if (dialog) dialog.returnValue = "";
-    const skipResume = skipResumeOnCloseRef.current;
-    skipResumeOnCloseRef.current = false;
-    if (!skipResume) {
-      onResumeReading();
+    const skipDismiss = skipDismissOnCloseRef.current;
+    skipDismissOnCloseRef.current = false;
+    if (!skipDismiss) {
+      onSkipAndExit();
     }
   };
 
-  const handleSkipAndExit = () => {
-    skipResumeOnCloseRef.current = true;
+  const handleDismissSheet = () => {
     dialogRef.current?.close();
-    onSkipAndExit();
+  };
+
+  const handleResume = () => {
+    skipDismissOnCloseRef.current = true;
+    dialogRef.current?.close();
+    onResumeReading();
   };
 
   const handleContinueNext = (chapterNum: number) => {
-    skipResumeOnCloseRef.current = true;
+    skipDismissOnCloseRef.current = true;
     dialogRef.current?.close();
     onContinueNextChapter?.(chapterNum);
   };
@@ -447,10 +458,11 @@ export function PostReadingExitSheet({
     <dialog
       ref={dialogRef}
       {...({ closedby: "any" } as Record<string, string>)}
+      data-lenis-prevent=""
       aria-labelledby="exit-sheet-title"
       data-theme={theme}
       onClose={handleDialogClose}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto border-0 bg-transparent p-0 text-foreground backdrop:bg-black/65"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain touch-pan-y border-0 bg-transparent p-0 text-foreground backdrop:bg-black/65"
     >
       {summary && (
         <ExitSheetContent
@@ -460,8 +472,8 @@ export function PostReadingExitSheet({
           isSubmittingPost={isSubmittingPost}
           postError={postError}
           nextChapter={nextChapter}
-          onSkipAndExit={handleSkipAndExit}
-          onResumeReading={() => dialogRef.current?.close()}
+          onSkipAndExit={handleDismissSheet}
+          onResumeReading={handleResume}
           onContinueNextChapter={
             onContinueNextChapter ? handleContinueNext : undefined
           }

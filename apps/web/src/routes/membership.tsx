@@ -257,12 +257,25 @@ function CheckoutReview({
       };
     }
     setPaymentError(undefined);
+    const rawAffiliateRef =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("ref") ||
+          sessionStorage.getItem("anzabook_affiliate_ref")
+        : null;
+    const normalizedAffiliateCode = rawAffiliateRef?.trim().toUpperCase();
+    const affiliateCode =
+      normalizedAffiliateCode &&
+      !normalizedAffiliateCode.startsWith("CAL_") &&
+      /^[A-Z0-9_-]{3,48}$/.test(normalizedAffiliateCode)
+        ? normalizedAffiliateCode
+        : undefined;
     try {
       const order = await checkout.mutateAsync({
         planId: plan.id,
         requestId: request.current.id,
         recipientUsername,
         bookSlug: gift ? undefined : book,
+        affiliateCode,
       });
       if (
         order.status === "pending" &&

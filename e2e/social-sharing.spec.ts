@@ -88,8 +88,9 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
       ).toBeVisible();
       await composer.getByRole("button", { name: "Tutup dialog" }).click();
 
-      // Verify styled QuotePostCard in Explore feed without private note leak
+      // Verify styled QuotePostCard in Explore feed (Terbaru) without private note leak
       await page.goto("/app?tab=explore");
+      await page.getByRole("button", { name: "Terbaru", exact: true }).click();
       const exploreQuoteCard = page
         .locator('[data-quote-card][data-quote-template="night_stabilo"]')
         .filter({ hasText: quoteText })
@@ -98,23 +99,13 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
       await expect(exploreQuoteCard).toContainText(postCaption);
       await expect(exploreQuoteCard).not.toContainText(secretNote);
 
-      // Open in-feed PostShareDialog and check link + 1080p button
+      // Verify in-feed Salin tautan button on Explore
       const exploreFeedItem = exploreQuoteCard.locator(
         "xpath=ancestor::article",
       );
-      await exploreFeedItem
-        .getByRole("button", { name: "Bagikan kutipan" })
-        .click();
-      const shareDialog = page.getByRole("dialog", {
-        name: "Bagikan Postingan",
-      });
-      await expect(shareDialog).toBeVisible();
-      await expect(shareDialog).toContainText(`/post/quote/${highlight.id}`);
       await expect(
-        shareDialog.getByRole("button", { name: "Unduh Kartu 1080p PNG" }),
+        exploreFeedItem.getByRole("button", { name: "Salin tautan" }),
       ).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(shareDialog).not.toBeVisible();
 
       // Anonymous visitor checks Public Profile, Public Post Page, OG PNG & Conversion CTA
       const anonPage = await anonContext.newPage();
@@ -157,6 +148,19 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
       expect(ogRes.status()).toBe(200);
       expect(ogRes.headers()["content-type"]).toContain("image/png");
       expect(hasPngSignature(await ogRes.body())).toBe(true);
+
+      // Open PostShareDialog from /post/quote/:id ("Kartu 1080p") and check link + 1080p button
+      await anonPage.getByRole("button", { name: "Kartu 1080p" }).click();
+      const shareDialog = anonPage.getByRole("dialog", {
+        name: "Bagikan Postingan",
+      });
+      await expect(shareDialog).toBeVisible();
+      await expect(shareDialog).toContainText(`/post/quote/${highlight.id}`);
+      await expect(
+        shareDialog.getByRole("button", { name: "Unduh Kartu 1080p PNG" }),
+      ).toBeVisible();
+      await anonPage.keyboard.press("Escape");
+      await expect(shareDialog).not.toBeVisible();
 
       // Verify accessible CopyLinkButton stays enabled and announces status
       const copyBtn = anonPage.getByRole("button", { name: "Salin Tautan" });
@@ -203,6 +207,7 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
     await expect(page.getByText(/^2\/\d+$/)).toBeVisible();
 
     await page.getByRole("button", { name: "Kembali" }).click();
+    await expect(page).toHaveURL(/\/app/);
     const exitDialog = page.getByRole("dialog", {
       name: "Ringkasan Sesi Baca",
     });
@@ -219,10 +224,24 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
     await sessionComposer.getByRole("button", { name: "Tutup dialog" }).click();
     await expect(sessionComposer).not.toBeVisible();
 
-    // Regression check for PR #31 suppressResumeOnCloseRef bug:
-    // Exiting immediately after closing composer must NOT open exit sheet again or duplicate the session
-    await page.getByRole("button", { name: "Kembali" }).click();
+    // Dismiss the post-reading summary sheet on /app and verify no duplicate session was created
+    await expect(exitDialog).toBeVisible();
+    await exitDialog
+      .getByRole("button", { name: "Tutup", exact: true })
+      .click();
+    await expect(exitDialog).not.toBeVisible();
     await expect(page).toHaveURL(/\/app/);
+
+    await expect
+      .poll(async () => {
+        const res = await page.request.get(
+          `${API_URL}/api/reading/sessions/${book.id}`,
+        );
+        if (!res.ok()) return 0;
+        const body = (await res.json()) as { data: unknown[] };
+        return body.data.length;
+      })
+      .toBe(1);
 
     const sessionsRes = await page.request.get(
       `${API_URL}/api/reading/sessions/${book.id}`,
@@ -323,13 +342,12 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
       await anonPage.setViewportSize({ width: 375, height: 812 });
       expect(await fitsWidth(anonPage)).toBe(true);
 
-      // Direct reader CTA redirects anonymous visitors cleanly to /sign-in with redirect param
+      // Direct reader CTA opens the reader directly for guest preview/free reading
       await anonPage
         .getByRole("link", { name: "Buka Langsung di Reader" })
         .click();
-      await expect(anonPage).toHaveURL(
-        /\/sign-in\?redirect=%2Fread%2Fmadilog-tan-malaka/,
-      );
+      await expect(anonPage).toHaveURL(/\/read\/madilog-tan-malaka/);
+      await expect(anonPage.locator("#chapter-sec-1")).toBeVisible();
     } finally {
       await anonContext.close();
     }

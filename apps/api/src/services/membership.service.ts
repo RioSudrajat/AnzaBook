@@ -12,7 +12,7 @@ import { db } from "../db";
 import {
   books,
   communityCalendars,
-  communityWalletLedgers,
+  membershipAdjustments,
   membershipOrders,
   membershipPaymentEvents,
   membershipReminders,
@@ -20,7 +20,18 @@ import {
   user,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
-import { resolveCommunityAffiliateAttribution } from "./books.service";
+import {
+  claimAffiliateCampaignAtomic,
+  getActiveEconomicConfig,
+  resolveActiveAffiliateCampaign,
+} from "./admin-economics.service";
+import { incrementAnalyticsRollup } from "./analytics-rollup.service";
+import {
+  ensureWalletAccount,
+  lockWalletAccountsOrdered,
+  recordWalletEntry,
+  reverseOrderWalletEntries,
+} from "./ledger.service";
 import {
   createMidtransGateway,
   type VerifiedPayment,
@@ -223,9 +234,9 @@ export async function setMembershipUsername(userId: string, username: string) {
     const [updated] = await db
       .update(user)
       .set({ username })
-      .where(and(eq(user.id, userId), isNull(user.username)))
+      .where(eq(user.id, userId))
       .returning({ username: user.username });
-    if (updated) return { username };
+    if (updated) return { username: updated.username ?? username };
   } catch (error) {
     if (
       error instanceof Error &&
@@ -235,16 +246,7 @@ export async function setMembershipUsername(userId: string, username: string) {
     }
     throw error;
   }
-  const [account] = await db
-    .select({ username: user.username })
-    .from(user)
-    .where(eq(user.id, userId));
-  if (account?.username === username) return { username };
-  throw new HttpError(
-    409,
-    "USERNAME_ALREADY_SET",
-    "Username akun ini sudah terdaftar.",
-  );
+  throw new HttpError(404, "USER_NOT_FOUND", "Akun pengguna tidak ditemukan.");
 }
 
 async function findRecipient(
@@ -344,18 +346,21 @@ async function reserveOrder(buyerId: string, input: MembershipCheckoutInput) {
       ? await findRecipient(tx, buyerId, input.recipientUsername)
       : null;
     const tax = membershipTaxBreakdown(plan.subtotalIdr, requireTaxRate());
+    const config = await getActiveEconomicConfig(tx);
 
-    let affiliateCalendarId = input.affiliateCalendarId ?? null;
-    if (!affiliateCalendarId && input.affiliateCalendarSlug) {
-      const [cal] = await tx
-        .select({ id: communityCalendars.id })
-        .from(communityCalendars)
-        .where(eq(communityCalendars.slug, input.affiliateCalendarSlug))
-        .limit(1);
-      if (cal) affiliateCalendarId = cal.id;
-    }
-    if (!affiliateCalendarId) {
-      affiliateCalendarId = await resolveCommunityAffiliateAttribution(buyerId);
+    const campaign = input.affiliateCode
+      ? await resolveActiveAffiliateCampaign(tx, {
+          code: input.affiliateCode,
+          scope: "nakama",
+        })
+      : null;
+
+    if (input.affiliateCode && !campaign) {
+      throw new HttpError(
+        400,
+        "AFFILIATE_CODE_INVALID",
+        "Kode kampanye afiliasi Nakama tidak valid, sudah habis kuota, atau telah kedaluwarsa.",
+      );
     }
 
     const [order] = await tx
@@ -372,7 +377,10 @@ async function reserveOrder(buyerId: string, input: MembershipCheckoutInput) {
         subtotalIdr: tax.subtotalIdr,
         taxIdr: tax.taxIdr,
         taxRateBps: tax.rateBps,
-        affiliateCalendarId,
+        platformFeeBpsSnapshot: config.nakamaPlatformFeeBps,
+        affiliateCampaignId: campaign?.id ?? null,
+        affiliateCalendarId: campaign?.targetCommunityId ?? null,
+        affiliateCommissionIdr: 0,
       })
       .returning({ id: membershipOrders.id });
     return order.id;
@@ -477,7 +485,10 @@ async function cancelPendingReminders(
     );
 }
 
-async function refreshEntitlement(tx: Transaction, userId: string) {
+export async function computePaidMembershipExpiresAt(
+  tx: Transaction,
+  userId: string,
+): Promise<Date | null> {
   const orders = await tx
     .select({
       months: membershipOrders.months,
@@ -493,48 +504,176 @@ async function refreshEntitlement(tx: Transaction, userId: string) {
       ),
     )
     .orderBy(asc(membershipOrders.paidAt), asc(membershipOrders.id));
-  const expiresAt = membershipExpiresAt(
+
+  return membershipExpiresAt(
     orders.flatMap(({ months, paidAt }) =>
       paidAt ? [{ months, paidAt }] : [],
     ),
   );
+}
 
-  await cancelPendingReminders(tx, userId, new Date(), expiresAt);
+export async function recalculateMembershipEntitlement(
+  tx: Transaction,
+  userId: string,
+  options: { now?: Date; keepCanceledRow?: boolean } = {},
+): Promise<{
+  expiresAt: Date | null;
+  paidExpiresAt: Date | null;
+  complimentaryDaysBalance: number;
+  isNakamaActive: boolean;
+}> {
+  const now = options.now ?? new Date();
+  const orders = await tx
+    .select({
+      id: membershipOrders.id,
+      months: membershipOrders.months,
+      paidAt: membershipOrders.paidAt,
+    })
+    .from(membershipOrders)
+    .where(
+      and(
+        eq(membershipOrders.beneficiaryId, userId),
+        eq(membershipOrders.status, "paid"),
+        isNotNull(membershipOrders.paidAt),
+        isNull(membershipOrders.accessRevokedAt),
+      ),
+    )
+    .orderBy(asc(membershipOrders.paidAt), asc(membershipOrders.id));
+  const adjustments = await tx
+    .select({
+      id: membershipAdjustments.id,
+      days: membershipAdjustments.days,
+      grantedAt: membershipAdjustments.grantedAt,
+    })
+    .from(membershipAdjustments)
+    .where(
+      and(
+        eq(membershipAdjustments.userId, userId),
+        isNull(membershipAdjustments.revokedAt),
+      ),
+    )
+    .orderBy(
+      asc(membershipAdjustments.grantedAt),
+      asc(membershipAdjustments.id),
+    );
+
+  const paidOrders = orders.flatMap(({ id, months, paidAt }) =>
+    paidAt ? [{ id, months, paidAt }] : [],
+  );
+  const paidExpiresAt = membershipExpiresAt(paidOrders);
+
+  type TimelineEvent =
+    | { kind: "paid"; at: Date; id: string; months: number }
+    | { kind: "comp"; at: Date; id: string; days: number };
+
+  const events: TimelineEvent[] = [
+    ...paidOrders.map((o) => ({
+      kind: "paid" as const,
+      at: o.paidAt,
+      id: o.id,
+      months: o.months,
+    })),
+    ...adjustments.map((a) => ({
+      kind: "comp" as const,
+      at: a.grantedAt,
+      id: a.id,
+      days: a.days,
+    })),
+  ].sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id));
+
+  let expiresAt: Date | null = null;
+  for (const ev of events) {
+    const start: Date = expiresAt && expiresAt > ev.at ? expiresAt : ev.at;
+    if (ev.kind === "paid") {
+      expiresAt = membershipExpiresAt([{ paidAt: start, months: ev.months }]);
+    } else {
+      expiresAt = new Date(start.getTime() + ev.days * DAY_MS);
+    }
+  }
+
+  const floor = paidExpiresAt && paidExpiresAt > now ? paidExpiresAt : now;
+  const complimentaryDaysBalance =
+    expiresAt && expiresAt > floor
+      ? Math.ceil((expiresAt.getTime() - floor.getTime()) / DAY_MS)
+      : 0;
+
+  await cancelPendingReminders(tx, userId, now, expiresAt);
+
   if (!expiresAt) {
-    await tx
-      .delete(memberships)
-      .where(
-        and(eq(memberships.userId, userId), isNull(memberships.canceledAt)),
-      );
-    return;
+    if (options.keepCanceledRow) {
+      const [existing] = await tx
+        .select({
+          userId: memberships.userId,
+          expiresAt: memberships.expiresAt,
+        })
+        .from(memberships)
+        .where(eq(memberships.userId, userId))
+        .limit(1);
+      if (existing) {
+        const clamped =
+          existing.expiresAt.getTime() < now.getTime()
+            ? existing.expiresAt
+            : now;
+        await tx
+          .update(memberships)
+          .set({ canceledAt: now, expiresAt: clamped })
+          .where(eq(memberships.userId, userId));
+      }
+    } else {
+      await tx
+        .delete(memberships)
+        .where(
+          and(eq(memberships.userId, userId), isNull(memberships.canceledAt)),
+        );
+    }
+    return {
+      expiresAt: null,
+      paidExpiresAt,
+      complimentaryDaysBalance: 0,
+      isNakamaActive: false,
+    };
   }
 
   await tx
     .insert(memberships)
-    .values({ userId, expiresAt })
+    .values({ userId, expiresAt, canceledAt: null })
     .onConflictDoUpdate({
       target: memberships.userId,
       set: { expiresAt, canceledAt: null },
     });
-  await tx
-    .insert(membershipReminders)
-    .values([
-      {
-        userId,
-        expiresAt,
-        kind: "expiring",
-        dueAt: new Date(expiresAt.getTime() - 7 * DAY_MS),
-      },
-      { userId, expiresAt, kind: "expired", dueAt: expiresAt },
-    ])
-    .onConflictDoUpdate({
-      target: [
-        membershipReminders.userId,
-        membershipReminders.expiresAt,
-        membershipReminders.kind,
-      ],
-      set: { canceledAt: null },
-    });
+
+  if (expiresAt > now) {
+    await tx
+      .insert(membershipReminders)
+      .values([
+        {
+          userId,
+          expiresAt,
+          kind: "expiring",
+          dueAt: new Date(expiresAt.getTime() - 7 * DAY_MS),
+        },
+        { userId, expiresAt, kind: "expired", dueAt: expiresAt },
+      ])
+      .onConflictDoUpdate({
+        target: [
+          membershipReminders.userId,
+          membershipReminders.expiresAt,
+          membershipReminders.kind,
+        ],
+        set: { canceledAt: null },
+      });
+  }
+
+  return {
+    expiresAt,
+    paidExpiresAt,
+    complimentaryDaysBalance,
+    isNakamaActive: expiresAt.getTime() > now.getTime(),
+  };
+}
+
+async function refreshEntitlement(tx: Transaction, userId: string) {
+  await recalculateMembershipEntitlement(tx, userId);
 }
 
 export async function reconcileMembershipPayment(payment: VerifiedPayment) {
@@ -599,6 +738,42 @@ export async function reconcileMembershipPayment(payment: VerifiedPayment) {
           ),
         )
       : order.paidAt;
+    const config = await getActiveEconomicConfig(tx);
+    const netSubtotalIdr = order.subtotalIdr ?? order.priceIdr;
+    const platformFeeBps =
+      order.platformFeeBpsSnapshot ?? config.nakamaPlatformFeeBps;
+    const basePlatformFeeIdr = Math.round(
+      (netSubtotalIdr * platformFeeBps) / 10_000,
+    );
+    const creatorPoolIdr = netSubtotalIdr - basePlatformFeeIdr;
+
+    let affiliateCommissionIdr = order.affiliateCommissionIdr ?? 0;
+    let finalCampaignId = order.affiliateCampaignId;
+    let finalAffiliateCalendarId = order.affiliateCalendarId;
+
+    if (changedToPaid) {
+      const claimedCampaign = order.affiliateCampaignId
+        ? await claimAffiliateCampaignAtomic(tx, {
+            campaignId: order.affiliateCampaignId,
+            scope: "nakama",
+            now: paidAt ?? new Date(),
+          })
+        : null;
+
+      if (claimedCampaign) {
+        const rawComm = Math.round(
+          (netSubtotalIdr * claimedCampaign.commissionBps) / 10_000,
+        );
+        affiliateCommissionIdr = Math.min(rawComm, basePlatformFeeIdr);
+        finalCampaignId = claimedCampaign.id;
+        finalAffiliateCalendarId = claimedCampaign.targetCommunityId;
+      } else {
+        affiliateCommissionIdr = 0;
+        finalCampaignId = null;
+        finalAffiliateCalendarId = null;
+      }
+    }
+
     await tx
       .update(membershipOrders)
       .set({
@@ -607,6 +782,14 @@ export async function reconcileMembershipPayment(payment: VerifiedPayment) {
         paidTransactionId: changedToPaid
           ? payment.transactionId
           : order.paidTransactionId,
+        platformFeeBpsSnapshot: changedToPaid
+          ? platformFeeBps
+          : order.platformFeeBpsSnapshot,
+        affiliateCampaignId: finalCampaignId,
+        affiliateCalendarId: finalAffiliateCalendarId,
+        affiliateCommissionIdr,
+        accessRevokedAt:
+          status === "refunded" ? new Date() : order.accessRevokedAt,
       })
       .where(eq(membershipOrders.id, order.id));
 
@@ -614,32 +797,121 @@ export async function reconcileMembershipPayment(payment: VerifiedPayment) {
       await refreshEntitlement(tx, order.beneficiaryId);
     }
 
-    // Idempotent 10% community affiliate commission on paid Nakama membership
-    if (order.affiliateCalendarId && changedToPaid) {
-      const [existingLedger] = await tx
-        .select({ id: communityWalletLedgers.id })
-        .from(communityWalletLedgers)
-        .where(
-          and(
-            eq(communityWalletLedgers.calendarId, order.affiliateCalendarId),
-            eq(communityWalletLedgers.entryType, "affiliate_nakama"),
-            eq(communityWalletLedgers.sourceOrderId, order.id),
-          ),
-        )
-        .limit(1);
+    if (changedToPaid) {
+      const platformNetIdr = basePlatformFeeIdr - affiliateCommissionIdr;
+      const effectivePaidAt = paidAt ?? new Date();
+      const affiliateBucket =
+        config.escrowClearanceDaysBook > 0
+          ? "pending_escrow"
+          : "available_balance";
+      const affiliateReleaseAt =
+        config.escrowClearanceDaysBook > 0
+          ? new Date(
+              effectivePaidAt.getTime() +
+                config.escrowClearanceDaysBook * 86_400_000,
+            )
+          : null;
 
-      if (!existingLedger) {
-        const commissionIdr = Math.round(order.priceIdr * 0.1);
-        if (commissionIdr > 0) {
-          await tx.insert(communityWalletLedgers).values({
-            calendarId: order.affiliateCalendarId,
-            entryType: "affiliate_nakama",
-            amountIdr: commissionIdr,
-            sourceOrderId: order.id,
-            description: "Komisi afiliasi langganan Nakama",
+      const ledgerWrites: Array<{
+        walletId: string;
+        bucket: "pending_escrow" | "available_balance";
+        entryType:
+          "platform_fee" | "nakama_settlement" | "affiliate_commission";
+        amountIdr: number;
+        idempotencyKey: string;
+        note: string;
+        releaseEligibleAt: Date | null;
+      }> = [];
+
+      if (platformNetIdr > 0) {
+        const platformWallet = await ensureWalletAccount(tx, {
+          ownerType: "platform",
+          ownerId: "anzabook",
+          ownerLabel: "Pendapatan Platform AnzaBook",
+        });
+        ledgerWrites.push({
+          walletId: platformWallet.id,
+          bucket: "available_balance",
+          entryType: "platform_fee",
+          amountIdr: platformNetIdr,
+          idempotencyKey: `membership_order:platform:${order.id}`,
+          note: `Porsi platform langganan Nakama (${order.planId})`,
+          releaseEligibleAt: null,
+        });
+      }
+
+      if (creatorPoolIdr > 0) {
+        const poolWallet = await ensureWalletAccount(tx, {
+          ownerType: "nakama_pool",
+          ownerId: "nakama_pool",
+          ownerLabel: "Cadangan Nakama Creator Pool",
+        });
+        ledgerWrites.push({
+          walletId: poolWallet.id,
+          bucket: "available_balance",
+          entryType: "nakama_settlement",
+          amountIdr: creatorPoolIdr,
+          idempotencyKey: `membership_order:nakama_pool:${order.id}`,
+          note: `Alokasi Creator Pool langganan Nakama (${order.planId})`,
+          releaseEligibleAt: null,
+        });
+      }
+
+      if (finalAffiliateCalendarId && affiliateCommissionIdr > 0) {
+        const [comRow] = await tx
+          .select({ name: communityCalendars.name })
+          .from(communityCalendars)
+          .where(eq(communityCalendars.id, finalAffiliateCalendarId))
+          .limit(1);
+        const comWallet = await ensureWalletAccount(tx, {
+          ownerType: "community_calendar",
+          ownerId: finalAffiliateCalendarId,
+          ownerLabel: comRow?.name ?? "Komunitas Literasi",
+        });
+        ledgerWrites.push({
+          walletId: comWallet.id,
+          bucket: affiliateBucket,
+          entryType: "affiliate_commission",
+          amountIdr: affiliateCommissionIdr,
+          idempotencyKey: `membership_order:affiliate:${order.id}`,
+          note: "Komisi afiliasi langganan Nakama (non-PPN)",
+          releaseEligibleAt: affiliateReleaseAt,
+        });
+      }
+
+      if (ledgerWrites.length > 0) {
+        await lockWalletAccountsOrdered(
+          tx,
+          ledgerWrites.map((item) => item.walletId),
+        );
+        for (const item of ledgerWrites) {
+          await recordWalletEntry(tx, {
+            walletAccountId: item.walletId,
+            bucket: item.bucket,
+            entryType: item.entryType,
+            amountIdr: item.amountIdr,
+            referenceType: "membership_order",
+            referenceId: order.id,
+            idempotencyKey: item.idempotencyKey,
+            note: item.note,
+            releaseEligibleAt: item.releaseEligibleAt,
           });
         }
       }
+
+      if (finalAffiliateCalendarId && affiliateCommissionIdr > 0) {
+        await incrementAnalyticsRollup(tx, {
+          entityType: "community",
+          entityId: finalAffiliateCalendarId,
+          revenueNetIdr: affiliateCommissionIdr,
+        });
+      }
+    } else if (status === "refunded") {
+      await reverseOrderWalletEntries(tx, {
+        referenceType: "membership_order",
+        referenceId: order.id,
+        reason: "Refund otomatis melalui notifikasi payment gateway",
+      });
     }
   });
 }

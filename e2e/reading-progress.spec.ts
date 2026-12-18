@@ -124,6 +124,7 @@ test("Post-Reading Exit Prompt skips immediate exit and shows real metrics after
   await expect(page.getByText(/^2\/\d+$/)).toBeVisible();
 
   await page.getByRole("button", { name: "Kembali" }).click();
+  await expect(page).toHaveURL(/\/app/);
   const exitDialog = page.getByRole("dialog", { name: "Ringkasan Sesi Baca" });
   await expect(exitDialog).toBeVisible();
   await expect(exitDialog.getByText("Durasi Aktif")).toBeVisible();
@@ -133,21 +134,37 @@ test("Post-Reading Exit Prompt skips immediate exit and shows real metrics after
     exitDialog.getByRole("button", { name: "Post / Bagikan Sesi" }),
   ).toBeVisible();
 
-  // 3. Escape dismisses the modal cleanly so reading can resume, then further progress prompts again.
+  // 3. Escape dismisses the modal cleanly while staying on /app (never bouncing back to the reader).
   await page.keyboard.press("Escape");
   await expect(exitDialog).not.toBeVisible();
-  await expect(page).toHaveURL(new RegExp(`/read/${slug}`));
+  await expect(page).toHaveURL(/\/app/);
 
-  await secondChapter
+  // 4. Re-opening the book, advancing further, and clicking Tutup saves a second private session on /app.
+  await page.goto(`/read/${slug}`, { waitUntil: "networkidle" });
+  const resumedSecondChapter = page.locator("#chapter-sec-2");
+  await expect(resumedSecondChapter).toBeVisible();
+  await resumedSecondChapter
     .locator("[data-reader-paragraph]")
     .last()
     .evaluate((el) => el.scrollIntoView({ block: "start" }));
   await page.getByRole("button", { name: "Kembali" }).click();
+  await expect(page).toHaveURL(/\/app/);
   await expect(exitDialog).toBeVisible();
 
-  // 4. 1-click Lewati & Keluar exits home while keeping the session private by default.
-  await exitDialog.getByRole("button", { name: "Lewati & Keluar" }).click();
+  await exitDialog.getByRole("button", { name: "Tutup", exact: true }).click();
+  await expect(exitDialog).not.toBeVisible();
   await expect(page).toHaveURL(/\/app/);
+
+  await expect
+    .poll(async () => {
+      const res = await page.request.get(
+        `${API_URL}/api/reading/sessions/${book.id}`,
+      );
+      if (!res.ok()) return 0;
+      const body = (await res.json()) as { data: unknown[] };
+      return body.data.length;
+    })
+    .toBe(2);
 
   const sessionsRes = await page.request.get(
     `${API_URL}/api/reading/sessions/${book.id}`,

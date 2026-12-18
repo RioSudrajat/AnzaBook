@@ -155,6 +155,174 @@
       "when": 1795992103861,
       "tag": "0021_spotty_scarecrow",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796163275032,
+      "tag": "0022_drop_starter_notes_table",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796181266444,
+      "tag": "0023_lonely_supernaut",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796494834402,
+      "tag": "0024_damp_silver_sable",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796495459546,
+      "tag": "0025_white_randall",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796499702596,
+      "tag": "0026_whole_morlocks",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796502721718,
+      "tag": "0027_wonderful_eternity",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796503398976,
+      "tag": "0028_good_mongoose",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796504423321,
+      "tag": "0029_safe_pandemic",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796504743088,
+      "tag": "0030_fancy_killraven",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796505820347,
+      "tag": "0031_optimal_wind_dancer",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796507216578,
+      "tag": "0032_noisy_lady_deathstrike",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796508888662,
+      "tag": "0033_bent_grey_gargoyle",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796510159557,
+      "tag": "0034_ordinary_dreaming_celestial",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796638466066,
+      "tag": "0035_brown_liz_osborn",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797011247675,
+      "tag": "0036_wet_sway",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797014963056,
+      "tag": "0037_tidy_vision",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797084661667,
+      "tag": "0038_polite_amazoness",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797088381069,
+      "tag": "0039_special_golden_guardian",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797089827854,
+      "tag": "0040_lonely_jimmy_woo",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797114062936,
+      "tag": "0041_great_gamora",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797124654625,
+      "tag": "0042_young_loki",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797417893571,
+      "tag": "0043_enable_pg_trgm",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797417904147,
+      "tag": "0044_discovery_last_seen_and_search_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797452885129,
+      "tag": "0045_feed_personalization_timelines_and_rules",
+      "breakpoints": true
     }
   ]
 }

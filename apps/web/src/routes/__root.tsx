@@ -9,6 +9,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { siteConfig } from "@/config/site";
+import { GlobalPostReadingHost } from "@/components/global-post-reading-host";
 import { Providers } from "@/components/providers";
 import { SiteFooter } from "@/components/site-footer";
 import { Button } from "@/components/ui/button";
@@ -24,13 +25,34 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   // One session read per navigation (the API, via the auth middleware), shared
   // with every route as context. Layouts decide what to do with it; the API
   // still authenticates every request on its own.
-  beforeLoad: async ({ context }) => {
-    const session = await context.queryClient.ensureQueryData({
-      queryKey: ["auth", "session"],
-      queryFn: () => getSessionFn(),
-      staleTime: 60_000,
-    });
-    return { session };
+  beforeLoad: ({ context }) => {
+    if (typeof window !== "undefined") {
+      const state = context.queryClient.getQueryState<Session | null>([
+        "auth",
+        "session",
+      ]);
+      if (
+        state?.status === "success" &&
+        state.data !== undefined &&
+        !state.isInvalidated
+      ) {
+        if (Date.now() - state.dataUpdatedAt > 60_000) {
+          void context.queryClient.prefetchQuery({
+            queryKey: ["auth", "session"],
+            queryFn: () => getSessionFn(),
+            staleTime: 60_000,
+          });
+        }
+        return { session: state.data };
+      }
+    }
+    return context.queryClient
+      .ensureQueryData({
+        queryKey: ["auth", "session"],
+        queryFn: () => getSessionFn(),
+        staleTime: 60_000,
+      })
+      .then((session) => ({ session }));
   },
   head: () => ({
     meta: [
@@ -58,16 +80,28 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     ],
   }),
   shellComponent: RootDocument,
-  component: Outlet,
+  component: RootComponent,
   notFoundComponent: NotFound,
   errorComponent: ErrorPage,
 });
+
+function RootComponent() {
+  return (
+    <>
+      <Outlet />
+      <GlobalPostReadingHost />
+    </>
+  );
+}
+
+const THEME_INIT_SCRIPT = `(function(){try{if(localStorage.getItem("anzabook-theme")==="dark"){document.documentElement.classList.add("dark");}}catch(e){}})();`;
 
 function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html lang="id" suppressHydrationWarning>
       <head>
         <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body suppressHydrationWarning className="min-h-screen overflow-x-clip">
         <Providers>
@@ -75,7 +109,7 @@ function RootDocument({ children }: { children: ReactNode }) {
             href="#main-content"
             className="sr-only z-50 rounded-md bg-foreground p-3 text-background focus:not-sr-only focus:fixed focus:top-4 focus:left-4"
           >
-            Skip to content
+            Lewati ke konten utama
           </a>
           {children}
         </Providers>

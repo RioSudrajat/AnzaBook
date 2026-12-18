@@ -11,10 +11,13 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/migrate.ts",
+    "db:seed": "tsx src/migrate.ts --seed",
     "db:studio": "drizzle-kit studio",
     "role:set": "tsx src/set-role.ts",
     "password:reset": "tsx src/reset-password.ts",
-    "publisher:assign-owner": "tsx src/assign-publisher-owner.ts"
+    "publisher:assign-owner": "tsx src/assign-publisher-owner.ts",
+    "publisher:set-owner": "tsx src/assign-publisher-owner.ts",
+    "author:verify": "tsx src/verify-author.ts"
   },
   "dependencies": {
     "@starter/shared": "workspace:*",

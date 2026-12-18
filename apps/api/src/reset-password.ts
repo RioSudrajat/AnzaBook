@@ -62,37 +62,46 @@ export async function setAccountPassword(
   }
 
   const passwordHash = await hashPassword(newPassword);
-  const [existingCredential] = await db
-    .select({ id: schema.account.id })
-    .from(schema.account)
-    .where(
-      and(
-        eq(schema.account.userId, targetUser.id),
-        eq(schema.account.providerId, "credential"),
-      ),
-    )
-    .limit(1);
+  const createdCredential = await db.transaction(async (tx) => {
+    const [existingCredential] = await tx
+      .select({ id: schema.account.id })
+      .from(schema.account)
+      .where(
+        and(
+          eq(schema.account.userId, targetUser.id),
+          eq(schema.account.providerId, "credential"),
+        ),
+      )
+      .limit(1);
 
-  if (existingCredential) {
-    await db
-      .update(schema.account)
-      .set({ password: passwordHash })
-      .where(eq(schema.account.id, existingCredential.id));
-  } else {
-    await db.insert(schema.account).values({
-      id: randomUUID(),
-      accountId: targetUser.id,
-      providerId: "credential",
-      userId: targetUser.id,
-      password: passwordHash,
-    });
-  }
+    if (existingCredential) {
+      await tx
+        .update(schema.account)
+        .set({ password: passwordHash })
+        .where(eq(schema.account.id, existingCredential.id));
+    } else {
+      await tx.insert(schema.account).values({
+        id: randomUUID(),
+        accountId: targetUser.id,
+        providerId: "credential",
+        userId: targetUser.id,
+        password: passwordHash,
+      });
+    }
+
+    // Revoke all existing sessions so stolen sessions cannot survive a password reset.
+    await tx
+      .delete(schema.session)
+      .where(eq(schema.session.userId, targetUser.id));
+
+    return !existingCredential;
+  });
 
   return {
     userId: targetUser.id,
     email: targetUser.email,
     username: targetUser.username,
-    createdCredential: !existingCredential,
+    createdCredential,
   };
 }
 

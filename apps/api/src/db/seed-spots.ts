@@ -256,26 +256,8 @@ export async function seedSpots(
       .onConflictDoUpdate({
         target: schema.readingSpots.slug,
         set: {
-          name: sql`excluded.name`,
-          category: sql`excluded.category`,
-          description: sql`excluded.description`,
-          address: sql`excluded.address`,
-          district: sql`excluded.district`,
-          city: sql`excluded.city`,
-          province: sql`excluded.province`,
-          latitude: sql`excluded.latitude`,
-          longitude: sql`excluded.longitude`,
-          googleMapsUrl: sql`excluded.google_maps_url`,
-          openingHoursText: sql`excluded.opening_hours_text`,
-          priceRange: sql`excluded.price_range`,
-          noiseLevel: sql`excluded.noise_level`,
-          facilities: sql`excluded.facilities`,
-          source: sql`excluded.source`,
-          externalSourceId: sql`excluded.external_source_id`,
-          linkedBranchId: sql`excluded.linked_branch_id`,
-          linkedCalendarId: sql`excluded.linked_calendar_id`,
-          verifiedBadge: sql`excluded.verified_badge`,
-          status: sql`CASE WHEN ${schema.readingSpots.status} = 'closed' THEN ${schema.readingSpots.status} ELSE excluded.status END`,
+          linkedBranchId: sql`COALESCE(${schema.readingSpots.linkedBranchId}, excluded.linked_branch_id)`,
+          linkedCalendarId: sql`COALESCE(${schema.readingSpots.linkedCalendarId}, excluded.linked_calendar_id)`,
         },
       });
   }

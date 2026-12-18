@@ -1,5 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { extractPlainParagraphs } from "@starter/shared/reading-progress";
 import type {
   BookDistributionModel,
@@ -257,7 +267,6 @@ export async function publishPublisherManuscript(
     const [authorUser] = await tx
       .select({
         name: user.name,
-        authorPenName: user.authorPenName,
         image: user.image,
       })
       .from(user)
@@ -265,10 +274,7 @@ export async function publishPublisherManuscript(
       .limit(1);
 
     const authorName =
-      overrides?.author?.trim() ||
-      authorUser?.authorPenName ||
-      authorUser?.name ||
-      "Penulis AnzaBook";
+      overrides?.author?.trim() || authorUser?.name || "Penulis AnzaBook";
 
     const digitalPolicy: BookDistributionModel =
       overrides?.digitalPolicy ||
@@ -352,10 +358,15 @@ export async function publishPublisherManuscript(
           digitalPolicy,
           accessTier,
           digitalPriceIdr,
+          ...(overrides?.authorRoyaltyShareBps !== undefined
+            ? { authorRoyaltyShareBps: overrides.authorRoyaltyShareBps }
+            : {}),
           totalChapters: chapters.length,
           readingMinutes,
           pageCount,
-          hasPhysical: false,
+          ...(overrides?.hasPhysical !== undefined
+            ? { hasPhysical: overrides.hasPhysical }
+            : {}),
           updatedAt: new Date(),
         })
         .where(
@@ -376,17 +387,49 @@ export async function publishPublisherManuscript(
 
       book = updatedBook;
 
-      await tx.delete(bookChapters).where(eq(bookChapters.bookId, book.id));
-      await tx.insert(bookChapters).values(
-        chapters.map((ch) => ({
-          bookId: book.id,
-          chapterNumber: ch.chapterNumber,
-          titleId: ch.titleId,
-          contentId: ch.contentId,
-          contentEn: ch.contentEn,
-          blueprintContent: ch.blueprintContent ?? "",
-        })),
-      );
+      // Upsert chapters in-place by (bookId, chapterNumber) so existing chapter UUIDs
+      // (and reader highlights / paragraph comments linked to them) are preserved.
+      const nextChapterNums: number[] = [];
+      for (const ch of chapters) {
+        nextChapterNums.push(ch.chapterNumber);
+        const plainWordCount = extractPlainParagraphs(ch.contentId)
+          .join(" ")
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean).length;
+        await tx
+          .insert(bookChapters)
+          .values({
+            bookId: book.id,
+            chapterNumber: ch.chapterNumber,
+            titleId: ch.titleId,
+            contentId: ch.contentId,
+            contentEn: ch.contentEn,
+            blueprintContent: ch.blueprintContent ?? "",
+            wordCount: plainWordCount,
+          })
+          .onConflictDoUpdate({
+            target: [bookChapters.bookId, bookChapters.chapterNumber],
+            set: {
+              titleId: ch.titleId,
+              contentId: ch.contentId,
+              contentEn: ch.contentEn,
+              blueprintContent: ch.blueprintContent ?? "",
+              wordCount: plainWordCount,
+            },
+          });
+      }
+
+      if (nextChapterNums.length > 0) {
+        await tx
+          .delete(bookChapters)
+          .where(
+            and(
+              eq(bookChapters.bookId, book.id),
+              notInArray(bookChapters.chapterNumber, nextChapterNums),
+            ),
+          );
+      }
     } else {
       const baseBookSlug = slugify(resolvedTitle).slice(0, 100) || "buku";
       const bookSlug = `${baseBookSlug}-${randomUUID().slice(0, 8)}`;
@@ -411,6 +454,7 @@ export async function publishPublisherManuscript(
           digitalPolicy,
           accessTier,
           digitalPriceIdr,
+          authorRoyaltyShareBps: overrides?.authorRoyaltyShareBps ?? null,
           rakyatPriceIdr,
           standardPriceIdr,
           publisherId: pub.id,
@@ -432,6 +476,11 @@ export async function publishPublisherManuscript(
           contentId: ch.contentId,
           contentEn: ch.contentEn,
           blueprintContent: ch.blueprintContent ?? "",
+          wordCount: extractPlainParagraphs(ch.contentId)
+            .join(" ")
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean).length,
         })),
       );
     }
@@ -441,7 +490,9 @@ export async function publishPublisherManuscript(
       .set({
         status: "published",
         publishedBookId: book.id,
-        isCatalogRevision: false,
+        isCatalogRevision: isCatalogRevisionUpdate
+          ? true
+          : manuscript.isCatalogRevision,
         updatedAt: new Date(),
       })
       .where(eq(manuscriptSubmissions.id, manuscript.id));
@@ -646,7 +697,7 @@ export async function createOrGetBookRevisionDraft(
     }
 
     const [authorUser] = await tx
-      .select({ name: user.name, authorPenName: user.authorPenName })
+      .select({ name: user.name })
       .from(user)
       .where(eq(user.id, revRow.authorUserId))
       .limit(1);
@@ -655,7 +706,6 @@ export async function createOrGetBookRevisionDraft(
       id: revRow.id,
       authorUserId: revRow.authorUserId,
       authorName: authorUser?.name ?? book.author,
-      authorPenName: authorUser?.authorPenName ?? null,
       publisherId: revRow.publisherId,
       publisherName: pub.name,
       title: revRow.title,
@@ -761,7 +811,11 @@ export async function deletePublisherBook(
     if (paidPurchaseCount > 0) {
       await tx
         .update(books)
-        .set({ isArchived: true, updatedAt: new Date() })
+        .set({
+          isArchived: true,
+          isWeeklyBulletin: false,
+          updatedAt: new Date(),
+        })
         .where(eq(books.id, book.id));
       return { deleted: false, archived: true, paidPurchaseCount };
     }
@@ -841,6 +895,9 @@ export async function updatePublisherBook(
   if (input.standardPriceIdr !== undefined)
     patch.standardPriceIdr = input.standardPriceIdr;
   if (input.isArchived !== undefined) patch.isArchived = input.isArchived;
+  if (input.authorRoyaltyShareBps !== undefined) {
+    patch.authorRoyaltyShareBps = input.authorRoyaltyShareBps;
+  }
 
   patch.digitalPolicy = nextPolicy;
   patch.hasPhysical = false;
@@ -958,14 +1015,28 @@ export async function addPublisherMember(
     );
   }
 
-  const [inserted] = await db
-    .insert(publisherMembers)
-    .values({
-      publisherId: pub.id,
-      userId: targetUser.id,
-      role: input.role,
-    })
-    .returning();
+  let inserted: typeof publisherMembers.$inferSelect;
+  try {
+    const [row] = await db
+      .insert(publisherMembers)
+      .values({
+        publisherId: pub.id,
+        userId: targetUser.id,
+        role: input.role,
+      })
+      .returning();
+    inserted = row;
+  } catch (err) {
+    const pgErr = err as { code?: string; cause?: { code?: string } };
+    if (pgErr?.code === "23505" || pgErr?.cause?.code === "23505") {
+      throw new HttpError(
+        409,
+        "MEMBER_ALREADY_EXISTS",
+        "Pengguna tersebut sudah terdaftar sebagai anggota tim penerbit ini.",
+      );
+    }
+    throw err;
+  }
 
   return {
     id: inserted.id,

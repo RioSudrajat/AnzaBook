@@ -9,6 +9,7 @@ test.describe("Forgot & Reset Password Flow", () => {
     });
 
     await page.goto("/sign-in");
+    await page.getByRole("button", { name: "Masuk dengan kata sandi" }).click();
     const forgotLink = page.getByRole("link", { name: "Lupa kata sandi?" });
     await expect(forgotLink).toBeVisible();
     await forgotLink.click();

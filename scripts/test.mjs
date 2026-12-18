@@ -1,16 +1,18 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { pnpmCommand, root } from "./lib.mjs";
+import { parseTestArgs } from "./test-args.mjs";
 
 // Runs tests against a disposable PostgreSQL server that exists only for this
 // run. The development database is never touched.
-//   pnpm test      → API integration tests (vitest) + root node:test suites
-//   pnpm test:e2e  → production builds of both apps + Playwright
+//   pnpm test [vitest-args...]               → API integration tests (+ root node:test when unfiltered)
+//   pnpm test:e2e [--skip-build] [pw-args...] → production builds + Playwright (supports file filters, --last-failed, --grep, --shard)
 const mode = process.argv[2];
 if (!["unit", "e2e"].includes(mode))
   throw new Error("Use pnpm test or pnpm test:e2e.");
+const { skipBuild, forwardedArgs } = parseTestArgs(mode, process.argv.slice(3));
 
 // Fixed local origins for test servers, distinct from development.
 export const TEST_API_URL = "http://localhost:4101";
@@ -94,21 +96,44 @@ try {
   };
   await run(pnpmCommand(), ["run", "db:migrate"], testEnv);
   if (mode === "unit") {
-    await run(
-      pnpmCommand(),
-      ["--filter", "@starter/api", "run", "test"],
-      testEnv,
-    );
-    const files = readdirSync(resolve(root, "tests"))
-      .filter((file) => file.endsWith(".test.mjs"))
-      .map((file) => `tests/${file}`);
-    await run(process.execPath, ["--test", ...files], testEnv);
+    const vitestCmd = [
+      "--filter",
+      "@starter/api",
+      "run",
+      "test",
+      ...forwardedArgs,
+    ];
+    await run(pnpmCommand(), vitestCmd, testEnv);
+    if (forwardedArgs.length === 0) {
+      const files = readdirSync(resolve(root, "tests"))
+        .filter((file) => file.endsWith(".test.mjs"))
+        .map((file) => `tests/${file}`);
+      await run(process.execPath, ["--test", ...files], testEnv);
+    }
   } else {
-    // VITE_API_URL is inlined at build time, so build against the test API.
-    await run(pnpmCommand(), ["run", "build"], testEnv);
+    // VITE_API_URL is inlined at build time, so build against the test API
+    // unless --skip-build is explicitly requested for fast test-only reruns.
+    if (skipBuild) {
+      const apiServer = resolve(root, "apps/api/dist/server.js");
+      const webServer = resolve(root, "apps/web/.output/server/index.mjs");
+      if (!existsSync(apiServer) || !existsSync(webServer)) {
+        throw new Error(
+          "--skip-build requires existing production builds (apps/api/dist/server.js and apps/web/.output/server/index.mjs). Run without --skip-build once first.",
+        );
+      }
+      console.log(
+        "Skipping build (--skip-build); reusing existing build output.",
+      );
+    } else {
+      await run(pnpmCommand(), ["run", "build"], testEnv);
+    }
     await run(
       process.execPath,
-      [resolve(root, "node_modules/@playwright/test/cli.js"), "test"],
+      [
+        resolve(root, "node_modules/@playwright/test/cli.js"),
+        "test",
+        ...forwardedArgs,
+      ],
       testEnv,
     );
   }

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { isSuperAdminRole } from "@starter/shared/permissions";
 import * as schema from "./schema";
 import { seedSpots } from "./seed-spots";
 import { allBooksData } from "./seeds/books-data";
@@ -31,7 +32,6 @@ const ANZABOOK_EDITORIAL_USER = {
   email: "redaksi@anzabook.id",
   username: "anzabook",
   name: "AnzaBook",
-  authorPenName: "Redaksi AnzaBook",
   role: "user",
   emailVerified: true,
   authorStatus: "verified" as const,
@@ -47,26 +47,21 @@ async function upsertAnzaBookPublisherRecord(
     .limit(1);
 
   if (existing) {
-    const topics =
-      Array.isArray(existing.topics) && existing.topics.length > 0
-        ? existing.topics
-        : ANZABOOK_PUBLISHER_SEED.topics;
-    const [updated] = await db
-      .update(schema.publishers)
-      .set({
-        name: ANZABOOK_PUBLISHER_SEED.name,
-        logoUrl: ANZABOOK_PUBLISHER_SEED.logoUrl,
-        city: ANZABOOK_PUBLISHER_SEED.city,
-        contactEmail: ANZABOOK_PUBLISHER_SEED.contactEmail,
-        description: ANZABOOK_PUBLISHER_SEED.description,
-        topics,
-        verificationStatus: ANZABOOK_PUBLISHER_SEED.verificationStatus,
-        verifiedAt: existing.verifiedAt ?? new Date(),
-        isAcceptingSubmissions: existing.isAcceptingSubmissions,
-      })
-      .where(eq(schema.publishers.id, existing.id))
-      .returning();
-    return updated;
+    const needsTopics =
+      !Array.isArray(existing.topics) || existing.topics.length === 0;
+    const needsVerifiedAt = existing.verifiedAt === null;
+    if (needsTopics || needsVerifiedAt) {
+      const [updated] = await db
+        .update(schema.publishers)
+        .set({
+          ...(needsTopics ? { topics: ANZABOOK_PUBLISHER_SEED.topics } : {}),
+          ...(needsVerifiedAt ? { verifiedAt: new Date() } : {}),
+        })
+        .where(eq(schema.publishers.id, existing.id))
+        .returning();
+      return updated;
+    }
+    return existing;
   }
 
   const [inserted] = await db
@@ -117,7 +112,6 @@ async function upsertAnzaBookEditorialUser(
         ...(canClaimUsername
           ? { username: ANZABOOK_EDITORIAL_USER.username }
           : {}),
-        authorPenName: ANZABOOK_EDITORIAL_USER.authorPenName,
         // Never set role = "admin": nonAdminUserCondition() excludes admins from Explore.
         role: ANZABOOK_EDITORIAL_USER.role,
         emailVerified: ANZABOOK_EDITORIAL_USER.emailVerified,
@@ -135,7 +129,6 @@ async function upsertAnzaBookEditorialUser(
         email: ANZABOOK_EDITORIAL_USER.email,
         username: usernameHolder ? null : ANZABOOK_EDITORIAL_USER.username,
         name: ANZABOOK_EDITORIAL_USER.name,
-        authorPenName: ANZABOOK_EDITORIAL_USER.authorPenName,
         role: ANZABOOK_EDITORIAL_USER.role,
         emailVerified: ANZABOOK_EDITORIAL_USER.emailVerified,
         authorStatus: ANZABOOK_EDITORIAL_USER.authorStatus,
@@ -310,7 +303,6 @@ async function upsertSeedAuthorAccount(
     email: string;
     username: SeedAuthorUsername;
     name: string;
-    authorPenName: string;
     bio: string;
     locationCity: string;
     preserveExistingIdentity?: boolean;
@@ -349,13 +341,11 @@ async function upsertSeedAuthorAccount(
       .set({
         ...(config.preserveExistingIdentity
           ? {
-              authorPenName: existing.authorPenName || config.authorPenName,
               bio: existing.bio || config.bio,
               locationCity: existing.locationCity || config.locationCity,
             }
           : {
               name: config.name,
-              authorPenName: config.authorPenName,
               bio: existing.bio || config.bio,
               locationCity: existing.locationCity || config.locationCity,
             }),
@@ -378,7 +368,6 @@ async function upsertSeedAuthorAccount(
         email: config.email,
         username: usernameHolder ? null : config.username,
         name: config.name,
-        authorPenName: config.authorPenName,
         bio: config.bio,
         locationCity: config.locationCity,
         role: "user",
@@ -407,7 +396,6 @@ async function upsertSeedAuthors(
     email: selembarEmail,
     username: "selembarawan",
     name: "Selembar Awan",
-    authorPenName: "Selembar Awan",
     bio: "Penulis esai filsafat, budaya literasi, dan penerbitan independen.",
     locationCity: "Jakarta",
     preserveExistingIdentity: true,
@@ -417,7 +405,6 @@ async function upsertSeedAuthors(
     email: "okesudrajat@anzabook.id",
     username: "okesudrajat",
     name: "Oke Sudrajat",
-    authorPenName: "Oke Sudrajat",
     bio: "Penulis fiksi horor psikologis, misteri kampus, dan esai antropologi di AnzaBook.",
     locationCity: "Bandung",
   });
@@ -485,20 +472,20 @@ async function ensureSeededCommunities(
     let calendarId: string;
     if (existing) {
       calendarId = existing.id;
-      const nextStatus =
-        existing.verificationStatus === "trusted" ? "trusted" : "verified";
-      await db
-        .update(schema.communityCalendars)
-        .set({
-          name: item.name,
-          type: item.type,
-          city: item.city,
-          contactEmail: item.contactEmail,
-          description: existing.description || item.description,
-          verificationStatus: nextStatus,
-          createdByUserId: existing.createdByUserId ?? ownerUser.id,
-        })
-        .where(eq(schema.communityCalendars.id, existing.id));
+      const updates: Partial<typeof schema.communityCalendars.$inferInsert> =
+        {};
+      if (!existing.description) {
+        updates.description = item.description;
+      }
+      if (!existing.createdByUserId) {
+        updates.createdByUserId = ownerUser.id;
+      }
+      if (Object.keys(updates).length > 0) {
+        await db
+          .update(schema.communityCalendars)
+          .set(updates)
+          .where(eq(schema.communityCalendars.id, existing.id));
+      }
     } else {
       const [inserted] = await db
         .insert(schema.communityCalendars)
@@ -637,16 +624,6 @@ export async function seedCatalog(
       .limit(1);
 
     if (existing) {
-      await db
-        .update(schema.storeBranches)
-        .set({
-          address: b.address,
-          latitude: b.latitude,
-          longitude: b.longitude,
-          phone: b.phone,
-          distanceKm: b.distanceKm,
-        })
-        .where(eq(schema.storeBranches.id, existing.id));
       allBranches.push(existing);
     } else {
       const [inserted] = await db
@@ -678,6 +655,7 @@ export async function seedCatalog(
       .select({
         id: schema.books.id,
         publisherId: schema.books.publisherId,
+        authorUserId: schema.books.authorUserId,
       })
       .from(schema.books)
       .where(eq(schema.books.slug, bookRow.slug))
@@ -687,41 +665,19 @@ export async function seedCatalog(
 
     if (existingBook) {
       bookId = existingBook.id;
-      await db
-        .update(schema.books)
-        .set({
-          publisherId: existingBook.publisherId ?? anzabookPublisher.id,
-          authorUserId: linkedAuthor.id,
-          title: bookRow.title,
-          author: resolvedAuthorName,
-          authorAvatar: resolvedAuthorAvatar,
-          editor: bookRow.editor,
-          editorAvatar: bookRow.editorAvatar,
-          coverUrl: bookRow.coverUrl,
-          coverColor: bookRow.coverColor,
-          synopsis: bookRow.synopsis,
-          bulletinExcerpt: bookRow.bulletinExcerpt,
-          publishedYear: bookRow.publishedYear,
-          pageCount: bookRow.pageCount,
-          totalChapters: bookRow.totalChapters,
-          readingMinutes: bookRow.readingMinutes,
-          audioDurationMinutes: bookRow.audioDurationMinutes,
-          digitalPolicy: bookRow.digitalPolicy,
-          accessTier: bookRow.accessTier,
-          digitalPriceIdr: bookRow.digitalPriceIdr ?? null,
-          hasPhysical: bookRow.hasPhysical,
-          securityLevel: bookRow.securityLevel,
-          isWeeklyBulletin: bookRow.isWeeklyBulletin,
-          rakyatPriceIdr: bookRow.rakyatPriceIdr,
-          standardPriceIdr: bookRow.standardPriceIdr,
-          ratingAvg: bookRow.ratingAvg,
-          ratingCount: bookRow.ratingCount,
-          availableLanguages: bookRow.availableLanguages,
-          categories: bookRow.categories,
-          collectionName: bookRow.collectionName,
-          genres: bookRow.genres,
-        })
-        .where(eq(schema.books.id, bookId));
+      const bookBackfill: Partial<typeof schema.books.$inferInsert> = {};
+      if (existingBook.publisherId === null) {
+        bookBackfill.publisherId = anzabookPublisher.id;
+      }
+      if (existingBook.authorUserId === null) {
+        bookBackfill.authorUserId = linkedAuthor.id;
+      }
+      if (Object.keys(bookBackfill).length > 0) {
+        await db
+          .update(schema.books)
+          .set(bookBackfill)
+          .where(eq(schema.books.id, bookId));
+      }
     } else {
       const [insertedBook] = await db
         .insert(schema.books)
@@ -736,7 +692,7 @@ export async function seedCatalog(
       bookId = insertedBook.id;
     }
 
-    // Masukkan atau perbarui bab-bab buku
+    // Masukkan bab-bab buku hanya jika belum ada (jangan timpa editan live)
     for (const chap of chapters) {
       const [existingChapter] = await db
         .select({ id: schema.bookChapters.id })
@@ -749,19 +705,7 @@ export async function seedCatalog(
         )
         .limit(1);
 
-      if (existingChapter) {
-        await db
-          .update(schema.bookChapters)
-          .set({
-            titleId: chap.titleId,
-            titleEn: chap.titleEn,
-            contentId: chap.contentId,
-            contentEn: chap.contentEn,
-            audioUrl: chap.audioUrl,
-            audioDurationSec: chap.audioDurationSec,
-          })
-          .where(eq(schema.bookChapters.id, existingChapter.id));
-      } else {
+      if (!existingChapter) {
         await db.insert(schema.bookChapters).values({
           bookId,
           chapterNumber: chap.chapterNumber,
@@ -778,7 +722,7 @@ export async function seedCatalog(
       }
     }
 
-    // Masukkan atau perbarui edisi cetak
+    // Masukkan edisi cetak hanya jika belum ada (jangan timpa editan live)
     for (const ed of editions) {
       const [existingEd] = await db
         .select({ id: schema.bookPrintEditions.id })
@@ -791,24 +735,7 @@ export async function seedCatalog(
         )
         .limit(1);
 
-      if (existingEd) {
-        await db
-          .update(schema.bookPrintEditions)
-          .set({
-            tierName: ed.tierName,
-            paperType: ed.paperType,
-            paperGsm: ed.paperGsm,
-            coverType: ed.coverType,
-            bindingType: ed.bindingType,
-            priceIdr: ed.priceIdr,
-            traditionalPriceIdr: ed.traditionalPriceIdr,
-            savingsPercent: ed.savingsPercent,
-            weightGrams: ed.weightGrams,
-            inStock: ed.inStock,
-            isbn: ed.isbn,
-          })
-          .where(eq(schema.bookPrintEditions.id, existingEd.id));
-      } else {
+      if (!existingEd) {
         await db.insert(schema.bookPrintEditions).values({
           bookId,
           tier: ed.tier,
@@ -906,10 +833,10 @@ export async function seedCatalog(
       userId: adminId,
       password: passwordHash,
     });
-  } else if (existingAdmin.role !== "admin") {
+  } else if (!isSuperAdminRole(existingAdmin.role)) {
     await db
       .update(schema.user)
-      .set({ role: "admin" })
+      .set({ role: "super_admin" })
       .where(eq(schema.user.id, existingAdmin.id));
   }
 

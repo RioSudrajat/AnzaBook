@@ -10,8 +10,10 @@ import {
   X,
 } from "lucide-react";
 import { InstagramIcon } from "@/features/share/components/instagram-icon";
+import { copyTextSilently } from "@/features/share/native-share-helpers";
 import { Button } from "@/components/ui/button";
 import { bookPreviewPath } from "@/features/books/book-share";
+import { useShareBook } from "@/features/books/hooks";
 
 export function BookShareDialog({
   title,
@@ -30,6 +32,10 @@ export function BookShareDialog({
   const [feedback, setFeedback] = useState("");
   const [isExporting, setIsExporting] = useState(false);
   const [showInstagramGuide, setShowInstagramGuide] = useState(false);
+  const shareMutation = useShareBook(slug);
+  const recordBookShare = () => {
+    shareMutation.mutate();
+  };
   const link = encodeURIComponent(url);
   const targets = [
     {
@@ -52,6 +58,7 @@ export function BookShareDialog({
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(url);
+      recordBookShare();
       setFeedback("Tautan disalin.");
     } catch {
       input.current?.focus();
@@ -94,6 +101,7 @@ export function BookShareDialog({
     if (isExporting) return;
     setIsExporting(true);
     try {
+      void copyTextSilently(url);
       const { blob, file, filename } = await fetchBookCardFile();
       if (
         typeof navigator !== "undefined" &&
@@ -106,8 +114,11 @@ export function BookShareDialog({
           await navigator.share({
             files: [file],
           });
+          recordBookShare();
           setShowInstagramGuide(false);
-          setFeedback("Kartu buku dikirim ke lembar bagikan sistem.");
+          setFeedback(
+            "Kartu dikirim & link buku disalin — tempel (Paste → stiker Tautan) di Story Instagram.",
+          );
           return;
         } catch (error) {
           if (error instanceof DOMException && error.name === "AbortError") {
@@ -116,9 +127,10 @@ export function BookShareDialog({
         }
       }
       triggerBlobDownload(blob, filename);
+      recordBookShare();
       setShowInstagramGuide(true);
       setFeedback(
-        "Kartu PNG buku sudah diunduh. Di desktop, browser tidak bisa membuka editor IG Story secara langsung — unggah lewat Instagram atau buka di HP untuk kirim langsung ke IG Story.",
+        "Kartu PNG buku diunduh & tautan buku disalin — unggah ke Story lalu tempel (Paste → stiker Tautan) di Instagram.",
       );
     } catch {
       setFeedback("Gagal menyiapkan gambar buku untuk Instagram. Coba lagi.");
@@ -145,6 +157,7 @@ export function BookShareDialog({
   async function shareLink() {
     try {
       await navigator.share({ title, url });
+      recordBookShare();
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
         setFeedback("Pilih aplikasi di atas atau salin tautannya.");
@@ -162,11 +175,12 @@ export function BookShareDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--book-cover-shade)]" />
         <Dialog.Content
+          data-lenis-prevent=""
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             trigger.focus();
           }}
-          className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xl sm:p-6"
+          className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain touch-pan-y rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xl sm:p-6"
         >
           <div className="mb-4 flex items-center justify-between gap-4">
             <Dialog.Title className="font-serif text-xl font-semibold">
@@ -246,7 +260,12 @@ export function BookShareDialog({
                 variant="outline"
                 className="min-h-11 px-2"
               >
-                <a href={href} target="_blank" rel="noopener noreferrer">
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={recordBookShare}
+                >
                   {Icon && <Icon aria-hidden="true" />}
                   {label}
                 </a>

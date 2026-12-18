@@ -1,4 +1,7 @@
-import { classifyReadingTempo } from "@starter/shared/reading-progress";
+import {
+  classifyReadingTempo,
+  extractPlainParagraphs,
+} from "@starter/shared/reading-progress";
 import type {
   CardAspect,
   ExplorePostItemDto,
@@ -241,6 +244,8 @@ export function buildSharePostUrl(params: {
   postId?: string | null;
   isPosted?: boolean;
   bookSlug?: string | null;
+  chapterNumber?: number | null;
+  highlightId?: string | null;
 }): string {
   const cleanOrigin = params.origin.replace(/\/+$/, "");
   const cleanPostId = params.postId?.trim();
@@ -250,6 +255,14 @@ export function buildSharePostUrl(params: {
 
   const cleanSlug = params.bookSlug?.trim();
   if (cleanSlug) {
+    const cleanHighlight = params.highlightId?.trim();
+    if (params.postType === "quote" && cleanHighlight) {
+      const chapter =
+        typeof params.chapterNumber === "number" && params.chapterNumber > 0
+          ? params.chapterNumber
+          : 1;
+      return `${cleanOrigin}/read/${encodeURIComponent(cleanSlug)}?chapter=${chapter}&highlight=${encodeURIComponent(cleanHighlight)}`;
+    }
     return `${cleanOrigin}/books/${encodeURIComponent(cleanSlug)}`;
   }
 
@@ -352,11 +365,16 @@ export function extractSurroundingContext(
     return null;
   }
 
-  const cleanedChapter = chapterText
-    .replace(/<!--\s*pagebreak\s*-->/gi, " ")
-    .replace(/---pagebreak---/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const trimmed = chapterText.trim();
+  const rawSource =
+    trimmed.startsWith("{") && trimmed.includes('"type"')
+      ? extractPlainParagraphs(trimmed).join(" ")
+      : trimmed
+          .replace(/<!--\s*pagebreak\s*-->/gi, " ")
+          .replace(/---pagebreak---/gi, " ")
+          .replace(/<[^>]*>/g, " ");
+
+  const cleanedChapter = rawSource.replace(/\s+/g, " ").trim();
 
   if (!cleanedChapter) {
     return null;

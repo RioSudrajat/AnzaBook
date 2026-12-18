@@ -95,6 +95,9 @@ export function isSafeSocialLinkValue(
   if (/^https?:\/\//i.test(val)) {
     return isSafeHttpUrl(val, maxLength);
   }
+  if (val.startsWith("//") || val.includes("//")) {
+    return false;
+  }
   if (DANGEROUS_SCHEME_REGEX.test(val)) {
     return false;
   }

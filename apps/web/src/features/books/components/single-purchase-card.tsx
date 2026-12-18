@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { BookDetailDto } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
+import { usePublicEconomicRates } from "@/features/partner-finance/hooks";
 import { ApiError } from "@/lib/api/client";
 import { usePurchaseDigitalBook, useStartBookCheckout } from "../hooks";
 import { ClaimCodeDialog } from "./claim-code-dialog";
@@ -27,19 +28,21 @@ function formatRupiahPrice(value: number): string {
 
 const subscribeNoop = () => () => {};
 
-function getAffiliateSnapshot(): string | undefined {
+function getAffiliateCodeSnapshot(): string | undefined {
   if (typeof window === "undefined") return undefined;
   const params = new URLSearchParams(window.location.search);
   const raw =
     params.get("ref") || sessionStorage.getItem("anzabook_affiliate_ref");
-  const normalized = raw?.trim().replace(/^cal_/, "");
-  return normalized || undefined;
+  const normalized = raw?.trim().toUpperCase();
+  if (!normalized || normalized.startsWith("CAL_")) return undefined;
+  return /^[A-Z0-9_-]{3,48}$/.test(normalized) ? normalized : undefined;
 }
 
 type SinglePurchaseCardProps = {
   book: BookDetailDto;
   isLoggedIn: boolean;
   onStartReading: () => void;
+  onRequireAuth?: (title: string, description: string) => void;
   returnTo?: string | null;
 };
 
@@ -47,6 +50,7 @@ export function SinglePurchaseCard({
   book,
   isLoggedIn,
   onStartReading,
+  onRequireAuth,
   returnTo,
 }: SinglePurchaseCardProps) {
   const navigate = useNavigate();
@@ -76,10 +80,14 @@ export function SinglePurchaseCard({
     }
   }, [isSandboxDialogOpen]);
 
-  const affiliateCalendarSlug = useSyncExternalStore(
+  const { data: economicRates } = usePublicEconomicRates(true);
+  const affiliateCode = useSyncExternalStore(
     subscribeNoop,
-    getAffiliateSnapshot,
+    getAffiliateCodeSnapshot,
     () => undefined,
+  );
+  const partnerSharePct = Math.round(
+    (10_000 - (economicRates?.singlePurchasePlatformFeeBps ?? 1500)) / 100,
   );
 
   const checkoutError =
@@ -95,7 +103,7 @@ export function SinglePurchaseCard({
   const formattedPrice = hasPrice
     ? formatRupiahPrice(book.digitalPriceIdr!)
     : null;
-  const hasAffiliateRef = Boolean(affiliateCalendarSlug);
+  const hasAffiliateRef = Boolean(affiliateCode);
 
   const handleCheckout = async () => {
     if (startCheckout.isPending) return;
@@ -106,7 +114,7 @@ export function SinglePurchaseCard({
     try {
       const order = await startCheckout.mutateAsync({
         requestId: requestIdRef.current.id,
-        affiliateCalendarSlug,
+        affiliateCode,
       });
       requestIdRef.current = null;
       await navigate({
@@ -140,7 +148,7 @@ export function SinglePurchaseCard({
     try {
       await purchaseSandbox.mutateAsync({
         bookId: book.id,
-        affiliateCalendarSlug,
+        affiliateCode,
       });
       setSandboxUnlockedSlug(book.slug);
       setIsSandboxDialogOpen(false);
@@ -190,12 +198,12 @@ export function SinglePurchaseCard({
           </p>
         )}
         <p className="font-sans text-xs leading-relaxed text-[var(--color-ink-2)]">
-          Akses penuh semua chapter selamanya + mendukung penulis &amp; penerbit
-          lokal 75%.
+          Akses penuh semua chapter selamanya dan mendukung penulis serta
+          penerbit lokal hingga {partnerSharePct}%.
         </p>
         {hasAffiliateRef && (
           <p className="font-mono text-[11px] text-[var(--color-green)]">
-            10% mendukung kas komunitas literasi
+            Kode kampanye afiliasi aktif: {affiliateCode}
           </p>
         )}
       </div>
@@ -224,6 +232,25 @@ export function SinglePurchaseCard({
                 </span>
               </>
             )}
+          </Button>
+        ) : onRequireAuth ? (
+          <Button
+            type="button"
+            onClick={() =>
+              onRequireAuth(
+                "Masuk untuk membeli buku digital",
+                `Masuk atau buat akun AnzaBook untuk membeli akses penuh "${book.title}".`,
+              )
+            }
+            size="lg"
+            className="w-full min-h-11 bg-[var(--color-accent)] hover:brightness-95 text-[var(--color-accent-ink)] font-semibold text-xs gap-2 cursor-pointer"
+          >
+            <ShoppingBag className="size-4" aria-hidden="true" />
+            <span>
+              {formattedPrice
+                ? `Beli Buku Digital — ${formattedPrice}`
+                : "Beli Buku Digital"}
+            </span>
           </Button>
         ) : (
           <Button
@@ -272,6 +299,25 @@ export function SinglePurchaseCard({
             returnTo={returnTo}
             className="w-full"
           />
+        ) : onRequireAuth ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              onRequireAuth(
+                "Masuk untuk klaim kode buku fisik",
+                `Masuk ke akunmu terlebih dahulu agar kode akses digital "${book.title}" tersimpan ke pustakamu.`,
+              )
+            }
+            className="w-full min-h-11 font-mono text-xs gap-1.5 border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] cursor-pointer"
+          >
+            <KeyRound
+              className="size-3.5 text-[var(--color-accent)]"
+              aria-hidden="true"
+            />
+            <span>Klaim Akses Digital Buku Fisik</span>
+          </Button>
         ) : (
           <Button
             asChild

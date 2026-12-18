@@ -55,6 +55,8 @@ function makeSpot(
     district: overrides.district ?? "Cidadap",
     city: overrides.city ?? "Bandung",
     province: overrides.province ?? "Jawa Barat",
+    countryCode: overrides.countryCode ?? "ID",
+    country: overrides.country ?? "Indonesia",
     latitude: overrides.latitude ?? -6.8832,
     longitude: overrides.longitude ?? 107.6054,
     googleMapsUrl: overrides.googleMapsUrl ?? null,
@@ -263,6 +265,23 @@ describe("Reading Spots UI & Cartographic Helpers (Issue #22)", () => {
           source: "geolocation",
         }),
       ),
+    ).toMatchObject({
+      city: "Tokyo",
+      lat: 35.67,
+      lng: 139.65,
+      zoom: 11,
+      source: "geolocation",
+    });
+    expect(
+      parseSavedSpotRegion(
+        JSON.stringify({
+          city: "InvalidMars",
+          lat: 120,
+          lng: 200,
+          zoom: 11,
+          source: "geolocation",
+        }),
+      ),
     ).toBeNull();
   });
 
@@ -352,7 +371,12 @@ describe("Reading Spots UI & Cartographic Helpers (Issue #22)", () => {
       zoom: 12,
     });
     expect(resolveCityCameraTarget("Kota Tanpa Koordinat", cities)).toBeNull();
-    expect(resolveCityCameraTarget("Tokyo", cities)).toBeNull();
+    expect(resolveCityCameraTarget("Tokyo", cities)).toEqual({
+      city: "Tokyo",
+      lat: 35.6762,
+      lng: 139.6503,
+      zoom: 12,
+    });
     expect(resolveCityCameraTarget("Tidak Ada", cities)).toBeNull();
     expect(resolveCityCameraTarget("   ", cities)).toBeNull();
   });

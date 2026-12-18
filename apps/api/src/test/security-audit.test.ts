@@ -74,7 +74,7 @@ describe("Pre-Semifinal Security Audit & Regression Suite (PR #29-#33)", () => {
         .post("/api/social/author-applications")
         .set(originHeader)
         .send({
-          penName: "Penulis X",
+          displayName: "Penulis X",
           bio: "Bio kepenulisan yang cukup panjang untuk validasi.",
           portfolioUrl: "javascript:alert(document.cookie)",
         });
@@ -84,7 +84,7 @@ describe("Pre-Semifinal Security Audit & Regression Suite (PR #29-#33)", () => {
         .post("/api/social/author-applications")
         .set(originHeader)
         .send({
-          penName: "Penulis X",
+          displayName: "Penulis X",
           bio: "Bio kepenulisan yang cukup panjang untuk validasi.",
           portfolioUrl: "data:text/html,<script>alert(1)</script>",
         });
@@ -94,7 +94,7 @@ describe("Pre-Semifinal Security Audit & Regression Suite (PR #29-#33)", () => {
         .post("/api/social/author-applications")
         .set(originHeader)
         .send({
-          penName: "Penulis X",
+          displayName: "Penulis X",
           bio: "Bio kepenulisan yang cukup panjang untuk validasi.",
           portfolioUrl: "https://example.com/karya",
           verificationDocuments: [{ title: "KTP", url: "javascript:alert(1)" }],

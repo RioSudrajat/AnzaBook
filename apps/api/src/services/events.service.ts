@@ -1,14 +1,4 @@
-import {
-  and,
-  desc,
-  eq,
-  ilike,
-  inArray,
-  isNull,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { db } from "../db";
 import {
@@ -17,14 +7,16 @@ import {
   communityCalendarFollowers,
   communityCalendarMembers,
   communityEvents,
-  communityWalletLedgers,
   eventReports,
   eventRsvps,
   publishers,
   storeBranches,
   user,
+  walletAccounts,
+  walletLedgerEntries,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
+import { incrementAnalyticsRollup } from "./analytics-rollup.service";
 import { toBookSummary } from "./books.service";
 import {
   detectMeetingPlatform,
@@ -38,6 +30,13 @@ import {
   type UpdateCalendarMemberInput,
   type UpdateEventInput,
 } from "@starter/shared/validators/community";
+import {
+  INTERNAL_STAFF_ROLES,
+  roleHasPermission,
+} from "@starter/shared/permissions";
+import type { AdminVerifyCalendarInput } from "@starter/shared/validators/admin";
+import { recordAdminAudit } from "./admin-audit.service";
+import { verifyAdminCalendar, type AdminCmsActor } from "./admin-cms.service";
 import type {
   CommunityCalendarDto,
   CommunityCalendarMemberDto,
@@ -51,6 +50,10 @@ import type {
   PageMeta,
 } from "@starter/shared/types";
 
+function canManageEventsRole(userRole?: string | null): boolean {
+  return roleHasPermission(userRole, { events: ["manage-any"] });
+}
+
 function toCalendarDto(
   cal: typeof communityCalendars.$inferSelect,
   followerCount = 0,
@@ -58,7 +61,9 @@ function toCalendarDto(
   isManager = false,
   isMember = false,
   memberRole: "owner" | "admin" | "checkin_staff" | "member" | null = null,
+  includePrivateFields = false,
 ): CommunityCalendarDto {
+  const canViewPrivate = isManager || includePrivateFields;
   return {
     id: cal.id,
     slug: cal.slug,
@@ -71,9 +76,9 @@ function toCalendarDto(
     contactEmail: cal.contactEmail,
     socialLinks: cal.socialLinks || null,
     verificationStatus: cal.verificationStatus as
-      "pending" | "verified" | "trusted" | "rejected",
-    rejectionReason: cal.rejectionReason,
-    verificationDocuments: cal.verificationDocuments,
+      "pending" | "verified" | "rejected",
+    rejectionReason: canViewPrivate ? cal.rejectionReason : null,
+    verificationDocuments: canViewPrivate ? cal.verificationDocuments : null,
     followerCount,
     isFollowing,
     isManager,
@@ -86,14 +91,11 @@ function toCalendarDto(
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function isCalendarManager(
+async function isDirectCalendarManager(
   calendarId: string,
   userId?: string,
-  userRole?: string,
 ): Promise<boolean> {
   if (!userId) return false;
-  if (userRole === "admin") return true;
-
   const [membership] = await db
     .select({ id: communityCalendarMembers.id })
     .from(communityCalendarMembers)
@@ -109,13 +111,24 @@ export async function isCalendarManager(
   return !!membership;
 }
 
+export async function isCalendarManager(
+  calendarId: string,
+  userId?: string,
+  userRole?: string,
+): Promise<boolean> {
+  if (!userId) return false;
+  if (canManageEventsRole(userRole)) return true;
+
+  return isDirectCalendarManager(calendarId, userId);
+}
+
 export async function canCheckInEvent(
   calendarId: string,
   userId?: string,
   userRole?: string,
 ): Promise<boolean> {
   if (!userId) return false;
-  if (userRole === "admin") return true;
+  if (canManageEventsRole(userRole)) return true;
 
   const [membership] = await db
     .select({ id: communityCalendarMembers.id })
@@ -140,45 +153,61 @@ export async function createCalendar(
   userId: string,
   input: CreateCalendarInput,
 ): Promise<CommunityCalendarDto> {
-  const [existing] = await db
-    .select({ id: communityCalendars.id })
-    .from(communityCalendars)
-    .where(eq(communityCalendars.slug, input.slug))
-    .limit(1);
+  try {
+    const cal = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: communityCalendars.id })
+        .from(communityCalendars)
+        .where(eq(communityCalendars.slug, input.slug))
+        .limit(1);
 
-  if (existing) {
-    throw new HttpError(
-      409,
-      "CALENDAR_SLUG_TAKEN",
-      "Slug kalender sudah digunakan, silakan pilih yang lain.",
-    );
+      if (existing) {
+        throw new HttpError(
+          409,
+          "CALENDAR_SLUG_TAKEN",
+          "Slug kalender sudah digunakan, silakan pilih yang lain.",
+        );
+      }
+
+      const [inserted] = await tx
+        .insert(communityCalendars)
+        .values({
+          slug: input.slug,
+          name: input.name,
+          type: input.type,
+          description: input.description,
+          avatarUrl: input.avatarUrl,
+          coverUrl: input.coverUrl,
+          city: input.city,
+          contactEmail: input.contactEmail || null,
+          socialLinks: input.socialLinks,
+          verificationDocuments: input.verificationDocuments,
+          verificationStatus: "pending",
+          createdByUserId: userId,
+        })
+        .returning();
+
+      await tx.insert(communityCalendarMembers).values({
+        calendarId: inserted!.id,
+        userId,
+        role: "owner",
+      });
+
+      return inserted!;
+    });
+
+    return toCalendarDto(cal, 0, false, true, true, "owner");
+  } catch (err) {
+    const pgErr = err as { code?: string; cause?: { code?: string } };
+    if (pgErr?.code === "23505" || pgErr?.cause?.code === "23505") {
+      throw new HttpError(
+        409,
+        "CALENDAR_SLUG_TAKEN",
+        "Slug kalender sudah digunakan, silakan pilih yang lain.",
+      );
+    }
+    throw err;
   }
-
-  const [cal] = await db
-    .insert(communityCalendars)
-    .values({
-      slug: input.slug,
-      name: input.name,
-      type: input.type,
-      description: input.description,
-      avatarUrl: input.avatarUrl,
-      coverUrl: input.coverUrl,
-      city: input.city,
-      contactEmail: input.contactEmail || null,
-      socialLinks: input.socialLinks,
-      verificationDocuments: input.verificationDocuments,
-      verificationStatus: "pending",
-      createdByUserId: userId,
-    })
-    .returning();
-
-  await db.insert(communityCalendarMembers).values({
-    calendarId: cal.id,
-    userId,
-    role: "owner",
-  });
-
-  return toCalendarDto(cal, 0, false, true);
 }
 
 export async function updateCalendar(
@@ -221,6 +250,9 @@ export async function updateCalendar(
   if (input.contactEmail !== undefined)
     patch.contactEmail = input.contactEmail || null;
   if (input.socialLinks !== undefined) patch.socialLinks = input.socialLinks;
+  if (input.verificationDocuments !== undefined) {
+    patch.verificationDocuments = input.verificationDocuments;
+  }
 
   const [updated] = await db
     .update(communityCalendars)
@@ -228,7 +260,7 @@ export async function updateCalendar(
     .where(eq(communityCalendars.id, cal.id))
     .returning();
 
-  return (await getCalendarBySlug(updated.slug, userId))!;
+  return (await getCalendarBySlug(updated.slug, userId, userRole))!;
 }
 
 export async function listCalendars(
@@ -237,9 +269,7 @@ export async function listCalendars(
   const cals = await db
     .select()
     .from(communityCalendars)
-    .where(
-      inArray(communityCalendars.verificationStatus, ["verified", "trusted"]),
-    )
+    .where(eq(communityCalendars.verificationStatus, "verified"))
     .orderBy(desc(communityCalendars.createdAt));
 
   if (cals.length === 0) return [];
@@ -299,6 +329,7 @@ export async function listCalendars(
 export async function getCalendarBySlug(
   slug: string,
   currentUserId?: string,
+  currentUserSystemRole?: string | null,
 ): Promise<CommunityCalendarDto | null> {
   const [cal] = await db
     .select()
@@ -349,6 +380,13 @@ export async function getCalendarBySlug(
     }
   }
 
+  const canStaffPreview = roleHasPermission(currentUserSystemRole, {
+    partners: ["read"],
+  });
+  if (cal.verificationStatus !== "verified" && !isManager && !canStaffPreview) {
+    return null;
+  }
+
   return toCalendarDto(
     cal,
     Number(followers[0]?.count || 0),
@@ -361,9 +399,14 @@ export async function getCalendarBySlug(
 
 export async function getCalendarMembers(
   slug: string,
+  currentUserId?: string,
+  currentUserSystemRole?: string | null,
 ): Promise<CommunityCalendarMemberDto[]> {
   const [cal] = await db
-    .select({ id: communityCalendars.id })
+    .select({
+      id: communityCalendars.id,
+      verificationStatus: communityCalendars.verificationStatus,
+    })
     .from(communityCalendars)
     .where(eq(communityCalendars.slug, slug))
     .limit(1);
@@ -374,6 +417,26 @@ export async function getCalendarMembers(
       "CALENDAR_NOT_FOUND",
       "Kalender komunitas tidak ditemukan.",
     );
+  }
+
+  if (cal.verificationStatus !== "verified") {
+    const canStaffPreview = roleHasPermission(currentUserSystemRole, {
+      partners: ["read"],
+    });
+    const isMgr = currentUserId
+      ? await isCalendarManager(
+          cal.id,
+          currentUserId,
+          currentUserSystemRole ?? undefined,
+        )
+      : false;
+    if (!canStaffPreview && !isMgr) {
+      throw new HttpError(
+        404,
+        "CALENDAR_NOT_FOUND",
+        "Kalender komunitas tidak ditemukan.",
+      );
+    }
   }
 
   const rows = await db
@@ -399,25 +462,9 @@ export async function getCalendarMembers(
 
 export async function verifyCalendar(
   calendarSlug: string,
-  status: "verified" | "trusted" | "rejected",
+  input: AdminVerifyCalendarInput,
+  actor: AdminCmsActor,
 ): Promise<CommunityCalendarDto> {
-  const [cal] = await db
-    .update(communityCalendars)
-    .set({ verificationStatus: status })
-    .where(eq(communityCalendars.slug, calendarSlug))
-    .returning();
-
-  if (!cal) {
-    throw new HttpError(404, "CALENDAR_NOT_FOUND", "Kalender tidak ditemukan.");
-  }
-
-  return toCalendarDto(cal);
-}
-
-export async function toggleFollowCalendar(
-  calendarSlug: string,
-  userId: string,
-): Promise<{ following: boolean }> {
   const [cal] = await db
     .select({ id: communityCalendars.id })
     .from(communityCalendars)
@@ -425,6 +472,47 @@ export async function toggleFollowCalendar(
     .limit(1);
 
   if (!cal) {
+    throw new HttpError(404, "CALENDAR_NOT_FOUND", "Kalender tidak ditemukan.");
+  }
+
+  const updated = await verifyAdminCalendar(cal.id, input, actor);
+  return {
+    id: updated.id,
+    slug: updated.slug,
+    name: updated.name,
+    type: updated.type,
+    description: updated.description,
+    avatarUrl: updated.avatarUrl,
+    coverUrl: updated.coverUrl,
+    city: updated.city,
+    contactEmail: updated.contactEmail,
+    socialLinks: updated.socialLinks,
+    verificationStatus: updated.verificationStatus,
+    rejectionReason: updated.rejectionReason ?? null,
+    verificationDocuments: updated.verificationDocuments ?? null,
+    followerCount: 0,
+    isFollowing: false,
+    isManager: false,
+    isMember: false,
+    memberRole: null,
+    createdAt: updated.createdAt,
+  };
+}
+
+export async function toggleFollowCalendar(
+  calendarSlug: string,
+  userId: string,
+): Promise<{ following: boolean }> {
+  const [cal] = await db
+    .select({
+      id: communityCalendars.id,
+      verificationStatus: communityCalendars.verificationStatus,
+    })
+    .from(communityCalendars)
+    .where(eq(communityCalendars.slug, calendarSlug))
+    .limit(1);
+
+  if (!cal || cal.verificationStatus !== "verified") {
     throw new HttpError(404, "CALENDAR_NOT_FOUND", "Kalender tidak ditemukan.");
   }
 
@@ -443,12 +531,22 @@ export async function toggleFollowCalendar(
     await db
       .delete(communityCalendarFollowers)
       .where(eq(communityCalendarFollowers.id, existing.id));
+    await incrementAnalyticsRollup(db, {
+      entityType: "community",
+      entityId: cal.id,
+      followersDelta: -1,
+    });
     return { following: false };
   }
 
   await db
     .insert(communityCalendarFollowers)
     .values({ calendarId: cal.id, userId });
+  await incrementAnalyticsRollup(db, {
+    entityType: "community",
+    entityId: cal.id,
+    followersDelta: 1,
+  });
   return { following: true };
 }
 
@@ -477,10 +575,8 @@ export async function createEvent(
   }
 
   if (input.visibility === "public") {
-    const isVerified =
-      calendar.verificationStatus === "verified" ||
-      calendar.verificationStatus === "trusted";
-    if (!isVerified && userRole !== "admin") {
+    const isVerified = calendar.verificationStatus === "verified";
+    if (!isVerified && !canManageEventsRole(userRole)) {
       throw new HttpError(
         403,
         "CALENDAR_NOT_VERIFIED",
@@ -547,8 +643,13 @@ export async function listEvents(
   query: ListEventsQuery,
   currentUserId?: string,
   currentUserRole?: string,
+  options?: { verifiedOnly?: boolean },
 ): Promise<{ data: CommunityEventSummaryDto[]; meta: PageMeta }> {
   const conditions = [];
+
+  if (options?.verifiedOnly) {
+    conditions.push(eq(communityCalendars.verificationStatus, "verified"));
+  }
 
   if (query.format) {
     conditions.push(eq(communityEvents.format, query.format));
@@ -564,7 +665,7 @@ export async function listEvents(
   if (query.q && query.q.trim()) {
     const pattern = `%${escapeIlikePattern(query.q.trim())}%`;
     const canMatchVenue =
-      currentUserId && currentUserRole === "admin"
+      currentUserId && canManageEventsRole(currentUserRole)
         ? ilike(communityEvents.venueName, pattern)
         : currentUserId
           ? and(
@@ -655,7 +756,7 @@ export async function listEvents(
         },
       };
     }
-    if (currentUserRole !== "admin") {
+    if (!canManageEventsRole(currentUserRole)) {
       conditions.push(
         sql`EXISTS (
           SELECT 1 FROM ${communityCalendarMembers}
@@ -674,10 +775,13 @@ export async function listEvents(
 
   // Filter published for public viewing, unless query is hosting or viewer manages calendar
   if (query.filter !== "hosting") {
-    if (currentUserId && currentUserRole !== "admin") {
+    if (currentUserId && !canManageEventsRole(currentUserRole)) {
       conditions.push(
         or(
-          eq(communityEvents.status, "published"),
+          and(
+            eq(communityEvents.status, "published"),
+            ne(communityCalendars.verificationStatus, "rejected"),
+          ),
           sql`EXISTS (
             SELECT 1 FROM ${communityCalendarMembers}
             WHERE ${communityCalendarMembers.calendarId} = ${communityEvents.calendarId}
@@ -688,12 +792,13 @@ export async function listEvents(
       );
     } else if (!currentUserId) {
       conditions.push(eq(communityEvents.status, "published"));
+      conditions.push(ne(communityCalendars.verificationStatus, "rejected"));
     }
   }
 
   // Filter visibility: private_link events must not leak in public directory
   if (query.filter !== "hosting" && query.filter !== "my_rsvps") {
-    if (currentUserId && currentUserRole !== "admin") {
+    if (currentUserId && !canManageEventsRole(currentUserRole)) {
       conditions.push(
         or(
           eq(communityEvents.visibility, "public"),
@@ -821,7 +926,7 @@ export async function listEvents(
               ),
             )
         : Promise.resolve([]),
-      currentUserId && currentUserRole !== "admin"
+      currentUserId && !canManageEventsRole(currentUserRole)
         ? db
             .select({ calendarId: communityCalendarMembers.calendarId })
             .from(communityCalendarMembers)
@@ -866,7 +971,7 @@ export async function listEvents(
   }
 
   const managedCalendarSet =
-    currentUserId && currentUserRole === "admin"
+    currentUserId && canManageEventsRole(currentUserRole)
       ? new Set(calendarIds)
       : new Set(managerRows.map((m) => m.calendarId));
 
@@ -995,6 +1100,13 @@ export async function getEventBySlug(
     currentUserRole,
   );
 
+  if (
+    !canManage &&
+    (event.status === "draft" || event.status === "pending_review")
+  ) {
+    return null;
+  }
+
   let userRsvp: EventRsvpDto | null = null;
   if (currentUserId) {
     const [r] = await db
@@ -1050,10 +1162,11 @@ export async function getEventBySlug(
     )
     .limit(8);
 
+  const isCanceled = event.status === "canceled";
   const isGoing = userRsvp?.status === "going";
-  const canSeeMeetingUrl = canManage || isGoing;
+  const canSeeMeetingUrl = canManage || (!isCanceled && isGoing);
   const isAddressHidden =
-    event.hideAddressUntilApproved && !isGoing && !canManage;
+    !canManage && (isCanceled || (event.hideAddressUntilApproved && !isGoing));
 
   return {
     id: event.id,
@@ -1115,6 +1228,14 @@ export async function rsvpEvent(
     throw new HttpError(404, "EVENT_NOT_FOUND", "Acara tidak ditemukan.");
   }
 
+  if (event.status !== "published") {
+    throw new HttpError(
+      409,
+      "EVENT_NOT_OPEN",
+      "Pendaftaran hanya tersedia untuk acara yang sedang tayang.",
+    );
+  }
+
   // Count current going RSVPs
   const [goingRow] = await db
     .select({ count: sql<number>`count(*)` })
@@ -1160,6 +1281,15 @@ export async function rsvpEvent(
       },
     })
     .returning();
+
+  if (event.calendarId && status === "going") {
+    await incrementAnalyticsRollup(db, {
+      entityType: "community",
+      entityId: event.calendarId,
+      rsvpCount: 1,
+      viewsCount: 1,
+    });
+  }
 
   const [userData] = await db
     .select({ name: user.name, email: user.email, image: user.image })
@@ -1244,13 +1374,25 @@ export async function approveRsvp(
   userRole: string = "user",
 ): Promise<EventRsvpDto> {
   const [event] = await db
-    .select({ id: communityEvents.id, calendarId: communityEvents.calendarId })
+    .select({
+      id: communityEvents.id,
+      calendarId: communityEvents.calendarId,
+      status: communityEvents.status,
+    })
     .from(communityEvents)
     .where(eq(communityEvents.slug, slug))
     .limit(1);
 
   if (!event) {
     throw new HttpError(404, "EVENT_NOT_FOUND", "Acara tidak ditemukan.");
+  }
+
+  if (event.status !== "published") {
+    throw new HttpError(
+      409,
+      "EVENT_NOT_OPEN",
+      "Persetujuan peserta tidak tersedia karena acara tidak sedang tayang.",
+    );
   }
 
   const canManage = await isCalendarManager(
@@ -1321,13 +1463,25 @@ export async function checkInRsvp(
   userRole: string = "user",
 ): Promise<EventRsvpDto> {
   const [event] = await db
-    .select({ id: communityEvents.id, calendarId: communityEvents.calendarId })
+    .select({
+      id: communityEvents.id,
+      calendarId: communityEvents.calendarId,
+      status: communityEvents.status,
+    })
     .from(communityEvents)
     .where(eq(communityEvents.slug, slug))
     .limit(1);
 
   if (!event) {
     throw new HttpError(404, "EVENT_NOT_FOUND", "Acara tidak ditemukan.");
+  }
+
+  if (event.status !== "published") {
+    throw new HttpError(
+      409,
+      "EVENT_NOT_OPEN",
+      "Check-in hanya tersedia untuk acara yang sedang tayang.",
+    );
   }
 
   const canCheckIn = await canCheckInEvent(
@@ -1370,6 +1524,7 @@ export async function checkInRsvp(
     );
   }
 
+  const wasCheckedIn = Boolean(existing.checkedInAt);
   const row = existing.checkedInAt
     ? existing
     : (
@@ -1383,6 +1538,14 @@ export async function checkInRsvp(
           .where(eq(eventRsvps.id, existing.id))
           .returning()
       )[0];
+
+  if (!wasCheckedIn && event.calendarId) {
+    await incrementAnalyticsRollup(db, {
+      entityType: "community",
+      entityId: event.calendarId,
+      checkinCount: 1,
+    });
+  }
 
   const [userData] = await db
     .select({ name: user.name, email: user.email, image: user.image })
@@ -1410,7 +1573,7 @@ export async function reportEvent(
   reason: string,
 ): Promise<{ success: boolean }> {
   const [event] = await db
-    .select({ id: communityEvents.id })
+    .select({ id: communityEvents.id, status: communityEvents.status })
     .from(communityEvents)
     .where(eq(communityEvents.slug, slug))
     .limit(1);
@@ -1419,11 +1582,53 @@ export async function reportEvent(
     throw new HttpError(404, "EVENT_NOT_FOUND", "Acara tidak ditemukan.");
   }
 
-  await db.insert(eventReports).values({
-    eventId: event.id,
-    reporterUserId,
-    reason,
-  });
+  if (event.status === "canceled" || event.status === "draft") {
+    throw new HttpError(
+      409,
+      "EVENT_NOT_REPORTABLE",
+      "Acara ini tidak dapat dilaporkan karena belum tayang atau sudah dibatalkan.",
+    );
+  }
+
+  const [existingOpen] = await db
+    .select({ id: eventReports.id })
+    .from(eventReports)
+    .where(
+      and(
+        eq(eventReports.eventId, event.id),
+        eq(eventReports.reporterUserId, reporterUserId),
+        eq(eventReports.status, "open"),
+      ),
+    )
+    .limit(1);
+
+  if (existingOpen) {
+    throw new HttpError(
+      409,
+      "DUPLICATE_OPEN_REPORT",
+      "Anda sudah mengirimkan laporan untuk acara ini yang masih dalam peninjauan.",
+    );
+  }
+
+  try {
+    await db.insert(eventReports).values({
+      eventId: event.id,
+      reporterUserId,
+      reason: reason.trim(),
+    });
+  } catch (err) {
+    const code =
+      (err as { code?: string; cause?: { code?: string } })?.code ??
+      (err as { cause?: { code?: string } })?.cause?.code;
+    if (code === "23505") {
+      throw new HttpError(
+        409,
+        "DUPLICATE_OPEN_REPORT",
+        "Anda sudah mengirimkan laporan untuk acara ini yang masih dalam peninjauan.",
+      );
+    }
+    throw err;
+  }
 
   return { success: true };
 }
@@ -1610,6 +1815,12 @@ export async function updateEvent(
   hostUserId: string,
   userRole: string = "user",
   input: UpdateEventInput,
+  reqMeta?: {
+    actorName?: string | null;
+    actorEmail?: string | null;
+    reqId?: string | null;
+    ipAddress?: string | null;
+  },
 ): Promise<CommunityEventDetailDto> {
   const [event] = await db
     .select()
@@ -1634,15 +1845,21 @@ export async function updateEvent(
     );
   }
 
-  if (input.visibility === "public" && userRole !== "admin") {
+  if (event.status === "canceled" && !canManageEventsRole(userRole)) {
+    throw new HttpError(
+      409,
+      "EVENT_CANCELED",
+      "Acara yang telah dibatalkan tidak dapat disunting kembali.",
+    );
+  }
+
+  if (input.visibility === "public" && !canManageEventsRole(userRole)) {
     const [calendar] = await db
       .select({ verificationStatus: communityCalendars.verificationStatus })
       .from(communityCalendars)
       .where(eq(communityCalendars.id, event.calendarId))
       .limit(1);
-    const isVerified =
-      calendar?.verificationStatus === "verified" ||
-      calendar?.verificationStatus === "trusted";
+    const isVerified = calendar?.verificationStatus === "verified";
     if (!isVerified) {
       throw new HttpError(
         403,
@@ -1778,10 +1995,40 @@ export async function updateEvent(
   if (input.allowWaitlist !== undefined)
     patch.allowWaitlist = input.allowWaitlist;
 
-  await db
-    .update(communityEvents)
-    .set(patch)
-    .where(eq(communityEvents.id, event.id));
+  const isActingAsStaffModerator =
+    canManageEventsRole(userRole) &&
+    !(await isDirectCalendarManager(event.calendarId, hostUserId));
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(communityEvents)
+      .set(patch)
+      .where(eq(communityEvents.id, event.id));
+
+    if (isActingAsStaffModerator) {
+      await recordAdminAudit(
+        {
+          actorUserId: hostUserId,
+          actorName: reqMeta?.actorName ?? null,
+          actorEmail: reqMeta?.actorEmail ?? null,
+          actorRole: userRole,
+          action: "events.staff.update",
+          targetType: "community_event",
+          targetId: event.id,
+          reason: `Staf memperbarui detail acara ${event.slug}`,
+          metadata: {
+            eventSlug: event.slug,
+            updatedFields: Object.keys(patch).filter((k) => k !== "updatedAt"),
+            beforeStatus: event.status,
+            afterStatus: patch.status ?? event.status,
+          },
+          reqId: reqMeta?.reqId ?? null,
+          ipAddress: reqMeta?.ipAddress ?? null,
+        },
+        tx,
+      );
+    }
+  });
 
   return (await getEventBySlug(slug, hostUserId, userRole))!;
 }
@@ -1790,9 +2037,21 @@ export async function deleteEvent(
   slug: string,
   hostUserId: string,
   userRole: string = "user",
-): Promise<{ success: boolean; message: string }> {
+  reqMeta?: {
+    actorName?: string | null;
+    actorEmail?: string | null;
+    reqId?: string | null;
+    ipAddress?: string | null;
+  },
+): Promise<{ success: boolean; message: string; softCanceled?: boolean }> {
   const [event] = await db
-    .select({ id: communityEvents.id, calendarId: communityEvents.calendarId })
+    .select({
+      id: communityEvents.id,
+      slug: communityEvents.slug,
+      title: communityEvents.title,
+      calendarId: communityEvents.calendarId,
+      status: communityEvents.status,
+    })
     .from(communityEvents)
     .where(eq(communityEvents.slug, slug))
     .limit(1);
@@ -1814,9 +2073,113 @@ export async function deleteEvent(
     );
   }
 
-  await db.delete(communityEvents).where(eq(communityEvents.id, event.id));
+  const isActingAsStaffModerator =
+    canManageEventsRole(userRole) &&
+    !(await isDirectCalendarManager(event.calendarId, hostUserId));
 
-  return { success: true, message: "Acara berhasil dihapus." };
+  return db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select({ id: communityEvents.id, status: communityEvents.status })
+      .from(communityEvents)
+      .where(eq(communityEvents.id, event.id))
+      .for("update")
+      .limit(1);
+
+    if (!locked) {
+      throw new HttpError(404, "EVENT_NOT_FOUND", "Acara tidak ditemukan.");
+    }
+
+    const [reportRow] = await tx
+      .select({ id: eventReports.id })
+      .from(eventReports)
+      .where(eq(eventReports.eventId, event.id))
+      .limit(1);
+
+    const [activeRsvp] = await tx
+      .select({ id: eventRsvps.id })
+      .from(eventRsvps)
+      .where(
+        and(
+          eq(eventRsvps.eventId, event.id),
+          inArray(eventRsvps.status, [
+            "going",
+            "pending_approval",
+            "waitlisted",
+          ]),
+        ),
+      )
+      .limit(1);
+
+    if (reportRow || activeRsvp) {
+      await tx
+        .update(communityEvents)
+        .set({ status: "canceled", updatedAt: new Date() })
+        .where(eq(communityEvents.id, event.id));
+
+      if (isActingAsStaffModerator) {
+        await recordAdminAudit(
+          {
+            actorUserId: hostUserId,
+            actorName: reqMeta?.actorName ?? null,
+            actorEmail: reqMeta?.actorEmail ?? null,
+            actorRole: userRole,
+            action: "events.staff.cancel",
+            targetType: "community_event",
+            targetId: event.id,
+            reason: `Staf membatalkan acara ${event.slug} (mempertahankan riwayat laporan/peserta)`,
+            metadata: {
+              eventSlug: event.slug,
+              eventTitle: event.title,
+              hasReports: Boolean(reportRow),
+              hasActiveRsvp: Boolean(activeRsvp),
+              softCanceled: true,
+            },
+            reqId: reqMeta?.reqId ?? null,
+            ipAddress: reqMeta?.ipAddress ?? null,
+          },
+          tx,
+        );
+      }
+
+      return {
+        success: true,
+        softCanceled: true,
+        message:
+          "Acara dibatalkan dan diarsipkan agar riwayat peserta serta laporan tetap terjaga.",
+      };
+    }
+
+    await tx.delete(communityEvents).where(eq(communityEvents.id, event.id));
+
+    if (isActingAsStaffModerator) {
+      await recordAdminAudit(
+        {
+          actorUserId: hostUserId,
+          actorName: reqMeta?.actorName ?? null,
+          actorEmail: reqMeta?.actorEmail ?? null,
+          actorRole: userRole,
+          action: "events.staff.delete",
+          targetType: "community_event",
+          targetId: event.id,
+          reason: `Staf menghapus acara ${event.slug}`,
+          metadata: {
+            eventSlug: event.slug,
+            eventTitle: event.title,
+            softCanceled: false,
+          },
+          reqId: reqMeta?.reqId ?? null,
+          ipAddress: reqMeta?.ipAddress ?? null,
+        },
+        tx,
+      );
+    }
+
+    return {
+      success: true,
+      softCanceled: false,
+      message: "Acara berhasil dihapus.",
+    };
+  });
 }
 
 export async function joinCalendar(
@@ -1824,12 +2187,15 @@ export async function joinCalendar(
   slug: string,
 ): Promise<{ success: boolean; role: string }> {
   const [cal] = await db
-    .select({ id: communityCalendars.id })
+    .select({
+      id: communityCalendars.id,
+      verificationStatus: communityCalendars.verificationStatus,
+    })
     .from(communityCalendars)
     .where(eq(communityCalendars.slug, slug))
     .limit(1);
 
-  if (!cal) {
+  if (!cal || cal.verificationStatus !== "verified") {
     throw new HttpError(
       404,
       "CALENDAR_NOT_FOUND",
@@ -1856,11 +2222,23 @@ export async function joinCalendar(
     );
   }
 
-  await db.insert(communityCalendarMembers).values({
-    calendarId: cal.id,
-    userId,
-    role: "member",
-  });
+  try {
+    await db.insert(communityCalendarMembers).values({
+      calendarId: cal.id,
+      userId,
+      role: "member",
+    });
+  } catch (err) {
+    const pgErr = err as { code?: string; cause?: { code?: string } };
+    if (pgErr?.code === "23505" || pgErr?.cause?.code === "23505") {
+      throw new HttpError(
+        400,
+        "ALREADY_A_MEMBER",
+        "Anda sudah bergabung dengan komunitas ini.",
+      );
+    }
+    throw err;
+  }
 
   return { success: true, role: "member" };
 }
@@ -2253,7 +2631,7 @@ export async function getCommunityWallet(
     );
   }
 
-  const isSysAdmin = userRole === "admin";
+  const isSysAdmin = canManageEventsRole(userRole);
   const [membership] = await db
     .select({ role: communityCalendarMembers.role })
     .from(communityCalendarMembers)
@@ -2276,53 +2654,88 @@ export async function getCommunityWallet(
     );
   }
 
-  const ledgers = await db
+  const [wallet] = await db
     .select()
-    .from(communityWalletLedgers)
-    .where(eq(communityWalletLedgers.calendarId, cal.id))
-    .orderBy(desc(communityWalletLedgers.createdAt));
+    .from(walletAccounts)
+    .where(
+      and(
+        eq(walletAccounts.ownerType, "community_calendar"),
+        eq(walletAccounts.ownerId, cal.id),
+      ),
+    )
+    .limit(1);
 
-  let balanceIdr = 0;
-  let totalAffiliateNakamaIdr = 0;
-  let totalAffiliateBookPurchasesIdr = 0;
-  let totalPaidEventTicketsIdr = 0;
-  let totalPayoutsWithdrawnIdr = 0;
-
-  for (const item of ledgers) {
-    balanceIdr += item.amountIdr;
-    if (item.entryType === "affiliate_nakama") {
-      totalAffiliateNakamaIdr += item.amountIdr;
-    } else if (item.entryType === "affiliate_book_purchase") {
-      totalAffiliateBookPurchasesIdr += item.amountIdr;
-    } else if (item.entryType === "paid_event_ticket") {
-      totalPaidEventTicketsIdr += item.amountIdr;
-    } else if (item.entryType === "payout_withdrawal") {
-      totalPayoutsWithdrawnIdr += Math.abs(item.amountIdr);
-    }
+  if (!wallet) {
+    return {
+      calendarId: cal.id,
+      calendarName: cal.name,
+      balanceIdr: 0,
+      totalAffiliateNakamaIdr: 0,
+      totalAffiliateBookPurchasesIdr: 0,
+      totalPaidEventTicketsIdr: 0,
+      totalPayoutsWithdrawnIdr: 0,
+      recentLedgers: [],
+    };
   }
 
-  const recentLedgers: CommunityWalletLedgerDto[] = ledgers
-    .slice(0, 20)
-    .map((l) => ({
-      id: l.id,
-      calendarId: l.calendarId,
-      entryType: l.entryType,
-      amountIdr: l.amountIdr,
-      sourceOrderId: l.sourceOrderId,
-      sourceEventId: l.sourceEventId,
-      sourceBookPurchaseId: l.sourceBookPurchaseId,
-      description: l.description,
-      createdAt: l.createdAt.toISOString(),
-    }));
+  const [aggRows, recentRows] = await Promise.all([
+    db
+      .select({
+        totalAffiliateNakamaIdr: sql<number>`COALESCE(SUM(CASE WHEN ${walletLedgerEntries.entryType} = 'affiliate_commission' AND ${walletLedgerEntries.referenceType} = 'membership_order' AND ${walletLedgerEntries.amountIdr} > 0 THEN ${walletLedgerEntries.amountIdr} ELSE 0 END), 0)::int`,
+        totalAffiliateBookPurchasesIdr: sql<number>`COALESCE(SUM(CASE WHEN ${walletLedgerEntries.entryType} = 'affiliate_commission' AND ${walletLedgerEntries.referenceType} = 'book_purchase' AND ${walletLedgerEntries.amountIdr} > 0 THEN ${walletLedgerEntries.amountIdr} ELSE 0 END), 0)::int`,
+        totalPaidEventTicketsIdr: sql<number>`COALESCE(SUM(CASE WHEN ${walletLedgerEntries.referenceType} = 'event_order' AND ${walletLedgerEntries.amountIdr} > 0 THEN ${walletLedgerEntries.amountIdr} ELSE 0 END), 0)::int`,
+        totalPayoutsWithdrawnIdr: sql<number>`COALESCE(SUM(CASE WHEN ${walletLedgerEntries.entryType} = 'payout_settled' THEN ABS(${walletLedgerEntries.amountIdr}) ELSE 0 END), 0)::int`,
+      })
+      .from(walletLedgerEntries)
+      .where(eq(walletLedgerEntries.walletAccountId, wallet.id)),
+    db
+      .select()
+      .from(walletLedgerEntries)
+      .where(eq(walletLedgerEntries.walletAccountId, wallet.id))
+      .orderBy(
+        desc(walletLedgerEntries.createdAt),
+        desc(walletLedgerEntries.id),
+      )
+      .limit(20),
+  ]);
+
+  const agg = aggRows[0];
+  const recentLedgers: CommunityWalletLedgerDto[] = recentRows.map((entry) => {
+    const mappedType: CommunityWalletLedgerDto["entryType"] =
+      entry.entryType === "payout_settled" || entry.entryType === "payout_hold"
+        ? "payout_withdrawal"
+        : entry.referenceType === "membership_order"
+          ? "affiliate_nakama"
+          : entry.referenceType === "event_order"
+            ? "paid_event_ticket"
+            : "affiliate_book_purchase";
+    return {
+      id: entry.id,
+      calendarId: cal.id,
+      entryType: mappedType,
+      amountIdr: entry.amountIdr,
+      sourceOrderId:
+        entry.referenceType === "membership_order" ? entry.referenceId : null,
+      sourceEventId:
+        entry.referenceType === "event_order" ? entry.referenceId : null,
+      sourceBookPurchaseId:
+        entry.referenceType === "book_purchase" ? entry.referenceId : null,
+      description: entry.note ?? entry.entryType,
+      createdAt: entry.createdAt.toISOString(),
+    };
+  });
 
   return {
     calendarId: cal.id,
     calendarName: cal.name,
-    balanceIdr,
-    totalAffiliateNakamaIdr,
-    totalAffiliateBookPurchasesIdr,
-    totalPaidEventTicketsIdr,
-    totalPayoutsWithdrawnIdr,
+    balanceIdr:
+      wallet.pendingEscrowIdr +
+      wallet.availableBalanceIdr +
+      wallet.heldForPayoutIdr,
+    totalAffiliateNakamaIdr: agg?.totalAffiliateNakamaIdr ?? 0,
+    totalAffiliateBookPurchasesIdr: agg?.totalAffiliateBookPurchasesIdr ?? 0,
+    totalPaidEventTicketsIdr: agg?.totalPaidEventTicketsIdr ?? 0,
+    totalPayoutsWithdrawnIdr: agg?.totalPayoutsWithdrawnIdr ?? 0,
     recentLedgers,
   };
 }
@@ -2348,17 +2761,18 @@ export async function searchEventCollaborators(
         image: user.image,
         locationCity: user.locationCity,
         authorStatus: user.authorStatus,
-        authorPenName: user.authorPenName,
       })
       .from(user)
       .where(
         and(
-          or(isNull(user.role), ne(user.role, "admin")),
-          or(
-            ilike(user.name, pattern),
-            ilike(user.username, pattern),
-            ilike(user.authorPenName, pattern),
-          ),
+          sql`(${user.role} is null or (${sql.join(
+            INTERNAL_STAFF_ROLES.map(
+              (staffRole) =>
+                sql`(',' || replace(${user.role}, ' ', '') || ',') not like ${`%,${staffRole},%`}`,
+            ),
+            sql` and `,
+          )}))`,
+          or(ilike(user.name, pattern), ilike(user.username, pattern)),
         ),
       )
       .orderBy(desc(user.createdAt))
@@ -2406,12 +2820,11 @@ export async function searchEventCollaborators(
 
   for (const u of userRows) {
     const isVerifiedAuthor = u.authorStatus === "verified";
-    const displayName = isVerifiedAuthor ? u.authorPenName || u.name : u.name;
     suggestions.push({
       key: `${isVerifiedAuthor ? "author" : "user"}:${u.id}`,
       kind: isVerifiedAuthor ? "author" : "user",
       userId: u.id,
-      name: displayName,
+      name: u.name,
       handle: u.username ?? null,
       subtitle: isVerifiedAuthor
         ? u.locationCity

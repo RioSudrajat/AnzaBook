@@ -1,4 +1,5 @@
 import * as React from "react";
+import { roleHasPermission } from "@starter/shared/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
@@ -11,12 +12,10 @@ import {
   Lock,
   MapPin,
   Pencil,
-  Plus,
   RotateCcw,
   Search,
   Share2,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   Users,
   Video,
@@ -208,7 +207,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
     React.useState<FormatFilter>("all");
   const [selectedEventType, setSelectedEventType] =
     React.useState<EventTypeFilter>("all");
-  const [viewMode, setViewMode] = React.useState<ViewMode>("grid");
+  const [viewMode, setViewMode] = React.useState<ViewMode>("timeline");
   const [searchInput, setSearchInput] = React.useState("");
   const [debouncedQ, setDebouncedQ] = React.useState("");
 
@@ -244,12 +243,9 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
   const canHostEvents = React.useMemo(() => {
     if (!session?.user) return false;
     const role = session.user.role;
-    if (role === "admin") return true;
+    if (roleHasPermission(role, { events: ["manage-any"] })) return true;
     return calendars.some(
-      (c) =>
-        c.isManager &&
-        (c.verificationStatus === "verified" ||
-          c.verificationStatus === "trusted"),
+      (c) => c.isManager && c.verificationStatus === "verified",
     );
   }, [session, calendars]);
 
@@ -273,12 +269,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
   }, [hostingOverviewData?.data]);
 
   const verifiedCalendars = React.useMemo(
-    () =>
-      calendars.filter(
-        (c) =>
-          c.verificationStatus === "verified" ||
-          c.verificationStatus === "trusted",
-      ),
+    () => calendars.filter((c) => c.verificationStatus === "verified"),
     [calendars],
   );
 
@@ -350,8 +341,6 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
     Boolean(debouncedQ) ||
     selectedFormat !== "all" ||
     (showCategoryChips && selectedEventType !== "all");
-
-  useBodyScrollLock(isHostGateOpen);
 
   React.useEffect(() => {
     if (!isHostGateOpen) return;
@@ -484,34 +473,6 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
 
   return (
     <div className="relative flex flex-col space-y-5 sm:space-y-6 pb-12 overflow-x-clip">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-4">
-        <div className="space-y-1">
-          <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-foreground text-balance">
-            Agenda Komunitas
-          </h2>
-          <p className="text-sm text-muted-foreground max-w-2xl text-pretty">
-            {filterTab === "hosting"
-              ? "Meja kerja penyelenggara untuk meninjau pendaftar, menyunting rincian acara, dan mencatat kehadiran."
-              : filterTab === "my_rsvps"
-                ? "Tiket check-in, akses tautan pertemuan, dan agenda literasi yang sudah kamu daftarkan."
-                : filterTab === "past"
-                  ? "Arsip pertemuan baca, bedah buku, dan diskusi komunitas yang telah berlangsung."
-                  : "Temukan bedah buku, silent reading, dan temu literasi lintas komunitas pembaca."}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <Button
-            type="button"
-            onClick={handleCreateClick}
-            className="min-h-11 gap-2 bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 font-semibold text-xs px-4"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            <span>{canHostEvents ? "Buat Acara" : "Ajukan Komunitas"}</span>
-          </Button>
-        </div>
-      </div>
-
       <div className="space-y-2.5 sm:space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
           <div
@@ -571,20 +532,6 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
             >
               <button
                 type="button"
-                aria-pressed={viewMode === "grid"}
-                aria-label="Tampilan kartu"
-                onClick={() => setViewMode("grid")}
-                className={`min-h-11 px-3 rounded-lg inline-flex items-center gap-1.5 font-medium transition-colors cursor-pointer ${
-                  viewMode === "grid"
-                    ? "bg-background text-foreground font-semibold shadow-xs border border-border"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <LayoutGrid className="size-3.5" aria-hidden="true" />
-                <span>Kartu</span>
-              </button>
-              <button
-                type="button"
                 aria-pressed={viewMode === "timeline"}
                 aria-label="Tampilan linimasa"
                 onClick={() => setViewMode("timeline")}
@@ -596,6 +543,20 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
               >
                 <List className="size-3.5" aria-hidden="true" />
                 <span>Linimasa</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "grid"}
+                aria-label="Tampilan kartu"
+                onClick={() => setViewMode("grid")}
+                className={`min-h-11 px-3 rounded-lg inline-flex items-center gap-1.5 font-medium transition-colors cursor-pointer ${
+                  viewMode === "grid"
+                    ? "bg-background text-foreground font-semibold shadow-xs border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <LayoutGrid className="size-3.5" aria-hidden="true" />
+                <span>Kartu</span>
               </button>
             </div>
           )}
@@ -666,19 +627,6 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
               >
                 <button
                   type="button"
-                  aria-pressed={viewMode === "grid"}
-                  aria-label="Tampilan kartu"
-                  onClick={() => setViewMode("grid")}
-                  className={`size-9 min-h-9 min-w-9 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
-                    viewMode === "grid"
-                      ? "bg-background text-foreground shadow-xs border border-border"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <LayoutGrid className="size-4" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
                   aria-pressed={viewMode === "timeline"}
                   aria-label="Tampilan linimasa"
                   onClick={() => setViewMode("timeline")}
@@ -689,6 +637,19 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
                   }`}
                 >
                   <List className="size-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "grid"}
+                  aria-label="Tampilan kartu"
+                  onClick={() => setViewMode("grid")}
+                  className={`size-9 min-h-9 min-w-9 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    viewMode === "grid"
+                      ? "bg-background text-foreground shadow-xs border border-border"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <LayoutGrid className="size-4" aria-hidden="true" />
                 </button>
               </div>
             )}
@@ -933,7 +894,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
             </>
           ) : filterTab === "hosting" ? (
             <>
-              <Sparkles
+              <CalendarIcon
                 className="size-9 text-muted-foreground mx-auto"
                 aria-hidden="true"
               />
@@ -1418,7 +1379,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
           >
             <div className="flex items-center justify-between mb-4">
               <div className="flex size-10 items-center justify-center rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]">
-                <Sparkles className="size-5" aria-hidden="true" />
+                <Users className="size-5" aria-hidden="true" />
               </div>
               <button
                 type="button"

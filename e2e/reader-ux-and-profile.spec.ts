@@ -201,18 +201,19 @@ test.describe("E-Reader UX, Themes, Progress Sync & Profile Safeguards", () => {
     const recordedPct = parseFloat(recordedText.replace("%", ""));
 
     await page.getByRole("button", { name: "Kembali" }).click();
+    await expect(page).toHaveURL(/\/app/);
     const exitDialog = page.getByRole("dialog", {
       name: "Ringkasan Sesi Baca",
     });
-    const exitOutcome = await Promise.race([
-      page.waitForURL(/\/app/, { timeout: 8000 }).then(() => "nav" as const),
-      exitDialog
-        .waitFor({ state: "visible", timeout: 8000 })
-        .then(() => "exit" as const),
-    ]);
-    if (exitOutcome === "exit") {
-      await exitDialog.getByRole("button", { name: "Lewati & Keluar" }).click();
-      await expect(page).toHaveURL(/\/app/);
+    const exitVisible = await exitDialog
+      .waitFor({ state: "visible", timeout: 2500 })
+      .then(() => true)
+      .catch(() => false);
+    if (exitVisible) {
+      await exitDialog
+        .getByRole("button", { name: "Tutup", exact: true })
+        .click();
+      await expect(exitDialog).not.toBeVisible();
     }
 
     await page

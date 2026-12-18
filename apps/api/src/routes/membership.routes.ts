@@ -109,7 +109,16 @@ membershipRouter.post("/recipient", jsonBody, async (req, res) => {
 });
 
 membershipRouter.post("/checkout", jsonBody, async (req, res) => {
-  const input = membershipCheckoutSchema.parse(req.body);
+  const input = membershipCheckoutSchema.parse({
+    ...req.body,
+    affiliateCode:
+      req.body?.affiliateCode ??
+      (typeof req.query.ref === "string"
+        ? req.query.ref
+        : typeof req.query.affiliateCode === "string"
+          ? req.query.affiliateCode
+          : undefined),
+  });
   const order = await startMembershipCheckout(getAuth(req).user.id, input);
   res
     .status(201)

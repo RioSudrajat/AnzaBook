@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   DataDrivenPropertyValueSpecification,
   GeoJSONSource,
@@ -20,7 +20,7 @@ import {
   Search,
   Store,
 } from "lucide-react";
-import { loadPositronMapStyle } from "../map-style";
+import { configureMapLibreWorker, loadPositronMapStyle } from "../map-style";
 import {
   SPOT_CATEGORY_STYLES,
   calculateDistanceMeters,
@@ -28,7 +28,11 @@ import {
   formatSpotCategory,
   spotsToGeoJson,
 } from "../spots-helpers";
-import type { ReadingSpotSummaryDto, SpotCategory } from "../types";
+import type {
+  ReadingSpotSummaryDto,
+  SpotBoundaryGeoJson,
+  SpotCategory,
+} from "../types";
 
 export type MapBoundsPayload = {
   minLat: number;
@@ -47,17 +51,43 @@ export type MapCameraRequest = {
   seq: number;
 };
 
+export type MapBoundsRequest = {
+  bounds: [number, number, number, number];
+  maxZoom?: number;
+  skipIfUserInteracted?: boolean;
+  seq: number;
+};
+
+export type MapBoundaryFocus = {
+  id: string;
+  geojson: SpotBoundaryGeoJson;
+};
+
 export type MapCoordinates = {
   lat: number;
   lng: number;
 };
+
+export type MapBoundsPadding = {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+};
+
+export type MapBoundsPaddingInput =
+  MapBoundsPadding | ((width: number, height: number) => MapBoundsPadding);
 
 type ReadingSpotsMapProps = {
   spots: ReadingSpotSummaryDto[];
   selectedSpotSlug?: string;
   userLocation?: MapCoordinates | null;
   initialCenter: { lat: number; lng: number; zoom: number };
+  initialBounds?: readonly [number, number, number, number] | null;
+  boundsPadding?: MapBoundsPaddingInput;
   cameraRequest?: MapCameraRequest | null;
+  boundsRequest?: MapBoundsRequest | null;
+  boundaryFocus?: MapBoundaryFocus | null;
   onSelectSpot: (slug: string) => void;
   onViewportChange?: (bounds: MapBoundsPayload) => void;
   showSearchAreaButton?: boolean;
@@ -67,14 +97,146 @@ type ReadingSpotsMapProps = {
   isFetching?: boolean;
   showLegend?: boolean;
   scrollZoom?: boolean;
+  compactControls?: boolean;
   bottomControlsOffsetClass?: string;
+  /** Optional pool key to keep the live WebGL MapLibre instance across tab/route switches. */
+  cacheKey?: string;
 };
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+type CachedMapCallbacks = {
+  onSelectSpot: (slug: string) => void;
+  onViewportChange?: (bounds: MapBoundsPayload) => void;
+  getSpots: () => ReadingSpotSummaryDto[];
+  getSelectedSlug: () => string;
+  isProgrammaticMove: () => boolean;
+  clearProgrammaticMove: () => void;
+  markUserInteracted: () => void;
+  isProgrammaticMoveDepthActive: () => boolean;
+};
+
+type CachedMapInstance = {
+  key: string;
+  hostEl: HTMLDivElement;
+  map: MapLibreMap;
+  maplibregl: typeof import("maplibre-gl");
+  hoverPopup: Popup;
+  userMarker: Marker | null;
+  loadedOnce: boolean;
+  attached: boolean;
+  contextLost: boolean;
+  lastWidth: number;
+  lastHeight: number;
+  lastSyncedSpotsRef: ReadingSpotSummaryDto[] | null;
+  lastSyncedSlug: string | null;
+  userInteracted: boolean;
+  activeAutoBounds: {
+    bounds: readonly [number, number, number, number];
+    maxZoom: number;
+  } | null;
+  callbacks: CachedMapCallbacks;
+};
+
+const MAX_CACHED_MAPS = 2;
+const cachedMapPool = new Map<string, CachedMapInstance>();
+
+function destroyCachedMapEntry(entry: CachedMapInstance) {
+  try {
+    entry.userMarker?.remove();
+    entry.userMarker = null;
+  } catch {
+    // Ignore cleanup errors on already-disposed markers.
+  }
+  try {
+    entry.hoverPopup.remove();
+  } catch {
+    // Ignore cleanup errors on already-disposed popups.
+  }
+  try {
+    entry.map.remove();
+  } catch {
+    // Ignore cleanup errors on already-disposed WebGL contexts.
+  }
+  entry.hostEl.remove();
+}
+
+function storeCachedMapEntry(entry: CachedMapInstance) {
+  cachedMapPool.delete(entry.key);
+  cachedMapPool.set(entry.key, entry);
+  while (cachedMapPool.size > MAX_CACHED_MAPS) {
+    let evicted = false;
+    for (const [k, candidate] of cachedMapPool.entries()) {
+      if (!candidate.attached && k !== entry.key) {
+        cachedMapPool.delete(k);
+        destroyCachedMapEntry(candidate);
+        evicted = true;
+        break;
+      }
+    }
+    if (!evicted) break;
+  }
+}
+
+function isCachedMapReady(cacheKey?: string): boolean {
+  if (!cacheKey || typeof window === "undefined") return false;
+  const entry = cachedMapPool.get(cacheKey);
+  return Boolean(
+    entry && entry.loadedOnce && !entry.attached && !entry.contextLost,
+  );
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    for (const entry of cachedMapPool.values()) {
+      destroyCachedMapEntry(entry);
+    }
+    cachedMapPool.clear();
+  });
+}
+
+function resolveSafeBoundsPadding(
+  container: HTMLElement | null,
+  paddingInput?: MapBoundsPaddingInput,
+): MapBoundsPadding {
+  const width = container?.clientWidth || 360;
+  const height = container?.clientHeight || 240;
+  const raw: MapBoundsPadding =
+    typeof paddingInput === "function"
+      ? paddingInput(width, height)
+      : (paddingInput ??
+        (width < 640
+          ? { top: 48, right: 12, bottom: 14, left: 12 }
+          : { top: 44, right: 24, bottom: 20, left: 24 }));
+
+  // Clamp padding so short/narrow mobile viewports never leave < 35% height or < 50% width for fitBounds.
+  const maxVertSum = Math.max(8, Math.floor(height * 0.62));
+  const vertSum = raw.top + raw.bottom;
+  const vertScale =
+    vertSum > maxVertSum && vertSum > 0 ? maxVertSum / vertSum : 1;
+
+  const maxHorizSum = Math.max(8, Math.floor(width * 0.48));
+  const horizSum = raw.left + raw.right;
+  const horizScale =
+    horizSum > maxHorizSum && horizSum > 0 ? maxHorizSum / horizSum : 1;
+
+  return {
+    top: Math.max(4, Math.floor(raw.top * vertScale)),
+    bottom: Math.max(4, Math.floor(raw.bottom * vertScale)),
+    left: Math.max(4, Math.floor(raw.left * horizScale)),
+    right: Math.max(4, Math.floor(raw.right * horizScale)),
+  };
+}
 
 const SOURCE_ID = "reading-spots";
 const LAYER_CLUSTER_ID = "reading-spots-clusters";
 const LAYER_CLUSTER_COUNT_ID = "reading-spots-cluster-count";
 const LAYER_SELECTED_RING_ID = "reading-spots-selected-ring";
 const LAYER_POINT_ID = "reading-spots-points";
+const BOUNDARY_SOURCE_ID = "spots-focus-boundary";
+const BOUNDARY_FILL_LAYER_ID = "spots-focus-boundary-fill";
+const BOUNDARY_LINE_LAYER_ID = "spots-focus-boundary-line";
 
 // Lucide 24x24 vector stroke paths rendered synchronously into crisp 2x pin badges.
 const CATEGORY_ICON_PATHS: Record<SpotCategory, readonly string[]> = {
@@ -253,9 +415,29 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+function executeProgrammaticMapMove(
+  map: MapLibreMap,
+  depthRef: { current: number },
+  flagRef: { current: boolean },
+  fn: () => void,
+) {
+  depthRef.current += 1;
+  flagRef.current = true;
+  try {
+    map.stop();
+    fn();
+  } finally {
+    depthRef.current -= 1;
+  }
+}
+
 function moveCamera(
   map: MapLibreMap,
   target: { center: [number, number]; zoom: number },
+  tracking?: {
+    depthRef: { current: number };
+    flagRef: { current: boolean };
+  },
 ) {
   const current = map.getCenter();
   const distanceMeters = calculateDistanceMeters(
@@ -264,20 +446,23 @@ function moveCamera(
     target.center[1],
     target.center[0],
   );
-  if (
-    prefersReducedMotion() ||
-    !map.isStyleLoaded() ||
-    distanceMeters > 50_000
-  ) {
-    map.jumpTo({ center: target.center, zoom: target.zoom });
-    return;
+  const run = () => {
+    if (prefersReducedMotion() || !map.getStyle() || distanceMeters > 50_000) {
+      map.jumpTo({ center: target.center, zoom: target.zoom });
+      return;
+    }
+    map.easeTo({
+      center: target.center,
+      zoom: target.zoom,
+      duration: 360,
+      essential: true,
+    });
+  };
+  if (tracking) {
+    executeProgrammaticMapMove(map, tracking.depthRef, tracking.flagRef, run);
+  } else {
+    run();
   }
-  map.easeTo({
-    center: target.center,
-    zoom: target.zoom,
-    duration: 360,
-    essential: true,
-  });
 }
 
 function buildSpotTooltipElement(
@@ -305,7 +490,7 @@ function syncSpotsSourceAndLayers(
   selectedSlug: string,
   force = false,
 ) {
-  if (!force && !map.isStyleLoaded()) {
+  if (!force && !map.getStyle()) {
     return;
   }
 
@@ -355,6 +540,8 @@ function syncSpotsSourceAndLayers(
         "text-field": ["get", "point_count_abbreviated"],
         "text-font": ["Noto Sans Regular"],
         "text-size": 12,
+        "text-allow-overlap": true,
+        "text-ignore-placement": true,
       },
       paint: {
         "text-color": clusterText,
@@ -427,7 +614,11 @@ export function ReadingSpotsMap({
   selectedSpotSlug = "",
   userLocation = null,
   initialCenter,
+  initialBounds = null,
+  boundsPadding,
   cameraRequest,
+  boundsRequest,
+  boundaryFocus,
   onSelectSpot,
   onViewportChange,
   showSearchAreaButton = false,
@@ -437,15 +628,18 @@ export function ReadingSpotsMap({
   isFetching = false,
   showLegend = true,
   scrollZoom = true,
+  compactControls = false,
   bottomControlsOffsetClass = "bottom-4",
+  cacheKey,
 }: ReadingSpotsMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const maplibreRef = useRef<typeof import("maplibre-gl") | null>(null);
   const hoverPopupRef = useRef<Popup | null>(null);
   const userMarkerRef = useRef<Marker | null>(null);
+  const activeCacheEntryRef = useRef<CachedMapInstance | null>(null);
   const [mapState, setMapState] = useState<"loading" | "ready" | "fallback">(
-    "loading",
+    () => (isCachedMapReady(cacheKey) ? "ready" : "loading"),
   );
 
   const spotsRef = useRef(spots);
@@ -453,15 +647,31 @@ export function ReadingSpotsMap({
   const onSelectSpotRef = useRef(onSelectSpot);
   const onViewportChangeRef = useRef(onViewportChange);
   const initialCenterRef = useRef(initialCenter);
+  const initialBoundsRef = useRef(initialBounds);
+  const boundsPaddingRef = useRef(boundsPadding);
   const scrollZoomRef = useRef(scrollZoom);
   const cameraRequestRef = useRef(cameraRequest);
   const appliedCameraSeqRef = useRef(0);
+  const appliedBoundsSeqRef = useRef(0);
+  const userInteractedRef = useRef(false);
+  const programmaticMoveRef = useRef(false);
+  const programmaticMoveDepthRef = useRef(0);
+  const activeAutoBoundsRef = useRef<{
+    bounds: readonly [number, number, number, number];
+    maxZoom: number;
+  } | null>(initialBounds ? { bounds: initialBounds, maxZoom: 12 } : null);
+  const lastContainerSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
+  const boundaryTimerRef = useRef<{
+    holdTimer: number | null;
+    fadeFrame: number | null;
+  }>({ holdTimer: null, fadeFrame: null });
 
   useEffect(() => {
     spotsRef.current = spots;
     selectedSlugRef.current = selectedSpotSlug;
     onSelectSpotRef.current = onSelectSpot;
     onViewportChangeRef.current = onViewportChange;
+    boundsPaddingRef.current = boundsPadding;
     scrollZoomRef.current = scrollZoom;
     cameraRequestRef.current = cameraRequest;
   }, [
@@ -469,6 +679,7 @@ export function ReadingSpotsMap({
     selectedSpotSlug,
     onSelectSpot,
     onViewportChange,
+    boundsPadding,
     scrollZoom,
     cameraRequest,
   ]);
@@ -524,13 +735,164 @@ export function ReadingSpotsMap({
     };
   }, []);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     let cancelled = false;
     let loadedOnce = false;
     let moveEndTimer: ReturnType<typeof setTimeout> | null = null;
+    let localCacheEntry: CachedMapInstance | null = null;
+
+    const buildLiveCallbacks = (): CachedMapCallbacks => ({
+      onSelectSpot: (slug) => onSelectSpotRef.current(slug),
+      onViewportChange: (bounds) => onViewportChangeRef.current?.(bounds),
+      getSpots: () => spotsRef.current,
+      getSelectedSlug: () => selectedSlugRef.current,
+      isProgrammaticMove: () => programmaticMoveRef.current,
+      clearProgrammaticMove: () => {
+        programmaticMoveRef.current = false;
+      },
+      markUserInteracted: () => {
+        userInteractedRef.current = true;
+        programmaticMoveRef.current = false;
+      },
+      isProgrammaticMoveDepthActive: () => programmaticMoveDepthRef.current > 0,
+    });
+
+    const detachCallbacks = (): CachedMapCallbacks => ({
+      onSelectSpot: () => {},
+      onViewportChange: undefined,
+      getSpots: () => [],
+      getSelectedSlug: () => "",
+      isProgrammaticMove: () => false,
+      clearProgrammaticMove: () => {},
+      markUserInteracted: () => {},
+      isProgrammaticMoveDepthActive: () => false,
+    });
+
+    // Fast path: synchronously re-attach a cached live MapLibre instance before paint
+    // so tab/route switches back to this map render with zero WebGL reload or spinner.
+    const existingCached = cacheKey ? cachedMapPool.get(cacheKey) : undefined;
+    if (
+      existingCached &&
+      existingCached.loadedOnce &&
+      !existingCached.attached &&
+      !existingCached.contextLost
+    ) {
+      existingCached.attached = true;
+      existingCached.callbacks = buildLiveCallbacks();
+      localCacheEntry = existingCached;
+      activeCacheEntryRef.current = existingCached;
+      storeCachedMapEntry(existingCached);
+
+      mapRef.current = existingCached.map;
+      maplibreRef.current = existingCached.maplibregl;
+      hoverPopupRef.current = existingCached.hoverPopup;
+      userMarkerRef.current = existingCached.userMarker;
+      userInteractedRef.current = existingCached.userInteracted;
+      activeAutoBoundsRef.current = existingCached.activeAutoBounds;
+
+      // Read layout dimensions before mutating the container to avoid forced synchronous reflow.
+      const nextW = container.clientWidth;
+      const nextH = container.clientHeight;
+
+      container.replaceChildren(existingCached.hostEl);
+
+      if (scrollZoomRef.current) {
+        existingCached.map.scrollZoom.enable();
+      } else {
+        existingCached.map.scrollZoom.disable();
+      }
+
+      if (
+        nextW > 0 &&
+        nextH > 0 &&
+        (Math.abs(nextW - existingCached.lastWidth) > 1 ||
+          Math.abs(nextH - existingCached.lastHeight) > 1)
+      ) {
+        existingCached.lastWidth = nextW;
+        existingCached.lastHeight = nextH;
+        lastContainerSizeRef.current = { w: nextW, h: nextH };
+        existingCached.map.resize();
+        const activeBounds = activeAutoBoundsRef.current;
+        if (activeBounds && !userInteractedRef.current) {
+          const [minLng, minLat, maxLng, maxLat] = activeBounds.bounds;
+          const padding = resolveSafeBoundsPadding(
+            container,
+            boundsPaddingRef.current,
+          );
+          executeProgrammaticMapMove(
+            existingCached.map,
+            programmaticMoveDepthRef,
+            programmaticMoveRef,
+            () => {
+              existingCached.map.fitBounds(
+                [
+                  [minLng, minLat],
+                  [maxLng, maxLat],
+                ],
+                { padding, maxZoom: activeBounds.maxZoom, duration: 0 },
+              );
+            },
+          );
+        }
+      } else {
+        lastContainerSizeRef.current = {
+          w: existingCached.lastWidth,
+          h: existingCached.lastHeight,
+        };
+      }
+
+      if (
+        existingCached.lastSyncedSpotsRef !== spotsRef.current ||
+        existingCached.lastSyncedSlug !== selectedSlugRef.current ||
+        !existingCached.map.getSource(SOURCE_ID)
+      ) {
+        try {
+          syncSpotsSourceAndLayers(
+            existingCached.map,
+            spotsRef.current,
+            selectedSlugRef.current,
+            true,
+          );
+          existingCached.lastSyncedSpotsRef = spotsRef.current;
+          existingCached.lastSyncedSlug = selectedSlugRef.current;
+        } catch {
+          // Follow-up spots effect will retry if style is busy.
+        }
+      }
+
+      existingCached.map.triggerRepaint();
+      // Sync state to ready in case this mount initialized as "loading" (e.g. Fast Refresh or
+      // in-place remount where the prior mount detached during commit right before this layout effect).
+      queueMicrotask(() => {
+        if (!cancelled) {
+          setMapState("ready");
+        }
+      });
+
+      return () => {
+        cancelled = true;
+        appliedCameraSeqRef.current = 0;
+        existingCached.userInteracted = userInteractedRef.current;
+        existingCached.activeAutoBounds = activeAutoBoundsRef.current;
+        existingCached.userMarker = userMarkerRef.current;
+        existingCached.callbacks = detachCallbacks();
+        existingCached.hoverPopup.remove();
+        existingCached.attached = false;
+        existingCached.hostEl.remove();
+        activeCacheEntryRef.current = null;
+        mapRef.current = null;
+        hoverPopupRef.current = null;
+        userMarkerRef.current = null;
+        maplibreRef.current = null;
+      };
+    }
+
+    const callbacksBox: { current: CachedMapCallbacks } = {
+      current: buildLiveCallbacks(),
+    };
 
     async function initMap() {
       const testCanvas = document.createElement("canvas");
@@ -547,36 +909,66 @@ export function ReadingSpotsMap({
       }
 
       try {
-        const [maplibregl, workerUrlModule, style] = await Promise.all([
+        const [maplibregl, style] = await Promise.all([
           import("maplibre-gl"),
-          import("maplibre-gl/dist/maplibre-gl-worker.mjs?url"),
           loadPositronMapStyle(),
           import("maplibre-gl/dist/maplibre-gl.css"),
         ]);
 
         if (cancelled || !containerRef.current) return;
 
-        if (workerUrlModule?.default) {
-          maplibregl.setWorkerUrl(workerUrlModule.default);
-        }
+        await configureMapLibreWorker(maplibregl);
+
+        if (cancelled || !containerRef.current) return;
 
         maplibreRef.current = maplibregl;
         const startCenter = initialCenterRef.current;
+        const startBounds = initialBoundsRef.current;
+        const hasPendingCameraRequest =
+          Boolean(cameraRequestRef.current) &&
+          (cameraRequestRef.current?.seq ?? 0) > appliedCameraSeqRef.current;
+
+        const applyAutoBoundsFit = (
+          targetMap: MapLibreMap,
+          bounds: readonly [number, number, number, number],
+          maxZoom: number,
+          duration: number,
+        ) => {
+          const padding = resolveSafeBoundsPadding(
+            containerRef.current,
+            boundsPaddingRef.current,
+          );
+          targetMap.fitBounds(
+            [
+              [bounds[0], bounds[1]],
+              [bounds[2], bounds[3]],
+            ],
+            { padding, maxZoom, duration },
+          );
+        };
+
+        const hostEl = document.createElement("div");
+        hostEl.className = "size-full";
+        containerRef.current.replaceChildren(hostEl);
 
         const map = new maplibregl.Map({
-          container: containerRef.current,
+          container: hostEl,
           style,
           center: [startCenter.lng, startCenter.lat],
           zoom: startCenter.zoom,
-          minZoom: 4,
+          minZoom: 0.5,
           maxZoom: 18,
           scrollZoom: scrollZoomRef.current,
           dragRotate: false,
           pitchWithRotate: false,
           touchPitch: false,
-          attributionControl: { compact: false },
+          attributionControl: false,
         });
         map.touchZoomRotate.disableRotation();
+
+        if (startBounds && !hasPendingCameraRequest) {
+          applyAutoBoundsFit(map, startBounds, 12, 0);
+        }
 
         const hoverPopup = new maplibregl.Popup({
           closeButton: false,
@@ -587,11 +979,49 @@ export function ReadingSpotsMap({
 
         mapRef.current = map;
         hoverPopupRef.current = hoverPopup;
+        const initialW = containerRef.current.clientWidth;
+        const initialH = containerRef.current.clientHeight;
+        lastContainerSizeRef.current = { w: initialW, h: initialH };
+
+        if (cacheKey) {
+          const entry: CachedMapInstance = {
+            key: cacheKey,
+            hostEl,
+            map,
+            maplibregl,
+            hoverPopup,
+            userMarker: null,
+            loadedOnce: false,
+            attached: true,
+            contextLost: false,
+            lastWidth: initialW,
+            lastHeight: initialH,
+            lastSyncedSpotsRef: null,
+            lastSyncedSlug: null,
+            userInteracted: userInteractedRef.current,
+            activeAutoBounds: activeAutoBoundsRef.current,
+            get callbacks() {
+              return callbacksBox.current;
+            },
+            set callbacks(next: CachedMapCallbacks) {
+              callbacksBox.current = next;
+            },
+          };
+          localCacheEntry = entry;
+          activeCacheEntryRef.current = entry;
+          map.getCanvas().addEventListener("webglcontextlost", () => {
+            entry.contextLost = true;
+            if (cachedMapPool.get(cacheKey) === entry) {
+              cachedMapPool.delete(cacheKey);
+            }
+          });
+        }
 
         if (
           cameraRequestRef.current &&
           cameraRequestRef.current.seq > appliedCameraSeqRef.current
         ) {
+          activeAutoBoundsRef.current = null;
           map.jumpTo({
             center: [
               cameraRequestRef.current.lng,
@@ -602,24 +1032,77 @@ export function ReadingSpotsMap({
           appliedCameraSeqRef.current = cameraRequestRef.current.seq;
         }
 
+        const handleUserInteraction = (event: { originalEvent?: unknown }) => {
+          if (event.originalEvent) {
+            callbacksBox.current.markUserInteracted();
+          }
+        };
+        map.on("dragstart", handleUserInteraction);
+        map.on("zoomstart", handleUserInteraction);
+
         const handleSyncLayers = () => {
-          if (cancelled || !mapRef.current) return;
+          const currentSpots = callbacksBox.current.getSpots();
+          const currentSlug = callbacksBox.current.getSelectedSlug();
           try {
-            syncSpotsSourceAndLayers(
-              map,
-              spotsRef.current,
-              selectedSlugRef.current,
-              true,
-            );
+            syncSpotsSourceAndLayers(map, currentSpots, currentSlug, true);
+            if (localCacheEntry) {
+              localCacheEntry.lastSyncedSpotsRef = currentSpots;
+              localCacheEntry.lastSyncedSlug = currentSlug;
+            }
           } catch {
             // Style may still be initializing; subsequent load/spots effect will retry.
           }
         };
 
+        map.on("styleimagemissing", (event) => {
+          if (
+            typeof event.id === "string" &&
+            event.id.startsWith("spot-pin-")
+          ) {
+            registerSpotPinImages(map);
+          }
+        });
+
+        map.on("idle", () => {
+          const currentSpots = callbacksBox.current.getSpots();
+          if (currentSpots.length > 0 && !map.getSource(SOURCE_ID)) {
+            handleSyncLayers();
+          }
+        });
+
         map.on("load", () => {
           if (cancelled) return;
           loadedOnce = true;
+          map.resize();
+          if (containerRef.current && localCacheEntry) {
+            localCacheEntry.lastWidth = containerRef.current.clientWidth;
+            localCacheEntry.lastHeight = containerRef.current.clientHeight;
+            lastContainerSizeRef.current = {
+              w: localCacheEntry.lastWidth,
+              h: localCacheEntry.lastHeight,
+            };
+          }
+          if (activeAutoBoundsRef.current && !userInteractedRef.current) {
+            executeProgrammaticMapMove(
+              map,
+              programmaticMoveDepthRef,
+              programmaticMoveRef,
+              () => {
+                if (!activeAutoBoundsRef.current) return;
+                applyAutoBoundsFit(
+                  map,
+                  activeAutoBoundsRef.current.bounds,
+                  activeAutoBoundsRef.current.maxZoom,
+                  0,
+                );
+              },
+            );
+          }
           handleSyncLayers();
+          if (localCacheEntry) {
+            localCacheEntry.loadedOnce = true;
+            storeCachedMapEntry(localCacheEntry);
+          }
           setMapState("ready");
         });
 
@@ -646,13 +1129,19 @@ export function ReadingSpotsMap({
           void source
             .getClusterExpansionZoom(clusterId)
             .then((zoom) => {
-              if (cancelled || !mapRef.current) return;
               if (cluster.geometry.type !== "Point") return;
               const [lng, lat] = cluster.geometry.coordinates as [
                 number,
                 number,
               ];
-              moveCamera(map, { center: [lng, lat], zoom });
+              moveCamera(
+                map,
+                { center: [lng, lat], zoom },
+                {
+                  depthRef: programmaticMoveDepthRef,
+                  flagRef: programmaticMoveRef,
+                },
+              );
             })
             .catch(() => {});
         });
@@ -663,7 +1152,7 @@ export function ReadingSpotsMap({
           });
           const slug = features[0]?.properties?.slug;
           if (typeof slug === "string" && slug.length > 0) {
-            onSelectSpotRef.current(slug);
+            callbacksBox.current.onSelectSpot(slug);
           }
         });
 
@@ -707,8 +1196,13 @@ export function ReadingSpotsMap({
 
         map.on("moveend", () => {
           if (moveEndTimer) clearTimeout(moveEndTimer);
+          if (callbacksBox.current.isProgrammaticMoveDepthActive()) return;
+          if (callbacksBox.current.isProgrammaticMove()) {
+            callbacksBox.current.clearProgrammaticMove();
+            return;
+          }
           moveEndTimer = setTimeout(() => {
-            if (cancelled || !mapRef.current) return;
+            if (!callbacksBox.current.onViewportChange) return;
             const rawBounds = map.getBounds();
             const clamped = clampMapBounds({
               minLat: rawBounds.getSouth(),
@@ -717,7 +1211,7 @@ export function ReadingSpotsMap({
               maxLng: rawBounds.getEast(),
             });
             const center = map.getCenter();
-            onViewportChangeRef.current?.({
+            callbacksBox.current.onViewportChange({
               ...clamped,
               centerLat: Math.max(-90, Math.min(90, center.lat)),
               centerLng: Math.max(-180, Math.min(180, center.lng)),
@@ -738,6 +1232,32 @@ export function ReadingSpotsMap({
       cancelled = true;
       appliedCameraSeqRef.current = 0;
       if (moveEndTimer) clearTimeout(moveEndTimer);
+
+      // Park loaded cached instances instead of destroying their WebGL context & tiles.
+      if (localCacheEntry && localCacheEntry.loadedOnce) {
+        localCacheEntry.userInteracted = userInteractedRef.current;
+        localCacheEntry.activeAutoBounds = activeAutoBoundsRef.current;
+        localCacheEntry.userMarker = userMarkerRef.current;
+        localCacheEntry.callbacks = detachCallbacks();
+        localCacheEntry.hoverPopup.remove();
+        localCacheEntry.attached = false;
+        localCacheEntry.hostEl.remove();
+        activeCacheEntryRef.current = null;
+        mapRef.current = null;
+        hoverPopupRef.current = null;
+        userMarkerRef.current = null;
+        maplibreRef.current = null;
+        return;
+      }
+
+      if (
+        localCacheEntry &&
+        cachedMapPool.get(localCacheEntry.key) === localCacheEntry
+      ) {
+        cachedMapPool.delete(localCacheEntry.key);
+      }
+      activeCacheEntryRef.current = null;
+
       if (userMarkerRef.current) {
         userMarkerRef.current.remove();
         userMarkerRef.current = null;
@@ -752,13 +1272,30 @@ export function ReadingSpotsMap({
       }
       maplibreRef.current = null;
     };
-  }, []);
+  }, [cacheKey]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    syncSpotsSourceAndLayers(map, spots, selectedSpotSlug);
-  }, [spots, selectedSpotSlug]);
+    if (!map || mapState !== "ready") return;
+    const cached = activeCacheEntryRef.current;
+    if (
+      cached &&
+      cached.lastSyncedSpotsRef === spots &&
+      cached.lastSyncedSlug === selectedSpotSlug &&
+      map.getSource(SOURCE_ID)
+    ) {
+      return;
+    }
+    try {
+      syncSpotsSourceAndLayers(map, spots, selectedSpotSlug, true);
+      if (cached) {
+        cached.lastSyncedSpotsRef = spots;
+        cached.lastSyncedSlug = selectedSpotSlug;
+      }
+    } catch {
+      // Style may still be mid-transition; style.load / idle handlers will retry.
+    }
+  }, [spots, selectedSpotSlug, mapState]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -795,11 +1332,266 @@ export function ReadingSpotsMap({
       return;
     }
     appliedCameraSeqRef.current = cameraRequest.seq;
-    moveCamera(map, {
-      center: [cameraRequest.lng, cameraRequest.lat],
-      zoom: cameraRequest.zoom,
-    });
+    activeAutoBoundsRef.current = null;
+    moveCamera(
+      map,
+      {
+        center: [cameraRequest.lng, cameraRequest.lat],
+        zoom: cameraRequest.zoom,
+      },
+      { depthRef: programmaticMoveDepthRef, flagRef: programmaticMoveRef },
+    );
   }, [cameraRequest, mapState]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (
+      !map ||
+      !boundsRequest ||
+      boundsRequest.seq <= appliedBoundsSeqRef.current
+    ) {
+      return;
+    }
+    appliedBoundsSeqRef.current = boundsRequest.seq;
+    if (boundsRequest.skipIfUserInteracted && userInteractedRef.current) {
+      return;
+    }
+    userInteractedRef.current = false;
+    const maxZoom = boundsRequest.maxZoom ?? 12;
+    activeAutoBoundsRef.current = { bounds: boundsRequest.bounds, maxZoom };
+    const [minLng, minLat, maxLng, maxLat] = boundsRequest.bounds;
+    const padding = resolveSafeBoundsPadding(
+      containerRef.current,
+      boundsPaddingRef.current,
+    );
+    executeProgrammaticMapMove(
+      map,
+      programmaticMoveDepthRef,
+      programmaticMoveRef,
+      () => {
+        map.fitBounds(
+          [
+            [minLng, minLat],
+            [maxLng, maxLat],
+          ],
+          {
+            padding,
+            maxZoom,
+            duration: prefersReducedMotion() ? 0 : 420,
+          },
+        );
+      },
+    );
+  }, [boundsRequest, mapState]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === "undefined") return;
+    let settleTimer: number | null = null;
+    const observer = new ResizeObserver(() => {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      const prev = lastContainerSizeRef.current;
+      if (w <= 0 || h <= 0 || (w === prev.w && h === prev.h)) {
+        return;
+      }
+      // Wait for CSS layout transitions (e.g. 200ms sidebar collapse/expand) to settle
+      // before resizing the WebGL canvas, preventing intermediate frame flicker.
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        settleTimer = null;
+        const liveMap = mapRef.current;
+        const liveContainer = containerRef.current;
+        if (!liveMap || !liveContainer) return;
+        const nextW = liveContainer.clientWidth;
+        const nextH = liveContainer.clientHeight;
+        if (nextW <= 0 || nextH <= 0) return;
+        lastContainerSizeRef.current = { w: nextW, h: nextH };
+        liveMap.resize();
+
+        const activeBounds = activeAutoBoundsRef.current;
+        if (!activeBounds || userInteractedRef.current || liveMap.isMoving()) {
+          return;
+        }
+        const [minLng, minLat, maxLng, maxLat] = activeBounds.bounds;
+        const padding = resolveSafeBoundsPadding(
+          liveContainer,
+          boundsPaddingRef.current,
+        );
+        executeProgrammaticMapMove(
+          liveMap,
+          programmaticMoveDepthRef,
+          programmaticMoveRef,
+          () => {
+            liveMap.fitBounds(
+              [
+                [minLng, minLat],
+                [maxLng, maxLat],
+              ],
+              {
+                padding,
+                maxZoom: activeBounds.maxZoom,
+                duration: 0,
+              },
+            );
+          },
+        );
+      }, 220);
+    });
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+    };
+  }, [mapState]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const timers = boundaryTimerRef.current;
+
+    const clearBoundaryTimers = () => {
+      if (timers.holdTimer !== null) {
+        window.clearTimeout(timers.holdTimer);
+        timers.holdTimer = null;
+      }
+      if (timers.fadeFrame !== null) {
+        window.cancelAnimationFrame(timers.fadeFrame);
+        timers.fadeFrame = null;
+      }
+    };
+
+    clearBoundaryTimers();
+
+    if (!map || mapState !== "ready" || !map.getStyle()) {
+      return clearBoundaryTimers;
+    }
+
+    const emptyFc: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: [],
+    };
+
+    const existing = map.getSource(BOUNDARY_SOURCE_ID) as
+      GeoJSONSource | undefined;
+
+    if (!boundaryFocus || !boundaryFocus.geojson?.features?.length) {
+      if (existing) existing.setData(emptyFc);
+      return clearBoundaryTimers;
+    }
+
+    if (existing) {
+      existing.setData(boundaryFocus.geojson as GeoJSON.FeatureCollection);
+    } else {
+      map.addSource(BOUNDARY_SOURCE_ID, {
+        type: "geojson",
+        data: boundaryFocus.geojson as GeoJSON.FeatureCollection,
+      });
+    }
+
+    const beforeLayer = map.getLayer(LAYER_CLUSTER_ID)
+      ? LAYER_CLUSTER_ID
+      : undefined;
+
+    if (!map.getLayer(BOUNDARY_FILL_LAYER_ID)) {
+      map.addLayer(
+        {
+          id: BOUNDARY_FILL_LAYER_ID,
+          type: "fill",
+          source: BOUNDARY_SOURCE_ID,
+          paint: {
+            "fill-color": "#F06A24",
+            "fill-opacity": 0.14,
+          },
+        },
+        beforeLayer,
+      );
+    } else {
+      map.setPaintProperty(BOUNDARY_FILL_LAYER_ID, "fill-opacity", 0.14);
+    }
+
+    if (!map.getLayer(BOUNDARY_LINE_LAYER_ID)) {
+      map.addLayer(
+        {
+          id: BOUNDARY_LINE_LAYER_ID,
+          type: "line",
+          source: BOUNDARY_SOURCE_ID,
+          paint: {
+            "line-color": "#F06A24",
+            "line-width": 2.5,
+            "line-opacity": 0.9,
+          },
+        },
+        beforeLayer,
+      );
+    } else {
+      map.setPaintProperty(BOUNDARY_LINE_LAYER_ID, "line-opacity", 0.9);
+    }
+
+    const reducedMotion = prefersReducedMotion();
+    const holdDurationMs = reducedMotion ? 1800 : 2200;
+
+    timers.holdTimer = window.setTimeout(() => {
+      const currentMap = mapRef.current;
+      if (!currentMap || !currentMap.getSource(BOUNDARY_SOURCE_ID)) return;
+
+      if (reducedMotion) {
+        if (currentMap.getLayer(BOUNDARY_FILL_LAYER_ID)) {
+          currentMap.setPaintProperty(
+            BOUNDARY_FILL_LAYER_ID,
+            "fill-opacity",
+            0,
+          );
+        }
+        if (currentMap.getLayer(BOUNDARY_LINE_LAYER_ID)) {
+          currentMap.setPaintProperty(
+            BOUNDARY_LINE_LAYER_ID,
+            "line-opacity",
+            0,
+          );
+        }
+        (
+          currentMap.getSource(BOUNDARY_SOURCE_ID) as GeoJSONSource | undefined
+        )?.setData(emptyFc);
+        return;
+      }
+
+      const fadeDurationMs = 800;
+      const startTime = performance.now();
+
+      const step = (now: number) => {
+        const activeMap = mapRef.current;
+        if (!activeMap || !activeMap.getSource(BOUNDARY_SOURCE_ID)) return;
+        const progress = Math.min(1, (now - startTime) / fadeDurationMs);
+        const factor = 1 - progress;
+        if (activeMap.getLayer(BOUNDARY_FILL_LAYER_ID)) {
+          activeMap.setPaintProperty(
+            BOUNDARY_FILL_LAYER_ID,
+            "fill-opacity",
+            0.14 * factor,
+          );
+        }
+        if (activeMap.getLayer(BOUNDARY_LINE_LAYER_ID)) {
+          activeMap.setPaintProperty(
+            BOUNDARY_LINE_LAYER_ID,
+            "line-opacity",
+            0.9 * factor,
+          );
+        }
+        if (progress < 1) {
+          timers.fadeFrame = window.requestAnimationFrame(step);
+        } else {
+          timers.fadeFrame = null;
+          (
+            activeMap.getSource(BOUNDARY_SOURCE_ID) as GeoJSONSource | undefined
+          )?.setData(emptyFc);
+        }
+      };
+
+      timers.fadeFrame = window.requestAnimationFrame(step);
+    }, holdDurationMs);
+
+    return clearBoundaryTimers;
+  }, [boundaryFocus, mapState]);
 
   const handleZoomIn = () => {
     const map = mapRef.current;
@@ -815,7 +1607,7 @@ export function ReadingSpotsMap({
   const handleZoomOut = () => {
     const map = mapRef.current;
     if (!map) return;
-    const nextZoom = Math.max(4, map.getZoom() - 1);
+    const nextZoom = Math.max(2, map.getZoom() - 1);
     if (prefersReducedMotion()) {
       map.jumpTo({ zoom: nextZoom });
     } else {
@@ -930,7 +1722,9 @@ export function ReadingSpotsMap({
       )}
 
       <div
-        className={`absolute right-4 ${bottomControlsOffsetClass} z-10 flex flex-col gap-2`}
+        className={`absolute ${
+          compactControls ? "right-2.5 sm:right-4" : "right-4"
+        } ${bottomControlsOffsetClass} z-10 flex flex-col gap-2`}
       >
         {onRequestMyLocation && (
           <button
@@ -940,12 +1734,24 @@ export function ReadingSpotsMap({
             aria-busy={isLocating}
             aria-label="Pusatkan ke lokasiku"
             title="Lokasiku"
-            className={`size-11 rounded-lg flex items-center justify-center hover:border-[var(--color-accent)] cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${floatingChromeClass}`}
+            className={`${
+              compactControls ? "size-8 sm:size-10" : "size-11"
+            } rounded-lg flex items-center justify-center hover:border-[var(--color-accent)] cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${floatingChromeClass}`}
           >
             {isLocating ? (
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              <Loader2
+                className={
+                  compactControls
+                    ? "size-3.5 sm:size-4 animate-spin"
+                    : "size-4 animate-spin"
+                }
+                aria-hidden="true"
+              />
             ) : (
-              <LocateFixed className="size-4" aria-hidden="true" />
+              <LocateFixed
+                className={compactControls ? "size-3.5 sm:size-4" : "size-4"}
+                aria-hidden="true"
+              />
             )}
           </button>
         )}
@@ -959,18 +1765,28 @@ export function ReadingSpotsMap({
               onClick={handleZoomIn}
               aria-label="Perbesar peta"
               title="Perbesar peta"
-              className="size-11 flex items-center justify-center text-foreground hover:bg-muted/70 border-b border-border cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+              className={`${
+                compactControls ? "size-8 sm:size-10" : "size-11"
+              } flex items-center justify-center text-foreground hover:bg-muted/70 border-b border-border cursor-pointer focus-visible:outline-2 focus-visible:outline-ring`}
             >
-              <Plus className="size-4" aria-hidden="true" />
+              <Plus
+                className={compactControls ? "size-3.5 sm:size-4" : "size-4"}
+                aria-hidden="true"
+              />
             </button>
             <button
               type="button"
               onClick={handleZoomOut}
               aria-label="Perkecil peta"
               title="Perkecil peta"
-              className="size-11 flex items-center justify-center text-foreground hover:bg-muted/70 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+              className={`${
+                compactControls ? "size-8 sm:size-10" : "size-11"
+              } flex items-center justify-center text-foreground hover:bg-muted/70 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring`}
             >
-              <Minus className="size-4" aria-hidden="true" />
+              <Minus
+                className={compactControls ? "size-3.5 sm:size-4" : "size-4"}
+                aria-hidden="true"
+              />
             </button>
           </div>
         )}

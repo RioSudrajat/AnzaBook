@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { memo, useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { Check, Mail, MessageSquare, Send, Users, X } from "lucide-react";
 import { Brand } from "@/components/brand";
@@ -16,7 +16,7 @@ type ModalType =
   | "talent"
   | null;
 
-export function SiteFooter() {
+export const SiteFooter = memo(function SiteFooter() {
   const [downloadPlatform, setDownloadPlatform] = useState<
     "android" | "ios" | null
   >(null);
@@ -879,4 +879,4 @@ export function SiteFooter() {
       )}
     </>
   );
-}
+});

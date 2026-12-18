@@ -99,21 +99,17 @@ export const updateProfileBioSchema = z
       .max(80, "Kota maksimal 80 karakter")
       .optional()
       .nullable(),
-    authorPenName: z
-      .string()
-      .max(160, "Nama pena maksimal 160 karakter")
-      .optional()
-      .nullable(),
     socialLinks: socialLinksSchema.optional().nullable(),
   })
   .strict();
 
 export const applyAuthorSchema = z
   .object({
-    penName: z
+    displayName: z
       .string()
-      .min(2, "Nama pena minimal 2 karakter")
-      .max(160, "Nama pena maksimal 160 karakter"),
+      .trim()
+      .min(2, "Nama penulis minimal 2 karakter")
+      .max(160, "Nama penulis maksimal 160 karakter"),
     bio: z
       .string()
       .min(10, "Bio kepenulisan minimal 10 karakter")
@@ -126,6 +122,27 @@ export const applyAuthorSchema = z
       })
       .optional()
       .nullable(),
+    avatarImage: z
+      .string()
+      .trim()
+      .refine(
+        (val) =>
+          isSafeImageOrAssetUrl(val, {
+            allowEmpty: true,
+            allowRootRelative: true,
+            allowRasterDataUri: true,
+          }),
+        { message: "URL foto profil tidak valid" },
+      )
+      .optional()
+      .nullable(),
+    locationCity: z
+      .string()
+      .trim()
+      .max(80, "Kota maksimal 80 karakter")
+      .optional()
+      .nullable(),
+    socialLinks: socialLinksSchema.optional().nullable(),
     claimedBookId: z.string().uuid("ID buku tidak valid").optional().nullable(),
     verificationDocuments: safeVerificationDocumentsSchema.optional(),
   })

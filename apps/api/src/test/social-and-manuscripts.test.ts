@@ -7,9 +7,10 @@ import {
   bookHighlights,
   books,
   communityCalendars,
-  communityWalletLedgers,
   publishers,
   user,
+  walletAccounts,
+  walletLedgerEntries,
 } from "../db/schema";
 
 describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio API", () => {
@@ -25,14 +26,14 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
     expect(meRes1.body.data.followersCount).toBe(0);
     expect(meRes1.body.data.followingCount).toBe(0);
 
-    // Update bio, pen name, city, social links
+    // Update bio, name, city, social links
     const patchRes = await client
       .patch("/api/social/me")
       .set(originHeader)
       .send({
+        name: "Raka N.",
         bio: "Penikmat sastra realisme magis dan kopi tubruk.",
         locationCity: "Yogyakarta",
-        authorPenName: "Raka N.",
         socialLinks: {
           instagram: "https://instagram.com/rakanaratama",
           twitter: "https://x.com/rakanaratama",
@@ -44,7 +45,7 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
       "Penikmat sastra realisme magis dan kopi tubruk.",
     );
     expect(patchRes.body.data.locationCity).toBe("Yogyakarta");
-    expect(patchRes.body.data.authorPenName).toBe("Raka N.");
+    expect(patchRes.body.data.name).toBe("Raka N.");
     expect(patchRes.body.data.socialLinks.instagram).toBe(
       "https://instagram.com/rakanaratama",
     );
@@ -57,7 +58,7 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
     const userRes = await client.get(`/api/social/users/${usernameOrId}`);
     expect(userRes.status).toBe(200);
     expect(userRes.body.data.id).toBe(dbUser.id);
-    expect(userRes.body.data.authorPenName).toBe("Raka N.");
+    expect(userRes.body.data.name).toBe("Raka N.");
     expect(userRes.body.data.locationCity).toBe("Yogyakarta");
   });
 
@@ -131,26 +132,26 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
       .post("/api/social/author-applications")
       .set(originHeader)
       .send({
-        penName: "Aksara Senja",
+        displayName: "Aksara Senja",
         bio: "Penulis prosa fiksi spekulatif dengan 3 karya antologi independen.",
         portfolioUrl: "https://aksarasenja.id/karya",
       });
 
     expect(appRes.status).toBe(201);
-    expect(appRes.body.data.penName).toBe("Aksara Senja");
+    expect(appRes.body.data.displayName).toBe("Aksara Senja");
     expect(appRes.body.data.status).toBe("pending");
 
-    // Profile authorStatus should now be pending
+    // Profile authorStatus should now be pending (displayName stays staged until approved)
     const profileRes = await authorClient.get("/api/social/me");
     expect(profileRes.body.data.authorStatus).toBe("pending");
-    expect(profileRes.body.data.authorPenName).toBe("Aksara Senja");
+    expect(profileRes.body.data.name).toBe("Calon Penulis");
 
     // Resubmitting while pending should be rejected
     const dupRes = await authorClient
       .post("/api/social/author-applications")
       .set(originHeader)
       .send({
-        penName: "Aksara Senja 2",
+        displayName: "Aksara Senja 2",
         bio: "Mencoba submit ulang saat masih pending.",
       });
     expect(dupRes.status).toBe(400);
@@ -172,7 +173,7 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
       .update(user)
       .set({
         authorStatus: "verified",
-        authorPenName: "Pramoedya M.",
+        name: "Pramoedya M.",
         bio: "Penulis novel sejarah.",
       })
       .where(eq(user.id, authorDb.id));
@@ -222,7 +223,7 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
       (a: { id: string }) => a.id === authorDb.id,
     );
     expect(foundAuthor).toBeDefined();
-    expect(foundAuthor.penName).toBe("Pramoedya M.");
+    expect(foundAuthor.name).toBe("Pramoedya M.");
     expect(foundAuthor.authorStatus).toBe("verified");
 
     // 2. Explore readers
@@ -230,7 +231,7 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
     expect(readersRes.status).toBe(200);
     expect(Array.isArray(readersRes.body.data)).toBe(true);
 
-    // 3. Explore public calendars: only verified/trusted
+    // 3. Explore public calendars: only verified
     const calsRes = await viewer.get("/api/events/calendars");
     expect(calsRes.status).toBe(200);
     const cals = calsRes.body.data;
@@ -329,7 +330,18 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
     expect(calCreateRes.status).toBe(201);
     const calendarId = calCreateRes.body.data.id;
 
-    // Member joins calendar
+    // Pending calendar cannot be joined publicly before verification
+    const joinPendingRes = await memberClient
+      .post(`/api/events/calendars/${calSlug}/join`)
+      .set(originHeader);
+    expect(joinPendingRes.status).toBe(404);
+
+    await db
+      .update(communityCalendars)
+      .set({ verificationStatus: "verified" })
+      .where(eq(communityCalendars.id, calendarId));
+
+    // Member joins verified calendar
     const joinRes = await memberClient
       .post(`/api/events/calendars/${calSlug}/join`)
       .set(originHeader);
@@ -343,19 +355,35 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
     expect(joinAgainRes.status).toBe(400);
     expect(joinAgainRes.body.error.code).toBe("ALREADY_A_MEMBER");
 
-    // Seed some wallet ledger entries for this community
-    await db.insert(communityWalletLedgers).values([
+    // Seed wallet account & ledger entries in Single Source of Truth
+    const [calWallet] = await db
+      .insert(walletAccounts)
+      .values({
+        ownerType: "community_calendar",
+        ownerId: calendarId,
+        ownerLabel: "Komunitas Uji",
+        availableBalanceIdr: 65_000,
+      })
+      .returning();
+
+    await db.insert(walletLedgerEntries).values([
       {
-        calendarId,
-        entryType: "affiliate_nakama",
+        walletAccountId: calWallet!.id,
+        bucket: "available_balance",
+        entryType: "affiliate_commission",
         amountIdr: 50_000,
-        description: "Komisi Nakama 1 bulan",
+        referenceType: "membership_order",
+        referenceId: randomUUID(),
+        note: "Komisi Nakama 1 bulan",
       },
       {
-        calendarId,
-        entryType: "affiliate_book_purchase",
+        walletAccountId: calWallet!.id,
+        bucket: "available_balance",
+        entryType: "affiliate_commission",
         amountIdr: 15_000,
-        description: "Komisi penjualan buku satuan",
+        referenceType: "book_purchase",
+        referenceId: randomUUID(),
+        note: "Komisi penjualan buku satuan",
       },
     ]);
 
@@ -480,7 +508,7 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
     expect(myManuscriptsRes.body.data[0].publisherName).toBe(
       "Penerbit Nusantara Kreatif",
     );
-    expect(myManuscriptsRes.body.data[0].chapters).toHaveLength(2);
+    expect(myManuscriptsRes.body.data[0].totalChapters).toBe(2);
   });
 
   it("validates highlight & session post publishing, enforces DRM-05 400-char cap, and guards private notes", async () => {

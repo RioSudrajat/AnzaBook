@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -47,16 +49,16 @@ export const communityCalendars = pgTable(
       whatsapp?: string;
     }>(),
     verificationStatus: varchar("verification_status", { length: 32 })
-      .$type<"pending" | "verified" | "trusted" | "rejected">()
+      .$type<"pending" | "verified" | "rejected">()
       .notNull()
       .default("pending"),
     rejectionReason: text("rejection_reason"),
     verificationDocuments: jsonb("verification_documents").$type<
       Array<{ title: string; url: string; fileType?: string }>
     >(),
-    createdByUserId: text("created_by_user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    createdByUserId: text("created_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -66,9 +68,22 @@ export const communityCalendars = pgTable(
       .notNull(),
   },
   (table) => [
-    index("community_calendars_slug_idx").on(table.slug),
     index("community_calendars_status_idx").on(table.verificationStatus),
+    index("community_calendars_status_created_idx").on(
+      table.verificationStatus,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("community_calendars_type_idx").on(table.type),
     index("community_calendars_creator_idx").on(table.createdByUserId),
+    index("community_calendars_name_trgm_idx").using(
+      "gin",
+      table.name.op("gin_trgm_ops"),
+    ),
+    check(
+      "community_calendars_verification_status_check",
+      sql`${table.verificationStatus} in ('pending', 'verified', 'rejected')`,
+    ),
   ],
 );
 
@@ -109,6 +124,7 @@ export const communityCalendarFollowers = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -194,15 +210,28 @@ export const communityEvents = pgTable(
       .notNull(),
   },
   (table) => [
+    check(
+      "community_events_status_check",
+      sql`${table.status} IN ('draft', 'pending_review', 'published', 'canceled', 'completed')`,
+    ),
     index("community_events_cal_idx").on(table.calendarId),
     index("community_events_book_idx").on(table.bookId),
     index("community_events_starts_idx").on(table.startsAt),
-    index("community_events_status_idx").on(table.status),
+    index("community_events_status_starts_id_idx").on(
+      table.status,
+      table.startsAt.desc(),
+      table.id.desc(),
+    ),
     index("community_events_status_vis_starts_idx").on(
       table.status,
       table.visibility,
       table.startsAt,
     ),
+    index("community_events_cal_public_created_idx")
+      .on(table.calendarId, table.createdAt.desc())
+      .where(
+        sql`${table.status} = 'published' AND ${table.visibility} = 'public'`,
+      ),
   ],
 );
 
@@ -239,6 +268,7 @@ export const eventRsvps = pgTable(
       table.eventId,
       table.userId,
     ),
+    index("event_rsvps_event_status_idx").on(table.eventId, table.status),
     index("event_rsvps_event_checkin_idx").on(table.eventId, table.checkinCode),
     index("event_rsvps_user_created_idx").on(
       table.userId,
@@ -258,9 +288,35 @@ export const eventReports = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     reason: text("reason").notNull(),
+    status: varchar("status", { length: 24 })
+      .$type<"open" | "resolved" | "dismissed">()
+      .notNull()
+      .default("open"),
+    resolvedByUserId: text("resolved_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    resolutionNote: text("resolution_note"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
-  (table) => [index("event_reports_event_idx").on(table.eventId)],
+  (table) => [
+    check(
+      "event_reports_status_check",
+      sql`${table.status} IN ('open', 'resolved', 'dismissed')`,
+    ),
+    index("event_reports_event_idx").on(table.eventId),
+    index("event_reports_status_idx").on(table.status),
+    index("event_reports_status_created_id_idx").on(
+      table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("event_reports_event_status_idx").on(table.eventId, table.status),
+    index("event_reports_reporter_idx").on(table.reporterUserId),
+    uniqueIndex("event_reports_open_event_reporter_unique")
+      .on(table.eventId, table.reporterUserId)
+      .where(sql`${table.status} = 'open'`),
+  ],
 );

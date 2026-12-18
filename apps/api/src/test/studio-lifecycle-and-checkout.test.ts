@@ -12,15 +12,17 @@ import {
 import { env } from "../config/env";
 import { db } from "../db";
 import {
+  affiliateCampaigns,
   bookChapters,
   bookClaimCodes,
   bookPurchases,
   books,
   communityCalendars,
-  communityWalletLedgers,
   manuscriptSubmissions,
   memberships,
   user,
+  walletAccounts,
+  walletLedgerEntries,
 } from "../db/schema";
 
 describe("Studio Lifecycle, Safe Deletion, Catalog Revision & Single Purchase Midtrans Checkout", () => {
@@ -267,6 +269,35 @@ describe("Studio Lifecycle, Safe Deletion, Catalog Revision & Single Purchase Mi
     expect(republishRes.body.data.publishedBookId).toBe(book1Id);
     expect(republishRes.body.data.book.title).toBe("Buku Revisi Final");
 
+    // Republished catalog revision MUST stay out of Kotak Masuk Naskah and Author Studio
+    const inboxAfterRepublish = await owner.get(
+      `/api/publisher/${pubSlug}/manuscripts`,
+    );
+    expect(inboxAfterRepublish.status).toBe(200);
+    expect(
+      inboxAfterRepublish.body.data.some((m: { id: string }) => m.id === revId),
+    ).toBe(false);
+
+    const myManuscriptsAfterRepublish = await owner.get(
+      "/api/publisher/manuscripts/mine",
+    );
+    expect(myManuscriptsAfterRepublish.status).toBe(200);
+    expect(
+      myManuscriptsAfterRepublish.body.data.some(
+        (m: { id: string }) => m.id === revId,
+      ),
+    ).toBe(false);
+
+    const catalogAfterRepublish = await owner.get(
+      `/api/publisher/${pubSlug}/books`,
+    );
+    expect(catalogAfterRepublish.status).toBe(200);
+    const updatedCatalogBook = catalogAfterRepublish.body.data.find(
+      (b: { id: string }) => b.id === book1Id,
+    );
+    expect(updatedCatalogBook.activeRevisionManuscriptId).toBeNull();
+    expect(updatedCatalogBook.title).toBe("Buku Revisi Final");
+
     // 2. Delete book1 with 0 paid purchases -> hard delete
     const hardDelRes = await owner
       .delete(`/api/publisher/${pubSlug}/books/${book1Id}`)
@@ -444,11 +475,25 @@ describe("Studio Lifecycle, Safe Deletion, Catalog Revision & Single Purchase Mi
     }) as typeof fetch;
 
     try {
+      const campCode = `MIDTRANS_${randomUUID().slice(0, 6).toUpperCase()}`;
+      await db.insert(affiliateCampaigns).values({
+        name: "Kampanye Midtrans Buku",
+        scope: "book",
+        fundedBy: "studio",
+        bookId: book.id,
+        publisherId: book.publisherId,
+        targetCommunityId: calendar.id,
+        code: campCode,
+        commissionBps: 1000,
+        maxConversions: 5,
+        status: "active",
+      });
+
       const reqId = randomUUID();
       const checkoutRes = await buyer
         .post(`/api/books/${slug}/checkout`)
         .set(originHeader)
-        .send({ requestId: reqId, affiliateCalendarSlug: calSlug });
+        .send({ requestId: reqId, affiliateCode: campCode });
       expect(checkoutRes.status).toBe(201);
       const purchaseId = checkoutRes.body.data.id as string;
       expect(checkoutRes.body.data.status).toBe("pending");
@@ -460,7 +505,7 @@ describe("Studio Lifecycle, Safe Deletion, Catalog Revision & Single Purchase Mi
       const retryRes = await buyer
         .post(`/api/books/${slug}/checkout`)
         .set(originHeader)
-        .send({ requestId: reqId, affiliateCalendarSlug: calSlug });
+        .send({ requestId: reqId, affiliateCode: campCode });
       expect(retryRes.status).toBe(201);
       expect(retryRes.body.data.id).toBe(purchaseId);
 
@@ -485,7 +530,7 @@ describe("Studio Lifecycle, Safe Deletion, Catalog Revision & Single Purchase Mi
       expect(webhookRes.status).toBe(200);
       expect(webhookRes.body.received).toBe(true);
 
-      // After settlement: FULL access unlocked + 10% affiliate recorded!
+      // After settlement: FULL access unlocked + opt-in affiliate credited to wallet_ledger_entries!
       const unlocked = await buyer.get(
         `/api/books/${slug}/read?chapter=1&mode=full`,
       );
@@ -494,14 +539,25 @@ describe("Studio Lifecycle, Safe Deletion, Catalog Revision & Single Purchase Mi
       const detailAfter = await buyer.get(`/api/books/${slug}`);
       expect(detailAfter.body.data.hasPurchasedDigital).toBe(true);
 
-      const ledgers = await db
+      const [comWallet] = await db
         .select()
-        .from(communityWalletLedgers)
+        .from(walletAccounts)
         .where(
           and(
-            eq(communityWalletLedgers.calendarId, calendar.id),
-            eq(communityWalletLedgers.entryType, "affiliate_book_purchase"),
-            eq(communityWalletLedgers.sourceBookPurchaseId, purchaseId),
+            eq(walletAccounts.ownerType, "community_calendar"),
+            eq(walletAccounts.ownerId, calendar.id),
+          ),
+        );
+      expect(comWallet).toBeDefined();
+
+      const ledgers = await db
+        .select()
+        .from(walletLedgerEntries)
+        .where(
+          and(
+            eq(walletLedgerEntries.walletAccountId, comWallet!.id),
+            eq(walletLedgerEntries.entryType, "affiliate_commission"),
+            eq(walletLedgerEntries.referenceId, purchaseId),
           ),
         );
       expect(ledgers).toHaveLength(1);

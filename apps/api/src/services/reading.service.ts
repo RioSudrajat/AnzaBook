@@ -18,6 +18,7 @@ import {
 import { HttpError } from "../lib/http-error";
 import { getBookReadAccess, getPreviewParagraphCount } from "./books.service";
 import { getActiveMembership } from "./membership.service";
+import { incrementAnalyticsRollup } from "./analytics-rollup.service";
 import type {
   CreateHighlightInput,
   CreateReadingSessionInput,
@@ -51,12 +52,15 @@ export async function createReadingSession(
       title: books.title,
       coverUrl: books.coverUrl,
       digitalPolicy: books.digitalPolicy,
+      isArchived: books.isArchived,
+      authorUserId: books.authorUserId,
+      publisherId: books.publisherId,
     })
     .from(books)
     .where(eq(books.id, input.bookId))
     .limit(1);
 
-  if (!book)
+  if (!book || book.isArchived)
     throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
 
   const resolvedPagesRead =
@@ -104,6 +108,26 @@ export async function createReadingSession(
           set: { shelfStatus: "reading" },
           setWhere: eq(userShelves.shelfStatus, "want_to_read"),
         });
+
+      const validMinutes = isValidForRoyalty
+        ? Math.max(1, Math.round(input.durationSeconds / 60))
+        : 0;
+      if (book.authorUserId) {
+        await incrementAnalyticsRollup(tx, {
+          entityType: "author",
+          entityId: book.authorUserId,
+          viewsCount: 1,
+          validReadMinutes: validMinutes,
+        });
+      }
+      if (book.publisherId) {
+        await incrementAnalyticsRollup(tx, {
+          entityType: "publisher",
+          entityId: book.publisherId,
+          viewsCount: 1,
+          validReadMinutes: validMinutes,
+        });
+      }
 
       return inserted;
     }

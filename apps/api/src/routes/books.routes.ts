@@ -25,8 +25,10 @@ import { jsonBody } from "../middleware/body";
 import { publicEdgeCache } from "../middleware/no-store";
 import { requireTrustedOrigin } from "../middleware/origin";
 import {
+  postBookShareRateLimit,
   postClaimCodeRateLimit,
   publicCatalogRateLimit,
+  publicReaderRateLimit,
 } from "../middleware/spot-rate-limit";
 import { createUserWindowLimiter } from "../middleware/user-rate-limit";
 import {
@@ -36,6 +38,7 @@ import {
   getBookReaderPayload,
   getReadableParagraphCount,
   getBookStock,
+  incrementBookShareCount,
   listAuthors,
   listCategories,
   listCollections,
@@ -96,6 +99,12 @@ const limitBookPurchaseStatusRefresh = createUserWindowLimiter({
   message: "Terlalu banyak pemeriksaan status pembelian. Coba lagi nanti.",
 });
 
+const limitBookCheckout = createUserWindowLimiter({
+  limit: 20,
+  code: "CHECKOUT_RATE_LIMIT",
+  message: "Terlalu banyak permintaan checkout buku. Coba lagi sebentar.",
+});
+
 // Protected: Get single book Midtrans purchase order
 booksRouter.get("/purchases/:purchaseId", requireAuth, async (req, res) => {
   const purchaseId = bookPurchaseOrderId.parse(req.params.purchaseId);
@@ -149,24 +158,43 @@ booksRouter.get("/:slug/stock", async (req, res) => {
   res.json({ data: stocks });
 });
 
-// Protected: Reader payload with DRM watermark
-booksRouter.get("/:slug/read", requireAuth, async (req, res) => {
-  const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
-  const query = readBookQuerySchema.parse(req.query);
-  const auth = getAuth(req);
-  const payload = await getBookReaderPayload(
-    slug,
-    auth.user.id,
-    query,
-    auth.session.id,
-    {
-      userRole: auth.user.role,
-      userAgent: req.get("user-agent") ?? null,
-      ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
-    },
-  );
-  res.json({ data: payload });
-});
+// Public / Optional-Auth: Reader payload (full for free_open or entitled users, preview-only for Guests/non-entitled)
+booksRouter.get(
+  "/:slug/read",
+  optionalAuth,
+  publicReaderRateLimit,
+  async (req, res) => {
+    const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
+    const query = readBookQuerySchema.parse(req.query);
+    const auth = getOptionalAuth(req);
+    const payload = await getBookReaderPayload(
+      slug,
+      auth?.user?.id ?? null,
+      query,
+      auth?.session?.id ?? null,
+      {
+        userRole: auth?.user?.role ?? null,
+        userAgent: req.get("user-agent") ?? null,
+        ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
+        skipReadCount: query.trackRead === "false",
+      },
+    );
+    res.json({ data: payload });
+  },
+);
+
+// Public / Optional-Auth: Increment book share counter
+booksRouter.post(
+  "/:slug/share",
+  optionalAuth,
+  requireTrustedOrigin,
+  postBookShareRateLimit,
+  async (req, res) => {
+    const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
+    const result = await incrementBookShareCount(slug);
+    res.json({ data: result });
+  },
+);
 
 // Protected: Claim physical book code
 booksRouter.post(
@@ -193,7 +221,17 @@ booksRouter.post(
   async (req, res) => {
     const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
     const auth = getAuth(req);
-    const input = bookCheckoutSchema.parse(req.body);
+    limitBookCheckout(auth.user.id);
+    const input = bookCheckoutSchema.parse({
+      ...req.body,
+      affiliateCode:
+        req.body?.affiliateCode ??
+        (typeof req.query.ref === "string"
+          ? req.query.ref
+          : typeof req.query.affiliateCode === "string"
+            ? req.query.affiliateCode
+            : undefined),
+    });
     const order = await startBookCheckout(auth.user.id, slug, input);
     res
       .status(201)
@@ -202,7 +240,7 @@ booksRouter.post(
   },
 );
 
-// Protected: Purchase single book permanently (75% publisher, 10% community affiliate, 15% AnzaBook)
+// Protected: Purchase single book permanently using active dynamic revenue split
 booksRouter.post(
   "/:slug/purchase",
   requireAuth,
@@ -211,8 +249,16 @@ booksRouter.post(
   async (req, res) => {
     const { slug } = bookSlugSchema.parse({ slug: req.params.slug });
     const auth = getAuth(req);
+    limitBookCheckout(auth.user.id);
     const input = purchaseBookSchema.parse({
       ...req.body,
+      affiliateCode:
+        req.body?.affiliateCode ??
+        (typeof req.query.ref === "string"
+          ? req.query.ref
+          : typeof req.query.affiliateCode === "string"
+            ? req.query.affiliateCode
+            : undefined),
       affiliateCalendarSlug:
         req.body?.affiliateCalendarSlug ??
         (typeof req.query.affiliateCalendarSlug === "string"

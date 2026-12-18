@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   NodeViewContent,
   NodeViewWrapper,
@@ -9,10 +10,23 @@ export function ChapterBreakNodeView({
   editor,
   selected,
 }: NodeViewProps) {
+  const [isEditable, setIsEditable] = useState(() => editor.isEditable);
+
+  useEffect(() => {
+    const sync = () => {
+      const next = editor.isEditable;
+      setIsEditable((prev) => (prev === next ? prev : next));
+    };
+    queueMicrotask(sync);
+    editor.on("transaction", sync);
+    return () => {
+      editor.off("transaction", sync);
+    };
+  }, [editor]);
+
   const chapterNumber = Number(node.attrs.chapterNumber) || 1;
   const isFirst = chapterNumber === 1;
   const isEmpty = node.textContent.trim().length === 0;
-  const isEditable = editor.isEditable;
 
   return (
     <NodeViewWrapper

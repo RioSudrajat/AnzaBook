@@ -81,17 +81,38 @@ export function classifyReadingTempo(avgWpm: number): ReadingTempo {
   return "brisk";
 }
 
-type TiptapTextNode = {
+export type TiptapTextNode = {
   type?: string;
   text?: string;
   content?: TiptapTextNode[];
 };
 
-const SKIPPED_TIPTAP_NODES = new Set([
+export const SKIPPED_TIPTAP_NODES = new Set([
   "chapterBreak",
   "pageBreak",
+  "nakamaPaywall",
   "thinDivider",
   "mediumDivider",
+  "horizontalRule",
+  "audioEmbed",
+  "videoEmbed",
+  "substackButton",
+  "financialChart",
+  "latexBlock",
+  "pollBlock",
+  "predictionMarket",
+  "footnoteBlock",
+]);
+
+const TEXT_BLOCK_NODE_TYPES = new Set([
+  "paragraph",
+  "heading",
+  "codeBlock",
+  "calloutBox",
+  "poetryBlock",
+  "collapsible",
+  "recipeBlock",
+  "audienceGated",
 ]);
 
 function collectTiptapText(node: TiptapTextNode): string {
@@ -101,18 +122,24 @@ function collectTiptapText(node: TiptapTextNode): string {
   return node.content.map(collectTiptapText).join("");
 }
 
-function extractTiptapParagraphs(parsed: TiptapTextNode): string[] {
+export function extractTiptapParagraphs(parsed: TiptapTextNode): string[] {
   const blocks: string[] = [];
   const visit = (node: TiptapTextNode) => {
     if (!node || (node.type && SKIPPED_TIPTAP_NODES.has(node.type))) return;
-    if (
-      node.type === "paragraph" ||
-      node.type === "heading" ||
-      node.type === "codeBlock"
-    ) {
-      const text = collectTiptapText(node).trim();
-      if (text) blocks.push(text);
-      return;
+    if (node.type && TEXT_BLOCK_NODE_TYPES.has(node.type)) {
+      const hasNestedBlocks =
+        Array.isArray(node.content) &&
+        node.content.some(
+          (child) =>
+            child.type === "paragraph" ||
+            child.type === "heading" ||
+            child.type === "codeBlock",
+        );
+      if (!hasNestedBlocks) {
+        const text = collectTiptapText(node).trim();
+        if (text) blocks.push(text);
+        return;
+      }
     }
     if (Array.isArray(node.content)) {
       node.content.forEach(visit);

@@ -50,6 +50,70 @@ describe("Chapter Pagination Utility", () => {
     expect(pages[0].text).toBe("");
   });
 
+  it("extracts clean paragraphs from TipTap JSON with Google Docs marks and splits on pageBreak nodes", () => {
+    const tiptapDoc = JSON.stringify({
+      type: "doc",
+      content: [
+        { type: "chapterBreak", attrs: { chapterNumber: 1 } },
+        {
+          type: "paragraph",
+          attrs: { textAlign: "justify" },
+          content: [
+            {
+              type: "text",
+              marks: [{ type: "textStyle", attrs: { color: "#202124" } }],
+              text: "“Awan,” kata gadis itu, menikmati kursi penumpang.",
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Paragraf kedua di halaman satu." }],
+        },
+        { type: "pageBreak" },
+        { type: "thinDivider" },
+        { type: "nakamaPaywall" },
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Paragraf ketiga di halaman dua." }],
+        },
+      ],
+    });
+
+    const pages = splitChapterIntoPages(tiptapDoc, 5);
+    expect(pages).toHaveLength(2);
+    expect(pages[0].paragraphs).toEqual([
+      "“Awan,” kata gadis itu, menikmati kursi penumpang.",
+      "Paragraf kedua di halaman satu.",
+    ]);
+    expect(pages[1].paragraphs).toEqual(["Paragraf ketiga di halaman dua."]);
+    expect(pages[0].text).not.toContain('"type":"doc"');
+  });
+
+  it("chunks TipTap JSON paragraphs by paragraphsPerPage when no pageBreak node exists", () => {
+    const tiptapDoc = JSON.stringify({
+      type: "doc",
+      content: Array.from({ length: 7 }, (_, idx) => ({
+        type: "paragraph",
+        content: [{ type: "text", text: `Paragraf ${idx + 1}` }],
+      })),
+    });
+
+    const pages = splitChapterIntoPages(tiptapDoc, 3);
+    expect(pages).toHaveLength(3);
+    expect(pages[0].paragraphs).toEqual([
+      "Paragraf 1",
+      "Paragraf 2",
+      "Paragraf 3",
+    ]);
+    expect(pages[1].paragraphs).toEqual([
+      "Paragraf 4",
+      "Paragraf 5",
+      "Paragraf 6",
+    ]);
+    expect(pages[2].paragraphs).toEqual(["Paragraf 7"]);
+  });
+
   it("calculates chapter page info correctly", () => {
     const info = getChapterPageInfo(0, 4);
     expect(info.currentPage).toBe(1);

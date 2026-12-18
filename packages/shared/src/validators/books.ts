@@ -3,7 +3,8 @@ import { z } from "zod";
 export const listBooksQuerySchema = z
   .object({
     search: z.string().max(100).optional(),
-    category: z.string().max(50).optional(),
+    category: z.string().max(64).optional(),
+    topic: z.string().trim().min(1).max(64).optional(),
     language: z.string().max(10).optional(),
     accessTier: z.enum(["all", "free", "premium"]).optional().default("all"),
     digitalPolicy: z
@@ -40,6 +41,7 @@ export const readBookQuerySchema = z
     chapter: z.coerce.number().int().min(1).default(1),
     continuous: z.enum(["true", "false"]).optional(),
     windowSize: z.coerce.number().int().min(1).max(2).optional().default(2),
+    trackRead: z.enum(["true", "false"]).optional(),
   })
   .strict();
 
@@ -66,6 +68,7 @@ export const claimPrintCodeSchema = z
 export type ListBooksInput = {
   search?: string;
   category?: string;
+  topic?: string;
   language?: string;
   accessTier?: "all" | "free" | "premium";
   digitalPolicy?:
@@ -84,6 +87,7 @@ export type ReadBookInput = {
   chapter?: number;
   continuous?: boolean;
   windowSize?: number;
+  trackRead?: boolean;
 };
 export type ReadBookQuery = z.infer<typeof readBookQuerySchema>;
 
@@ -98,6 +102,14 @@ export const bookPurchaseOrderId = z.uuid();
 export const bookCheckoutSchema = z
   .object({
     requestId: z.uuid(),
+    affiliateCode: z
+      .string()
+      .trim()
+      .min(3)
+      .max(48)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .optional()
+      .nullable(),
     affiliateCalendarId: z.string().uuid().optional().nullable(),
     affiliateCalendarSlug: z.string().trim().max(120).optional().nullable(),
   })

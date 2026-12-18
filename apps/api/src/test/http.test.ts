@@ -20,14 +20,14 @@ describe("HTTP plumbing", () => {
 
   it("allows CORS with credentials for the web origin only", async () => {
     const allowed = await request(app)
-      .options("/api/notes")
+      .options("/api/books")
       .set("Origin", WEB_ORIGIN)
       .set("Access-Control-Request-Method", "POST");
     expect(allowed.headers["access-control-allow-origin"]).toBe(WEB_ORIGIN);
     expect(allowed.headers["access-control-allow-credentials"]).toBe("true");
 
     const denied = await request(app)
-      .options("/api/notes")
+      .options("/api/books")
       .set("Origin", "https://evil.example")
       .set("Access-Control-Request-Method", "POST");
     expect(denied.headers["access-control-allow-origin"]).toBeUndefined();
@@ -45,7 +45,8 @@ describe("HTTP plumbing", () => {
     const unsafe = await request(app)
       .get("/api/health")
       .set("X-Request-Id", "bad id <script>");
-    expect(unsafe.headers["x-request-id"]).not.toContain("bad");
+    expect(unsafe.headers["x-request-id"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(unsafe.headers["x-request-id"]).not.toContain("<script>");
   });
 
   it("refuses oversized Better Auth bodies before they are read", async () => {

@@ -224,6 +224,23 @@ export const postClaimCodeRateLimit = createSpotRateLimiter({
     "Terlalu banyak percobaan klaim kode cetak. Coba lagi dalam 15 menit.",
 });
 
+// 17. GET /api/books/:slug/read: max 90 requests / minute / IP or user
+export const publicReaderRateLimit = createSpotRateLimiter({
+  keyPrefix: "public_reader",
+  windowMs: 60 * 1000,
+  max: 90,
+  message:
+    "Terlalu banyak permintaan pembacaan. Tunggu sebentar sebelum mencoba lagi.",
+});
+
+// 18. POST /api/books/:slug/share: max 40 / hour / IP or user
+export const postBookShareRateLimit = createSpotRateLimiter({
+  keyPrefix: "book_share",
+  windowMs: 60 * 60 * 1000,
+  max: 40,
+  message: "Terlalu banyak aktivitas berbagi buku. Coba lagi nanti.",
+});
+
 /**
  * Resets the in-memory rate limit store for deterministic unit/integration testing.
  */

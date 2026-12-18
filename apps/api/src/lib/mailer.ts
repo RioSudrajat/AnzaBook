@@ -35,6 +35,57 @@ export function createResendSender(
   };
 }
 
+export function getEmailDeliveryHealth(): {
+  driver: "resend" | "gmail" | "local";
+  isConfigured: boolean;
+  status: "healthy" | "dev_fallback" | "degraded";
+  detail: string;
+} {
+  if (env.RESEND_API_KEY && (env.EMAIL_FROM || env.GMAIL_FROM)) {
+    return {
+      driver: "resend",
+      isConfigured: true,
+      status: "healthy",
+      detail: "Resend API aktif",
+    };
+  }
+  if (
+    env.GMAIL_CLIENT_ID &&
+    env.GMAIL_CLIENT_SECRET &&
+    env.GMAIL_REFRESH_TOKEN &&
+    env.GMAIL_FROM
+  ) {
+    return {
+      driver: "gmail",
+      isConfigured: true,
+      status: "healthy",
+      detail: "Gmail API aktif",
+    };
+  }
+  const hasPartialConfig = Boolean(
+    env.RESEND_API_KEY ||
+    env.GMAIL_CLIENT_ID ||
+    env.GMAIL_CLIENT_SECRET ||
+    env.GMAIL_REFRESH_TOKEN,
+  );
+  if (env.NODE_ENV === "production" || hasPartialConfig) {
+    return {
+      driver: "local",
+      isConfigured: false,
+      status: "degraded",
+      detail: hasPartialConfig
+        ? "Konfigurasi email belum lengkap (mode simulasi lokal)"
+        : "Pengiriman email produksi belum aktif",
+    };
+  }
+  return {
+    driver: "local",
+    isConfigured: false,
+    status: "dev_fallback",
+    detail: "Mode simulasi lokal",
+  };
+}
+
 /**
  * Returns the active email sender configured via RESEND_API_KEY or GMAIL_* env vars.
  */

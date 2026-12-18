@@ -43,6 +43,7 @@ import {
   useRsvpEvent,
 } from "../hooks";
 import type { EventShareMode, EventShareTemplate } from "../event-share";
+import { AuthGateDialog } from "@/components/auth-gate-dialog";
 import { EventDescriptionRenderer } from "./event-description-renderer";
 import { EventShareDialog } from "./event-share-dialog";
 import {
@@ -93,6 +94,7 @@ export function EventDetailView({
   const [reportReason, setReportReason] = React.useState("");
   const [reportSent, setReportSent] = React.useState(false);
   const [rsvpError, setRsvpError] = React.useState<string | null>(null);
+  const [authGateOpen, setAuthGateOpen] = React.useState(false);
 
   const rsvpMutation = useRsvpEvent(event.slug);
   const cancelRsvpMutation = useCancelRsvp(event.slug);
@@ -155,6 +157,10 @@ export function EventDetailView({
   }
 
   const handleRsvp = async () => {
+    if (!session?.user) {
+      setAuthGateOpen(true);
+      return;
+    }
     setRsvpError(null);
     try {
       await rsvpMutation.mutateAsync({});
@@ -1237,6 +1243,14 @@ export function EventDetailView({
           defaultMode={sharePreset.mode}
           defaultReaderName={resolvedUserName}
           isUserGoing={isGoing}
+        />
+
+        <AuthGateDialog
+          isOpen={authGateOpen}
+          onClose={() => setAuthGateOpen(false)}
+          title="Masuk untuk mendaftar acara"
+          description="Masuk atau buat akun AnzaBook agar tiket pendaftaran dan pembaruan lokasi acara tersimpan ke akunmu."
+          returnTo={`/events/${event.slug}`}
         />
       </div>
     </div>

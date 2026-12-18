@@ -15,6 +15,7 @@ import {
   formatShareDuration,
   shareTempoLabel,
 } from "./card-helpers";
+import { drawQrCodeToCanvas } from "./qr-canvas";
 
 export const CARD_DIMENSIONS: Record<
   CardAspect,
@@ -81,6 +82,8 @@ export type QuoteCardRenderInput = {
   surroundingContext?: string | null;
   readerName: string;
   config: QuotePostConfig;
+  includeQr?: boolean;
+  qrUrl?: string | null;
 };
 
 export type SessionCardRenderInput = {
@@ -106,6 +109,8 @@ export type SessionCardRenderInput = {
   }>;
   readerName: string;
   config: SessionPostConfig;
+  includeQr?: boolean;
+  qrUrl?: string | null;
 };
 
 export type CardRenderOptions = {
@@ -446,9 +451,11 @@ function drawBrandFooter(
     readerName: string;
     tag?: string;
     shadowColor?: string;
+    qrUrl?: string | null;
   },
 ) {
-  const { x, y, width, foreground, muted, accent, readerName, tag } = params;
+  const { x, y, width, foreground, muted, accent, readerName, tag, qrUrl } =
+    params;
   ctx.save();
   if (params.shadowColor) {
     ctx.shadowColor = params.shadowColor;
@@ -468,12 +475,21 @@ function drawBrandFooter(
     ctx.fillText(tag, x + 46, y + 26);
   }
 
+  const qrSize = qrUrl?.trim() ? 74 : 0;
   const safeReader = readerName.trim() || "Pembaca AnzaBook";
   ctx.font = `600 22px ${FONT_SANS}`;
   ctx.fillStyle = muted;
   ctx.textAlign = "right";
-  ctx.fillText(safeReader, x + width, y - 4);
+  ctx.fillText(
+    safeReader,
+    qrSize > 0 ? x + width - qrSize - 16 : x + width,
+    y - 4,
+  );
   ctx.restore();
+
+  if (qrSize > 0 && qrUrl) {
+    drawQrCodeToCanvas(ctx, qrUrl, x + width - qrSize, y - 46, qrSize);
+  }
 }
 
 function fitQuoteTypography(
@@ -673,6 +689,7 @@ export async function renderQuoteCardToCanvas(
       muted: "rgba(246, 242, 233, 0.72)",
       accent: FURROW.accent,
       readerName: input.readerName,
+      qrUrl: input.includeQr && input.qrUrl ? input.qrUrl : null,
       tag: "SOROTAN BUKU",
     });
     return;
@@ -782,6 +799,7 @@ export async function renderQuoteCardToCanvas(
       muted: FURROW.inkMuted,
       accent: FURROW.accent,
       readerName: input.readerName,
+      qrUrl: input.includeQr && input.qrUrl ? input.qrUrl : null,
     });
     return;
   }
@@ -924,6 +942,7 @@ export async function renderQuoteCardToCanvas(
       muted: "rgba(246, 242, 233, 0.68)",
       accent: stabilo.bar,
       readerName: input.readerName,
+      qrUrl: input.includeQr && input.qrUrl ? input.qrUrl : null,
     });
     return;
   }
@@ -1004,6 +1023,7 @@ export async function renderQuoteCardToCanvas(
     muted: palette.mutedForeground,
     accent: palette.accent,
     readerName: input.readerName,
+    qrUrl: input.includeQr && input.qrUrl ? input.qrUrl : null,
   });
 }
 
@@ -1339,6 +1359,7 @@ export async function renderSessionCardToCanvas(
       muted,
       accent: FURROW.accent,
       readerName: input.readerName,
+      qrUrl: input.includeQr && input.qrUrl ? input.qrUrl : null,
       tag: streakTag,
       shadowColor,
     });
@@ -1470,6 +1491,7 @@ export async function renderSessionCardToCanvas(
       muted: "rgba(255, 255, 255, 0.76)",
       accent: FURROW.accent,
       readerName: input.readerName,
+      qrUrl: input.includeQr && input.qrUrl ? input.qrUrl : null,
       tag: streakTag,
     });
     return;
@@ -1669,6 +1691,7 @@ export async function renderSessionCardToCanvas(
       muted: FURROW.inkMuted,
       accent: FURROW.accent,
       readerName: input.readerName,
+      qrUrl: input.includeQr && input.qrUrl ? input.qrUrl : null,
     });
     return;
   }
@@ -1829,6 +1852,7 @@ export async function renderSessionCardToCanvas(
     muted: "rgba(246, 242, 233, 0.72)",
     accent: FURROW.accent,
     readerName: input.readerName,
+    qrUrl: input.includeQr && input.qrUrl ? input.qrUrl : null,
     tag: streakTag,
   });
 }

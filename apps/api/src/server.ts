@@ -4,10 +4,12 @@ import { env } from "./config/env";
 import { checkDatabase, pool } from "./db";
 import { logger } from "./lib/logger";
 import { applyServerSecurityTimeouts } from "./lib/server-timeouts";
+import { startFinanceBackgroundWorker } from "./services/ledger.service";
 import { startMembershipReminderWorker } from "./services/membership-reminders";
 
 const app = createApp();
 let stopMembershipReminders: (() => void) | undefined;
+let stopFinanceWorker: (() => void) | undefined;
 
 const server = app.listen(env.PORT, env.HOST, async (error) => {
   if (error) {
@@ -30,6 +32,7 @@ const server = app.listen(env.PORT, env.HOST, async (error) => {
     `API listening on ${env.BETTER_AUTH_URL}`,
   );
   stopMembershipReminders = startMembershipReminderWorker();
+  stopFinanceWorker = startFinanceBackgroundWorker();
 });
 applyServerSecurityTimeouts(server);
 
@@ -41,6 +44,7 @@ async function shutdown(signal: string) {
   if (stopping) return;
   stopping = true;
   stopMembershipReminders?.();
+  stopFinanceWorker?.();
   logger.info({ signal }, "Shutting down");
   const force = setTimeout(() => {
     logger.warn("Forcing exit after 5s");

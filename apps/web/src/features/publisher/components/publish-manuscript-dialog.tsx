@@ -10,6 +10,7 @@ import { DEFAULT_DIGITAL_BOOK_PRICE_IDR } from "@starter/shared/validators/publi
 import { StudioDrawer } from "@/components/profile/studio-drawer";
 import { BookCover } from "@/features/books/components/book-cover";
 import { ManuscriptCoverPlaceholder } from "@/features/books/components/manuscript-cover-placeholder";
+import { NetRevenueCalculator } from "@/features/partner-finance/components/net-revenue-calculator";
 import { hasManuscriptBodyContent } from "@/features/reader/editor/manuscript-json";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +31,8 @@ export interface PublishManuscriptDialogProps {
   initialCoverUrl?: string | null;
   initialCoverColor?: string | null;
   initialHasBodyContent?: boolean;
+  initialChapterCount?: number;
+  isCatalogRevision?: boolean;
   onEditInEditor?: () => void;
   onPublished?: (result: PublishManuscriptResultDto) => void;
 }
@@ -66,10 +69,13 @@ function PublishDialogFormContent({
   initialCoverUrl,
   initialCoverColor,
   initialHasBodyContent,
+  initialChapterCount,
+  isCatalogRevision,
   onEditInEditor,
   onPublished,
 }: Omit<PublishManuscriptDialogProps, "isOpen">) {
   const publishMutation = usePublishPublisherManuscript();
+  const isRevision = Boolean(isCatalogRevision ?? manuscript.isCatalogRevision);
 
   const resolvedTitle = (initialTitle ?? manuscript.title ?? "").trim();
   const resolvedSynopsis = (
@@ -85,7 +91,7 @@ function PublishDialogFormContent({
     initialCoverColor || manuscript.coverColor || "#181614";
 
   const [authorOverride, setAuthorOverride] = useState(
-    manuscript.authorPenName || manuscript.authorName || "",
+    manuscript.authorName || "",
   );
   const [digitalPolicy, setDigitalPolicy] = useState<BookDistributionModel>(
     manuscript.proposedDigitalPolicy || "nakama_subscription",
@@ -96,6 +102,7 @@ function PublishDialogFormContent({
     }
     return String(DEFAULT_DIGITAL_BOOK_PRICE_IDR);
   });
+  const [authorSharePctInput, setAuthorSharePctInput] = useState("");
   const [categoriesInput, setCategoriesInput] = useState(
     manuscript.category || "",
   );
@@ -110,7 +117,8 @@ function PublishDialogFormContent({
     useState<PublishManuscriptResultDto | null>(null);
 
   const chapterCount =
-    manuscript.chapters?.length || manuscript.totalChapters || 1;
+    initialChapterCount ??
+    (manuscript.chapters?.length || manuscript.totalChapters || 1);
   const hasBodyContent =
     initialHasBodyContent ??
     (manuscript.chapters
@@ -142,8 +150,7 @@ function PublishDialogFormContent({
     !publishedResult &&
     (digitalPolicy !==
       (manuscript.proposedDigitalPolicy || "nakama_subscription") ||
-      authorOverride !==
-        (manuscript.authorPenName || manuscript.authorName || "") ||
+      authorOverride !== (manuscript.authorName || "") ||
       categoriesInput !== (manuscript.category || "") ||
       Boolean(collectionName.trim()));
 
@@ -179,6 +186,24 @@ function PublishDialogFormContent({
       ? Number.parseInt(publishedYear.trim(), 10)
       : undefined;
     const categories = previewCategories.slice(0, 10);
+    const trimmedAuthorShare = authorSharePctInput.trim();
+    const parsedAuthorSharePct = trimmedAuthorShare
+      ? Number.parseFloat(trimmedAuthorShare)
+      : null;
+    if (
+      requiresPrice &&
+      parsedAuthorSharePct !== null &&
+      (!Number.isFinite(parsedAuthorSharePct) ||
+        parsedAuthorSharePct < 0 ||
+        parsedAuthorSharePct > 100)
+    ) {
+      setFormError("Porsi bagi hasil penulis harus antara 0% hingga 100%.");
+      return;
+    }
+    const authorRoyaltyShareBps =
+      requiresPrice && parsedAuthorSharePct !== null
+        ? Math.round(parsedAuthorSharePct * 100)
+        : null;
 
     try {
       const result = await publishMutation.mutateAsync({
@@ -195,7 +220,8 @@ function PublishDialogFormContent({
           author: authorOverride.trim() || undefined,
           digitalPolicy,
           digitalPriceIdr: parsedPrice,
-          hasPhysical: false,
+          authorRoyaltyShareBps,
+          ...(isRevision ? {} : { hasPhysical: false }),
           categories: categories.length > 0 ? categories : undefined,
           publishedYear:
             parsedYear && Number.isFinite(parsedYear) ? parsedYear : undefined,
@@ -223,8 +249,14 @@ function PublishDialogFormContent({
       <StudioDrawer
         isOpen
         onClose={onClose}
-        title="Buku Resmi Diterbitkan"
-        subtitle={`Naskah "${resolvedTitle}" telah masuk ke katalog resmi${publisherName ? ` ${publisherName}` : " AnzaBook"}.`}
+        title={
+          isRevision ? "Pembaruan Buku Diterbitkan" : "Buku Resmi Diterbitkan"
+        }
+        subtitle={
+          isRevision
+            ? `Pembaruan untuk "${resolvedTitle}" telah ditayangkan di katalog resmi${publisherName ? ` ${publisherName}` : " AnzaBook"}.`
+            : `Naskah "${resolvedTitle}" telah masuk ke katalog resmi${publisherName ? ` ${publisherName}` : " AnzaBook"}.`
+        }
         titleId="publish-dialog-title"
         widthClass="max-w-xl"
       >
@@ -272,17 +304,20 @@ function PublishDialogFormContent({
   const hasCover =
     isUsableAssetUrl(resolvedCoverUrl) || resolvedCoverUrl === "template";
   const displayAuthor =
-    authorOverride.trim() ||
-    manuscript.authorPenName ||
-    manuscript.authorName ||
-    "Penulis AnzaBook";
+    authorOverride.trim() || manuscript.authorName || "Penulis AnzaBook";
 
   return (
     <StudioDrawer
       isOpen
       onClose={onClose}
-      title="Konfirmasi Penerbitan Naskah"
-      subtitle={`Periksa pratinjau kartu buku dari Editor dan atur skema distribusi digital untuk ${publisherName || publisherSlug}.`}
+      title={
+        isRevision ? "Perbarui Buku di Katalog" : "Konfirmasi Penerbitan Naskah"
+      }
+      subtitle={
+        isRevision
+          ? `Periksa pratinjau pembaruan dari Editor sebelum menayangkan ulang ke katalog ${publisherName || publisherSlug}.`
+          : `Periksa pratinjau kartu buku dari Editor dan atur skema distribusi digital untuk ${publisherName || publisherSlug}.`
+      }
       titleId="publish-dialog-title"
       widthClass="max-w-3xl"
       isDirty={isDirty}
@@ -426,7 +461,7 @@ function PublishDialogFormContent({
               name="author"
               value={authorOverride}
               onChange={(e) => setAuthorOverride(e.target.value)}
-              placeholder="Nama penulis atau nama pena"
+              placeholder="Nama penulis"
               className="min-h-11 bg-[var(--color-paper)]"
             />
           </div>
@@ -485,21 +520,60 @@ function PublishDialogFormContent({
           </fieldset>
 
           {digitalPolicy === "single_purchase" && (
-            <div className="space-y-1.5">
-              <Label htmlFor="publish-price" className="text-xs font-semibold">
-                Harga Beli Satuan Digital (IDR)
-              </Label>
-              <Input
-                id="publish-price"
-                name="digitalPriceIdr"
-                type="text"
-                inputMode="numeric"
-                value={digitalPriceIdr}
-                onChange={(e) =>
-                  setDigitalPriceIdr(e.target.value.replace(/[^0-9]/g, ""))
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="publish-price"
+                    className="text-xs font-semibold"
+                  >
+                    Harga Beli Satuan Digital (IDR)
+                  </Label>
+                  <Input
+                    id="publish-price"
+                    name="digitalPriceIdr"
+                    type="text"
+                    inputMode="numeric"
+                    value={digitalPriceIdr}
+                    onChange={(e) =>
+                      setDigitalPriceIdr(e.target.value.replace(/[^0-9]/g, ""))
+                    }
+                    placeholder="Contoh: 45000"
+                    className="min-h-11 font-mono text-xs bg-[var(--color-paper)]"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="publish-author-share"
+                    className="text-xs font-semibold"
+                  >
+                    Bagi Hasil Penulis Otomatis (%, Opsional)
+                  </Label>
+                  <Input
+                    id="publish-author-share"
+                    name="authorRoyaltySharePct"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={authorSharePctInput}
+                    onChange={(e) => setAuthorSharePctInput(e.target.value)}
+                    placeholder="Kosongkan = 100% ke penerbit"
+                    className="min-h-11 font-mono text-xs bg-[var(--color-paper)]"
+                  />
+                </div>
+              </div>
+
+              <NetRevenueCalculator
+                priceIdr={Number.parseInt(digitalPriceIdr || "0", 10) || 0}
+                authorRoyaltyShareBps={
+                  authorSharePctInput.trim()
+                    ? Math.round(
+                        (Number.parseFloat(authorSharePctInput) || 0) * 100,
+                      )
+                    : null
                 }
-                placeholder="Contoh: 45000"
-                className="min-h-11 font-mono text-xs bg-[var(--color-paper)]"
+                showCoSplit
               />
             </div>
           )}
@@ -592,8 +666,12 @@ function PublishDialogFormContent({
               className="min-h-11 px-5 text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 cursor-pointer disabled:opacity-50"
             >
               {publishMutation.isPending
-                ? "Menerbitkan Naskah..."
-                : "Terbitkan Sekarang"}
+                ? isRevision
+                  ? "Memperbarui..."
+                  : "Menerbitkan Naskah..."
+                : isRevision
+                  ? "Perbarui"
+                  : "Terbitkan Sekarang"}
             </Button>
           </div>
         </form>
@@ -616,6 +694,8 @@ export function PublishManuscriptDialog(props: PublishManuscriptDialogProps) {
       initialCoverUrl={props.initialCoverUrl}
       initialCoverColor={props.initialCoverColor}
       initialHasBodyContent={props.initialHasBodyContent}
+      initialChapterCount={props.initialChapterCount}
+      isCatalogRevision={props.isCatalogRevision}
       onEditInEditor={props.onEditInEditor}
       onPublished={props.onPublished}
     />

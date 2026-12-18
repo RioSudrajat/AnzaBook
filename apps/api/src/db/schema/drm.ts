@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   pgTable,
@@ -89,10 +91,24 @@ export const drmSecurityEvents = pgTable(
       table.riskLevel,
       table.createdAt.desc(),
     ),
+    index("drm_security_events_type_created_idx").on(
+      table.eventType,
+      table.createdAt.desc(),
+    ),
     index("drm_security_events_user_created_idx").on(
       table.userId,
       table.createdAt.desc(),
     ),
+    index("drm_security_events_user_risk_created_idx").on(
+      table.userId,
+      table.riskLevel,
+      table.createdAt.desc(),
+    ),
+    index("drm_security_events_wm_session_created_idx").on(
+      table.watermarkSessionId,
+      table.createdAt.desc(),
+    ),
+    index("drm_security_events_book_idx").on(table.bookId),
     index("drm_security_events_watermark_idx").on(table.watermarkCode),
   ],
 );
@@ -108,6 +124,11 @@ export const drmReaderSuspensions = pgTable(
       .$type<DrmSuspensionStatus>()
       .notNull()
       .default("suspended"),
+    suspensionSource: varchar("suspension_source", { length: 16 })
+      .$type<"auto" | "manual">()
+      .notNull()
+      .default("auto"),
+    freezeReason: text("freeze_reason"),
     cycleNumber: integer("cycle_number").notNull().default(1),
     triggerCount: integer("trigger_count").notNull().default(7),
     lastEventType: varchar("last_event_type", { length: 48 })
@@ -127,6 +148,21 @@ export const drmReaderSuspensions = pgTable(
     reinstatedAt: timestamp("reinstated_at", { withTimezone: true }),
   },
   (table) => [
+    check(
+      "drm_reader_suspensions_status_check",
+      sql`${table.status} IN ('suspended', 'appeal_pending', 'reinstated', 'rejected')`,
+    ),
+    check(
+      "drm_reader_suspensions_source_check",
+      sql`${table.suspensionSource} IN ('auto', 'manual')`,
+    ),
+    uniqueIndex("drm_reader_suspensions_active_user_unique")
+      .on(table.userId)
+      .where(sql`${table.status} <> 'reinstated'`),
+    uniqueIndex("drm_reader_suspensions_user_cycle_unique").on(
+      table.userId,
+      table.cycleNumber,
+    ),
     index("drm_reader_suspensions_user_suspended_idx").on(
       table.userId,
       table.suspendedAt.desc(),

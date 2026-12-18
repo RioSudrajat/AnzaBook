@@ -5,19 +5,21 @@ import { agent, originHeader, signUp } from "./helpers";
 import { env } from "../config/env";
 import { db } from "../db";
 import {
+  affiliateCampaigns,
   books,
   bookChapters,
   bookClaimCodes,
   bookPurchases,
   communityCalendars,
   communityEvents,
-  communityWalletLedgers,
   eventRsvps,
   membershipOrders,
   memberships,
   publishers,
   readingSessions,
   user,
+  walletAccounts,
+  walletLedgerEntries,
 } from "../db/schema";
 import { reconcileMembershipPayment } from "../services/membership.service";
 
@@ -180,18 +182,33 @@ describe("B2B2C Monetization & DRM Engine", () => {
       digitalPriceIdr: 50_000,
     });
 
+    // Opt-in studio-funded affiliate campaign (10% commission -> community calendar)
+    const campCode = `BOOK10_${randomUUID().slice(0, 6).toUpperCase()}`;
+    await db.insert(affiliateCampaigns).values({
+      name: "Promo Komunitas Literasi",
+      scope: "book",
+      fundedBy: "studio",
+      bookId: book.id,
+      publisherId: publisher.id,
+      targetCommunityId: calendar.id,
+      code: campCode,
+      commissionBps: 1000,
+      maxConversions: 10,
+      status: "active",
+    });
+
     // Before purchase: Chapter 2 is locked
     const lockedRes = await client.get(
       `/api/books/${bookSlug}/read?chapter=2&mode=full`,
     );
     expect(lockedRes.status).toBe(403);
 
-    // Purchase via POST /api/books/:slug/purchase
+    // Purchase via POST /api/books/:slug/purchase with opt-in affiliateCode
     const purchaseRes = await client
       .post(`/api/books/${bookSlug}/purchase`)
       .set(originHeader)
       .send({
-        affiliateCalendarSlug: calSlug,
+        affiliateCode: campCode,
         paymentMethod: "manual_or_midtrans",
       });
 
@@ -199,27 +216,38 @@ describe("B2B2C Monetization & DRM Engine", () => {
     const purchaseData = purchaseRes.body.data;
     expect(purchaseData).toMatchObject({
       bookId: book.id,
-      priceIdr: 50_000,
-      publisherShareIdr: 37_500, // 75%
-      affiliateCommissionIdr: 5_000, // 10%
-      anzabookNetIdr: 7_500, // 15%
+      publisherShareIdr: 37_500, // 85% - 10% studio affiliate
+      affiliateCommissionIdr: 5_000, // 10% of 50,000 net
+      anzabookNetIdr: 7_500, // 15% of 50,000 net
       status: "paid",
     });
+    expect(purchaseData.tax?.subtotalIdr).toBe(50_000);
 
-    // Check community wallet ledger
-    const ledgers = await db
+    // Check community wallet ledger in wallet_accounts + wallet_ledger_entries (Single Source of Truth)
+    const [comWallet] = await db
       .select()
-      .from(communityWalletLedgers)
+      .from(walletAccounts)
       .where(
         and(
-          eq(communityWalletLedgers.calendarId, calendar.id),
-          eq(communityWalletLedgers.entryType, "affiliate_book_purchase"),
+          eq(walletAccounts.ownerType, "community_calendar"),
+          eq(walletAccounts.ownerId, calendar.id),
+        ),
+      );
+    expect(comWallet).toBeDefined();
+
+    const ledgers = await db
+      .select()
+      .from(walletLedgerEntries)
+      .where(
+        and(
+          eq(walletLedgerEntries.walletAccountId, comWallet!.id),
+          eq(walletLedgerEntries.entryType, "affiliate_commission"),
+          eq(walletLedgerEntries.referenceId, purchaseData.id),
         ),
       );
 
     expect(ledgers).toHaveLength(1);
     expect(ledgers[0].amountIdr).toBe(5_000);
-    expect(ledgers[0].sourceBookPurchaseId).toBe(purchaseData.id);
 
     // After purchase: Chapter 2 is unlocked
     const unlockedRes = await client.get(
@@ -260,7 +288,7 @@ describe("B2B2C Monetization & DRM Engine", () => {
     expect(statuses).toEqual([201, 409]);
   });
 
-  it("automatically attributes community commission from user RSVP history within 14 days", async () => {
+  it("does not auto-attribute community commission from RSVP history without an opt-in affiliate campaign", async () => {
     const client = agent();
     const email = await signUp(client, "RSVP Attributed Reader");
     const [usr] = await db
@@ -316,7 +344,7 @@ describe("B2B2C Monetization & DRM Engine", () => {
       digitalPriceIdr: 40_000,
     });
 
-    // Purchase WITHOUT passing affiliateCalendarSlug or affiliateCalendarId
+    // Purchase WITHOUT passing an opt-in affiliateCode: Q3 removes silent 10% RSVP deduction
     const purchaseRes = await client
       .post(`/api/books/${bookSlug}/purchase`)
       .set(originHeader)
@@ -324,16 +352,9 @@ describe("B2B2C Monetization & DRM Engine", () => {
 
     expect([200, 201]).toContain(purchaseRes.status);
     const purchaseData = purchaseRes.body.data;
-    expect(purchaseData.affiliateCalendarId).toBe(calendar.id);
-    expect(purchaseData.affiliateCommissionIdr).toBe(4_000); // 10% of 40,000
-
-    const [ledger] = await db
-      .select()
-      .from(communityWalletLedgers)
-      .where(eq(communityWalletLedgers.sourceBookPurchaseId, purchaseData.id));
-    expect(ledger).toBeDefined();
-    expect(ledger.calendarId).toBe(calendar.id);
-    expect(ledger.amountIdr).toBe(4_000);
+    expect(purchaseData.affiliateCalendarId).toBeNull();
+    expect(purchaseData.affiliateCommissionIdr).toBe(0);
+    expect(purchaseData.publisherShareIdr).toBe(34_000); // Full 85% to publisher
   });
 
   it("keeps Nakama members and single purchase buyers strictly separated by distribution model", async () => {
@@ -401,7 +422,7 @@ describe("B2B2C Monetization & DRM Engine", () => {
     expect(buyerUnlocked.body.data.hasFullAccess).toBe(true);
   });
 
-  it("idempotently credits 10% community commission on paid Nakama membership", async () => {
+  it("idempotently credits opt-in campaign community commission on paid Nakama membership (net non-PPN)", async () => {
     const client = agent();
     const email = await signUp(client, "Nakama Affiliate Subscriber");
     const [usr] = await db
@@ -420,7 +441,21 @@ describe("B2B2C Monetization & DRM Engine", () => {
       })
       .returning();
 
-    // Create a membership order with affiliateCalendarId
+    const [campaign] = await db
+      .insert(affiliateCampaigns)
+      .values({
+        name: "Promo Nakama Pantura",
+        scope: "nakama",
+        fundedBy: "platform",
+        targetCommunityId: calendar.id,
+        code: `PANTURA_${randomUUID().slice(0, 6).toUpperCase()}`,
+        commissionBps: 1000,
+        maxConversions: 20,
+        status: "active",
+      })
+      .returning();
+
+    // Create a membership order linked to the opt-in affiliate campaign
     const [order] = await db
       .insert(membershipOrders)
       .values({
@@ -436,6 +471,7 @@ describe("B2B2C Monetization & DRM Engine", () => {
         currency: "IDR",
         status: "pending",
         affiliateCalendarId: calendar.id,
+        affiliateCampaignId: campaign!.id,
       })
       .returning();
 
@@ -450,19 +486,30 @@ describe("B2B2C Monetization & DRM Engine", () => {
       paidAt: new Date(),
     });
 
-    const ledgers1 = await db
+    const [comWallet] = await db
       .select()
-      .from(communityWalletLedgers)
+      .from(walletAccounts)
       .where(
         and(
-          eq(communityWalletLedgers.calendarId, calendar.id),
-          eq(communityWalletLedgers.entryType, "affiliate_nakama"),
+          eq(walletAccounts.ownerType, "community_calendar"),
+          eq(walletAccounts.ownerId, calendar.id),
+        ),
+      );
+    expect(comWallet).toBeDefined();
+
+    const ledgers1 = await db
+      .select()
+      .from(walletLedgerEntries)
+      .where(
+        and(
+          eq(walletLedgerEntries.walletAccountId, comWallet!.id),
+          eq(walletLedgerEntries.entryType, "affiliate_commission"),
+          eq(walletLedgerEntries.referenceId, order.id),
         ),
       );
 
     expect(ledgers1).toHaveLength(1);
-    expect(ledgers1[0].amountIdr).toBe(6_000); // 10% of 60,000
-    expect(ledgers1[0].sourceOrderId).toBe(order.id);
+    expect(ledgers1[0].amountIdr).toBe(5_405); // 10% of net 54,054 (non-PPN)
 
     // Duplicate webhook / settlement replay
     await reconcileMembershipPayment({
@@ -476,11 +523,12 @@ describe("B2B2C Monetization & DRM Engine", () => {
 
     const ledgers2 = await db
       .select()
-      .from(communityWalletLedgers)
+      .from(walletLedgerEntries)
       .where(
         and(
-          eq(communityWalletLedgers.calendarId, calendar.id),
-          eq(communityWalletLedgers.entryType, "affiliate_nakama"),
+          eq(walletLedgerEntries.walletAccountId, comWallet!.id),
+          eq(walletLedgerEntries.entryType, "affiliate_commission"),
+          eq(walletLedgerEntries.referenceId, order.id),
         ),
       );
 

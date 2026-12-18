@@ -5,9 +5,9 @@ import { createLogger } from "../lib/logger";
 import { agent, originHeader, signUp } from "./helpers";
 
 // Make one service fail unexpectedly, with a message that must never leak.
-vi.mock("../services/notes.service", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../services/notes.service")>()),
-  listNotes: vi.fn(async () => {
+vi.mock("../services/community.service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/community.service")>()),
+  getUserShelves: vi.fn(async () => {
     throw new Error("boom: postgres://user:secret@db/app");
   }),
 }));
@@ -36,7 +36,7 @@ describe("Server logging", () => {
       .post("/api/auth/sign-in/email")
       .set(originHeader)
       .send({ email, password: "Test-password-123!" });
-    await client.get("/api/notes/00000000-0000-4000-8000-000000000000");
+    await client.get("/api/shelves/00000000-0000-4000-8000-000000000000");
 
     const output = JSON.stringify(lines);
     expect(output).not.toContain("Test-password-123!");
@@ -51,7 +51,7 @@ describe("Server logging", () => {
     expect(signIn?.reqId).toEqual(expect.any(String));
 
     const notFound = lines.find((line) =>
-      String(line.msg).startsWith("GET /api/notes/00000000"),
+      String(line.msg).startsWith("GET /api/shelves/00000000"),
     );
     expect(notFound).toMatchObject({ level: 40, userId: expect.any(String) });
   });
@@ -62,7 +62,7 @@ describe("Server logging", () => {
     await signUp(client);
 
     const response = await client
-      .get("/api/notes")
+      .get("/api/shelves")
       .set("X-Request-Id", "trace-500");
     expect(response.status).toBe(500);
     expect(response.body).toEqual({
@@ -77,7 +77,7 @@ describe("Server logging", () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatchObject({
       reqId: "trace-500",
-      msg: "GET /api/notes 500",
+      msg: "GET /api/shelves 500",
     });
     expect((errors[0].err as { stack: string }).stack).toContain("boom");
   });

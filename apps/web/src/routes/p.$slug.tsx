@@ -33,6 +33,7 @@ import { BookCatalogCard } from "@/features/books/components/book-catalog-card";
 import { useBooks } from "@/features/books/hooks";
 import { booksListQuery } from "@/features/books/queries";
 import { PageFrame } from "@/features/dashboard/components/page-frame";
+import { useAutoMarkFollowingSeen } from "@/features/discovery/hooks";
 import { canAccessPublisherStudio } from "@/features/publisher/publisher-helpers";
 import {
   useCreateManuscriptDraft,
@@ -299,6 +300,12 @@ function PublisherPublicProfilePage() {
   const [isDraftPickerOpen, setIsDraftPickerOpen] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
 
+  useAutoMarkFollowingSeen({
+    enabled: Boolean(sessionUser && publisher?.isFollowing),
+    entityType: "publisher",
+    entityId: publisher?.id,
+  });
+
   if (!publisher) return null;
 
   const publishedBooks = booksResponse?.data || [];
@@ -378,9 +385,29 @@ function PublisherPublicProfilePage() {
           avatarUrl={publisher.logoUrl}
           bannerUrl={publisher.headerImageUrl}
           metaItems={[
-            ...(publisher.ikapiNumber
-              ? [{ label: `IKAPI: ${publisher.ikapiNumber}` }]
-              : []),
+            ...(publisher.registrationNumber
+              ? [
+                  {
+                    label: `${
+                      publisher.registrationType === "isbn_prefix"
+                        ? "Prefix ISBN"
+                        : publisher.registrationType === "business_entity"
+                          ? "Badan Usaha"
+                          : publisher.registrationType === "indie_imprint"
+                            ? "Imprint Independen"
+                            : publisher.countryCode === "ID"
+                              ? "IKAPI"
+                              : "Asosiasi Penerbit"
+                    }: ${publisher.registrationNumber}${
+                      publisher.countryCode && publisher.countryCode !== "ID"
+                        ? ` (${publisher.countryCode})`
+                        : ""
+                    }`,
+                  },
+                ]
+              : publisher.ikapiNumber
+                ? [{ label: `IKAPI: ${publisher.ikapiNumber}` }]
+                : []),
             ...(publisher.city
               ? [
                   {

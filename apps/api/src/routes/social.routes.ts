@@ -1,4 +1,14 @@
 import { Router } from "express";
+import { fromNodeHeaders } from "better-auth/node";
+import { z } from "zod";
+import {
+  exploreOverviewQuerySchema,
+  followingActivityQuerySchema,
+  markFollowingSeenSchema,
+  searchSuggestQuerySchema,
+  trendingTopicsQuerySchema,
+  unifiedExploreQuerySchema,
+} from "@starter/shared/validators/discovery";
 import {
   applyAuthorSchema,
   followUserSchema,
@@ -8,6 +18,8 @@ import {
   socialResourceIdParamSchema,
   updateProfileBioSchema,
 } from "@starter/shared/validators/social";
+import { auth } from "../lib/auth";
+import { HttpError } from "../lib/http-error";
 import { getAuth, optionalAuth, requireAuth } from "../middleware/auth";
 import { jsonBody } from "../middleware/body";
 import { publicEdgeCache } from "../middleware/no-store";
@@ -18,6 +30,13 @@ import {
   postSocialPublishRateLimit,
   publicExploreRateLimit,
 } from "../middleware/spot-rate-limit";
+import {
+  getExploreOverview,
+  getFollowingActivity,
+  getSearchSuggestions,
+  getTrendingTopics,
+  markFollowingSeen,
+} from "../services/discovery.service";
 import {
   applyOfficialAuthor,
   exploreAuthors,
@@ -62,6 +81,43 @@ socialRouter.patch(
   },
 );
 
+const setInitialPasswordSchema = z
+  .object({
+    newPassword: z
+      .string()
+      .min(8, "Kata sandi minimal 8 karakter.")
+      .max(128, "Kata sandi maksimal 128 karakter."),
+  })
+  .strict();
+
+socialRouter.post(
+  "/me/set-password",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const input = setInitialPasswordSchema.parse(req.body);
+    try {
+      await auth.api.setPassword({
+        body: { newPassword: input.newPassword },
+        headers: fromNodeHeaders(req.headers),
+      });
+      res.json({ data: { success: true } });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Gagal mengatur kata sandi baru.";
+      if (msg.toLowerCase().includes("already")) {
+        throw new HttpError(
+          400,
+          "PASSWORD_ALREADY_SET",
+          "Akun Anda sudah memiliki kata sandi. Gunakan menu Ubah Kata Sandi.",
+        );
+      }
+      throw new HttpError(400, "SET_PASSWORD_FAILED", msg);
+    }
+  },
+);
+
 socialRouter.patch(
   "/profile",
   requireAuth,
@@ -75,19 +131,76 @@ socialRouter.patch(
   },
 );
 
-// Unified Explore Search Engine (Substack / Instagram style)
+// Following activity feed with unread dot tracking (always private, no-store)
+socialRouter.get("/following/activity", requireAuth, async (req, res) => {
+  const viewerUserId = getAuth(req).user.id;
+  const { limit } = followingActivityQuerySchema.parse(req.query);
+  const items = await getFollowingActivity(viewerUserId, limit);
+  res.json({ data: items });
+});
+
+socialRouter.post(
+  "/following/seen",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const viewerUserId = getAuth(req).user.id;
+    const input = markFollowingSeenSchema.parse(req.body);
+    const result = await markFollowingSeen(viewerUserId, input);
+    res.json({ data: result });
+  },
+);
+
+// Fast multi-entity autocomplete suggestions (always private, no-store)
+socialRouter.get(
+  "/search/suggest",
+  optionalAuth,
+  publicExploreRateLimit,
+  async (req, res) => {
+    const viewerUserId = req.auth?.user.id ?? null;
+    const { q } = searchSuggestQuerySchema.parse(req.query);
+    const data = await getSearchSuggestions(viewerUserId, q);
+    res.json({ data });
+  },
+);
+
+// Active literacy topics aggregated from published posts and book categories (private, no-store)
+socialRouter.get(
+  "/trending-topics",
+  optionalAuth,
+  publicExploreRateLimit,
+  async (req, res) => {
+    const viewerUserId = req.auth?.user.id ?? null;
+    const { limit } = trendingTopicsQuerySchema.parse(req.query);
+    const data = await getTrendingTopics(viewerUserId, limit);
+    res.json({ data });
+  },
+);
+
+// Curated Explore discovery overview with category book shelves (private, no-store)
+socialRouter.get(
+  "/explore/overview",
+  optionalAuth,
+  publicExploreRateLimit,
+  async (req, res) => {
+    const viewerUserId = req.auth?.user.id ?? null;
+    const query = exploreOverviewQuerySchema.parse(req.query);
+    const data = await getExploreOverview(viewerUserId, query);
+    res.json({ data });
+  },
+);
+
+// Unified Explore & Search Engine
 socialRouter.get(
   "/explore",
   socialPublicCache,
-  publicExploreRateLimit,
   optionalAuth,
+  publicExploreRateLimit,
   async (req, res) => {
     const currentUserId = req.auth?.user.id;
-    const q = typeof req.query.q === "string" ? req.query.q : undefined;
-    const category =
-      typeof req.query.category === "string" ? req.query.category : undefined;
-    const sort = req.query.sort === "latest" ? "latest" : "top";
-    const result = await unifiedExplore(currentUserId, { q, category, sort });
+    const query = unifiedExploreQuerySchema.parse(req.query);
+    const result = await unifiedExplore(currentUserId, query);
     res.json({ data: result });
   },
 );
