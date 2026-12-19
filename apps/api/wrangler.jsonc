@@ -3,7 +3,7 @@
   "name": "anzabook-api",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-17",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
   "routes": [
     {
       "pattern": "api.avens.my.id",
