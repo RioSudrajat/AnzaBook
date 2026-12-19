@@ -1,5 +1,6 @@
 import { useState, useRef, type FormEvent, type ChangeEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Camera,
@@ -22,6 +23,7 @@ import {
 import { ImageCropModal } from "@/features/social/components/image-crop-modal";
 import { authClient } from "@/lib/auth-client";
 import { ApiError } from "@/lib/api/client";
+import { syncSessionAfterProfileUpdate } from "@/lib/sync-profile-session";
 
 function XTwitterIcon({ className = "size-4" }: { className?: string }) {
   return (
@@ -84,6 +86,7 @@ function EditProfileForm({
   profile: ReturnType<typeof useMySocialProfile>["data"];
 }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const updateProfileMutation = useUpdateSocialProfile();
 
   // Profile Form States
@@ -243,7 +246,7 @@ function EditProfileForm({
       const trimmedImage = image.trim();
       const trimmedHeaderImage = headerImage.trim();
       const trimmedCity = locationCity.trim();
-      await updateProfileMutation.mutateAsync({
+      const updated = await updateProfileMutation.mutateAsync({
         name: trimmedName,
         username: username.trim() || undefined,
         bio: bio.trim(),
@@ -264,7 +267,15 @@ function EditProfileForm({
         name: trimmedName,
         image: trimmedImage ? trimmedImage : null,
       });
-      await queryClient.invalidateQueries({ queryKey: ["auth", "session"] });
+      await syncSessionAfterProfileUpdate({
+        queryClient,
+        router,
+        updated: {
+          name: updated.name,
+          image: updated.image,
+          username: updated.username,
+        },
+      });
 
       setSuccessMsg("Profil berhasil diperbarui!");
       setTimeout(() => {
