@@ -42,6 +42,7 @@ Keep development iterations fast and token-efficient while ensuring every Pull R
    ```bash
    pnpm check && pnpm format:check && pnpm build
    ```
+   When modifying `wrangler.jsonc`, `worker.ts`, logger, auth, mailer, or Workers-specific runtime code, also run `pnpm --filter @starter/api run build:cf` and/or `pnpm --filter @starter/web run build:cf`.
 2. Push branch and create PR (`gh pr create`).
 3. **Mandatory CI Watch:** Immediately watch PR checks in the background:
    ```bash
@@ -49,6 +50,7 @@ Keep development iterations fast and token-efficient while ensuring every Pull R
    ```
    - Do **not** poll in a loop; wait reactively for completion.
    - If all checks (including sharded `e2e`) pass → report the PR is 100% green and ready to merge.
+   - For PRs merged into `production`: after merge, watch both `AnzaBook CI` on the merge commit and the triggered `Deploy Production (Cloudflare Workers)` workflow until green, then check `https://api.avens.my.id/api/health/ready` and `https://avens.my.id`.
    - If any check fails → inspect `gh run view <run-id> --log-failed`, fix the root cause locally, verify **only the failing spec/test** (`pnpm test:e2e e2e/<failing>.spec.ts` or `--last-failed`), push, and resume `gh pr checks <pr-number> --watch` until green.
    - Only skip watching CI if the user explicitly asks not to wait.
 
