@@ -29,6 +29,7 @@ import { AnzaLogoMark } from "@/components/brand";
 import { EntityAvatar } from "@/components/profile/entity-avatar";
 import { SiteFooter } from "@/components/site-footer";
 import { useLocalStorageFlag } from "@/lib/use-local-storage-flag";
+import { resolveShellDisplayUser } from "@/lib/sync-profile-session";
 import {
   AccountProfileMenuContent,
   type AccountProfileMenuUser,
@@ -114,6 +115,10 @@ export function AppShell({
       : "/app";
   const isSignedIn = Boolean(user);
   const { data: membership } = useMembershipSummary(isSignedIn);
+  // Reuse the social profile query already fetched by FloatingComposerButton so
+  // sidebar, popover, and mobile header stay aligned with Profil Saya.
+  const { data: myProfile } = useMySocialProfile(isSignedIn && !fullBleed);
+  const displayUser = resolveShellDisplayUser(user, myProfile);
 
   const [isDark, setIsDark] = useLocalStorageFlag("anzabook-theme", "dark");
 
@@ -254,7 +259,7 @@ export function AppShell({
           isExpanded
           onTabChange={handleTabChange}
           onTabPrefetch={handleTabPrefetch}
-          user={user}
+          user={displayUser}
           redirectTarget={redirectTarget}
           membershipTier={membershipTier}
           onOpenVoucher={handleOpenVoucher}
@@ -292,7 +297,7 @@ export function AppShell({
 
               {/* Mobile Profile Dropdown (mirrors desktop sidebar account menu + mobile actions) */}
               <MobileHeaderProfileMenu
-                user={user}
+                user={displayUser}
                 redirectTarget={redirectTarget}
                 onOpenProfile={() => handleTabChange("profile")}
                 onOpenSettings={() => handleTabChange("settings")}
@@ -482,7 +487,7 @@ export function AppShell({
               <GiftVoucherDialog
                 isOpen
                 onClose={() => setIsVoucherOpen(false)}
-                userName={user.name}
+                userName={displayUser?.name ?? user.name}
               />
             )}
             {isNotificationsOpen && (
