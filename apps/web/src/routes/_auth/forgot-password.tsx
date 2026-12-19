@@ -1,13 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  KeyRound,
   LoaderCircle,
+  Mail,
 } from "lucide-react";
+import { AuthAlert, AuthCard, IconInput } from "@/components/auth-card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { siteConfig } from "@/config/site";
 import { authClient } from "@/lib/auth-client";
@@ -71,38 +74,42 @@ function ForgotPasswordPage() {
   }
 
   return (
-    <div className="w-full max-w-sm">
-      <p className="mb-3 text-sm font-medium text-primary">Pemulihan akun</p>
-      <h1 className="text-3xl font-semibold tracking-tight">Lupa kata sandi</h1>
-      <p className="mt-3 text-base leading-7 text-muted-foreground">
-        Masukkan email akun AnzaBook Anda untuk menerima tautan pengaturan ulang
-        kata sandi.
-      </p>
-
+    <AuthCard
+      icon={<KeyRound className="size-6" aria-hidden="true" />}
+      title="Lupa kata sandi"
+      description="Masukkan email akun AnzaBook Anda untuk menerima tautan pengaturan ulang kata sandi."
+      footer={
+        <>
+          Ingat kata sandi Anda?{" "}
+          <Link
+            className="rounded-sm font-semibold text-[var(--color-ink)] underline underline-offset-4 transition-colors hover:text-[var(--color-accent-text)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]"
+            to="/sign-in"
+            search={{ redirect: search.redirect }}
+          >
+            Masuk
+          </Link>
+        </>
+      }
+    >
       {submitted ? (
-        <div
-          role="status"
-          className="mt-8 space-y-5 rounded-xl border border-border bg-card p-5"
-        >
-          <div className="flex items-start gap-3">
-            <CheckCircle2
-              className="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-400"
-              aria-hidden="true"
-            />
-            <div className="space-y-1.5 text-sm leading-6">
-              <p className="font-semibold text-foreground">
-                Permintaan pemulihan dikirim
-              </p>
-              <p className="text-muted-foreground">
-                Jika{" "}
-                <span className="font-medium text-foreground">{email}</span>{" "}
-                terdaftar di AnzaBook, tautan untuk membuat kata sandi baru
-                telah dikirim ke email tersebut (berlaku 1 jam).
-              </p>
-            </div>
-          </div>
+        <div className="space-y-4">
+          <AuthAlert tone="success" icon={<CheckCircle2 className="size-4" />}>
+            <p className="font-semibold">Permintaan pemulihan dikirim</p>
+            <p className="mt-1 text-[var(--color-ink-2)]">
+              Jika{" "}
+              <span className="font-medium text-[var(--color-ink)]">
+                {email}
+              </span>{" "}
+              terdaftar di AnzaBook, tautan untuk membuat kata sandi baru telah
+              dikirim ke email tersebut (berlaku 1 jam).
+            </p>
+          </AuthAlert>
 
-          <Button asChild className="w-full" size="lg">
+          <Button
+            asChild
+            className="h-12 w-full rounded-[10px] bg-[var(--color-ink)] text-[var(--color-paper)] hover:bg-[var(--color-ink-2)]"
+            size="lg"
+          >
             <Link to="/sign-in" search={{ redirect: search.redirect }}>
               <ArrowLeft aria-hidden="true" />
               Kembali ke halaman masuk
@@ -112,41 +119,52 @@ function ForgotPasswordPage() {
       ) : (
         <form
           onSubmit={onSubmit}
-          className="mt-8 space-y-5"
+          className="space-y-4"
           aria-busy={pending}
           aria-describedby={error ? "forgot-password-error" : undefined}
         >
-          <fieldset disabled={pending} className="space-y-5">
+          <fieldset disabled={pending} className="space-y-4">
             <legend className="sr-only">Formulir lupa kata sandi</legend>
-            <div className="space-y-2">
-              <Label htmlFor="forgot-email">Email</Label>
-              <Input
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="forgot-email"
+                className="text-sm font-medium text-[var(--color-ink)]"
+              >
+                Email
+              </Label>
+              <IconInput
                 id="forgot-email"
                 name="email"
                 type="email"
                 autoComplete="email"
                 spellCheck={false}
-                placeholder="anda@contoh.com"
+                autoCorrect="off"
+                autoCapitalize="none"
+                enterKeyHint="done"
+                placeholder="nama@contoh.id"
+                leadingIcon={<Mail className="size-4" />}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (error) setError("");
+                }}
                 required
                 maxLength={254}
-                className="h-11"
               />
             </div>
 
             {error && (
-              <p
+              <AuthAlert
                 id="forgot-password-error"
-                role="alert"
-                className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm leading-6 text-destructive"
+                tone="error"
+                icon={<AlertCircle className="size-4" />}
               >
                 {error}
-              </p>
+              </AuthAlert>
             )}
 
             <Button
-              className="w-full"
+              className="h-12 w-full rounded-[10px] bg-[var(--color-ink)] text-[var(--color-paper)] shadow-[0_8px_18px_-10px_oklch(18%_0.006_60/0.45)] hover:bg-[var(--color-ink-2)]"
               type="submit"
               size="lg"
               disabled={pending}
@@ -163,17 +181,6 @@ function ForgotPasswordPage() {
           </fieldset>
         </form>
       )}
-
-      <p className="mt-6 text-center text-sm text-muted-foreground">
-        Ingat kata sandi Anda?{" "}
-        <Link
-          className="rounded-sm font-medium text-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-          to="/sign-in"
-          search={{ redirect: search.redirect }}
-        >
-          Masuk
-        </Link>
-      </p>
-    </div>
+    </AuthCard>
   );
 }
