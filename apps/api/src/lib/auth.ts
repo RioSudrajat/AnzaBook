@@ -16,6 +16,7 @@ import { env } from "../config/env";
 import { db } from "../db";
 import * as schema from "../db/schema";
 import { createUserWindowLimiter } from "../middleware/user-rate-limit";
+import { renderActionLinkEmail, renderOtpEmail } from "./email-templates";
 import { HttpError } from "./http-error";
 import { logger } from "./logger";
 import { createConfiguredEmailSender } from "./mailer";
@@ -203,17 +204,21 @@ export const auth = betterAuth({
             // Await within createGmailSender/createResendSender's 5s timeout so
             // serverless runtimes do not freeze before delivery finishes.
             try {
+              const emailContent = renderActionLinkEmail({
+                subject: "Atur ulang kata sandi AnzaBook",
+                eyebrow: "Keamanan Akun",
+                heading: "Atur ulang kata sandi Anda",
+                intro:
+                  "Kami menerima permintaan untuk mengatur ulang kata sandi akun AnzaBook Anda. Klik tombol di bawah untuk membuat kata sandi baru.",
+                ctaLabel: "Buat Kata Sandi Baru",
+                url,
+                expiryNote: "Tautan ini berlaku selama 1 jam.",
+                webUrl: env.WEB_URL,
+                recipientName: targetUser.name,
+              });
               await emailSender({
                 to: targetUser.email,
-                subject: "Atur ulang kata sandi AnzaBook",
-                text: [
-                  `Halo ${targetUser.name || "Pembaca"},`,
-                  "",
-                  "Kami menerima permintaan untuk mengatur ulang kata sandi akun AnzaBook Anda.",
-                  `Buka tautan berikut untuk membuat kata sandi baru (berlaku 1 jam): ${url}`,
-                  "",
-                  "Jika Anda tidak merasa meminta perubahan ini, abaikan email ini.",
-                ].join("\n"),
+                ...emailContent,
               });
             } catch (err) {
               authLog.warn(
@@ -236,10 +241,20 @@ export const auth = betterAuth({
     ? {
         emailVerification: {
           sendVerificationEmail: async ({ user, url }) => {
+            const emailContent = renderActionLinkEmail({
+              subject: "Verifikasi email AnzaBook",
+              eyebrow: "Verifikasi Email",
+              heading: "Konfirmasi alamat email Anda",
+              intro:
+                "Selesaikan pendaftaran akun AnzaBook Anda dengan memverifikasi alamat email ini.",
+              ctaLabel: "Verifikasi Email",
+              url,
+              webUrl: env.WEB_URL,
+              recipientName: user.name,
+            });
             await emailSender({
               to: user.email,
-              subject: "Verifikasi email AnzaBook",
-              text: `Buka tautan ini untuk memverifikasi email AnzaBook: ${url}`,
+              ...emailContent,
             }).catch(() => authLog.warn("Gagal mengirim email verifikasi"));
           },
         },
@@ -334,26 +349,14 @@ export const auth = betterAuth({
           }
           return;
         }
-        const purpose =
-          type === "forget-password"
-            ? "mengatur ulang kata sandi"
-            : type === "change-email"
-              ? "mengonfirmasi perubahan alamat email"
-              : type === "email-verification"
-                ? "memverifikasi alamat email"
-                : "masuk ke akun AnzaBook";
+        const emailContent = renderOtpEmail({
+          otp,
+          purpose: type,
+          webUrl: env.WEB_URL,
+        });
         await emailSender({
           to: email,
-          subject: `${otp} adalah kode masuk AnzaBook Anda`,
-          text: [
-            "Halo Pembaca,",
-            "",
-            `Gunakan kode verifikasi berikut untuk ${purpose}:`,
-            "",
-            `  ${otp}`,
-            "",
-            "Kode ini berlaku selama 5 menit. Jangan bagikan kode ini kepada siapa pun.",
-          ].join("\n"),
+          ...emailContent,
         }).catch((err) => {
           authLog.warn({ err, email, type }, "Gagal mengirim email kode OTP");
         });
