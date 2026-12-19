@@ -136,38 +136,15 @@ Read `CONTRIBUTING.md` for team roles, area ownership, and release rules. Every 
 
 ---
 
-## Quick Reference: Skill Invocation Guide
-
-| Scenario / Task                                | Recommended Skill / Plugin                                                | Action                                      |
-| :--------------------------------------------- | :------------------------------------------------------------------------ | :------------------------------------------ |
-| Starting a new feature or complex architecture | `@skill:brainstorming`                                                    | Clarify requirements, brainstorm trade-offs |
-| Writing step-by-step implementation tasks      | `@skill:writing-plans`                                                    | Create verifiable bite-sized plan           |
-| Implementing features or bug fixes             | `@skill:test-driven-development`                                          | RED-GREEN-REFACTOR test loop                |
-| Investigating unexpected bug or test failure   | `@skill:systematic-debugging`                                             | 4-phase root cause analysis                 |
-| Building / styling web pages or landing pages  | `@skill:design-taste-frontend` + `@skill:antislop-ui`                     | Apply art direction & strip AI cliches      |
-| Auditing or redesigning an existing page       | `@skill:hallmark`                                                         | Run `hallmark audit` or `hallmark redesign` |
-| Writing copy, marketing text, or documentation | `@skill:antislop-copywriting`                                             | Human tone, strip marketing buzzwords       |
-| Reviewing code before committing / merging     | `@skill:requesting-code-review` + `@skill:verification-before-completion` | Verify test suite and code quality          |
-
----
-
 # Build on this starter
 
 This is the **Express + TanStack Start + PostgreSQL monorepo** powering **AnzaBook**. An Express 5 API (Better Auth, Drizzle, RBAC) and a TanStack Start web app live side by side and share one TypeScript contract package. Help beginners turn a plain-language idea into a working app. Keep explanations short, explain decisions in familiar words, and implement the smallest useful feature end to end. Ask only about product decisions that materially change the work.
 
 ## First prompt: set up, then build
 
-A request to build or run an app includes preparing its local development environment. Do this on the first feature prompt even if the user never asks about a database. For read-only questions or reviews, do not start services unnecessarily.
+On the first feature prompt, follow `.agents/skills/starter-setup/SKILL.md` (`pnpm run setup` or `pnpm dev:prepare && pnpm run doctor`, default local Docker PostgreSQL, then start `pnpm dev` and verify `/api/health`). Skip starting services for read-only questions or reviews. Always write `pnpm run setup` and `pnpm run doctor` (without `run`, pnpm invokes its built-ins). `agent.md` points to this file.
 
-1. Read `README.md`, `package.json`, and `.agents/skills/starter-setup/SKILL.md`.
-2. If dependencies are missing, run `pnpm run setup`. If installed, run `pnpm dev:prepare` and `pnpm run doctor`. These commands preserve existing settings and data, prepare missing secrets and origins, start managed PostgreSQL, wait for health, and apply committed migrations. Fix a reported setup problem before relying on database behavior.
-3. Use the local Docker database by default when no `DATABASE_URL` is supplied. Do not ask beginners to choose a database provider, generate passwords, copy environment files, or create tables. If an existing Docker installation is stopped, start it when permitted. If a prerequisite needs user action, explain the exact action and continue work that does not depend on it.
-4. Start `pnpm dev` in a persistent terminal unless it is already running. It starts both apps: the API on `BETTER_AUTH_URL` (default `http://localhost:4000`) and the web app on `WEB_URL` (default `http://localhost:3000`); each dev server takes its port from its URL. Verify both respond (`/api/health` on the API). Avoid duplicate servers.
-5. Continue the user's requested feature. Setup alone does not complete a request to build an app.
-
-Always write `pnpm run setup` and `pnpm run doctor`: `pnpm setup` and `pnpm doctor` are pnpm built-ins that ignore this project's scripts. Other scripts (`pnpm dev`, `pnpm test`, `pnpm db:migrate`, …) can be called directly.
-
-Use the relevant skill below. Clients without skill discovery should open its file directly. `agent.md` is an alternate entrypoint to these canonical instructions.
+Use the relevant skill below:
 
 | Task                                                   | Project skill                                   |
 | ------------------------------------------------------ | ----------------------------------------------- |
@@ -175,6 +152,7 @@ Use the relevant skill below. Clients without skill discovery should open its fi
 | Start, inspect, stop, or troubleshoot the dev database | `.agents/skills/dev-database/SKILL.md`          |
 | Build a feature, change the UI, or add data            | `.agents/skills/build-feature/SKILL.md`         |
 | Choose checks, live QA vs E2E, and PR CI watch loop    | `.agents/skills/dev-verification-loop/SKILL.md` |
+| Cloudflare Workers, Hyperdrive, Neon, OTP, prod deploy | `.agents/skills/cloudflare-production/SKILL.md` |
 | Create a dashboard/chatbot/other derivative            | `.agents/skills/create-variant/SKILL.md`        |
 | Delegate team tasks, manage Kanban #1, or release      | `.agents/skills/team-delegation/SKILL.md`       |
 

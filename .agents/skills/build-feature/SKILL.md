@@ -25,8 +25,12 @@ Security details that recur in new features:
 
 Browser mutations go to the API through hooks; do not add server-function mutation flows that bypass the API. Server-only web code ends in `.server.ts` and is reached only through `createServerFn`, middleware `.server()`, or `createIsomorphicFn().server()`.
 
+Session and profile cache sync:
+
+- `["auth", "session"]` is read inside `apps/web/src/routes/__root.tsx` `beforeLoad` via `ensureQueryData` without an active `useQuery` observer. Calling `queryClient.invalidateQueries({ queryKey: ["auth", "session"] })` alone triggers zero refetches and leaves `Route.useRouteContext().session` (sidebar, popover, mobile header) stale. After any mutation that changes signed-in identity or session fields, update/invalidate `["auth", "session"]` and call `await router.invalidate()` (reuse `apps/web/src/lib/sync-profile-session.ts` for profile edits).
+
 Definition of done for the first feature: the signed-in app page no longer carries the starter's blank canvas. Remove the `data-starter-placeholder` section in `apps/web/src/routes/_protected/app.tsx` (and `CopyPrompt` if nothing else needs it), delete `e2e/starter.spec.ts`, and confirm `pnpm run doctor` prints no placeholder reminder. Keep or remove the Notes example deliberately; do not silently delete saved records.
 
 Reuse `apps/web/src/components/ui`, `cn()`, and CSS tokens. Prefer semantic controls, explicit labels, visible focus, and responsive layouts. Use Motion where helpful and preserve `MotionConfig reducedMotion="user"`. Format dates deterministically (e.g. a fixed time zone) so server and browser renders match.
 
-Validate actual behavior: add API tests in `apps/api/src/test/` like `notes.test.ts` (anonymous 401, CRUD persistence, invalid input, cross-account isolation, origin checks) and browser tests in `e2e/` for the main UI flow. Tests run against disposable PostgreSQL through `pnpm test` / `pnpm test:e2e`. Run the applicable checks in `AGENTS.md`, update relevant docs, and explain what the user can now do. Do not describe simulated interactions as working functionality.
+Validate actual behavior: add API tests in `apps/api/src/test/` like `notes.test.ts` (anonymous 401, CRUD persistence, invalid input, cross-account isolation, origin checks), pure-TS web helper tests in `tests/*.test.mjs` run by `node --test` (helpers imported there must use `import type` only and avoid Vite/browser globals), and browser tests in `e2e/` for the main UI flow. Tests run against disposable PostgreSQL through `pnpm test` / `pnpm test:e2e`. Run the applicable checks in `AGENTS.md`, update relevant docs, and explain what the user can now do. Do not describe simulated interactions as working functionality.
