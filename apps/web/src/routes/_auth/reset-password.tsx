@@ -1,9 +1,17 @@
 import { useState, type FormEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Eye, EyeOff, LoaderCircle } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  LoaderCircle,
+  Lock,
+  ShieldCheck,
+} from "lucide-react";
 import { z } from "zod";
+import { AuthAlert, AuthCard, IconInput } from "@/components/auth-card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { siteConfig } from "@/config/site";
 import { authClient } from "@/lib/auth-client";
@@ -81,30 +89,36 @@ function ResetPasswordPage() {
   }
 
   return (
-    <div className="w-full max-w-sm">
-      <p className="mb-3 text-sm font-medium text-primary">Keamanan akun</p>
-      <h1 className="text-3xl font-semibold tracking-tight">
-        Atur ulang kata sandi
-      </h1>
-      <p className="mt-3 text-base leading-7 text-muted-foreground">
-        Buat kata sandi baru minimal 8 karakter untuk akun AnzaBook Anda.
-      </p>
-
-      {hasInvalidToken ? (
-        <div
-          role="alert"
-          className="mt-8 space-y-5 rounded-xl border border-destructive/20 bg-destructive/5 p-5"
+    <AuthCard
+      icon={<ShieldCheck className="size-6" aria-hidden="true" />}
+      title="Atur ulang kata sandi"
+      description="Buat kata sandi baru minimal 8 karakter untuk akun AnzaBook Anda."
+      footer={
+        <Link
+          className="rounded-sm font-semibold text-[var(--color-ink)] underline underline-offset-4 transition-colors hover:text-[var(--color-accent-text)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]"
+          to="/sign-in"
+          search={{ redirect: search.redirect }}
         >
-          <div className="space-y-1.5 text-sm leading-6">
-            <p className="font-semibold text-destructive">
+          Kembali ke halaman masuk
+        </Link>
+      }
+    >
+      {hasInvalidToken ? (
+        <div className="space-y-4">
+          <AuthAlert tone="error" icon={<AlertCircle className="size-4" />}>
+            <p className="font-semibold">
               Tautan reset tidak valid atau kedaluwarsa
             </p>
-            <p className="text-muted-foreground">
+            <p className="mt-1 text-[var(--color-ink-2)]">
               Tautan pemulihan hanya berlaku satu kali selama 1 jam. Silakan
               ajukan permintaan tautan reset yang baru.
             </p>
-          </div>
-          <Button asChild className="w-full" size="lg">
+          </AuthAlert>
+          <Button
+            asChild
+            className="h-12 w-full rounded-[10px] bg-[var(--color-ink)] text-[var(--color-paper)] hover:bg-[var(--color-ink-2)]"
+            size="lg"
+          >
             <Link to="/forgot-password" search={{ redirect: search.redirect }}>
               Minta tautan baru
             </Link>
@@ -113,76 +127,96 @@ function ResetPasswordPage() {
       ) : (
         <form
           onSubmit={onSubmit}
-          className="mt-8 space-y-5"
+          className="space-y-4"
           aria-busy={pending}
           aria-describedby={error ? "reset-password-error" : undefined}
         >
-          <fieldset disabled={pending} className="space-y-5">
+          <fieldset disabled={pending} className="space-y-4">
             <legend className="sr-only">Formulir kata sandi baru</legend>
 
-            <div className="space-y-2">
-              <Label htmlFor="new-password">Kata sandi baru</Label>
-              <div className="relative flex items-center">
-                <Input
-                  id="new-password"
-                  name="newPassword"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                  minLength={8}
-                  maxLength={128}
-                  className="h-11 pr-12"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-pressed={showPassword}
-                  aria-label={
-                    showPassword
-                      ? "Sembunyikan kata sandi"
-                      : "Tampilkan kata sandi"
-                  }
-                  className="absolute right-0 inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer"
-                >
-                  {showPassword ? (
-                    <EyeOff className="size-4" aria-hidden="true" />
-                  ) : (
-                    <Eye className="size-4" aria-hidden="true" />
-                  )}
-                </button>
-              </div>
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="new-password"
+                className="text-sm font-medium text-[var(--color-ink)]"
+              >
+                Kata sandi baru
+              </Label>
+              <IconInput
+                id="new-password"
+                name="newPassword"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                enterKeyHint="next"
+                placeholder="Minimal 8 karakter"
+                leadingIcon={<Lock className="size-4" />}
+                trailing={
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-pressed={showPassword}
+                    aria-label={
+                      showPassword
+                        ? "Sembunyikan kata sandi"
+                        : "Tampilkan kata sandi"
+                    }
+                    className="absolute right-0.5 inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg text-[var(--color-muted)] transition-colors hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)]"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="size-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="size-4" aria-hidden="true" />
+                    )}
+                  </button>
+                }
+                value={newPassword}
+                onChange={(e) => {
+                  setNewPassword(e.target.value);
+                  if (error) setError("");
+                }}
+                required
+                minLength={8}
+                maxLength={128}
+              />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="confirm-password">Konfirmasi kata sandi</Label>
-              <Input
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="confirm-password"
+                className="text-sm font-medium text-[var(--color-ink)]"
+              >
+                Konfirmasi kata sandi
+              </Label>
+              <IconInput
                 id="confirm-password"
                 name="confirmPassword"
                 type={showPassword ? "text" : "password"}
                 autoComplete="new-password"
+                enterKeyHint="done"
+                placeholder="Ulangi kata sandi baru"
+                leadingIcon={<Lock className="size-4" />}
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (error) setError("");
+                }}
                 required
                 minLength={8}
                 maxLength={128}
-                className="h-11"
               />
             </div>
 
             {error && (
-              <p
+              <AuthAlert
                 id="reset-password-error"
-                role="alert"
-                className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm leading-6 text-destructive"
+                tone="error"
+                icon={<AlertCircle className="size-4" />}
               >
                 {error}
-              </p>
+              </AuthAlert>
             )}
 
             <Button
-              className="w-full"
+              className="h-12 w-full rounded-[10px] bg-[var(--color-ink)] text-[var(--color-paper)] shadow-[0_8px_18px_-10px_oklch(18%_0.006_60/0.45)] hover:bg-[var(--color-ink-2)]"
               type="submit"
               size="lg"
               disabled={pending}
@@ -199,16 +233,6 @@ function ResetPasswordPage() {
           </fieldset>
         </form>
       )}
-
-      <p className="mt-6 text-center text-sm text-muted-foreground">
-        <Link
-          className="rounded-sm font-medium text-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-          to="/sign-in"
-          search={{ redirect: search.redirect }}
-        >
-          Kembali ke halaman masuk
-        </Link>
-      </p>
-    </div>
+    </AuthCard>
   );
 }
