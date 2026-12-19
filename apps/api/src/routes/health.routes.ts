@@ -2,6 +2,7 @@ import { Router } from "express";
 import type { AuthCapabilitiesDto } from "@starter/shared/types";
 import { env } from "../config/env";
 import { checkDatabase } from "../db";
+import { isEmailDeliveryConfigured } from "../lib/auth";
 import { logger } from "../lib/logger";
 
 export const healthRouter = Router();
@@ -29,7 +30,7 @@ healthRouter.get("/auth-config", (_req, res) => {
   const capabilities: AuthCapabilitiesDto = {
     googleEnabled: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
     passwordEnabled: env.enableEmailPasswordAuth,
-    emailOtpEnabled: true,
+    emailOtpEnabled: !env.isProduction || isEmailDeliveryConfigured(),
   };
   res.json({ data: capabilities });
 });

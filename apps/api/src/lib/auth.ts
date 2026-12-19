@@ -19,6 +19,11 @@ import { createUserWindowLimiter } from "../middleware/user-rate-limit";
 import { HttpError } from "./http-error";
 import { logger } from "./logger";
 import { createConfiguredEmailSender } from "./mailer";
+import { getWorkerContext } from "./worker-context";
+
+const isWorkersRuntime =
+  typeof navigator !== "undefined" &&
+  navigator.userAgent === "Cloudflare-Workers";
 
 const authLog = logger.child({ module: "better-auth" });
 const emailSender = createConfiguredEmailSender();
@@ -262,6 +267,19 @@ export const auth = betterAuth({
     ...(env.COOKIE_DOMAIN
       ? {
           crossSubDomainCookies: { enabled: true, domain: env.COOKIE_DOMAIN },
+        }
+      : {}),
+    ...(isWorkersRuntime
+      ? {
+          backgroundTasks: {
+            handler: (promise: Promise<unknown>) => {
+              const safePromise = promise.catch((err) => {
+                authLog.warn({ err }, "Background auth task failed");
+              });
+              // Keep the isolate alive until OTP/email fetches finish after HTTP 200.
+              getWorkerContext()?.waitUntil?.(safePromise);
+            },
+          },
         }
       : {}),
   },
