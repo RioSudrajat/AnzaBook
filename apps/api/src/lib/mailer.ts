@@ -1,10 +1,13 @@
 import { env } from "../config/env";
+import { formatEmailFrom } from "./email-templates";
 import { createGmailSender } from "./gmail";
 
 export type EmailMessage = {
   to: string;
   subject: string;
   text: string;
+  html?: string;
+  fromName?: string;
   messageId?: string;
 };
 
@@ -18,14 +21,20 @@ export function createResendSender(
   from: string,
   request = fetch,
 ): EmailSender {
-  return async ({ to, subject, text }) => {
+  return async ({ to, subject, text, html, fromName }: EmailMessage) => {
     const response = await request("https://api.resend.com/emails", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ from, to, subject, text }),
+      body: JSON.stringify({
+        from: formatEmailFrom(from, fromName),
+        to,
+        subject,
+        text,
+        ...(html ? { html } : {}),
+      }),
       redirect: "error",
       signal: AbortSignal.timeout(5000),
     });

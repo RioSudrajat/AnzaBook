@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { formatEmailFrom } from "./email-templates";
 
 type GmailConfig = {
   clientId: string;
@@ -11,8 +12,15 @@ type GmailMessage = {
   to: string;
   subject: string;
   text: string;
+  html?: string;
+  fromName?: string;
   messageId?: string;
 };
+
+function encodeBase64Mime(content: string): string {
+  const b64 = Buffer.from(content, "utf8").toString("base64");
+  return b64.replace(/.{1,76}/g, "$&\r\n").trimEnd();
+}
 
 const emailAddress = z.email();
 const accessToken = z.object({
@@ -50,7 +58,14 @@ export function createGmailSender(config: GmailConfig, request = fetch) {
     return cachedToken.value;
   }
 
-  return async ({ to, subject, text, messageId }: GmailMessage) => {
+  return async ({
+    to,
+    subject,
+    text,
+    html,
+    fromName,
+    messageId,
+  }: GmailMessage) => {
     if (!emailAddress.safeParse(to).success)
       throw new Error("Invalid reminder recipient");
     if (
@@ -62,18 +77,45 @@ export function createGmailSender(config: GmailConfig, request = fetch) {
     const encodedSubject = /^[\x20-\x7e]*$/.test(subject)
       ? subject
       : `=?UTF-8?B?${Buffer.from(subject).toString("base64")}?=`;
-    const mime = [
-      `From: ${from}`,
+    const fromHeader = formatEmailFrom(from, fromName);
+    const baseHeaders = [
+      `From: ${fromHeader}`,
       `To: ${to}`,
       `Subject: ${encodedSubject}`,
       `Date: ${new Date().toUTCString()}`,
       ...(messageId ? [`Message-ID: <${messageId}>`] : []),
       "MIME-Version: 1.0",
-      "Content-Type: text/plain; charset=UTF-8",
-      "Content-Transfer-Encoding: 8bit",
-      "",
-      text.replace(/\r?\n/g, "\r\n"),
-    ].join("\r\n");
+    ];
+    const normalizedText = text.replace(/\r?\n/g, "\r\n");
+    const mime = html
+      ? (() => {
+          const boundary = `anzabook_${crypto.randomUUID().replaceAll("-", "")}`;
+          return [
+            ...baseHeaders,
+            `Content-Type: multipart/alternative; boundary="${boundary}"`,
+            "",
+            `--${boundary}`,
+            "Content-Type: text/plain; charset=UTF-8",
+            "Content-Transfer-Encoding: base64",
+            "",
+            encodeBase64Mime(normalizedText),
+            "",
+            `--${boundary}`,
+            "Content-Type: text/html; charset=UTF-8",
+            "Content-Transfer-Encoding: base64",
+            "",
+            encodeBase64Mime(html),
+            "",
+            `--${boundary}--`,
+          ].join("\r\n");
+        })()
+      : [
+          ...baseHeaders,
+          "Content-Type: text/plain; charset=UTF-8",
+          "Content-Transfer-Encoding: 8bit",
+          "",
+          normalizedText,
+        ].join("\r\n");
 
     const token = await authorize();
     const response = await request(
