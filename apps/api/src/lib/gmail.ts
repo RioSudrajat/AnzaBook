@@ -38,7 +38,8 @@ export function createGmailSender(config: GmailConfig, request = fetch) {
       redirect: "error",
       signal: AbortSignal.timeout(5000),
     });
-    if (!response.ok) throw new Error("Gmail authorization failed");
+    if (!response.ok)
+      throw new Error(`Gmail authorization failed (${response.status})`);
     const token = accessToken.safeParse(await response.json());
     if (!token.success)
       throw new Error("Gmail authorization response was invalid");
@@ -89,6 +90,7 @@ export function createGmailSender(config: GmailConfig, request = fetch) {
       },
     );
     if (response.status === 401) cachedToken = undefined;
-    if (!response.ok) throw new Error("Gmail delivery failed");
+    if (!response.ok)
+      throw new Error(`Gmail delivery failed (${response.status})`);
   };
 }

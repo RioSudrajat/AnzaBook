@@ -21,6 +21,8 @@ export function createLogger({
   return pino(
     {
       level,
+      // Serialize Error fields (name, message, stack) under pino's browser build on Workers.
+      browser: { serialize: true },
       base: { service: "api", env: env.NODE_ENV, version: pkg.version },
       timestamp: pino.stdTimeFunctions.isoTime,
       // Request correlation without threading `req` through services.
