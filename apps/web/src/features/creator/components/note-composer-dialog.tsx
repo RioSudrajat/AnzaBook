@@ -8,7 +8,6 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { useQuery } from "@tanstack/react-query";
 import {
   BookOpen,
   ChevronLeft,
@@ -19,7 +18,6 @@ import {
   Loader2,
   MapPin,
   Quote,
-  Search,
   Smile,
   Trash2,
   X,
@@ -30,12 +28,10 @@ import {
   NOTE_MAX_LENGTH,
 } from "@starter/shared/validators/creator";
 import { EntityAvatar } from "@/components/profile/entity-avatar";
-import { booksListQuery } from "@/features/books/queries";
 import {
   useMySocialProfile,
   useUploadMediaImage,
 } from "@/features/social/hooks";
-import { spotsListQuery } from "@/features/spots/queries";
 import { ApiError } from "@/lib/api/client";
 import { isUsableAssetUrl } from "@/lib/media-url";
 import {
@@ -44,12 +40,15 @@ import {
   useMyCreatorPosts,
   useUpdateCreatorPost,
 } from "../hooks";
+import {
+  BookPicker,
+  SpotPicker,
+  type AttachedBook,
+  type AttachedSpot,
+} from "./creator-pickers";
 
 type ComposerView = "compose" | "drafts";
 type ToolPanel = "book" | "spot" | "emoji" | null;
-
-type AttachedBook = { id: string; title: string; author: string };
-type AttachedSpot = { id: string; name: string; city: string };
 
 const EMOJI_SET = [
   "📚",
@@ -80,9 +79,35 @@ const EMOJI_SET = [
 
 type NoteComposerDialogProps = {
   onClose: () => void;
+  initialBodyText?: string | null;
+  initialMediaUrls?: string[] | null;
+  initialQuoteText?: string | null;
+  initialTopicTag?: string | null;
+  initialQuotedBook?: AttachedBook | null;
+  sourceArticle?: { id: string; title: string } | null;
 };
 
-export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
+function buildArticleAttributionPrefix(
+  sourceArticle?: { id: string; title: string } | null,
+): string {
+  if (!sourceArticle) return "";
+  const link = `/articles/${encodeURIComponent(sourceArticle.id)}`;
+  const cleanTitle = sourceArticle.title.trim() || "Artikel AnzaBook";
+  const prefix = `Dari "${cleanTitle}" (${link})\n\n`;
+  if (prefix.length <= NOTE_MAX_LENGTH - 60) return prefix;
+  const maxTitle = Math.max(20, NOTE_MAX_LENGTH - link.length - 80);
+  return `Dari "${cleanTitle.slice(0, maxTitle).trimEnd()}…" (${link})\n\n`;
+}
+
+export function NoteComposerDialog({
+  onClose,
+  initialBodyText,
+  initialMediaUrls,
+  initialQuoteText,
+  initialTopicTag,
+  initialQuotedBook,
+  sourceArticle,
+}: NoteComposerDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -108,14 +133,24 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
   >(null);
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
 
-  const [bodyText, setBodyText] = useState("");
-  const [topicTag, setTopicTag] = useState("");
+  const [bodyText, setBodyText] = useState(() =>
+    initialBodyText !== undefined && initialBodyText !== null
+      ? initialBodyText
+      : buildArticleAttributionPrefix(sourceArticle),
+  );
+  const [topicTag, setTopicTag] = useState(initialTopicTag?.trim() ?? "");
   const [isEditingTopic, setIsEditingTopic] = useState(false);
-  const [showQuote, setShowQuote] = useState(false);
-  const [quoteText, setQuoteText] = useState("");
-  const [mediaUrls, setMediaUrls] = useState<string[]>([]);
+  const [showQuote, setShowQuote] = useState(Boolean(initialQuoteText?.trim()));
+  const [quoteText, setQuoteText] = useState(
+    (initialQuoteText?.trim() ?? "").slice(0, 320),
+  );
+  const [mediaUrls, setMediaUrls] = useState<string[]>(() =>
+    (initialMediaUrls ?? []).filter(Boolean).slice(0, NOTE_MAX_IMAGES),
+  );
   const [uploadingCount, setUploadingCount] = useState(0);
-  const [book, setBook] = useState<AttachedBook | null>(null);
+  const [book, setBook] = useState<AttachedBook | null>(
+    initialQuotedBook ?? null,
+  );
   const [spot, setSpot] = useState<AttachedSpot | null>(null);
   const [hasSpoiler, setHasSpoiler] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -197,12 +232,12 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
       setError(
         status === "draft"
           ? "Tulis sesuatu dulu sebelum menyimpan draf."
-          : "Catatan belum ada isinya.",
+          : "Cerita belum ada isinya.",
       );
       return false;
     }
     if (isOverLimit) {
-      setError(`Catatan maksimal ${NOTE_MAX_LENGTH} karakter.`);
+      setError(`Cerita maksimal ${NOTE_MAX_LENGTH} karakter.`);
       return false;
     }
     try {
@@ -224,7 +259,7 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Catatan gagal disimpan. Coba lagi sebentar.",
+          : "Cerita gagal disimpan. Coba lagi sebentar.",
       );
       return false;
     }
@@ -304,7 +339,7 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
 
     const remainingSlots = NOTE_MAX_IMAGES - mediaUrls.length;
     if (remainingSlots <= 0) {
-      setError(`Maksimal ${NOTE_MAX_IMAGES} gambar per catatan.`);
+      setError(`Maksimal ${NOTE_MAX_IMAGES} gambar per cerita.`);
       return;
     }
 
@@ -332,7 +367,7 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
         [...prev, ...uploadedUrls].slice(0, NOTE_MAX_IMAGES),
       );
       if (files.length > remainingSlots) {
-        setError(`Maksimal ${NOTE_MAX_IMAGES} gambar per catatan.`);
+        setError(`Maksimal ${NOTE_MAX_IMAGES} gambar per cerita.`);
       }
     } catch (err) {
       setError(
@@ -405,7 +440,7 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
               Batal
             </button>
             <h2 id={titleId} className="text-sm font-semibold">
-              {editingDraftId ? "Lanjutkan draf" : "Catatan baru"}
+              {editingDraftId ? "Lanjutkan draf" : "Cerita baru"}
             </h2>
             <button
               type="button"
@@ -458,7 +493,7 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
                         textareaRef.current?.focus();
                       }
                     }}
-                    aria-label="Topik catatan"
+                    aria-label="Topik cerita"
                     placeholder="Topik atau judul buku"
                     className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                   />
@@ -476,7 +511,7 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
               </div>
 
               <label htmlFor={`${titleId}-body`} className="sr-only">
-                Isi catatan
+                Isi cerita
               </label>
               <textarea
                 id={`${titleId}-body`}
@@ -522,7 +557,7 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
                       <div className="relative inline-block max-w-full overflow-hidden rounded-xl border border-[var(--color-rule)] bg-muted">
                         <img
                           src={mediaUrls[0]}
-                          alt="Lampiran catatan"
+                          alt="Lampiran cerita"
                           className="block h-auto w-auto max-h-[320px] max-w-full object-contain"
                         />
                         <button
@@ -546,7 +581,7 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
                             >
                               <img
                                 src={url}
-                                alt={`Lampiran catatan ${index + 1}`}
+                                alt={`Lampiran cerita ${index + 1}`}
                                 className="block h-[200px] sm:h-[220px] w-auto max-w-[260px] object-cover"
                               />
                               <button
@@ -611,7 +646,7 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
 
               <div
                 role="toolbar"
-                aria-label="Alat catatan"
+                aria-label="Alat cerita"
                 className="mt-3 flex flex-wrap items-center gap-0.5 -ml-2"
               >
                 <ToolButton
@@ -721,7 +756,7 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
               <div>
                 <p className="text-sm font-medium">
                   {trimmedLength > 0
-                    ? "Simpan catatan ini ke draf?"
+                    ? "Simpan cerita ini ke draf?"
                     : "Buang perubahan yang belum dikirim?"}
                 </p>
                 {trimmedLength === 0 && (
@@ -789,7 +824,7 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
         <section
           inert={view !== "drafts"}
           aria-hidden={view !== "drafts"}
-          aria-label="Draf catatan"
+          aria-label="Draf cerita"
           className={`flex flex-col transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none ${
             view === "drafts"
               ? "relative h-[min(78vh,40rem)] translate-x-0 opacity-100"
@@ -800,7 +835,7 @@ export function NoteComposerDialog({ onClose }: NoteComposerDialogProps) {
             <button
               type="button"
               onClick={() => switchView("compose")}
-              aria-label="Kembali ke catatan"
+              aria-label="Kembali ke cerita"
               className="justify-self-start inline-flex size-11 items-center justify-center rounded-full hover:bg-muted/70 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
             >
               <ChevronLeft className="size-5" aria-hidden="true" />
@@ -977,136 +1012,6 @@ function AttachmentChip({
       <span className="truncate">{label}</span>
       <RemoveChipButton label={removeLabel} onClick={onRemove} />
     </span>
-  );
-}
-
-function useDebouncedValue(value: string, delayMs = 250) {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), delayMs);
-    return () => window.clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-}
-
-function PickerShell({
-  label,
-  query,
-  onQueryChange,
-  children,
-}: {
-  label: string;
-  query: string;
-  onQueryChange: (value: string) => void;
-  children: ReactNode;
-}) {
-  return (
-    <div className="mt-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-2">
-      <div className="flex items-center gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-2.5">
-        <Search className="size-4 text-muted-foreground" aria-hidden="true" />
-        <input
-          autoFocus
-          value={query}
-          onChange={(e) => onQueryChange(e.target.value)}
-          aria-label={label}
-          placeholder={label}
-          className="min-h-10 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-        />
-      </div>
-      <div className="mt-1 max-h-52 overflow-y-auto">{children}</div>
-    </div>
-  );
-}
-
-function PickerStatus({ children }: { children: ReactNode }) {
-  return (
-    <p className="px-2 py-3 text-center text-xs text-muted-foreground">
-      {children}
-    </p>
-  );
-}
-
-function BookPicker({ onPick }: { onPick: (book: AttachedBook) => void }) {
-  const [query, setQuery] = useState("");
-  const search = useDebouncedValue(query.trim());
-  const booksQuery = useQuery({
-    ...booksListQuery({ search: search || undefined, limit: 6 }),
-  });
-  const items = booksQuery.data?.data ?? [];
-
-  return (
-    <PickerShell label="Cari judul buku" query={query} onQueryChange={setQuery}>
-      {booksQuery.isLoading ? (
-        <PickerStatus>Mencari buku…</PickerStatus>
-      ) : booksQuery.isError ? (
-        <PickerStatus>Daftar buku belum bisa dimuat.</PickerStatus>
-      ) : items.length === 0 ? (
-        <PickerStatus>Buku tidak ditemukan.</PickerStatus>
-      ) : (
-        <ul>
-          {items.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                onClick={() =>
-                  onPick({
-                    id: item.id,
-                    title: item.title,
-                    author: item.author,
-                  })
-                }
-                className="flex w-full min-h-11 flex-col items-start rounded-lg px-2.5 py-1.5 text-left hover:bg-muted cursor-pointer"
-              >
-                <span className="text-sm font-medium">{item.title}</span>
-                <span className="text-xs text-muted-foreground">
-                  {item.author}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </PickerShell>
-  );
-}
-
-function SpotPicker({ onPick }: { onPick: (spot: AttachedSpot) => void }) {
-  const [query, setQuery] = useState("");
-  const search = useDebouncedValue(query.trim());
-  const spotsQuery = useQuery({
-    ...spotsListQuery({ q: search || undefined, limit: 6, sort: "popular" }),
-  });
-  const items = spotsQuery.data?.data ?? [];
-
-  return (
-    <PickerShell label="Cari sudut baca" query={query} onQueryChange={setQuery}>
-      {spotsQuery.isLoading ? (
-        <PickerStatus>Mencari sudut baca…</PickerStatus>
-      ) : spotsQuery.isError ? (
-        <PickerStatus>Sudut baca belum bisa dimuat.</PickerStatus>
-      ) : items.length === 0 ? (
-        <PickerStatus>Sudut baca tidak ditemukan.</PickerStatus>
-      ) : (
-        <ul>
-          {items.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                onClick={() =>
-                  onPick({ id: item.id, name: item.name, city: item.city })
-                }
-                className="flex w-full min-h-11 flex-col items-start rounded-lg px-2.5 py-1.5 text-left hover:bg-muted cursor-pointer"
-              >
-                <span className="text-sm font-medium">{item.name}</span>
-                <span className="text-xs text-muted-foreground">
-                  {item.city}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </PickerShell>
   );
 }
 

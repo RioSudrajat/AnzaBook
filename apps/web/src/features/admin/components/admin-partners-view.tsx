@@ -521,7 +521,7 @@ export function AdminPartnersView({
                 {row.name}
               </p>
               <p className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground max-w-[260px]">
-                <span className="truncate">/p/{row.slug}</span>
+                <span className="truncate">@{row.slug}</span>
                 <span aria-hidden="true">·</span>
                 <CountryFlagLabel
                   code={row.countryCode}
@@ -812,7 +812,7 @@ export function AdminPartnersView({
                 {row.name}
               </p>
               <p className="font-mono text-[11px] text-muted-foreground truncate max-w-[230px]">
-                /c/{row.slug} · {row.city || "Global"}
+                @{row.slug} · {row.city || "Global"}
               </p>
               <p className="text-[11px] text-muted-foreground truncate max-w-[230px]">
                 {formatCommunityTypeLabel(row.type)}

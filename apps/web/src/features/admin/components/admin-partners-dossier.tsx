@@ -629,7 +629,7 @@ export function PublisherDossierBody({
               {dossier.name}
             </h3>
             <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="font-mono">/p/{dossier.slug}</span>
+              <span className="font-mono">@{dossier.slug}</span>
               <span aria-hidden="true">·</span>
               <CountryFlagLabel
                 code={dossier.countryCode}
@@ -1494,7 +1494,7 @@ export function CommunityDossierBody({
               {dossier.name}
             </h3>
             <p className="text-xs text-muted-foreground">
-              /c/{dossier.slug} · {formatCommunityTypeLabel(dossier.type)} ·{" "}
+              @{dossier.slug} · {formatCommunityTypeLabel(dossier.type)} ·{" "}
               {dossier.city || "Global"}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">

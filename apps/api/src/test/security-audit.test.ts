@@ -941,7 +941,7 @@ describe("Pre-Semifinal Security Audit & Regression Suite (PR #29-#33)", () => {
       };
 
       const mediaApp = makeTestApp(postMediaUploadRateLimit);
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 40; i++) {
         expect(
           (
             await request(mediaApp)

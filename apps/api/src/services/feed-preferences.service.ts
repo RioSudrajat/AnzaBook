@@ -258,8 +258,9 @@ export function extractPublicFeedText(
     const tagLower = tagNormalized.toLowerCase();
     const tagSlug = tagNormalized ? normalizeFeedTopicSlug(tagNormalized) : "";
 
-    // Anti-paywall-oracle: never inspect bodyText on paid creator posts.
-    const allowedBody = cp.accessTier === "free" ? cp.bodyText : "";
+    // Anti-paywall-oracle & Workers CPU guard: never inspect paid bodyText or 60 KB article bodies.
+    const allowedBody =
+      cp.accessTier === "free" && cp.postType === "note" ? cp.bodyText : "";
     const parts = [
       cp.topicTag ?? "",
       cp.title ?? "",

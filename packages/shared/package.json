@@ -21,6 +21,7 @@
     "./validators/creator": "./src/validators/creator.ts",
     "./validators/discovery": "./src/validators/discovery.ts",
     "./recent-searches": "./src/recent-searches.ts",
+    "./article-content": "./src/article-content.ts",
     "./feed-topics": "./src/feed-topics.ts",
     "./geo/countries": "./src/geo/countries.ts",
     "./drm-steganography": "./src/drm-steganography.ts",

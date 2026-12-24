@@ -1311,8 +1311,20 @@ export function PublisherStudioView({
 
             {shareBook && (
               <BookShareDialog
+                bookId={shareBook.book.id}
                 slug={shareBook.book.slug}
                 title={shareBook.book.title}
+                author={shareBook.book.author}
+                synopsis={shareBook.book.synopsis}
+                coverUrl={shareBook.book.coverUrl}
+                coverColor={shareBook.book.coverColor}
+                genre={
+                  shareBook.book.genres?.[0] ||
+                  shareBook.book.categories?.[0] ||
+                  null
+                }
+                pageCount={shareBook.book.pageCount}
+                isSignedIn
                 url={shareBook.url}
                 trigger={shareBook.trigger}
                 onClose={() => setShareBook(null)}

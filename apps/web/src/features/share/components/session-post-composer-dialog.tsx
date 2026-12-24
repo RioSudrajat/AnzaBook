@@ -1,11 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Globe, ImagePlus, Loader2, Trash2 } from "lucide-react";
+import { Globe, ImagePlus, Loader2, PenLine, Trash2 } from "lucide-react";
 import type {
   CardAspect,
   SessionPostConfig,
   SessionTemplate,
 } from "@starter/shared/types";
-import { useTogglePostSession } from "@/features/social/hooks";
+import { NoteComposerDialog } from "@/features/creator/components/note-composer-dialog";
+import {
+  useTogglePostSession,
+  useUploadMediaImage,
+} from "@/features/social/hooks";
 import type { ReaderTheme } from "@/features/reader/components/reader-toolbar";
 import {
   buildSessionShareCaption,
@@ -16,6 +20,7 @@ import {
   suggestSessionTitle,
 } from "../card-helpers";
 import { renderSessionCardToCanvas } from "../card-renderer";
+import { canvasToPngBlob, sanitizeShareFilename } from "../web-share";
 import {
   CanvasPreviewFrame,
   ComposerDialogShell,
@@ -67,16 +72,17 @@ export type SessionPostComposerDialogProps = {
 const SESSION_TEMPLATE_OPTIONS: Array<{
   id: SessionTemplate;
   label: string;
-  hint: string;
 }> = [
-  { id: "cover_trail", label: "Sampul & Jejak", hint: "Default editorial" },
-  { id: "photo_overlay", label: "Foto + Jejak", hint: "Latar foto perangkat" },
-  {
-    id: "transparent_sticker",
-    label: "Stiker IG Story",
-    hint: "PNG latar transparan",
-  },
-  { id: "literary_index", label: "Indeks Literasi", hint: "Metrik & 7 hari" },
+  { id: "cover_trail", label: "Sampul" },
+  { id: "photo_overlay", label: "Foto" },
+  { id: "transparent_sticker", label: "Stiker" },
+  { id: "literary_index", label: "Indeks" },
+];
+
+const SESSION_ASPECT_OPTIONS: Array<{ id: CardAspect; label: string }> = [
+  { id: "story", label: "Vertikal" },
+  { id: "portrait", label: "Instagram" },
+  { id: "square", label: "Persegi" },
 ];
 
 const DEFAULT_SESSION_CONFIG: SessionPostConfig = {
@@ -101,6 +107,23 @@ export function SessionPostComposerDialog({
     DEFAULT_SESSION_CONFIG,
   );
   const [fallbackAspect, setFallbackAspect] = useState<CardAspect>("story");
+  const [pendingGagasan, setPendingGagasan] = useState<{
+    imageUrl: string;
+    bodyText: string;
+  } | null>(null);
+
+  if (pendingGagasan) {
+    return (
+      <NoteComposerDialog
+        initialBodyText={pendingGagasan.bodyText}
+        initialMediaUrls={[pendingGagasan.imageUrl]}
+        onClose={() => {
+          setPendingGagasan(null);
+          onClose();
+        }}
+      />
+    );
+  }
 
   if (!target) {
     return (
@@ -108,7 +131,7 @@ export function SessionPostComposerDialog({
         isOpen={isOpen}
         theme={theme}
         onClose={onClose}
-        title="Bagikan & Post Sesi Baca"
+        title="Bagikan Sesi Baca"
         preview={null}
         controls={null}
       />
@@ -131,6 +154,7 @@ export function SessionPostComposerDialog({
         setFallbackAspect(next.aspect);
       }}
       onPublishedChange={onPublishedChange}
+      onExportToGagasan={(draft) => setPendingGagasan(draft)}
     />
   );
 }
@@ -150,6 +174,7 @@ type SessionPostComposerInnerProps = {
   fallbackAspect: CardAspect;
   onConfigSnapshot: (next: SessionPostConfig) => void;
   onPublishedChange?: SessionPostComposerDialogProps["onPublishedChange"];
+  onExportToGagasan: (draft: { imageUrl: string; bodyText: string }) => void;
 };
 
 function SessionPostComposerInner({
@@ -163,14 +188,15 @@ function SessionPostComposerInner({
   fallbackAspect,
   onConfigSnapshot,
   onPublishedChange,
+  onExportToGagasan,
 }: SessionPostComposerInnerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const titleInputId = useId();
   const noteInputId = useId();
   const photoInputId = useId();
-  const includeQrId = useId();
   const togglePostMutation = useTogglePostSession();
+  const uploadMutation = useUploadMediaImage();
 
   const [config, setConfig] = useState<SessionPostConfig>(() => ({
     template: initialConfig.template ?? "cover_trail",
@@ -199,6 +225,7 @@ function SessionPostComposerInner({
     Boolean(target.isPosted),
   );
   const [localPhotoUrl, setLocalPhotoUrl] = useState<string | null>(null);
+  const [isExportingGagasan, setIsExportingGagasan] = useState(false);
   const [publishFeedback, setPublishFeedback] = useState<string | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
 
@@ -209,6 +236,35 @@ function SessionPostComposerInner({
       }
     };
   }, [localPhotoUrl]);
+
+  const hasRealisticWpm =
+    target.durationSec >= 20 &&
+    typeof target.avgWpm === "number" &&
+    target.avgWpm > 0 &&
+    target.avgWpm <= 900;
+  const hasProgressDelta =
+    typeof target.startProgressPercent === "number" &&
+    typeof target.endProgressPercent === "number" &&
+    target.endProgressPercent > target.startProgressPercent;
+  const hasChapterRange =
+    typeof target.startChapterNumber === "number" &&
+    typeof target.endChapterNumber === "number";
+  const thirdMetricChipLabel = hasRealisticWpm
+    ? "Kecepatan"
+    : hasProgressDelta
+      ? "Progres"
+      : hasChapterRange
+        ? "Bab"
+        : null;
+  const thirdMetricSummary = hasRealisticWpm
+    ? `${Math.round(target.avgWpm!)} wpm (${shareTempoLabel(target.avgWpm)})`
+    : hasProgressDelta
+      ? `+${Math.round(target.endProgressPercent! - target.startProgressPercent!)}% progres`
+      : hasChapterRange
+        ? target.startChapterNumber === target.endChapterNumber
+          ? `Bab ${target.endChapterNumber}`
+          : `Bab ${target.startChapterNumber}–${target.endChapterNumber}`
+        : null;
 
   const origin =
     typeof window !== "undefined"
@@ -280,7 +336,8 @@ function SessionPostComposerInner({
     target,
   ]);
 
-  const tempoText = config.showWpm ? shareTempoLabel(target.avgWpm) : null;
+  const tempoText =
+    config.showWpm && hasRealisticWpm ? shareTempoLabel(target.avgWpm) : null;
   const shareText = buildSessionShareCaption({
     title: sessionTitle.trim() || target.bookTitle,
     bookTitle: target.bookTitle,
@@ -293,9 +350,43 @@ function SessionPostComposerInner({
 
   const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     const objectUrl = URL.createObjectURL(file);
     setLocalPhotoUrl(objectUrl);
+  };
+
+  const handleExportToGagasan = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || isExportingGagasan) return;
+    setPublishError(null);
+    setIsExportingGagasan(true);
+    try {
+      const blob = await canvasToPngBlob(canvas);
+      const filename = sanitizeShareFilename(
+        "sesi",
+        sessionTitle.trim() || target.bookTitle,
+        config.aspect,
+      );
+      const file = new File([blob], filename, { type: "image/png" });
+      const uploaded = await uploadMutation.mutateAsync(file);
+      const captionLines = [
+        sessionTitle.trim() || target.bookTitle,
+        note.trim() || null,
+      ].filter(Boolean);
+      onExportToGagasan({
+        imageUrl: uploaded.url,
+        bodyText: `${captionLines.join("\n")}\n`,
+      });
+    } catch (err) {
+      setPublishError(
+        err instanceof Error
+          ? err.message
+          : "Gagal mengekspor kartu sesi ke Cerita baru.",
+      );
+    } finally {
+      setIsExportingGagasan(false);
+    }
   };
 
   const handlePublish = async (nextIsPosted: boolean) => {
@@ -328,15 +419,15 @@ function SessionPostComposerInner({
       setPublishFeedback(
         result.isPosted
           ? config.template === "photo_overlay"
-            ? "Sesi tayang di Feed AnzaBook memakai template Sampul & Jejak (foto perangkatmu tetap siap diunduh)."
-            : "Sesi berhasil ditayangkan ke Feed AnzaBook."
-          : "Sesi ditarik dari Feed AnzaBook.",
+            ? "Tayang di Feed memakai template Sampul (foto perangkatmu tetap siap diunduh)."
+            : "Sesi berhasil ditayangkan ke Feed."
+          : "Sesi ditarik dari Feed.",
       );
     } catch (err) {
       setPublishError(
         err instanceof Error
           ? err.message
-          : "Gagal memperbarui publikasi sesi membaca.",
+          : "Gagal memperbarui status sesi membaca.",
       );
     }
   };
@@ -348,15 +439,22 @@ function SessionPostComposerInner({
     >
       <canvas
         ref={canvasRef}
-        aria-label="Pratinjau kartu sesi membaca 1080p"
+        aria-label="Pratinjau kartu sesi membaca"
         className="block h-full w-full"
       />
     </CanvasPreviewFrame>
   );
 
+  const chipClass = (active: boolean) =>
+    `min-h-9 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
+      active
+        ? "border-foreground bg-foreground text-background"
+        : "border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink-2)] hover:text-foreground hover:bg-[var(--color-paper-3)]"
+    }`;
+
   const controlsNode = (
-    <>
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 py-2.5 text-xs text-[var(--color-ink-2)]">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-muted)]">
         <span className="font-mono font-semibold text-[var(--color-ink)]">
           {formatShareDuration(target.durationSec)}
         </span>
@@ -364,162 +462,134 @@ function SessionPostComposerInner({
         <span className="font-mono font-semibold text-[var(--color-ink)]">
           {Math.max(0, Math.round(target.pagesRead))} hlm
         </span>
-        {target.avgWpm && target.avgWpm > 0 ? (
+        {thirdMetricSummary ? (
           <>
             <span aria-hidden="true">·</span>
-            <span className="font-mono">
-              Ritme {shareTempoLabel(target.avgWpm)} (
-              {Math.round(target.avgWpm)} wpm)
-            </span>
+            <span className="font-mono">{thirdMetricSummary}</span>
           </>
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-            Template Kartu
+          <span className="mb-1.5 block text-xs font-medium text-[var(--color-muted)]">
+            Template
           </span>
-          <div className="grid grid-cols-2 gap-2">
-            {SESSION_TEMPLATE_OPTIONS.map((tpl) => {
-              const active = config.template === tpl.id;
-              return (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  onClick={() => updateConfig({ template: tpl.id })}
-                  className={`flex min-h-11 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
-                    active
-                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
-                      : "border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink-2)] hover:bg-[var(--color-paper-3)]"
-                  }`}
-                >
-                  <span className="text-xs font-semibold">{tpl.label}</span>
-                  <span className="text-[11px] text-[var(--color-muted)]">
-                    {tpl.hint}
-                  </span>
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap gap-1.5">
+            {SESSION_TEMPLATE_OPTIONS.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                aria-pressed={config.template === tpl.id}
+                onClick={() => updateConfig({ template: tpl.id })}
+                className={chipClass(config.template === tpl.id)}
+              >
+                {tpl.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        <div className="flex flex-col gap-3">
-          <div>
-            <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-              Rasio Kanvas
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: "story", label: "9:16" },
-                  { id: "square", label: "1:1" },
-                  { id: "4:3", label: "4:3" },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => updateConfig({ aspect: item.id })}
-                  className={`min-h-11 rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
-                    config.aspect === item.id
-                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
-                      : "border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink-2)] hover:bg-[var(--color-paper-3)]"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
+        <div>
+          <span className="mb-1.5 block text-xs font-medium text-[var(--color-muted)]">
+            Rasio
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {SESSION_ASPECT_OPTIONS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={config.aspect === item.id}
+                onClick={() => updateConfig({ aspect: item.id })}
+                className={chipClass(config.aspect === item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
-
-          {config.template === "transparent_sticker" ? (
-            <div>
-              <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-                Warna Tinta Stiker
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    { id: "light", label: "Tinta Terang" },
-                    { id: "dark", label: "Tinta Gelap" },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => updateConfig({ stickerInk: item.id })}
-                    className={`min-h-11 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
-                      (config.stickerInk ?? "light") === item.id
-                        ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
-                        : "border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink-2)] hover:bg-[var(--color-paper-3)]"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
         </div>
       </div>
 
       {config.template === "photo_overlay" ? (
-        <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <label
-                htmlFor={photoInputId}
-                className="block text-xs font-semibold text-[var(--color-ink)]"
-              >
-                Foto Latar Perangkat (Klien-Sisi)
-              </label>
-              <p className="text-xs text-[var(--color-muted)]">
-                Foto diproses langsung di peramban untuk unduhan PNG/Story tanpa
-                diunggah ke server.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <input
-                ref={fileInputRef}
-                id={photoInputId}
-                type="file"
-                accept="image/*"
-                onChange={handlePhotoSelect}
-                className="sr-only"
-              />
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 py-2.5">
+          <div className="min-w-0">
+            <label
+              htmlFor={photoInputId}
+              className="block text-xs font-semibold text-[var(--color-ink)]"
+            >
+              Foto latar
+            </label>
+            <p className="text-[11px] text-[var(--color-muted)]">
+              Diolah di perangkatmu dan tidak diunggah ke server.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <input
+              ref={fileInputRef}
+              id={photoInputId}
+              type="file"
+              accept="image/*"
+              onChange={handlePhotoSelect}
+              className="sr-only"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] cursor-pointer"
+            >
+              <ImagePlus className="size-3.5 text-[var(--color-accent)]" />
+              <span>{localPhotoUrl ? "Ganti" : "Pilih Foto"}</span>
+            </button>
+            {localPhotoUrl ? (
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 text-xs font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+                aria-label="Hapus foto latar"
+                onClick={() => setLocalPhotoUrl(null)}
+                className="inline-flex size-9 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper-2)] text-[var(--color-ink-2)] hover:bg-[var(--color-paper-3)] cursor-pointer"
               >
-                <ImagePlus className="h-4 w-4 text-[var(--color-accent)]" />
-                <span>{localPhotoUrl ? "Ganti Foto" : "Pilih Foto"}</span>
+                <Trash2 className="size-3.5" />
               </button>
-              {localPhotoUrl ? (
-                <button
-                  type="button"
-                  aria-label="Hapus foto latar"
-                  onClick={() => setLocalPhotoUrl(null)}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper-2)] text-[var(--color-ink-2)] hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              ) : null}
-            </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {config.template === "transparent_sticker" ? (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-medium text-[var(--color-muted)]">
+            Tinta stiker
+          </span>
+          <div className="flex gap-1.5">
+            {(
+              [
+                { id: "light", label: "Terang" },
+                { id: "dark", label: "Gelap" },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={(config.stickerInk ?? "light") === item.id}
+                onClick={() => updateConfig({ stickerInk: item.id })}
+                className={chipClass(
+                  (config.stickerInk ?? "light") === item.id,
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
         </div>
       ) : null}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between">
             <label
               htmlFor={titleInputId}
-              className="text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]"
+              className="text-xs font-medium text-[var(--color-muted)]"
             >
-              Judul Sesi
+              Judul sesi
             </label>
             <span className="font-mono text-[11px] text-[var(--color-muted)]">
               {sessionTitle.length}/140
@@ -531,18 +601,18 @@ function SessionPostComposerInner({
             maxLength={140}
             value={sessionTitle}
             onChange={(e) => setSessionTitle(e.target.value)}
-            placeholder="Baca Malam · Bumi Manusia"
-            className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+            placeholder="Baca Malam"
+            className="min-h-10 w-full rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:outline-none"
           />
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between">
             <label
               htmlFor={noteInputId}
-              className="text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]"
+              className="text-xs font-medium text-[var(--color-muted)]"
             >
-              Refleksi Singkat (Opsional)
+              Refleksi singkat
             </label>
             <span className="font-mono text-[11px] text-[var(--color-muted)]">
               {note.length}/500
@@ -554,106 +624,123 @@ function SessionPostComposerInner({
             maxLength={500}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Kesan utama setelah sesi ini..."
-            className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+            placeholder="Kesan utama sesi ini..."
+            className="min-h-10 w-full rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:outline-none"
           />
         </div>
       </div>
 
       <div>
-        <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-          Privasi Metrik Kartu
+        <span className="mb-1.5 block text-xs font-medium text-[var(--color-muted)]">
+          Tampilkan di kartu
         </span>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="flex flex-wrap gap-1.5">
           {(
             [
-              { key: "showDuration", label: "Durasi Baca" },
-              { key: "showPages", label: "Halaman Standar" },
-              { key: "showWpm", label: "Ritme & WPM" },
+              {
+                label: "Durasi",
+                active: config.showDuration,
+                onToggle: () =>
+                  updateConfig({ showDuration: !config.showDuration }),
+              },
+              {
+                label: "Halaman",
+                active: config.showPages,
+                onToggle: () => updateConfig({ showPages: !config.showPages }),
+              },
+              ...(thirdMetricChipLabel
+                ? [
+                    {
+                      label: thirdMetricChipLabel,
+                      active: config.showWpm,
+                      onToggle: () =>
+                        updateConfig({ showWpm: !config.showWpm }),
+                    },
+                  ]
+                : []),
+              {
+                label: "Kode QR",
+                active: includeQr,
+                onToggle: () => setIncludeQr((prev) => !prev),
+              },
             ] as const
           ).map((toggle) => (
-            <label
-              key={toggle.key}
-              className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-[var(--color-ink)]"
+            <button
+              key={toggle.label}
+              type="button"
+              aria-pressed={toggle.active}
+              onClick={toggle.onToggle}
+              className={`min-h-9 rounded-full border px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                toggle.active
+                  ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
+                  : "border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-muted)] hover:text-foreground"
+              }`}
             >
-              <input
-                type="checkbox"
-                checked={config[toggle.key]}
-                onChange={(e) =>
-                  updateConfig({ [toggle.key]: e.target.checked })
-                }
-                className="h-4 w-4 rounded border-[var(--color-rule)] accent-[var(--color-accent)]"
-              />
-              <span>{toggle.label}</span>
-            </label>
+              {toggle.label}
+            </button>
           ))}
-        </div>
-        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <label
-            htmlFor={includeQrId}
-            className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-[var(--color-ink)] sm:col-span-2"
-          >
-            <input
-              id={includeQrId}
-              type="checkbox"
-              checked={includeQr}
-              onChange={(e) => setIncludeQr(e.target.checked)}
-              className="h-4 w-4 rounded border-[var(--color-rule)] accent-[var(--color-accent)]"
-            />
-            <span>Sertakan QR Tautan AnzaBook di Kartu</span>
-          </label>
         </div>
       </div>
 
-      {target.sessionId ? (
-        <div className="flex flex-col gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-3.5">
-          <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={isExportingGagasan}
+            onClick={() => void handleExportToGagasan()}
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-4 text-sm font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] disabled:opacity-50 cursor-pointer"
+          >
+            {isExportingGagasan ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <PenLine className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span>Ke Cerita</span>
+          </button>
+
+          {target.sessionId ? (
             <button
               type="button"
               disabled={togglePostMutation.isPending}
               onClick={() => void handlePublish(true)}
-              className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--color-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--color-accent-ink)] transition-all hover:brightness-95 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-ink)]"
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--color-accent)] px-4 text-sm font-semibold text-[var(--color-accent-ink)] transition-all hover:brightness-95 disabled:opacity-50 cursor-pointer"
             >
               {togglePostMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (
-                <Globe className="h-4 w-4" />
+                <Globe className="h-4 w-4" aria-hidden="true" />
               )}
-              <span>
-                {localIsPosted
-                  ? "Perbarui di Feed AnzaBook"
-                  : "Post ke Feed AnzaBook"}
-              </span>
+              <span>{localIsPosted ? "Perbarui Feed" : "Post ke Feed"}</span>
             </button>
-
-            {localIsPosted ? (
-              <button
-                type="button"
-                disabled={togglePostMutation.isPending}
-                onClick={() => void handlePublish(false)}
-                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 py-2.5 text-xs font-semibold text-[var(--color-ink-2)] transition-colors hover:bg-[var(--color-paper-3)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
-              >
-                Tarik dari Feed
-              </button>
-            ) : null}
-          </div>
-
-          {publishError ? (
-            <p role="alert" className="text-xs font-medium text-[#B91C1C]">
-              {publishError}
-            </p>
           ) : null}
-          {publishFeedback ? (
-            <p
-              role="status"
-              aria-live="polite"
-              className="text-xs font-medium text-[#15803D]"
+
+          {target.sessionId && localIsPosted ? (
+            <button
+              type="button"
+              disabled={togglePostMutation.isPending}
+              onClick={() => void handlePublish(false)}
+              className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-semibold text-[var(--color-ink-2)] hover:bg-[var(--color-paper-3)] disabled:opacity-50 cursor-pointer"
             >
-              {publishFeedback}
-            </p>
+              Tarik
+            </button>
           ) : null}
         </div>
-      ) : null}
+
+        {publishError ? (
+          <p role="alert" className="text-xs font-medium text-[#B91C1C]">
+            {publishError}
+          </p>
+        ) : null}
+        {publishFeedback ? (
+          <p
+            role="status"
+            aria-live="polite"
+            className="text-xs font-medium text-[#15803D]"
+          >
+            {publishFeedback}
+          </p>
+        ) : null}
+      </div>
 
       <ComposerShareBar
         canvasRef={canvasRef}
@@ -665,7 +752,7 @@ function SessionPostComposerInner({
         shareUrl={shareUrl}
         onShareComplete={onClose}
       />
-    </>
+    </div>
   );
 
   return (
@@ -673,7 +760,7 @@ function SessionPostComposerInner({
       isOpen={isOpen}
       theme={theme}
       onClose={onClose}
-      title="Bagikan & Post Sesi Baca"
+      title="Bagikan Sesi Baca"
       subtitle={`${target.bookTitle}${target.bookAuthor ? ` · ${target.bookAuthor}` : ""}`}
       preview={previewNode}
       controls={controlsNode}

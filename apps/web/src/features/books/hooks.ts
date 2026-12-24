@@ -62,6 +62,7 @@ import {
   categoriesQuery,
   chapterCommentsQuery,
   collectionsQuery,
+  myBookPurchasesQuery,
   readerDrmStatusQuery,
   readingProgressQuery,
 } from "./queries";
@@ -362,7 +363,15 @@ export function useStartBookCheckout(slug: string) {
     mutationFn: (input: BookCheckoutInput) => startBookCheckout(slug, input),
     onSuccess: (order) => {
       queryClient.setQueryData(booksKeys.purchaseOrder(order.id), order);
+      queryClient.invalidateQueries({ queryKey: booksKeys.myPurchases() });
     },
+  });
+}
+
+export function useMyBookPurchases(enabled = true) {
+  return useQuery({
+    ...myBookPurchasesQuery(),
+    enabled,
   });
 }
 

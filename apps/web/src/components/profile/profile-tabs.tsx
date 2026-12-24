@@ -56,7 +56,7 @@ export function ProfileTabs<T extends string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "flex items-center gap-1 overflow-x-auto no-scrollbar border-b border-[var(--color-rule)]",
+        "flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar border-b border-[var(--color-rule)]",
         className,
       )}
     >
@@ -76,7 +76,7 @@ export function ProfileTabs<T extends string>({
             onClick={() => onChange(tab.id)}
             onKeyDown={(e) => handleKeyDown(e, index)}
             className={cn(
-              "relative flex-none min-h-11 px-4 text-xs sm:text-sm font-medium whitespace-nowrap cursor-pointer inline-flex items-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]",
+              "relative flex-none min-h-11 px-2 sm:px-4 text-xs sm:text-sm font-medium whitespace-nowrap cursor-pointer inline-flex items-center gap-1 sm:gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]",
               isSelected
                 ? "text-[var(--color-ink)] after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px] after:border-[var(--color-accent)]"
                 : "text-[var(--color-muted)] hover:text-[var(--color-ink)]",

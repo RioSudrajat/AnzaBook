@@ -1,8 +1,24 @@
 import { Node, mergeAttributes } from "@tiptap/core";
+import { isSafeArticleAudioUrl } from "@starter/shared/article-content";
 import { isAllowedEmbedUrl } from "@/features/reader/content-utils";
 
-export const SubstackButton = Node.create({
-  name: "substackButton",
+function sanitizeBookAudioSrc(raw: unknown): string {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) return "";
+  if (isSafeArticleAudioUrl(value)) return value;
+  if (value.startsWith("/")) {
+    return !value.startsWith("//") && !value.includes("..") ? value : "";
+  }
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" ? value : "";
+  } catch {
+    return "";
+  }
+}
+
+export const ActionButton = Node.create({
+  name: "actionButton",
   group: "block",
   atom: true,
   selectable: true,
@@ -19,7 +35,7 @@ export const SubstackButton = Node.create({
   parseHTML() {
     return [
       {
-        tag: 'div[data-type="substack-button"]',
+        tag: 'div[data-type="action-button"]',
         getAttrs: (element) => {
           if (typeof element === "string") return false;
           return {
@@ -40,7 +56,7 @@ export const SubstackButton = Node.create({
     return [
       "div",
       mergeAttributes(HTMLAttributes, {
-        "data-type": "substack-button",
+        "data-type": "action-button",
         "data-text": HTMLAttributes.text,
         "data-variant": HTMLAttributes.variant,
         "data-url": HTMLAttributes.url,
@@ -73,8 +89,11 @@ export const AudioEmbed = Node.create({
 
   addAttributes() {
     return {
-      title: { default: "Audio Narasi Bab / Podcast Naskah" },
+      title: { default: "Audio Narasi Bab" },
       src: { default: "" },
+      durationSec: { default: null },
+      isNarration: { default: false },
+      allowDownload: { default: false },
     };
   },
 
@@ -84,9 +103,15 @@ export const AudioEmbed = Node.create({
         tag: 'div[data-type="audio-embed"]',
         getAttrs: (element) => {
           if (typeof element === "string") return false;
+          const rawDur = Number(element.getAttribute("data-duration"));
           return {
-            title: element.getAttribute("data-title") || "Audio Narasi",
-            src: element.getAttribute("data-src") || "",
+            title: element.getAttribute("data-title") || "Audio Narasi Bab",
+            src: sanitizeBookAudioSrc(element.getAttribute("data-src") || ""),
+            durationSec:
+              Number.isFinite(rawDur) && rawDur > 0 ? Math.round(rawDur) : null,
+            isNarration: element.getAttribute("data-narration") === "true",
+            allowDownload:
+              element.getAttribute("data-allow-download") === "true",
           };
         },
       },
@@ -94,50 +119,78 @@ export const AudioEmbed = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
+    const safeSrc = sanitizeBookAudioSrc(HTMLAttributes.src);
+    const isNarration = Boolean(HTMLAttributes.isNarration);
+    const allowDownload = Boolean(HTMLAttributes.allowDownload);
+    const title =
+      typeof HTMLAttributes.title === "string" && HTMLAttributes.title.trim()
+        ? HTMLAttributes.title.trim()
+        : "Audio Narasi Bab";
+    const metaLabel = isNarration ? "Narasi Resmi" : "Audio Tersemat";
+
+    const headerChildren: unknown[] = [
+      [
+        "div",
+        {
+          class:
+            "px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent-text)] text-[11px] font-mono font-semibold shrink-0",
+        },
+        isNarration ? "Narasi" : "Audio",
+      ],
+      [
+        "div",
+        { class: "min-w-0 flex-1" },
+        [
+          "div",
+          {
+            class: "font-sans text-sm font-semibold text-foreground truncate",
+          },
+          title,
+        ],
+        [
+          "div",
+          { class: "text-[11px] font-mono text-muted-foreground" },
+          metaLabel,
+        ],
+      ],
+    ];
+
+    if (allowDownload && safeSrc) {
+      headerChildren.push([
+        "a",
+        {
+          href: safeSrc,
+          download: "",
+          class:
+            "inline-flex min-h-8 shrink-0 items-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 text-xs font-medium text-foreground no-underline hover:bg-muted",
+        },
+        "Unduh",
+      ]);
+    }
+
     return [
       "div",
       mergeAttributes(HTMLAttributes, {
         "data-type": "audio-embed",
-        "data-title": HTMLAttributes.title,
-        "data-src": HTMLAttributes.src,
+        "data-title": title,
+        "data-src": safeSrc,
+        ...(HTMLAttributes.durationSec
+          ? { "data-duration": String(HTMLAttributes.durationSec) }
+          : {}),
+        ...(isNarration ? { "data-narration": "true" } : {}),
+        ...(allowDownload ? { "data-allow-download": "true" } : {}),
         class:
-          "my-6 p-4 rounded-2xl border border-border/80 bg-muted/30 flex flex-col sm:flex-row items-center gap-3 shadow-2xs select-text",
+          "my-6 p-4 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] flex flex-col gap-3 select-text font-sans",
       }),
-      [
-        "div",
-        { class: "flex items-center gap-3 w-full" },
-        [
-          "div",
-          {
-            class:
-              "size-10 rounded-full bg-[var(--color-accent)]/15 text-[var(--color-accent)] flex items-center justify-center shrink-0 font-bold",
-          },
-          "🎧",
-        ],
-        [
-          "div",
-          { class: "min-w-0 flex-1" },
-          [
-            "div",
-            {
-              class:
-                "font-serif text-sm font-semibold text-foreground truncate",
-            },
-            HTMLAttributes.title,
-          ],
-          [
-            "div",
-            { class: "text-[11px] font-mono text-muted-foreground" },
-            "Audio Narasi Resmi AnzaBook",
-          ],
-        ],
-      ],
+      ["div", { class: "flex items-center gap-3 w-full" }, ...headerChildren],
       [
         "audio",
         {
           controls: "true",
-          src: HTMLAttributes.src,
-          class: "w-full sm:w-64 h-8 mt-2 sm:mt-0 shrink-0",
+          ...(allowDownload ? {} : { controlslist: "nodownload" }),
+          preload: "metadata",
+          src: safeSrc,
+          class: "w-full h-10",
         },
       ],
     ];

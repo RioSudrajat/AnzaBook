@@ -49,12 +49,18 @@ export type ReadingMode = "full" | "blueprint" | "audio";
 export type HighlightColor = "yellow" | "green" | "coral" | "blue";
 
 export type QuoteTemplate =
-  "book_cover" | "furrow_paper" | "night_stabilo" | "cover_tint";
+  | "photo_blur"
+  | "accent_solid"
+  | "clean_paper"
+  | "book_cover"
+  | "furrow_paper"
+  | "night_stabilo"
+  | "cover_tint";
 
 export type SessionTemplate =
   "cover_trail" | "photo_overlay" | "transparent_sticker" | "literary_index";
 
-export type CardAspect = "square" | "story" | "4:3";
+export type CardAspect = "square" | "portrait" | "story" | "4:3";
 
 export type QuotePostConfig = {
   template: QuoteTemplate;
@@ -141,6 +147,8 @@ export type BookSummaryDto = {
   digitalPriceIdr?: number | null;
   authorRoyaltyShareBps?: number | null;
   isArchived?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type BookDetailDto = BookSummaryDto & {
@@ -429,6 +437,7 @@ export type CommunityEventSummaryDto = {
   capacity: number | null;
   requiresApproval: boolean;
   allowWaitlist: boolean;
+  registrationQuestions?: EventRegistrationQuestionDto[];
   status: "draft" | "pending_review" | "published" | "canceled" | "completed";
   attendeeCount: number;
   attendeesPreview: EventAttendeePreviewDto[];
@@ -441,6 +450,31 @@ export type CommunityEventSummaryDto = {
     | null;
   canManage?: boolean;
   pendingRsvpCount?: number;
+};
+
+export type EventRegistrationQuestionType =
+  | "short_text"
+  | "long_text"
+  | "phone"
+  | "url"
+  | "select"
+  | "multi_select"
+  | "checkbox";
+
+export type EventRegistrationQuestionDto = {
+  id: string;
+  type: EventRegistrationQuestionType;
+  label: string;
+  placeholder?: string;
+  required: boolean;
+  options?: string[];
+};
+
+export type EventRegistrationAnswerDto = {
+  questionId: string;
+  label: string;
+  type: EventRegistrationQuestionType;
+  value: string | string[] | boolean;
 };
 
 export type CommunityEventDetailDto = CommunityEventSummaryDto & {
@@ -460,6 +494,7 @@ export type EventRsvpDto = {
   status: "going" | "pending_approval" | "waitlisted" | "canceled" | "rejected";
   checkinCode: string;
   checkedInAt: string | null;
+  registrationAnswers?: EventRegistrationAnswerDto[];
   createdAt: string;
 };
 
@@ -521,6 +556,20 @@ export type PublicProfileReviewDto = {
   book: BookSummaryDto;
 };
 
+export type ArticleHighlightDto = {
+  id: string;
+  userId: string;
+  postId: string;
+  selectedText: string;
+  color: HighlightColor;
+  note: string | null;
+  postCaption: string | null;
+  postConfig: QuotePostConfig | null;
+  isPosted: boolean;
+  postedAt: string | null;
+  createdAt: string;
+};
+
 export type SocialProfileDto = {
   id: string;
   name: string;
@@ -552,6 +601,7 @@ export type SocialProfileDto = {
   publicShelves?: ShelfItemDto[];
   publicReviews?: PublicProfileReviewDto[];
   publicActivities?: ExplorePostItemDto[];
+  publicNotes?: CreatorPostDto[];
   booksCompletedCount?: number;
   createdAt: string;
 };
@@ -1445,14 +1495,44 @@ export type CreatorPostDto = {
   spotId: string | null;
   spot: CreatorPostSpotDto | null;
   hasSpoiler: boolean;
+  wordCount: number;
+  version: number;
+  readingTimeMinutes?: number;
+  previewTruncated?: boolean;
   likeCount: number;
   likedByMe?: boolean;
+  bookmarkCount: number;
+  bookmarkedByMe?: boolean;
   commentCount: number;
   repostCount: number;
   publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
   author: CreatorPostAuthorDto;
+};
+
+export type StudioPostsStatusCountsDto = {
+  published: number;
+  draft: number;
+  unpublished: number;
+};
+
+export type MyCreatorPostsResponseDto = {
+  items: CreatorPostDto[];
+  counts: StudioPostsStatusCountsDto;
+  hasMore: boolean;
+  nextOffset: number | null;
+};
+
+export type CreatorBookmarkToggleDto = {
+  bookmarked: boolean;
+  bookmarkCount: number;
+};
+
+export type CreatorBookmarksResponseDto = {
+  items: CreatorPostDto[];
+  hasMore: boolean;
+  nextOffset: number | null;
 };
 
 export type CreatorPostReplyDto = {
@@ -1485,6 +1565,7 @@ export type CreatorPostDetailDto = {
   likedByMe: boolean;
   authorProfile: CreatorPostAuthorSidebarDto;
   replies: CreatorPostReplyDto[];
+  watermark?: string;
 };
 
 export type DiscussionDetailDto = {
@@ -1500,6 +1581,7 @@ export type DiscussionDetailDto = {
   replies: CreatorPostReplyDto[];
   hasMoreReplies?: boolean;
   totalTopLevelReplies?: number;
+  watermark?: string;
 };
 
 export type HomeFeedItemDto =
@@ -1676,10 +1758,54 @@ export type StudioAnalyticsDailyPointDto = {
   date: string;
   views: number;
   validReadMinutes: number;
+  readingMinutes?: number;
   followersDelta: number;
   rsvps: number;
   checkins: number;
   revenueNetIdr: number;
+};
+
+export type StudioAnalyticsTopBookDto = {
+  id: string;
+  slug: string;
+  title: string;
+  coverUrl: string;
+  coverColor: string;
+  digitalPolicy: BookDistributionModel;
+  readCount: number;
+  ratingAvg: number;
+  ratingCount: number;
+  sessionMinutesInPeriod: number;
+  royaltyMinutesInPeriod: number;
+  uniqueReadersInPeriod: number;
+};
+
+export type StudioAnalyticsTopArticleDto = {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  publishedAt: string | null;
+  likeCount: number;
+  commentCount: number;
+  bookmarkCount: number;
+  wordCount: number;
+};
+
+export type StudioAnalyticsBreakdownDto = {
+  booksCount: number;
+  articlesCount: number;
+  notesCount: number;
+  totalBookReads: number;
+  totalReadingSessionsInPeriod: number;
+  totalReadingMinutesInPeriod: number;
+  royaltyValidMinutesInPeriod: number;
+  totalUniqueReadersInPeriod: number;
+  articleLikes: number;
+  articleComments: number;
+  articleBookmarks: number;
+  bookRatingsAvg: number;
+  bookRatingsCount: number;
+  royaltyRevenueInPeriodIdr: number;
 };
 
 export type StudioAnalyticsSummaryDto = {
@@ -1699,6 +1825,9 @@ export type StudioAnalyticsSummaryDto = {
     revenueNetIdr: number;
   };
   series: StudioAnalyticsDailyPointDto[];
+  breakdown?: StudioAnalyticsBreakdownDto;
+  topBooks?: StudioAnalyticsTopBookDto[];
+  topArticles?: StudioAnalyticsTopArticleDto[];
 };
 
 export type AdminPageMeta = {

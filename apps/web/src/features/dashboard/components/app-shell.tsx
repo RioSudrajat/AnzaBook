@@ -397,7 +397,7 @@ export function AppShell({
             <main
               id="main-content"
               data-full-bleed="true"
-              className="flex-1 min-h-0 w-full flex flex-col pb-[61px] md:pb-0"
+              className="flex-1 min-h-0 w-full flex flex-col pb-[84px] md:pb-0"
             >
               {children}
             </main>
@@ -410,8 +410,8 @@ export function AppShell({
                 id="main-content"
                 className={
                   fluid
-                    ? "flex-1 min-h-[calc(100dvh-4.5rem)] w-full px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-8"
-                    : `flex-1 min-h-[calc(100dvh-4.5rem)] w-full mx-auto px-4 sm:px-8 pt-6 pb-24 md:pb-8 ${
+                    ? "flex-1 min-h-[calc(100dvh-4.5rem)] w-full px-4 sm:px-6 lg:px-8 pt-6 pb-28 md:pb-8"
+                    : `flex-1 min-h-[calc(100dvh-4.5rem)] w-full mx-auto px-4 sm:px-8 pt-6 pb-28 md:pb-8 ${
                         wide ? "max-w-6xl" : "max-w-5xl"
                       }`
                 }
@@ -419,7 +419,7 @@ export function AppShell({
                 {children}
               </main>
 
-              <div className="pb-20 md:pb-0">
+              <div className="pb-24 md:pb-0">
                 <SiteFooter />
               </div>
             </MobilePullToRefresh>
@@ -428,7 +428,7 @@ export function AppShell({
 
         <nav
           aria-label="Navigasi Bawah Mobile"
-          className="md:hidden fixed bottom-0 inset-x-0 bg-background/95 backdrop-blur-md border-t border-border z-40 flex items-center justify-around py-1.5 px-3 shadow-lg"
+          className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 z-40 mx-auto max-w-md flex items-center justify-between gap-0.5 rounded-2xl border border-[var(--color-rule)]/90 bg-[var(--color-paper-2)]/80 p-1.5 backdrop-blur-xl shadow-[0_10px_30px_rgba(19,17,15,0.12)] dark:bg-[var(--color-paper-2)]/75 dark:shadow-[0_12px_32px_rgba(0,0,0,0.48)]"
         >
           {MOBILE_TABS.map(({ tab, label, icon: Icon }) => {
             if (!user && tab === "profile") {
@@ -437,13 +437,14 @@ export function AppShell({
                   key="guest-login"
                   to="/sign-in"
                   search={{ redirect: redirectTarget }}
-                  className="flex flex-col items-center justify-center min-h-[48px] min-w-[56px] px-2 py-1 text-[11px] font-mono rounded-lg text-[var(--color-accent-text)] font-semibold hover:bg-muted/40 transition-colors focus-visible:outline-2 focus-visible:outline-ring"
+                  className="flex flex-1 flex-col items-center justify-center gap-0.5 min-h-12 min-w-0 px-1.5 py-1.5 text-[10px] font-sans font-semibold leading-tight rounded-xl text-[var(--color-accent-text)] hover:bg-[var(--color-ink)]/5 transition-colors focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  <LogIn className="size-5" />
+                  <LogIn className="size-[19px]" strokeWidth={2} />
                   <span>Masuk</span>
                 </Link>
               );
             }
+            const isActive = activeTab === tab;
             return (
               <button
                 key={tab}
@@ -451,15 +452,18 @@ export function AppShell({
                 onClick={() => handleTabChange(tab)}
                 onMouseEnter={() => handleTabPrefetch(tab)}
                 onFocus={() => handleTabPrefetch(tab)}
-                aria-current={activeTab === tab ? "page" : undefined}
-                className={`flex flex-col items-center justify-center min-h-[48px] min-w-[56px] px-2 py-1 text-[11px] font-mono cursor-pointer rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
-                  activeTab === tab
-                    ? "text-[var(--color-accent)] font-bold bg-muted/40"
-                    : "text-muted-foreground hover:text-foreground"
+                aria-current={isActive ? "page" : undefined}
+                className={`flex flex-1 flex-col items-center justify-center gap-0.5 min-h-12 min-w-0 px-1.5 py-1.5 text-[10px] font-sans leading-tight cursor-pointer rounded-xl transition-[background-color,color,transform] duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-ring ${
+                  isActive
+                    ? "bg-[var(--color-ink)] text-[var(--color-paper)] font-semibold shadow-xs"
+                    : "text-[var(--color-muted)] hover:text-[var(--color-ink)] hover:bg-[var(--color-ink)]/5 font-medium"
                 }`}
               >
-                <Icon className="size-5" />
-                <span>{label}</span>
+                <Icon
+                  className="size-[19px]"
+                  strokeWidth={isActive ? 2.2 : 1.75}
+                />
+                <span className="truncate">{label}</span>
               </button>
             );
           })}
@@ -698,7 +702,7 @@ function MobileHeaderProfileMenu({
 
         <span
           aria-hidden="true"
-          className="absolute right-0.5 bottom-0.5 inline-flex size-4 items-center justify-center rounded-full border border-background bg-foreground text-background"
+          className="absolute right-0 bottom-0 inline-flex size-4 items-center justify-center rounded-full border-2 border-background bg-foreground text-background"
         >
           <ChevronDown className="size-2.5" strokeWidth={2.5} />
         </span>
@@ -790,19 +794,18 @@ function FloatingComposerButton({
         params: { slug: `manuscript-${created.id}` },
         search: {
           editorial: "edit",
-          returnTo: "/app?tab=profile&subtab=author_studio",
+          returnTo: "/studio?module=manuscripts",
         } as never,
       });
     } catch {
       void navigate({
-        to: "/app",
-        search: { tab: "profile", subtab: "author_studio" },
+        to: "/studio",
       });
     }
   };
 
   return (
-    <div className="fixed right-4 bottom-20 md:right-6 md:bottom-6 z-40">
+    <div className="fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] md:right-6 md:bottom-6 z-40">
       <ComposerMenu
         isSignedIn={isSignedIn}
         canCreateBook={canCreateBook}

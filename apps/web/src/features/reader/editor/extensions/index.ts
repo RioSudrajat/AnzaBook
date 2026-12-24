@@ -2,7 +2,7 @@ export { PageBreak } from "./page-break";
 export { ChapterBreak } from "./chapter-break";
 export { NakamaPaywall } from "./nakama-paywall";
 export {
-  SubstackButton,
+  ActionButton,
   AudioEmbed,
   VideoEmbed,
   CalloutBox,
@@ -17,4 +17,4 @@ export {
   FootnoteBlock,
   ThinDivider,
   MediumDivider,
-} from "./substack-nodes";
+} from "./editorial-nodes";

@@ -56,7 +56,6 @@ import {
 import { IS_DRM_TOGGLE_ENABLED } from "@/lib/env";
 import { booksKeys } from "@/features/books/queries";
 import { bookPagePath } from "@/features/books/book-share";
-import { Brand } from "@/components/brand";
 import { BookShareDialog } from "@/features/books/components/book-share-dialog";
 import {
   findSlide,
@@ -75,6 +74,7 @@ import {
   DrmShield,
   type DrmShieldTriggerEvent,
 } from "@/features/reader/components/drm-shield";
+import { ReaderSuspendedScreen } from "@/features/reader/components/reader-suspended-screen";
 import { GlossyProgressBar } from "@/features/reader/components/glossy-progress-bar";
 import { HighlightPopover } from "@/features/reader/components/highlight-popover";
 import { HighlightStoryDialog } from "@/features/reader/components/highlight-story-dialog";
@@ -123,7 +123,7 @@ import {
   PageBreak,
   ChapterBreak,
   NakamaPaywall,
-  SubstackButton,
+  ActionButton,
   AudioEmbed,
   VideoEmbed,
   CalloutBox,
@@ -139,7 +139,7 @@ import {
   ThinDivider,
   MediumDivider,
 } from "@/features/reader/editor/extensions";
-import { SubstackEditorToolbar } from "@/features/reader/editor/components/substack-editor-toolbar";
+import { ManuscriptEditorToolbar } from "@/features/reader/editor/components/manuscript-editor-toolbar";
 import { ReaderBookHeader } from "@/features/reader/components/reader-book-header";
 import { ManuscriptConfigDialog } from "@/features/reader/components/manuscript-config-dialog";
 import { PublishManuscriptDialog } from "@/features/publisher/components/publish-manuscript-dialog";
@@ -202,7 +202,7 @@ function createEditorialExtensions() {
     PageBreak,
     ChapterBreak,
     NakamaPaywall,
-    SubstackButton,
+    ActionButton,
     AudioEmbed,
     VideoEmbed,
     CalloutBox,
@@ -1133,8 +1133,6 @@ function ReaderBook() {
   const { data: readerDrmStatus, refetch: refetchDrmStatus } =
     useReaderDrmStatus(!isGuest);
   const submitAppealMutation = useSubmitReaderDrmAppeal();
-  const [appealMessageInput, setAppealMessageInput] = useState("");
-  const [appealFeedback, setAppealFeedback] = useState<string | null>(null);
   const [suspendedNow, setSuspendedNow] = useState(false);
   const lastDrmLogRef = useRef<Map<string, number>>(new Map());
   const [isHighlightsOpen, setIsHighlightsOpen] = useState(false);
@@ -2403,8 +2401,7 @@ function ReaderBook() {
           return;
         }
         await navigate({
-          to: "/app",
-          search: { tab: "profile", subtab: "author_studio" },
+          to: "/studio",
           replace: true,
         });
         return;
@@ -2742,176 +2739,31 @@ function ReaderBook() {
   }
 
   if (isReaderSuspended) {
-    const suspension = readerDrmStatus?.latestSuspension ?? null;
-    const status = readerDrmStatus?.status ?? "suspended";
-    const canAppeal = status === "suspended" || status === "rejected";
-    const statusText =
-      status === "appeal_pending"
-        ? "Peninjauan Diajukan"
-        : status === "rejected"
-          ? "Peninjauan Ditolak"
-          : "Pembekuan Aktif";
-
     return (
-      <main
-        id="main-content"
-        className="mx-auto flex min-h-svh max-w-lg flex-col items-center justify-center px-4 py-12"
-      >
-        <section
-          aria-labelledby="drm-suspended-title"
-          className="w-full rounded-[10px] border border-border bg-card overflow-hidden"
-        >
-          {/* Editorial Masthead Bar: Authentic AnzaBook Logo + Plain Monospace Status Indicator */}
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
-            <Brand asLink={false} size="sm" />
-            <span className="inline-flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-wider text-destructive tabular-nums">
-              <span
-                className="size-1.5 shrink-0 rounded-full bg-destructive"
-                aria-hidden="true"
-              />
-              {statusText}
-            </span>
-          </header>
-
-          {/* Main Content Sheet */}
-          <div className="p-6 sm:p-7 space-y-6 text-left">
-            <div className="space-y-2.5 border-b border-border/70 pb-5 text-center">
-              <h1
-                id="drm-suspended-title"
-                className="font-serif text-2xl font-semibold tracking-tight text-foreground"
-              >
-                Akses E-Reader Dibekukan Sementara
-              </h1>
-              <p className="mx-auto max-w-md text-sm text-muted-foreground leading-relaxed">
-                Sistem keamanan DRM mendeteksi{" "}
-                <strong className="font-semibold text-foreground tabular-nums">
-                  {suspension?.triggerCount ?? 7} /{" "}
-                  {readerDrmStatus?.strikeLimit ?? 7} pelanggaran prioritas
-                  tinggi
-                </strong>{" "}
-                <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                  (siklus ke-{suspension?.cycleNumber ?? 1})
-                </span>
-                . Akses baca ditahan sementara untuk melindungi hak cipta
-                penulis dan penerbit.
-              </p>
-            </div>
-
-            {suspension?.reviewNote && (
-              <div className="border-l-2 border-destructive pl-3.5 py-0.5 text-xs space-y-1">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground block">
-                  Catatan Admin
-                </span>
-                <p className="text-foreground leading-relaxed">
-                  {suspension.reviewNote}
-                </p>
-              </div>
-            )}
-
-            {status === "appeal_pending" ? (
-              <div className="rounded-lg border border-border/80 bg-muted/30 p-3 text-xs space-y-1.5">
-                <p className="font-semibold text-foreground">
-                  Permintaan Peninjauan Terkirim
-                </p>
-                <p className="text-muted-foreground leading-relaxed">
-                  Tim Admin AnzaBook sedang meninjau laporan Anda. Klik periksa
-                  status setelah Admin menyetujui pemulihan akses baca.
-                </p>
-                {suspension?.appealMessage && (
-                  <p className="pt-1 italic text-muted-foreground">
-                    &ldquo;{suspension.appealMessage}&rdquo;
-                  </p>
-                )}
-              </div>
-            ) : canAppeal ? (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  setAppealFeedback(null);
-                  try {
-                    await submitAppealMutation.mutateAsync({
-                      appealMessage: appealMessageInput.trim(),
-                    });
-                    setAppealMessageInput("");
-                    setAppealFeedback(
-                      "Permintaan peninjauan berhasil dikirim ke Admin.",
-                    );
-                  } catch (err) {
-                    setAppealFeedback(
-                      err instanceof Error
-                        ? err.message
-                        : "Gagal mengirim permintaan peninjauan.",
-                    );
-                  }
-                }}
-                className="space-y-3"
-              >
-                <label
-                  htmlFor="drm-appeal-message"
-                  className="block font-mono text-[11px] uppercase tracking-wider text-muted-foreground"
-                >
-                  Ajukan Peninjauan Akses ke Admin
-                </label>
-                <textarea
-                  id="drm-appeal-message"
-                  aria-label="Alasan Peninjauan Akses"
-                  value={appealMessageInput}
-                  onChange={(e) => setAppealMessageInput(e.target.value)}
-                  minLength={10}
-                  maxLength={1000}
-                  required
-                  rows={3}
-                  placeholder="Jelaskan kronologi aktivitas Anda agar Admin dapat meninjau pemulihan akses E-Reader..."
-                  className="w-full resize-none rounded-[6px] border border-border bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                />
-                {appealFeedback && (
-                  <p className="text-xs text-muted-foreground">
-                    {appealFeedback}
-                  </p>
-                )}
-                <Button
-                  type="submit"
-                  disabled={
-                    submitAppealMutation.isPending ||
-                    appealMessageInput.trim().length < 10
-                  }
-                  className="w-full min-h-11 font-mono text-xs bg-[var(--color-accent)] text-[var(--color-accent-ink)] font-semibold hover:brightness-105 disabled:bg-[var(--color-accent)]/45 disabled:text-[var(--color-accent-ink)]/80 disabled:opacity-100"
-                >
-                  {submitAppealMutation.isPending
-                    ? "Mengirim..."
-                    : "Ajukan Peninjauan Akses"}
-                </Button>
-              </form>
-            ) : null}
-          </div>
-
-          {/* Ruled Footer Utility Actions */}
-          <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-6 py-3.5">
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11 font-mono text-xs"
-              onClick={async () => {
-                lastDrmLogRef.current.clear();
-                setSuspendedNow(false);
-                await queryClient.invalidateQueries({
-                  queryKey: booksKeys.readers(),
-                });
-                await Promise.all([refetchDrmStatus(), refetchBook()]);
-              }}
-            >
-              Periksa Status Akses
-            </Button>
-            <Link
-              to="/books/$slug"
-              params={{ slug }}
-              className="inline-flex min-h-11 items-center rounded-sm px-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              Kembali ke Halaman Buku
-            </Link>
-          </footer>
-        </section>
-      </main>
+      <ReaderSuspendedScreen
+        readerDrmStatus={readerDrmStatus}
+        isSubmittingAppeal={submitAppealMutation.isPending}
+        onSubmitAppeal={(appealMessage) =>
+          submitAppealMutation.mutateAsync({ appealMessage })
+        }
+        onCheckStatus={async () => {
+          lastDrmLogRef.current.clear();
+          setSuspendedNow(false);
+          await queryClient.invalidateQueries({
+            queryKey: booksKeys.readers(),
+          });
+          await Promise.all([refetchDrmStatus(), refetchBook()]);
+        }}
+        backLink={
+          <Link
+            to="/books/$slug"
+            params={{ slug }}
+            className="inline-flex min-h-11 items-center rounded-sm px-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            Kembali ke Halaman Buku
+          </Link>
+        }
+      />
     );
   }
 
@@ -3187,12 +3039,12 @@ function ReaderBook() {
             onMenuOpenChange={setIsToolbarMenuOpen}
           />
 
-          {/* Substack-Style Rich Formatting Toolbar (Active when in Edit Mode) */}
+          {/* Rich Formatting Toolbar (Active when in Edit Mode) */}
           {isAuthorOrPublisher && editMode === "edit" && (
             <div
               className={readingLayout === "slide" ? "pointer-events-auto" : ""}
             >
-              <SubstackEditorToolbar editor={editor} />
+              <ManuscriptEditorToolbar editor={editor} />
             </div>
           )}
 
@@ -3341,7 +3193,7 @@ function ReaderBook() {
           {readingLayout === "scroll" ? (
             /* Continuous Scroll Mode Across All Accessible Chapters */
             <div className={isAuthorOrPublisher ? "space-y-6" : "space-y-16"}>
-              {/* Header Buku (Author, Judul Besar Serif, Bab, Cover) - Sesuai SS 2 */}
+              {/* Header Buku (Author, Judul Besar Serif, Bab, Cover) */}
               <ReaderBookHeader
                 authorOrPublisher={book.author || user?.name || "Penulis"}
                 title={isManuscript ? editorialTitle : book.title}
@@ -3477,7 +3329,7 @@ function ReaderBook() {
                         data-chapter-number={chap.chapterNumber}
                         className="relative scroll-mt-24"
                       >
-                        {/* Chapter Header or Divider (SS 4) */}
+                        {/* Chapter Header or Divider */}
                         {chapIdx === 0 ? (
                           <header className="mb-12 text-center pb-8 border-b border-current/15">
                             <div className="text-xs font-mono uppercase tracking-[0.2em] opacity-60 mb-2">
@@ -3488,7 +3340,7 @@ function ReaderBook() {
                             </h1>
                           </header>
                         ) : (
-                          /* Chapter Divider with 4 beads (SS 4) */
+                          /* Chapter Divider with 4 beads */
                           <div
                             id={`chapter-${chap.chapterNumber}`}
                             className="pt-20 pb-12 text-center select-none"
@@ -3524,7 +3376,7 @@ function ReaderBook() {
                                   data-reader-paragraph={pIdx}
                                   className="scroll-mt-28"
                                 >
-                                  {/* Page Divider every 3 paragraphs (SS 3) */}
+                                  {/* Page Divider every 3 paragraphs */}
                                   {pIdx > 0 && pIdx % 3 === 0 && (
                                     <div
                                       className="py-8 my-4 text-center select-none text-current/35 font-mono tracking-[0.6em] text-sm"
@@ -3985,8 +3837,16 @@ function ReaderBook() {
 
         {share && (
           <BookShareDialog
+            bookId={book.id}
             slug={slug}
             title={book.title}
+            author={book.author}
+            synopsis={book.synopsis}
+            coverUrl={book.coverUrl}
+            coverColor={book.coverColor}
+            genre={book.genres?.[0] || book.categories?.[0] || null}
+            pageCount={book.pageCount}
+            isSignedIn={Boolean(session?.user)}
             url={share.url}
             trigger={share.trigger}
             onClose={() => setShare(null)}
@@ -4201,8 +4061,7 @@ function ReaderBook() {
                 setIsConfigDialogOpen(false);
                 refetchManuscript();
                 await navigate({
-                  to: "/app",
-                  search: { tab: "profile", subtab: "author_studio" },
+                  to: "/studio",
                 });
               }
             }}

@@ -9,6 +9,7 @@ import type {
 import { booksKeys } from "@/features/books/queries";
 import {
   createReadingSession,
+  removeShelfItem,
   simulatePrintEconomics,
   upsertShelf,
 } from "./api";
@@ -51,6 +52,31 @@ export function useUpsertShelf() {
           const next = [...prev];
           next[idx] = { ...next[idx], ...savedItem };
           return next;
+        },
+      );
+      await queryClient.invalidateQueries({
+        queryKey: communityKeys.shelves(),
+        refetchType: "all",
+      });
+    },
+  });
+}
+
+export function useRemoveShelf() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (bookId: string) => removeShelfItem(bookId),
+    onSuccess: async (result, bookId) => {
+      queryClient.setQueryData<ShelfItemDto[] | undefined>(
+        communityKeys.shelves(),
+        (prev) => {
+          if (!prev) return prev;
+          if (result.removed) {
+            return prev.filter((item) => item.bookId !== bookId);
+          }
+          return prev.map((item) =>
+            item.bookId === bookId ? { ...item, favorite: false } : item,
+          );
         },
       );
       await queryClient.invalidateQueries({

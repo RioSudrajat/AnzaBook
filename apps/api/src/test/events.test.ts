@@ -1652,4 +1652,169 @@ describe("Community Calendars & Events API", () => {
     expect(customEventRes.status).toBe(201);
     expect(customEventRes.body.data.eventType).toBe("Bincang Penerjemah");
   });
+
+  it("enforces custom registration questions on RSVP and exposes answers only to host/staff", async () => {
+    const host = agent();
+    const hostEmail = await signUp(host, "Host Formulir");
+    await setRole(hostEmail, "admin");
+
+    const calRes = await host
+      .post("/api/events/calendars")
+      .set(originHeader)
+      .send({
+        name: "Lingkar Diskusi Tertutup",
+        slug: `lingkar-tertutup-${Date.now()}`,
+        type: "community",
+        description: "Komunitas dengan seleksi peserta.",
+      });
+    const calendarId = calRes.body.data.id;
+
+    const questions = [
+      {
+        id: "q_phone",
+        type: "phone",
+        label: "Nomor HP / WhatsApp",
+        placeholder: "+62 812 3456 7890",
+        required: true,
+      },
+      {
+        id: "q_role",
+        type: "select",
+        label: "Latar belakangmu",
+        required: true,
+        options: ["Pembaca", "Penulis", "Mahasiswa"],
+      },
+      {
+        id: "q_tracks",
+        type: "multi_select",
+        label: "Topik yang diminati",
+        required: true,
+        options: ["Filsafat", "Sastra", "Sejarah"],
+      },
+      {
+        id: "q_link",
+        type: "url",
+        label: "Tautan profil atau portofolio",
+        required: false,
+      },
+      {
+        id: "q_consent",
+        type: "checkbox",
+        label: "Saya bersedia mematuhi ketentuan acara.",
+        required: true,
+      },
+    ];
+
+    const createRes = await host
+      .post("/api/events")
+      .set(originHeader)
+      .send({
+        calendarId,
+        title: "Sesi Diskusi Terbatas",
+        description: "Diskusi mendalam dengan seleksi pendaftaran peserta.",
+        coverUrl: "https://example.com/banner.jpg",
+        themePreset: "minimal",
+        visibility: "public",
+        eventType: "book_club",
+        format: "offline",
+        venueName: "Ruang Baca Cikini",
+        venueAddress: "Jl. Cikini Raya No. 12",
+        startsAt: new Date(Date.now() + 86400_000).toISOString(),
+        endsAt: new Date(Date.now() + 90000_000).toISOString(),
+        requiresApproval: true,
+        registrationQuestions: questions,
+      });
+
+    expect(createRes.status).toBe(201);
+    const eventSlug = createRes.body.data.slug as string;
+    expect(createRes.body.data.registrationQuestions).toHaveLength(5);
+
+    const attendee = agent();
+    await signUp(attendee, "Calon Peserta");
+
+    // Empty RSVP must fail when required questions exist
+    const emptyRsvp = await attendee
+      .post(`/api/events/${eventSlug}/rsvp`)
+      .set(originHeader)
+      .send({});
+    expect(emptyRsvp.status).toBe(400);
+    expect(emptyRsvp.body.error.code).toBe("REGISTRATION_FIELD_REQUIRED");
+
+    // Invalid option / URL must fail
+    const badRsvp = await attendee
+      .post(`/api/events/${eventSlug}/rsvp`)
+      .set(originHeader)
+      .send({
+        answers: [
+          { questionId: "q_phone", value: "abc" },
+          { questionId: "q_role", value: "Pembaca" },
+          { questionId: "q_tracks", value: ["Filsafat"] },
+          { questionId: "q_consent", value: true },
+        ],
+      });
+    expect(badRsvp.status).toBe(400);
+    expect(badRsvp.body.error.code).toBe("INVALID_REGISTRATION_ANSWER");
+
+    // Unchecked required consent must fail
+    const noConsentRsvp = await attendee
+      .post(`/api/events/${eventSlug}/rsvp`)
+      .set(originHeader)
+      .send({
+        answers: [
+          { questionId: "q_phone", value: "+62 812 1111 2222" },
+          { questionId: "q_role", value: "Penulis" },
+          { questionId: "q_tracks", value: ["Sastra", "Sejarah"] },
+          { questionId: "q_consent", value: false },
+        ],
+      });
+    expect(noConsentRsvp.status).toBe(400);
+    expect(noConsentRsvp.body.error.code).toBe("REGISTRATION_FIELD_REQUIRED");
+
+    // Valid answers succeed with pending_approval
+    const validRsvp = await attendee
+      .post(`/api/events/${eventSlug}/rsvp`)
+      .set(originHeader)
+      .send({
+        answers: [
+          { questionId: "q_phone", value: "+62 812 1111 2222" },
+          { questionId: "q_role", value: "Penulis" },
+          { questionId: "q_tracks", value: ["Sastra", "Sejarah"] },
+          { questionId: "q_link", value: "https://example.com/penulis" },
+          { questionId: "q_consent", value: true },
+        ],
+      });
+    expect(validRsvp.status).toBe(201);
+    expect(validRsvp.body.data.status).toBe("pending_approval");
+    expect(validRsvp.body.data.registrationAnswers).toHaveLength(5);
+
+    // Host sees answers in attendees list
+    const attendeesRes = await host.get(`/api/events/${eventSlug}/attendees`);
+    expect(attendeesRes.status).toBe(200);
+    expect(attendeesRes.body.data[0].registrationAnswers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          questionId: "q_phone",
+          value: "+62 812 1111 2222",
+        }),
+        expect.objectContaining({
+          questionId: "q_tracks",
+          value: ["Sastra", "Sejarah"],
+        }),
+      ]),
+    );
+
+    // Non-host attendee cannot view attendees list
+    const forbiddenRes = await attendee.get(
+      `/api/events/${eventSlug}/attendees`,
+    );
+    expect(forbiddenRes.status).toBe(403);
+
+    // Approval preserves answers
+    const approveRes = await host
+      .post(`/api/events/${eventSlug}/rsvp/${validRsvp.body.data.id}/approve`)
+      .set(originHeader);
+    expect(approveRes.status).toBe(200);
+    expect(approveRes.body.data.status).toBe("going");
+    expect(approveRes.body.data.registrationAnswers).toHaveLength(5);
+  });
 });

@@ -16,6 +16,7 @@ import type {
   CommunityEventDetailDto,
   CommunityEventSummaryDto,
   EventCoHostDto,
+  EventRegistrationQuestionDto,
 } from "@starter/shared/types";
 import {
   detectMeetingPlatform,
@@ -41,6 +42,7 @@ import { uploadEventOgCard } from "../event-og-renderer";
 import { getEventTypeLabel } from "../event-share";
 import { EventCoHostsField } from "./event-cohosts-field";
 import { EventDescriptionInlineEditor } from "./event-description-dialog";
+import { EventRegistrationQuestionsEditor } from "./event-registration-questions-editor";
 import { EventTypePickerModal } from "./event-type-picker-modal";
 import {
   EVENT_THEME_ACCENTS,
@@ -120,6 +122,9 @@ function EditEventForm({ onClose, event }: EditEventFormProps) {
   const [requiresApproval, setRequiresApproval] = React.useState(
     event.requiresApproval,
   );
+  const [registrationQuestions, setRegistrationQuestions] = React.useState<
+    EventRegistrationQuestionDto[]
+  >(() => detail.registrationQuestions ?? event.registrationQuestions ?? []);
   const [coHosts, setCoHosts] = React.useState<EventCoHostDto[]>(
     event.coHosts || [],
   );
@@ -172,6 +177,9 @@ function EditEventForm({ onClose, event }: EditEventFormProps) {
     }
     if (!dirtyFieldsRef.current.has("hideAddressUntilApproved")) {
       setHideAddressUntilApproved(Boolean(fullEvent.hideAddressUntilApproved));
+    }
+    if (!dirtyFieldsRef.current.has("registrationQuestions")) {
+      setRegistrationQuestions(fullEvent.registrationQuestions ?? []);
     }
   }, [fullEvent]);
 
@@ -309,6 +317,46 @@ function EditEventForm({ onClose, event }: EditEventFormProps) {
         detailLoaded ||
         dirtyFieldsRef.current.has("onlineMeetingUrl");
 
+      const normalizedQuestions: EventRegistrationQuestionDto[] = [];
+      for (let i = 0; i < registrationQuestions.length; i += 1) {
+        const q = registrationQuestions[i];
+        const cleanLabel = q.label.trim();
+        if (cleanLabel.length < 2) {
+          showFormError(
+            `Isi teks pertanyaan ${i + 1} pada formulir pendaftaran (minimal 2 karakter).`,
+          );
+          return;
+        }
+        if (q.type === "select" || q.type === "multi_select") {
+          const cleanOptions = (q.options ?? [])
+            .map((opt) => opt.trim())
+            .filter(Boolean);
+          if (cleanOptions.length < 2) {
+            showFormError(
+              `Pertanyaan "${cleanLabel}" harus memiliki minimal 2 pilihan jawaban.`,
+            );
+            return;
+          }
+          normalizedQuestions.push({
+            id: q.id,
+            type: q.type,
+            label: cleanLabel,
+            required: q.required,
+            options: cleanOptions,
+          });
+          continue;
+        }
+        normalizedQuestions.push({
+          id: q.id,
+          type: q.type,
+          label: cleanLabel,
+          ...(q.placeholder?.trim()
+            ? { placeholder: q.placeholder.trim() }
+            : {}),
+          required: q.required,
+        });
+      }
+
       const updated = await updateMutation.mutateAsync({
         title: title.trim(),
         description: description.trim(),
@@ -339,6 +387,7 @@ function EditEventForm({ onClose, event }: EditEventFormProps) {
         endsAt: endsAtDate.toISOString(),
         capacity: parsedCapacity,
         requiresApproval,
+        registrationQuestions: normalizedQuestions,
         coHosts: sanitizedCoHosts,
       });
 
@@ -997,6 +1046,16 @@ function EditEventForm({ onClose, event }: EditEventFormProps) {
               />
             </div>
           </div>
+
+          <EventRegistrationQuestionsEditor
+            questions={registrationQuestions}
+            onChange={(next) => {
+              markDirty("registrationQuestions");
+              setRegistrationQuestions(next);
+            }}
+            requiresApproval={requiresApproval}
+            idPrefix="edit-reg-q"
+          />
 
           <EventCoHostsField
             coHosts={coHosts}

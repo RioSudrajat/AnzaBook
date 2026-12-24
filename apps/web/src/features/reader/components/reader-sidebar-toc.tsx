@@ -38,7 +38,7 @@ export function ReaderSidebarToc({
               }`}
               title={chap.title}
             >
-              {/* Horizontal Dash Prefix matching SS 2 & SS 4 */}
+              {/* Horizontal dash prefix */}
               <span
                 className={`transition-all ${
                   isActive

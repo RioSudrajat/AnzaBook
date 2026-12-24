@@ -22,6 +22,7 @@ export const CARD_DIMENSIONS: Record<
   { width: number; height: number }
 > = {
   square: { width: 1080, height: 1080 },
+  portrait: { width: 1080, height: 1350 },
   story: { width: 1080, height: 1920 },
   "4:3": { width: 1440, height: 1080 },
 };
@@ -410,31 +411,51 @@ function drawBlurredCoverBackdrop(
   width: number,
   height: number,
   coverColor?: string | null,
+  opts?: { subtle?: boolean },
 ) {
+  const subtle = Boolean(opts?.subtle);
   ctx.fillStyle = FURROW.darkPaperBg;
   ctx.fillRect(0, 0, width, height);
 
   if (coverImg) {
     ctx.save();
     try {
-      ctx.filter = "blur(46px) saturate(1.15) brightness(0.72)";
+      ctx.filter = subtle
+        ? "blur(8px) saturate(1.08) brightness(0.92)"
+        : "blur(36px) saturate(1.12) brightness(0.76)";
     } catch {
-      ctx.globalAlpha = 0.55;
+      ctx.globalAlpha = subtle ? 0.85 : 0.6;
     }
-    drawImageCover(ctx, coverImg, -80, -80, width + 160, height + 160);
+    const bleed = subtle ? 28 : 80;
+    drawImageCover(
+      ctx,
+      coverImg,
+      -bleed,
+      -bleed,
+      width + bleed * 2,
+      height + bleed * 2,
+    );
     ctx.restore();
   } else {
     const palette = deriveAdaptiveCoverPalette(coverColor);
     ctx.fillStyle = palette.background;
     ctx.fillRect(0, 0, width, height);
-    ctx.fillStyle = "rgba(19, 17, 15, 0.52)";
+    ctx.fillStyle = "rgba(19, 17, 15, 0.45)";
     ctx.fillRect(0, 0, width, height);
   }
 
   const scrim = ctx.createLinearGradient(0, 0, 0, height);
-  scrim.addColorStop(0, "rgba(19, 17, 15, 0.58)");
-  scrim.addColorStop(0.5, "rgba(19, 17, 15, 0.72)");
-  scrim.addColorStop(1, "rgba(19, 17, 15, 0.90)");
+  if (subtle) {
+    // Keep the center photo clearly recognizable while preserving readable top quote and bottom metadata.
+    scrim.addColorStop(0, "rgba(19, 17, 15, 0.56)");
+    scrim.addColorStop(0.38, "rgba(19, 17, 15, 0.22)");
+    scrim.addColorStop(0.68, "rgba(19, 17, 15, 0.34)");
+    scrim.addColorStop(1, "rgba(19, 17, 15, 0.86)");
+  } else {
+    scrim.addColorStop(0, "rgba(19, 17, 15, 0.54)");
+    scrim.addColorStop(0.5, "rgba(19, 17, 15, 0.68)");
+    scrim.addColorStop(1, "rgba(19, 17, 15, 0.88)");
+  }
   ctx.fillStyle = scrim;
   ctx.fillRect(0, 0, width, height);
 }
@@ -535,6 +556,27 @@ function buildQuoteLocationLabel(
   return parts.join(" · ");
 }
 
+function drawArchWatermark(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  color: string,
+) {
+  const viewBoxSize = Number(ANZA_ARCH_VIEWBOX.split(" ")[2] ?? "48") || 48;
+  const scale = size / viewBoxSize;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.fillStyle = color;
+  if (typeof Path2D !== "undefined") {
+    ctx.fill(new Path2D(ANZA_ARCH_LOGO_PATHS.leftSweep));
+    ctx.fill(new Path2D(ANZA_ARCH_LOGO_PATHS.innerFold));
+    ctx.fill(new Path2D(ANZA_ARCH_LOGO_PATHS.rightWing));
+  }
+  ctx.restore();
+}
+
 export async function renderQuoteCardToCanvas(
   canvas: HTMLCanvasElement,
   input: QuoteCardRenderInput,
@@ -553,6 +595,7 @@ export async function renderQuoteCardToCanvas(
   if (!ctx) return;
 
   const isStory = input.config.aspect === "story";
+  const isPortrait = input.config.aspect === "portrait";
   const isLandscape43 = input.config.aspect === "4:3";
   const align = input.config.alignment;
   const padX = isStory ? 96 : isLandscape43 ? 124 : 92;
@@ -565,6 +608,243 @@ export async function renderQuoteCardToCanvas(
     input.config.includeNote && input.note?.trim() ? input.note.trim() : null;
 
   ctx.clearRect(0, 0, width, height);
+
+  if (
+    input.config.template === "photo_blur" ||
+    input.config.template === "accent_solid" ||
+    input.config.template === "clean_paper"
+  ) {
+    const isPhoto = input.config.template === "photo_blur";
+    const isAccent = input.config.template === "accent_solid";
+
+    if (isPhoto) {
+      drawBlurredCoverBackdrop(
+        ctx,
+        coverImg,
+        width,
+        height,
+        input.bookCoverColor || "#2A241E",
+        { subtle: true },
+      );
+    } else if (isAccent) {
+      ctx.fillStyle = FURROW.accent;
+      ctx.fillRect(0, 0, width, height);
+      drawArchWatermark(
+        ctx,
+        width - 390,
+        height - 470,
+        520,
+        "rgba(255, 255, 255, 0.11)",
+      );
+    } else {
+      // AnzaBook archival paper sheet with tangerine top rule and subtle spine margin.
+      ctx.fillStyle = FURROW.paper;
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = FURROW.accent;
+      ctx.fillRect(0, 0, width, 14);
+      ctx.fillStyle = FURROW.rule;
+      ctx.fillRect(58, 14, 1.5, height - 14);
+      drawArchWatermark(
+        ctx,
+        width - 340,
+        height - 410,
+        440,
+        "rgba(240, 106, 36, 0.06)",
+      );
+    }
+
+    const fgColor = isPhoto ? "#FFFFFF" : "#13110F";
+    const subColor = isPhoto
+      ? "rgba(255, 255, 255, 0.84)"
+      : isAccent
+        ? "rgba(19, 17, 15, 0.82)"
+        : "#4F4A42";
+    const footerColor = isPhoto
+      ? "rgba(255, 255, 255, 0.82)"
+      : isAccent
+        ? "#13110F"
+        : "#4F4A42";
+    const ruleColor = isPhoto
+      ? "rgba(255, 255, 255, 0.24)"
+      : isAccent
+        ? "rgba(19, 17, 15, 0.22)"
+        : FURROW.rule;
+
+    const innerPadX = isStory ? 92 : isPortrait ? 86 : 80;
+    const innerW = width - innerPadX * 2;
+    const headerY = isStory ? 116 : isPortrait ? 78 : 66;
+    const bottomFooterY = height - (isStory ? 104 : 74);
+    const metaBlockY = bottomFooterY - 122;
+
+    // Top editorial bar for signature AnzaBook orange & paper templates.
+    const kickerText = (locationLabel || "KUTIPAN PILIHAN").toUpperCase();
+    if (!isPhoto) {
+      ctx.font = `700 22px ${FONT_MONO}`;
+      ctx.fillStyle = isAccent ? "#13110F" : "#B34009";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(kickerText, innerPadX, headerY);
+
+      ctx.fillStyle = isAccent ? "rgba(19, 17, 15, 0.28)" : FURROW.ink;
+      ctx.fillRect(innerPadX, headerY + 28, innerW, isAccent ? 2 : 1.5);
+    }
+
+    const topY = isPhoto
+      ? isStory
+        ? 180
+        : isPortrait
+          ? 124
+          : 96
+      : isStory
+        ? 234
+        : isPortrait
+          ? 186
+          : 156;
+    const noteReserve = noteText ? 116 : 0;
+    const quoteMaxH = Math.max(240, metaBlockY - topY - 46 - noteReserve);
+    const maxQuoteSize = isStory ? 62 : isPortrait ? 56 : 48;
+
+    const cleanQuote = input.quote.trim().replace(/^[“”"]+|[“”"]+$/g, "");
+    const fitted = fitQuoteTypography(
+      ctx,
+      cleanQuote,
+      innerW,
+      quoteMaxH,
+      maxQuoteSize,
+      28,
+    );
+    const textX = align === "center" ? innerPadX + innerW / 2 : innerPadX;
+    const quoteBlockH = fitted.lines.length * fitted.lineHeight;
+    const opticalOffset = isPhoto
+      ? 0
+      : Math.max(0, (quoteMaxH - quoteBlockH) * 0.5);
+
+    if (!isPhoto) {
+      ctx.fillStyle = isAccent
+        ? "rgba(19, 17, 15, 0.22)"
+        : "rgba(240, 106, 36, 0.28)";
+      ctx.font = `700 ${isStory ? 112 : 92}px ${FONT_SERIF}`;
+      ctx.textAlign = align;
+      ctx.textBaseline = "top";
+      ctx.fillText("“", textX, topY + opticalOffset - 44);
+    }
+
+    ctx.save();
+    if (isPhoto) {
+      ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 2;
+    }
+    ctx.font = `500 ${fitted.fontSize}px ${FONT_SERIF}`;
+    ctx.fillStyle = fgColor;
+    ctx.textBaseline = "top";
+    const quoteStartY = isPhoto ? topY : topY + opticalOffset + 28;
+    const afterQuoteY = drawLines(
+      ctx,
+      fitted.lines.map((line, i) => {
+        if (isPhoto) {
+          let formatted = line;
+          if (i === 0) formatted = `“${formatted.replace(/^"/, "")}`;
+          if (i === fitted.lines.length - 1) {
+            formatted = `${formatted.replace(/"$/, "")}”`;
+          }
+          return formatted;
+        }
+        let formatted = line;
+        if (i === 0) formatted = formatted.replace(/^"/, "");
+        if (i === fitted.lines.length - 1) {
+          formatted = formatted.replace(/"$/, "");
+        }
+        return formatted;
+      }),
+      textX,
+      quoteStartY,
+      fitted.lineHeight,
+      align,
+    );
+    ctx.restore();
+
+    if (noteText) {
+      ctx.fillStyle = subColor;
+      ctx.font = `italic 24px ${FONT_SANS}`;
+      const noteLines = wrapTextLines(ctx, noteText, innerW).slice(0, 2);
+      drawLines(
+        ctx,
+        noteLines,
+        textX,
+        Math.min(metaBlockY - 82, afterQuoteY + 26),
+        34,
+        align,
+      );
+    }
+
+    const authorLine = (
+      input.bookAuthor ||
+      input.readerName ||
+      "AnzaBook"
+    ).trim();
+    const workTitle = input.bookTitle.trim() || "AnzaBook";
+    const showDistinctWorkTitle =
+      workTitle.toLowerCase() !== authorLine.toLowerCase();
+
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = fgColor;
+    ctx.font = `700 28px ${FONT_SANS}`;
+    ctx.fillText(
+      wrapTextLines(ctx, authorLine, innerW)[0] ?? authorLine,
+      innerPadX,
+      showDistinctWorkTitle ? metaBlockY : metaBlockY + 24,
+    );
+
+    if (showDistinctWorkTitle) {
+      ctx.font = `400 25px ${FONT_SANS}`;
+      ctx.fillStyle = subColor;
+      ctx.fillText(
+        wrapTextLines(ctx, workTitle, innerW)[0] ?? workTitle,
+        innerPadX,
+        metaBlockY + 40,
+      );
+    }
+
+    ctx.fillStyle = ruleColor;
+    ctx.fillRect(innerPadX, bottomFooterY - 22, innerW, 1.5);
+
+    const markFg = isPhoto ? "#FFFFFF" : "#13110F";
+    const markAccent = isAccent ? "#FEFDFB" : FURROW.accent;
+    drawAnzaBrandMark(
+      ctx,
+      innerPadX,
+      bottomFooterY - 5,
+      34,
+      markFg,
+      markAccent,
+    );
+
+    ctx.font = `700 21px ${FONT_SANS}`;
+    ctx.fillStyle = fgColor;
+    ctx.textBaseline = "middle";
+    ctx.fillText("AnzaBook", innerPadX + 44, bottomFooterY + 12);
+
+    ctx.font = `600 18px ${FONT_MONO}`;
+    ctx.fillStyle = footerColor;
+    ctx.textAlign = "right";
+    const qrActive = Boolean(input.includeQr && input.qrUrl?.trim());
+    if (qrActive && input.qrUrl) {
+      drawQrCodeToCanvas(
+        ctx,
+        input.qrUrl,
+        innerPadX + innerW - 68,
+        bottomFooterY - 18,
+        68,
+      );
+    } else {
+      ctx.fillText("ANZABOOK.ID", innerPadX + innerW, bottomFooterY + 12);
+    }
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    return;
+  }
 
   if (input.config.template === "book_cover") {
     drawBlurredCoverBackdrop(
@@ -1157,31 +1437,75 @@ function drawFittedText(
   ctx.fillText(output, x, y, maxWidth);
 }
 
+function resolveSessionSubtitle(
+  sessionTitle: string,
+  bookTitle: string,
+  bookAuthor?: string | null,
+): string | null {
+  const cleanTitle = sessionTitle.trim().toLowerCase();
+  const cleanBook = bookTitle.trim();
+  const cleanAuthor = bookAuthor?.trim() || null;
+  if (cleanBook && cleanTitle.includes(cleanBook.toLowerCase())) {
+    return cleanAuthor;
+  }
+  return cleanBook || cleanAuthor;
+}
+
 function collectVisibleSessionMetrics(
   input: SessionCardRenderInput,
 ): SessionMetricEntry[] {
   const items: SessionMetricEntry[] = [];
   if (input.config.showDuration) {
     items.push({
-      label: "DURASI AKTIF",
+      label: "DURASI",
       value: formatShareDuration(input.durationSec),
     });
   }
   if (input.config.showPages) {
     items.push({
-      label: "HALAMAN STANDAR",
+      label: "HALAMAN",
       value: `${Math.max(0, Math.round(input.pagesRead))} hlm`,
     });
   }
+  const hasRealisticWpm =
+    input.durationSec >= 20 &&
+    typeof input.avgWpm === "number" &&
+    input.avgWpm > 0 &&
+    input.avgWpm <= 900;
   if (input.config.showWpm) {
-    const label = shareTempoLabel(input.avgWpm);
-    const wpmValue =
-      input.avgWpm && input.avgWpm > 0 ? `${Math.round(input.avgWpm)} wpm` : "";
-    items.push({
-      label: "RITME BACA",
-      value: wpmValue || label || "-",
-      subValue: wpmValue && label ? label : undefined,
-    });
+    if (hasRealisticWpm) {
+      const label = shareTempoLabel(input.avgWpm);
+      const wpmValue = `${Math.round(input.avgWpm!)} wpm`;
+      items.push({
+        label: "KECEPATAN",
+        value: wpmValue,
+        subValue: label || undefined,
+      });
+    } else if (
+      typeof input.startProgressPercent === "number" &&
+      typeof input.endProgressPercent === "number" &&
+      input.endProgressPercent > input.startProgressPercent
+    ) {
+      const delta = Math.round(
+        input.endProgressPercent - input.startProgressPercent,
+      );
+      items.push({
+        label: "PROGRES",
+        value: `+${delta}%`,
+        subValue: `${Math.round(input.endProgressPercent)}% total`,
+      });
+    } else if (
+      typeof input.startChapterNumber === "number" &&
+      typeof input.endChapterNumber === "number"
+    ) {
+      items.push({
+        label: "BAB",
+        value:
+          input.startChapterNumber === input.endChapterNumber
+            ? `Bab ${input.endChapterNumber}`
+            : `Bab ${input.startChapterNumber}–${input.endChapterNumber}`,
+      });
+    }
   }
   return items;
 }
@@ -1273,9 +1597,16 @@ export async function renderSessionCardToCanvas(
       46,
     );
 
-    ctx.font = `600 24px ${FONT_SANS}`;
-    ctx.fillStyle = muted;
-    ctx.fillText(input.bookTitle, headerX, afterTitleY + 8);
+    const subtitle = resolveSessionSubtitle(
+      input.title,
+      input.bookTitle,
+      input.bookAuthor,
+    );
+    if (subtitle) {
+      ctx.font = `600 24px ${FONT_SANS}`;
+      ctx.fillStyle = muted;
+      ctx.fillText(subtitle, headerX, afterTitleY + 8);
+    }
     ctx.restore();
 
     const trailY = blockStartY + 236;
@@ -1376,18 +1707,51 @@ export async function renderSessionCardToCanvas(
         width,
         height,
         input.bookCoverColor,
+        { subtle: true },
+      );
+      drawArchWatermark(
+        ctx,
+        width - 390,
+        height - 470,
+        520,
+        "rgba(255, 255, 255, 0.06)",
       );
     }
 
     // Contrast-safe bottom-up editorial scrim
     const scrim = ctx.createLinearGradient(0, height * 0.22, 0, height);
-    scrim.addColorStop(0, "rgba(19, 17, 15, 0.08)");
-    scrim.addColorStop(0.45, "rgba(19, 17, 15, 0.56)");
-    scrim.addColorStop(1, "rgba(19, 17, 15, 0.94)");
+    scrim.addColorStop(
+      0,
+      photoImg ? "rgba(19, 17, 15, 0.08)" : "rgba(19, 17, 15, 0.14)",
+    );
+    scrim.addColorStop(0.45, "rgba(19, 17, 15, 0.48)");
+    scrim.addColorStop(1, "rgba(19, 17, 15, 0.92)");
     ctx.fillStyle = scrim;
     ctx.fillRect(0, 0, width, height);
 
     const anchorTop = isStory ? height - 670 : height - 560;
+
+    // When no device photo is chosen yet, showcase the book cover cleanly in the upper space instead of an empty void.
+    if (!photoImg) {
+      const heroW = isStory ? 380 : 250;
+      const heroH = Math.round(heroW * 1.44);
+      const heroX = (width - heroW) / 2;
+      const upperSpaceH = Math.max(heroH, anchorTop - 120);
+      const heroY = Math.max(88, Math.round((upperSpaceH - heroH) / 2) + 48);
+      drawBookCoverOrFallback(
+        ctx,
+        coverImg,
+        heroX,
+        heroY,
+        heroW,
+        heroH,
+        input.bookTitle,
+        input.bookAuthor,
+        input.bookCoverColor,
+        14,
+      );
+    }
+
     drawBookCoverOrFallback(
       ctx,
       coverImg,
@@ -1412,9 +1776,16 @@ export async function renderSessionCardToCanvas(
     const titleLines = wrapTextLines(ctx, input.title, headW).slice(0, 2);
     const afterTitleY = drawLines(ctx, titleLines, headX, anchorTop + 74, 44);
 
-    ctx.font = `500 22px ${FONT_SANS}`;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
-    ctx.fillText(input.bookTitle, headX, afterTitleY + 6);
+    const photoSubtitle = resolveSessionSubtitle(
+      input.title,
+      input.bookTitle,
+      input.bookAuthor,
+    );
+    if (photoSubtitle) {
+      ctx.font = `500 22px ${FONT_SANS}`;
+      ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+      ctx.fillText(photoSubtitle, headX, afterTitleY + 6);
+    }
 
     const trailY = anchorTop + 216;
     drawReadingTrail(ctx, {
@@ -1546,10 +1917,21 @@ export async function renderSessionCardToCanvas(
     const titleLines = wrapTextLines(ctx, input.title, infoW).slice(0, 3);
     const afterTitleY = drawLines(ctx, titleLines, infoX, bookY + 42, 48);
 
-    ctx.font = `600 24px ${FONT_SANS}`;
-    ctx.fillStyle = FURROW.inkSoft;
-    ctx.fillText(input.bookTitle, infoX, afterTitleY + 12);
-    if (input.bookAuthor?.trim()) {
+    const indexSubtitle = resolveSessionSubtitle(
+      input.title,
+      input.bookTitle,
+      input.bookAuthor,
+    );
+    if (indexSubtitle) {
+      ctx.font = `600 24px ${FONT_SANS}`;
+      ctx.fillStyle = FURROW.inkSoft;
+      ctx.fillText(indexSubtitle, infoX, afterTitleY + 12);
+    }
+    if (
+      input.bookAuthor?.trim() &&
+      indexSubtitle &&
+      indexSubtitle !== input.bookAuthor.trim()
+    ) {
       ctx.font = `400 21px ${FONT_SANS}`;
       ctx.fillStyle = FURROW.inkMuted;
       ctx.fillText(input.bookAuthor.trim(), infoX, afterTitleY + 46);
@@ -1747,11 +2129,21 @@ export async function renderSessionCardToCanvas(
     isStory ? 50 : 44,
   );
 
-  ctx.font = `600 23px ${FONT_SANS}`;
-  ctx.fillStyle = "rgba(246, 242, 233, 0.82)";
-  ctx.fillText(input.bookTitle, headX, afterTitleY + 12);
-
-  if (input.bookAuthor?.trim()) {
+  const trailSubtitle = resolveSessionSubtitle(
+    input.title,
+    input.bookTitle,
+    input.bookAuthor,
+  );
+  if (trailSubtitle) {
+    ctx.font = `600 23px ${FONT_SANS}`;
+    ctx.fillStyle = "rgba(246, 242, 233, 0.82)";
+    ctx.fillText(trailSubtitle, headX, afterTitleY + 12);
+  }
+  if (
+    input.bookAuthor?.trim() &&
+    trailSubtitle &&
+    trailSubtitle !== input.bookAuthor.trim()
+  ) {
     ctx.font = `400 20px ${FONT_SANS}`;
     ctx.fillStyle = "rgba(246, 242, 233, 0.62)";
     ctx.fillText(input.bookAuthor.trim(), headX, afterTitleY + 44);

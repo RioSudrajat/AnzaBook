@@ -77,6 +77,41 @@ export async function upsertShelf(
   };
 }
 
+export async function removeShelfItem(
+  userId: string,
+  bookId: string,
+): Promise<{ removed: boolean; favorite: boolean }> {
+  const [existing] = await db
+    .select()
+    .from(userShelves)
+    .where(and(eq(userShelves.userId, userId), eq(userShelves.bookId, bookId)))
+    .limit(1);
+
+  if (!existing) {
+    return { removed: false, favorite: false };
+  }
+
+  // Keep reading history intact when un-bookmarking a started or finished book.
+  if (
+    existing.shelfStatus === "reading" ||
+    existing.shelfStatus === "finished" ||
+    existing.progressPercent > 0
+  ) {
+    await db
+      .update(userShelves)
+      .set({ favorite: false })
+      .where(
+        and(eq(userShelves.userId, userId), eq(userShelves.bookId, bookId)),
+      );
+    return { removed: false, favorite: false };
+  }
+
+  await db
+    .delete(userShelves)
+    .where(and(eq(userShelves.userId, userId), eq(userShelves.bookId, bookId)));
+  return { removed: true, favorite: false };
+}
+
 export async function getUserShelves(userId: string): Promise<ShelfItemDto[]> {
   const activity = sql`coalesce(
     (select max(${readingProgress.capturedAt}) from ${readingProgress}

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, gt, gte, ilike, or, sql } from "drizzle-orm";
 import type {
   AdminDrmEventsListResponse,
@@ -21,6 +21,7 @@ import {
 import { db } from "../db";
 import {
   books,
+  creatorPosts,
   drmReaderSuspensions,
   drmSecurityEvents,
   drmWatermarkSessions,
@@ -167,12 +168,32 @@ function generateWatermarkCode(): string {
   return `ANZ-${randomBytes(6).toString("hex").toUpperCase()}`;
 }
 
-export async function issueOrGetDrmWatermarkSession(input: {
-  userId: string;
-  bookId: string;
-  authSessionId?: string | null;
-}): Promise<string> {
-  const { userId, bookId, authSessionId } = input;
+export function createGuestDrmWatermark(
+  targetId: string,
+  ipAddress?: string | null,
+): string {
+  const digest = createHash("sha256")
+    .update(`${targetId}:${ipAddress ?? "guest"}`)
+    .digest("hex")
+    .slice(0, 8)
+    .toUpperCase();
+  return `GUEST-${digest}`;
+}
+
+export async function issueOrGetDrmWatermarkSession(
+  input: {
+    userId: string;
+    authSessionId?: string | null;
+  } & (
+    | { bookId: string; articleId?: never }
+    | { articleId: string; bookId?: never }
+  ),
+): Promise<string> {
+  const { userId, authSessionId } = input;
+  const targetMatch =
+    input.bookId !== undefined
+      ? eq(drmWatermarkSessions.bookId, input.bookId)
+      : eq(drmWatermarkSessions.articleId, input.articleId);
 
   if (authSessionId) {
     const [existing] = await db
@@ -182,10 +203,7 @@ export async function issueOrGetDrmWatermarkSession(input: {
       })
       .from(drmWatermarkSessions)
       .where(
-        and(
-          eq(drmWatermarkSessions.authSessionId, authSessionId),
-          eq(drmWatermarkSessions.bookId, bookId),
-        ),
+        and(eq(drmWatermarkSessions.authSessionId, authSessionId), targetMatch),
       )
       .limit(1);
 
@@ -205,10 +223,16 @@ export async function issueOrGetDrmWatermarkSession(input: {
       watermarkCode,
       userId,
       authSessionId: authSessionId ?? null,
-      bookId,
+      bookId: input.bookId ?? null,
+      articleId: input.articleId ?? null,
     })
     .onConflictDoNothing({
-      target: [drmWatermarkSessions.authSessionId, drmWatermarkSessions.bookId],
+      target: input.bookId
+        ? [drmWatermarkSessions.authSessionId, drmWatermarkSessions.bookId]
+        : [drmWatermarkSessions.authSessionId, drmWatermarkSessions.articleId],
+      where: input.bookId
+        ? sql`${drmWatermarkSessions.bookId} IS NOT NULL`
+        : sql`${drmWatermarkSessions.articleId} IS NOT NULL`,
     })
     .returning({ watermarkCode: drmWatermarkSessions.watermarkCode });
 
@@ -219,10 +243,7 @@ export async function issueOrGetDrmWatermarkSession(input: {
       .select({ watermarkCode: drmWatermarkSessions.watermarkCode })
       .from(drmWatermarkSessions)
       .where(
-        and(
-          eq(drmWatermarkSessions.authSessionId, authSessionId),
-          eq(drmWatermarkSessions.bookId, bookId),
-        ),
+        and(eq(drmWatermarkSessions.authSessionId, authSessionId), targetMatch),
       )
       .limit(1);
     if (raced) return raced.watermarkCode;
@@ -375,6 +396,7 @@ export async function recordDrmSecurityEvent(params: {
   const isManuscriptSlug =
     input.bookSlug.startsWith("manuscript-") ||
     input.bookSlug.startsWith("manu-");
+  const isArticleSlug = input.bookSlug.startsWith("article-");
 
   let resolvedBookId: string | null = null;
   if (isManuscriptSlug) {
@@ -399,6 +421,24 @@ export async function recordDrmSecurityEvent(params: {
         "MANUSCRIPT_NOT_FOUND",
         "Naskah tidak ditemukan.",
       );
+    }
+  } else if (isArticleSlug) {
+    const articleId = input.bookSlug.slice("article-".length);
+    if (!UUID_PATTERN.test(articleId)) {
+      throw new HttpError(404, "ARTICLE_NOT_FOUND", "Artikel tidak ditemukan.");
+    }
+    const [article] = await db
+      .select({ id: creatorPosts.id })
+      .from(creatorPosts)
+      .where(
+        and(
+          eq(creatorPosts.id, articleId),
+          eq(creatorPosts.postType, "article"),
+        ),
+      )
+      .limit(1);
+    if (!article) {
+      throw new HttpError(404, "ARTICLE_NOT_FOUND", "Artikel tidak ditemukan.");
     }
   } else {
     const [book] = await db
@@ -629,8 +669,12 @@ const drmEventSelection = {
   watermarkCode: drmSecurityEvents.watermarkCode,
   bookId: drmSecurityEvents.bookId,
   bookSlug: drmSecurityEvents.bookSlug,
-  bookTitle: books.title,
-  bookCoverUrl: books.coverUrl,
+  bookTitle: sql<
+    string | null
+  >`coalesce(${books.title}, ${creatorPosts.title})`,
+  bookCoverUrl: sql<
+    string | null
+  >`coalesce(${books.coverUrl}, ${creatorPosts.coverUrl})`,
   chapterNumber: drmSecurityEvents.chapterNumber,
   eventType: drmSecurityEvents.eventType,
   riskLevel: drmSecurityEvents.riskLevel,
@@ -678,6 +722,14 @@ export async function listAdminDrmEvents(
       .from(drmSecurityEvents)
       .innerJoin(user, eq(drmSecurityEvents.userId, user.id))
       .leftJoin(books, eq(drmSecurityEvents.bookId, books.id))
+      .leftJoin(
+        drmWatermarkSessions,
+        eq(drmSecurityEvents.watermarkSessionId, drmWatermarkSessions.id),
+      )
+      .leftJoin(
+        creatorPosts,
+        eq(drmWatermarkSessions.articleId, creatorPosts.id),
+      )
       .where(whereClause)
       .orderBy(desc(drmSecurityEvents.createdAt), desc(drmSecurityEvents.id))
       .limit(query.limit)
@@ -735,12 +787,16 @@ export async function traceDrmWatermarkSession(
       bookSlug: books.slug,
       bookTitle: books.title,
       bookCoverUrl: books.coverUrl,
+      articleId: drmWatermarkSessions.articleId,
+      articleTitle: creatorPosts.title,
+      articleCoverUrl: creatorPosts.coverUrl,
       createdAt: drmWatermarkSessions.createdAt,
       lastSeenAt: drmWatermarkSessions.lastSeenAt,
     })
     .from(drmWatermarkSessions)
     .innerJoin(user, eq(drmWatermarkSessions.userId, user.id))
-    .innerJoin(books, eq(drmWatermarkSessions.bookId, books.id))
+    .leftJoin(books, eq(drmWatermarkSessions.bookId, books.id))
+    .leftJoin(creatorPosts, eq(drmWatermarkSessions.articleId, creatorPosts.id))
     .where(eq(drmWatermarkSessions.watermarkCode, normalizedCode))
     .limit(1);
 
@@ -758,6 +814,14 @@ export async function traceDrmWatermarkSession(
       .from(drmSecurityEvents)
       .innerJoin(user, eq(drmSecurityEvents.userId, user.id))
       .leftJoin(books, eq(drmSecurityEvents.bookId, books.id))
+      .leftJoin(
+        drmWatermarkSessions,
+        eq(drmSecurityEvents.watermarkSessionId, drmWatermarkSessions.id),
+      )
+      .leftJoin(
+        creatorPosts,
+        eq(drmWatermarkSessions.articleId, creatorPosts.id),
+      )
       .where(
         or(
           eq(drmSecurityEvents.watermarkSessionId, sessionRow.sessionId),
@@ -772,6 +836,15 @@ export async function traceDrmWatermarkSession(
     getLatestUserSuspension(sessionRow.userId),
   ]);
 
+  const resolvedTargetId = sessionRow.bookId ?? sessionRow.articleId;
+  const resolvedSlug =
+    sessionRow.bookSlug ??
+    (sessionRow.articleId ? `article-${sessionRow.articleId}` : "");
+  const resolvedTitle =
+    sessionRow.bookTitle ?? sessionRow.articleTitle ?? "Artikel AnzaBook";
+  const resolvedCover =
+    sessionRow.bookCoverUrl ?? sessionRow.articleCoverUrl ?? null;
+
   return {
     watermarkCode: sessionRow.watermarkCode,
     userId: sessionRow.userId,
@@ -779,10 +852,10 @@ export async function traceDrmWatermarkSession(
     username: sessionRow.username,
     userEmail: sessionRow.userEmail,
     userAvatarUrl: sessionRow.userAvatarUrl ?? null,
-    bookId: sessionRow.bookId,
-    bookSlug: sessionRow.bookSlug,
-    bookTitle: sessionRow.bookTitle,
-    bookCoverUrl: sessionRow.bookCoverUrl ?? null,
+    bookId: resolvedTargetId ?? "",
+    bookSlug: resolvedSlug,
+    bookTitle: resolvedTitle,
+    bookCoverUrl: resolvedCover,
     activeSuspensionStatus:
       latestSusp && latestSusp.status !== "reinstated"
         ? latestSusp.status

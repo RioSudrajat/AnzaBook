@@ -23,7 +23,12 @@ import type {
   EventVisibility,
   RsvpStatus,
 } from "@starter/shared/validators/community";
-import type { EventCoHostDto, FeaturedWorkDto } from "@starter/shared/types";
+import type {
+  EventCoHostDto,
+  EventRegistrationAnswerDto,
+  EventRegistrationQuestionDto,
+  FeaturedWorkDto,
+} from "@starter/shared/types";
 
 export const communityCalendars = pgTable(
   "community_calendars",
@@ -194,6 +199,10 @@ export const communityEvents = pgTable(
     capacity: integer("capacity"),
     requiresApproval: boolean("requires_approval").notNull().default(false),
     allowWaitlist: boolean("allow_waitlist").notNull().default(true),
+    registrationQuestions: jsonb("registration_questions")
+      .$type<EventRegistrationQuestionDto[]>()
+      .notNull()
+      .default([]),
     status: varchar("status", { length: 32 })
       .$type<
         "draft" | "pending_review" | "published" | "canceled" | "completed"
@@ -250,6 +259,10 @@ export const eventRsvps = pgTable(
       .notNull()
       .default("going"),
     note: text("note"),
+    registrationAnswers: jsonb("registration_answers")
+      .$type<EventRegistrationAnswerDto[]>()
+      .notNull()
+      .default([]),
     checkinCode: varchar("checkin_code", { length: 32 }).notNull(),
     checkedInAt: timestamp("checked_in_at", { withTimezone: true }),
     checkedInByUserId: text("checked_in_by_user_id").references(() => user.id, {

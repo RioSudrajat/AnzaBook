@@ -21,6 +21,7 @@ import {
   listCategories,
   listChapterComments,
   listCollections,
+  listMyBookPurchases,
 } from "./api";
 
 export const booksKeys = {
@@ -50,6 +51,7 @@ export const booksKeys = {
     [...booksKeys.all, "progress", bookId, scope] as const,
   sessions: (bookId: string) => [...booksKeys.all, "sessions", bookId] as const,
   drmStatus: () => [...booksKeys.all, "drm-status"] as const,
+  myPurchases: () => [...booksKeys.all, "my-purchases"] as const,
   purchaseOrder: (purchaseId: string) =>
     [...booksKeys.all, "purchase-order", purchaseId] as const,
 };
@@ -176,6 +178,13 @@ export function chapterCommentsQuery(slug: string, chapterId: string) {
   return queryOptions({
     queryKey: booksKeys.commentList(slug, chapterId),
     queryFn: ({ signal }) => listChapterComments(slug, chapterId, signal),
+  });
+}
+
+export function myBookPurchasesQuery() {
+  return queryOptions({
+    queryKey: booksKeys.myPurchases(),
+    queryFn: ({ signal }) => listMyBookPurchases(signal),
   });
 }
 

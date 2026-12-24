@@ -255,6 +255,81 @@ export const rsvpStatusValues = [
 ] as const;
 export type RsvpStatus = (typeof rsvpStatusValues)[number];
 
+export const registrationQuestionTypeValues = [
+  "short_text",
+  "long_text",
+  "phone",
+  "url",
+  "select",
+  "multi_select",
+  "checkbox",
+] as const;
+export type RegistrationQuestionType =
+  (typeof registrationQuestionTypeValues)[number];
+
+export const registrationQuestionSchema = z
+  .object({
+    id: z
+      .string()
+      .trim()
+      .min(1, "ID pertanyaan wajib diisi")
+      .max(64, "ID pertanyaan terlalu panjang")
+      .regex(/^[a-zA-Z0-9_-]+$/, "ID pertanyaan tidak valid"),
+    type: z.enum(registrationQuestionTypeValues),
+    label: z
+      .string()
+      .trim()
+      .min(2, "Pertanyaan minimal 2 karakter")
+      .max(240, "Pertanyaan maksimal 240 karakter"),
+    placeholder: z.string().trim().max(160).optional(),
+    required: z.boolean().default(false),
+    options: z
+      .array(z.string().trim().min(1, "Pilihan tidak boleh kosong").max(120))
+      .max(20, "Maksimal 20 pilihan per pertanyaan")
+      .optional(),
+  })
+  .strict()
+  .superRefine((q, ctx) => {
+    if (
+      (q.type === "select" || q.type === "multi_select") &&
+      (!q.options || q.options.length < 2)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["options"],
+        message: "Sediakan minimal 2 pilihan untuk pertanyaan pilihan",
+      });
+    }
+  });
+
+export const eventRegistrationQuestionsSchema = z
+  .array(registrationQuestionSchema)
+  .max(15, "Maksimal 15 pertanyaan pendaftaran")
+  .superRefine((items, ctx) => {
+    const seen = new Set<string>();
+    items.forEach((item, idx) => {
+      if (seen.has(item.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [idx, "id"],
+          message: "ID pertanyaan harus unik",
+        });
+      }
+      seen.add(item.id);
+    });
+  });
+
+export const registrationAnswerItemSchema = z
+  .object({
+    questionId: z.string().trim().min(1).max(64),
+    value: z.union([
+      z.string().max(2000),
+      z.array(z.string().max(120)).max(20),
+      z.boolean(),
+    ]),
+  })
+  .strict();
+
 export function haversineDistanceMeters(
   lat1: number,
   lon1: number,
@@ -489,6 +564,7 @@ export const eventBaseSchema = z
       .optional(),
     requiresApproval: z.boolean().default(false),
     allowWaitlist: z.boolean().default(true),
+    registrationQuestions: eventRegistrationQuestionsSchema.default([]),
   })
   .strict();
 
@@ -562,6 +638,7 @@ export const updateEventSchema = eventBaseSchema
     timezone: z.string(),
     requiresApproval: z.boolean(),
     allowWaitlist: z.boolean(),
+    registrationQuestions: eventRegistrationQuestionsSchema,
     capacity: z
       .number()
       .int()
@@ -602,6 +679,7 @@ export const updateEventSchema = eventBaseSchema
 export const rsvpEventSchema = z
   .object({
     note: z.string().max(500).optional(),
+    answers: z.array(registrationAnswerItemSchema).max(15).optional(),
   })
   .strict();
 
@@ -664,6 +742,12 @@ export type UpdateEventInput = z.infer<typeof updateEventSchema>;
 export type RsvpEventInput = z.infer<typeof rsvpEventSchema>;
 export type CheckInRsvpInput = z.infer<typeof checkInRsvpSchema>;
 export type ReportEventInput = z.infer<typeof reportEventSchema>;
+export type RegistrationQuestionInput = z.infer<
+  typeof registrationQuestionSchema
+>;
+export type RegistrationAnswerInput = z.infer<
+  typeof registrationAnswerItemSchema
+>;
 export type ListEventsInput = z.input<typeof listEventsQuerySchema>;
 export type ListEventsQuery = z.infer<typeof listEventsQuerySchema>;
 

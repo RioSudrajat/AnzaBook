@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  ARTICLE_MAX_BODY_LENGTH,
+  ARTICLE_MAX_IMAGES,
+} from "../article-content";
+import {
   FEED_TOPIC_ICON_KEYS,
   MAX_PINNED_TIMELINES,
   normalizeFeedTopicLabel,
@@ -20,6 +24,9 @@ function isSafeHttpOrUploadUrl(value: string): boolean {
 
 export const NOTE_MAX_LENGTH = 500;
 export const NOTE_MAX_IMAGES = 4;
+export const ARTICLE_TITLE_MAX_LENGTH = 240;
+export const ARTICLE_EXCERPT_MAX_LENGTH = 600;
+export const ARTICLE_QUOTE_MAX_LENGTH = 600;
 
 const safeMediaUrlSchema = z
   .string()
@@ -71,13 +78,17 @@ export const createCreatorPostSchema = z
       .nullable(),
     mediaUrls: z
       .array(safeMediaUrlSchema)
-      .max(NOTE_MAX_IMAGES, `Maksimal ${NOTE_MAX_IMAGES} gambar per catatan`)
+      .max(ARTICLE_MAX_IMAGES, `Maksimal ${ARTICLE_MAX_IMAGES} gambar`)
       .optional(),
     bodyText: z
       .string()
       .trim()
-      .min(1, "Isi tulisan tidak boleh kosong")
-      .max(20000, "Isi tulisan maksimal 20.000 karakter"),
+      .max(
+        ARTICLE_MAX_BODY_LENGTH,
+        `Isi tulisan maksimal ${ARTICLE_MAX_BODY_LENGTH.toLocaleString("id-ID")} karakter`,
+      )
+      .optional()
+      .default(""),
     bodyJson: z.record(z.string(), z.unknown()).optional().nullable(),
     topicTag: z
       .string()
@@ -96,29 +107,43 @@ export const createCreatorPostSchema = z
     hasSpoiler: z.boolean().optional().default(false),
   })
   .strict()
-  .refine(
-    (data) =>
-      data.postType !== "note" ||
-      data.bodyText.trim().length <= NOTE_MAX_LENGTH,
-    {
-      message: `Catatan maksimal ${NOTE_MAX_LENGTH} karakter`,
-      path: ["bodyText"],
-    },
-  )
-  .refine(
-    (data) =>
-      data.postType !== "article" ||
-      Boolean(data.title && data.title.trim().length >= 3),
-    {
-      message: "Judul artikel minimal 3 karakter",
-      path: ["title"],
-    },
-  );
+  .superRefine((data, ctx) => {
+    if (data.postType === "note") {
+      if (data.bodyText.trim().length < 1) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["bodyText"],
+          message: "Isi tulisan tidak boleh kosong",
+        });
+      } else if (data.bodyText.trim().length > NOTE_MAX_LENGTH) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["bodyText"],
+          message: `Catatan maksimal ${NOTE_MAX_LENGTH} karakter`,
+        });
+      }
+      if (data.mediaUrls && data.mediaUrls.length > NOTE_MAX_IMAGES) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["mediaUrls"],
+          message: `Maksimal ${NOTE_MAX_IMAGES} gambar per catatan`,
+        });
+      }
+      if (data.bodyJson !== undefined && data.bodyJson !== null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["bodyJson"],
+          message: "Catatan tidak mendukung dokumen rich text",
+        });
+      }
+    }
+  });
 
 export const updateCreatorPostSchema = z
   .object({
     status: creatorPostStatusSchema.optional(),
     accessTier: creatorPostAccessTierSchema.optional(),
+    expectedVersion: z.number().int().min(1).optional(),
     title: z.string().trim().max(240).optional().nullable(),
     excerpt: z.string().trim().max(600).optional().nullable(),
     coverUrl: z
@@ -131,9 +156,9 @@ export const updateCreatorPostSchema = z
       .nullable(),
     mediaUrls: z
       .array(safeMediaUrlSchema)
-      .max(NOTE_MAX_IMAGES, `Maksimal ${NOTE_MAX_IMAGES} gambar per catatan`)
+      .max(ARTICLE_MAX_IMAGES, `Maksimal ${ARTICLE_MAX_IMAGES} gambar`)
       .optional(),
-    bodyText: z.string().trim().min(1).max(20000).optional(),
+    bodyText: z.string().trim().max(ARTICLE_MAX_BODY_LENGTH).optional(),
     bodyJson: z.record(z.string(), z.unknown()).optional().nullable(),
     topicTag: z.string().trim().max(64).optional().nullable(),
     quoteText: z.string().trim().max(600).optional().nullable(),
@@ -142,14 +167,53 @@ export const updateCreatorPostSchema = z
     hasSpoiler: z.boolean().optional(),
   })
   .strict()
-  .refine((data) => Object.keys(data).length > 0, {
-    message: "Minimal satu kolom harus diperbarui",
-  });
+  .refine(
+    (data) =>
+      Object.keys(data).filter((k) => k !== "expectedVersion").length > 0,
+    {
+      message: "Minimal satu kolom harus diperbarui",
+    },
+  );
 
 export const listMyCreatorPostsQuerySchema = z
   .object({
     status: z.enum(["all", "draft", "published", "unpublished"]).default("all"),
     postType: z.enum(["all", "note", "article"]).default("all"),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+    offset: z.coerce.number().int().min(0).default(0),
+  })
+  .strict();
+
+export const studioPostSortSchema = z.enum([
+  "updated_desc",
+  "published_desc",
+  "popular_desc",
+]);
+
+export const listStudioPostsQuerySchema = z
+  .object({
+    status: z
+      .enum(["all", "draft", "published", "unpublished"])
+      .default("published"),
+    postType: z.enum(["all", "note", "article"]).default("all"),
+    accessTier: z.enum(["all", "free", "paid"]).default("all"),
+    sort: studioPostSortSchema.default("updated_desc"),
+    q: z
+      .string()
+      .optional()
+      .transform((val) => {
+        if (val === undefined) return undefined;
+        const trimmed = val.trim();
+        return trimmed.length > 0 ? trimmed : undefined;
+      })
+      .pipe(z.string().max(80).optional()),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+    offset: z.coerce.number().int().min(0).default(0),
+  })
+  .strict();
+
+export const listMyBookmarksQuerySchema = z
+  .object({
     limit: z.coerce.number().int().min(1).max(50).default(20),
     offset: z.coerce.number().int().min(0).default(0),
   })
@@ -357,6 +421,50 @@ export const targetUserIdParamSchema = z
   })
   .strict();
 
+export const articleHighlightColorSchema = z.enum([
+  "yellow",
+  "green",
+  "coral",
+  "blue",
+]);
+
+export const articleHighlightIdParamSchema = z
+  .object({
+    highlightId: z.string().uuid("ID stabilo tidak valid"),
+  })
+  .strict();
+
+export const createArticleHighlightSchema = z
+  .object({
+    selectedText: z
+      .string()
+      .trim()
+      .min(2, "Teks yang disorot minimal 2 karakter")
+      .max(1200, "Teks yang disorot maksimal 1.200 karakter"),
+    color: articleHighlightColorSchema.default("yellow"),
+    note: z
+      .string()
+      .trim()
+      .max(500, "Catatan pribadi maksimal 500 karakter")
+      .optional()
+      .nullable(),
+  })
+  .strict();
+
+export const updateArticleHighlightSchema = z
+  .object({
+    color: articleHighlightColorSchema.optional(),
+    note: z.string().trim().max(500).optional().nullable(),
+  })
+  .strict();
+
+export type CreateArticleHighlightInput = z.infer<
+  typeof createArticleHighlightSchema
+>;
+export type UpdateArticleHighlightInput = z.infer<
+  typeof updateArticleHighlightSchema
+>;
+
 export type CreateCreatorPostInput = z.infer<typeof createCreatorPostSchema>;
 export type CreateCreatorPostReplyInput = z.infer<
   typeof createCreatorPostReplySchema
@@ -369,6 +477,9 @@ export type UpdateCreatorPostInput = z.infer<typeof updateCreatorPostSchema>;
 export type ListMyCreatorPostsQuery = z.infer<
   typeof listMyCreatorPostsQuerySchema
 >;
+export type StudioPostSort = z.infer<typeof studioPostSortSchema>;
+export type ListStudioPostsQuery = z.infer<typeof listStudioPostsQuerySchema>;
+export type ListMyBookmarksQuery = z.infer<typeof listMyBookmarksQuerySchema>;
 export type HomeFeedModeInput = z.infer<typeof homeFeedModeSchema>;
 export type HomeFeedQuery = z.infer<typeof homeFeedQuerySchema>;
 export type PinFeedTopicInput = z.infer<typeof pinFeedTopicSchema>;

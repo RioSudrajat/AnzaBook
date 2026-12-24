@@ -66,17 +66,7 @@ const appSearchSchema = z.object({
     .catch(undefined),
   slug: z.string().optional(),
   view: z.string().optional(),
-  subtab: z
-    .enum([
-      "activity",
-      "reviews",
-      "works",
-      "community",
-      "author_studio",
-      "publisher_studio",
-    ])
-    .optional()
-    .catch(undefined),
+  subtab: z.enum(["activity", "reviews", "works"]).optional().catch(undefined),
   feed: z.enum(["for_you", "following", "topic"]).optional().catch(undefined),
   feedTopic: z.string().min(1).max(64).optional().catch(undefined),
   category: z.string().min(1).max(50).optional().catch(undefined),
@@ -284,7 +274,7 @@ function AppPage() {
   const title =
     activeTab === "profile"
       ? search.view === "edit"
-        ? "Sunting Profil"
+        ? "Edit Profil"
         : "Profil Saya"
       : (TAB_TITLES[activeTab] ?? "Settings");
 
@@ -476,6 +466,7 @@ function AppPage() {
           {activeTab === "library" && (
             <DashboardLibrary
               shelves={shelves}
+              readingSummary={sessionsData?.summary}
               isLoading={isShelvesPending}
               onOpenAllHighlights={() => setIsAllHighlightsOpen(true)}
               onOpenFlexStory={(session, bookTitle) => {

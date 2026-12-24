@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, FileText, Hash, Search, X } from "lucide-react";
 import type {
   CreatorPostDto,
@@ -933,12 +933,20 @@ export function SearchResultsView({
                       Belum ada artikel yang cocok
                     </p>
                     <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                      Ruang penulisan esai dan artikel panjang sedang dibuka
-                      secara bertahap. Sementara itu, telusuri Utasan atau
-                      katalog Buku terkait.
+                      Belum ada artikel yang cocok dengan pencarian Anda. Coba
+                      kata kunci lain, telusuri Utasan, atau tulis artikel baru.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {isSignedIn && (
+                      <Button
+                        asChild
+                        size="sm"
+                        className="min-h-10 bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95"
+                      >
+                        <Link to="/studio/articles/new">Tulis Artikel</Link>
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="outline"

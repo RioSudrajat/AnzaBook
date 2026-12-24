@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, Share2 } from "lucide-react";
 import { AnzaLogoMark } from "@/components/brand";
 import {
   ProfileShareDialog,
@@ -29,6 +29,13 @@ export type EntityProfileMetric = {
   title?: string;
 };
 
+export type EntityProfileInlineStat = {
+  label: string;
+  value: string | number;
+  onClick?: () => void;
+  title?: string;
+};
+
 export type EntityProfileShareConfig = {
   entityType: ProfileShareEntityType;
   name: string;
@@ -36,6 +43,13 @@ export type EntityProfileShareConfig = {
   avatarUrl?: string | null;
   sharePath: string;
   affiliateSlug?: string | null;
+};
+
+export type EntityProfileMenuItem = {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  onSelect: () => void;
 };
 
 export type EntityProfileHeaderProps = {
@@ -58,8 +72,10 @@ export type EntityProfileHeaderProps = {
   affiliations?: ReactNode;
   actions?: ReactNode;
   modeSwitcher?: ReactNode;
+  inlineStats?: EntityProfileInlineStat[];
   metrics?: EntityProfileMetric[];
   shareConfig?: EntityProfileShareConfig;
+  menuItems?: EntityProfileMenuItem[];
   ariaLabel?: string;
 };
 
@@ -133,8 +149,10 @@ export function EntityProfileHeader({
   affiliations,
   actions,
   modeSwitcher,
+  inlineStats = [],
   metrics = [],
   shareConfig,
+  menuItems = [],
   ariaLabel,
 }: EntityProfileHeaderProps) {
   const [failedBannerUrl, setFailedBannerUrl] = useState<string | null>(null);
@@ -142,6 +160,60 @@ export function EntityProfileHeader({
   const [bioExpanded, setBioExpanded] = useState(false);
   const [topicsExpanded, setTopicsExpanded] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuListRef = useRef<HTMLDivElement | null>(null);
+
+  const hasDropdownMenu = menuItems.length > 0;
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        menuContainerRef.current &&
+        target &&
+        !menuContainerRef.current.contains(target)
+      ) {
+        setIsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setIsMenuOpen(false);
+        menuTriggerRef.current?.focus();
+      }
+    };
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isMenuOpen]);
+
+  const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(
+      menuListRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ??
+        [],
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? items.length - 1
+          : ((current < 0 ? 0 : current) +
+              (event.key === "ArrowUp" ? -1 : 1) +
+              items.length) %
+            items.length;
+    items[next]?.focus();
+  };
 
   const showBanner =
     isUsableAssetUrl(bannerUrl) && failedBannerUrl !== bannerUrl;
@@ -186,10 +258,10 @@ export function EntityProfileHeader({
     <section
       aria-label={ariaLabel}
       aria-labelledby={ariaLabel ? undefined : headingId}
-      className="overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] text-[var(--color-ink)]"
+      className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] text-[var(--color-ink)]"
     >
       {/* 3:1 Editorial Banner */}
-      <div className="relative h-36 sm:h-48 w-full overflow-hidden border-b border-[var(--color-rule)] bg-[var(--color-paper-3)]">
+      <div className="relative h-28 sm:h-44 w-full overflow-hidden rounded-t-[15px] border-b border-[var(--color-rule)] bg-[var(--color-paper-3)]">
         {showBanner ? (
           <img
             src={bannerUrl!}
@@ -221,12 +293,12 @@ export function EntityProfileHeader({
       </div>
 
       {/* Main Content Body */}
-      <div className="px-5 pb-6 sm:px-8 sm:pb-7">
+      <div className="px-4 pb-5 sm:px-8 sm:pb-6">
         {/* Top Overlap Row: Avatar/Logo + Mode Switcher & Actions */}
-        <div className="-mt-12 sm:-mt-14 mb-4 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+        <div className="-mt-10 sm:-mt-14 mb-3 flex flex-wrap items-end justify-between gap-2 sm:gap-4">
           <div
             className={cn(
-              "relative flex size-24 sm:size-28 shrink-0 items-center justify-center overflow-hidden border-4 border-[var(--color-paper-2)] bg-[var(--color-paper)] font-serif text-3xl font-bold text-[var(--color-ink)] shadow-sm",
+              "relative flex size-20 sm:size-28 shrink-0 items-center justify-center overflow-hidden border-4 border-[var(--color-paper-2)] bg-[var(--color-paper)] font-serif text-2xl sm:text-3xl font-bold text-[var(--color-ink)] shadow-sm",
               isCircular ? "rounded-full" : "rounded-2xl",
             )}
           >
@@ -247,27 +319,102 @@ export function EntityProfileHeader({
             )}
           </div>
 
-          {(modeSwitcher || actions || shareConfig) && (
-            <div className="flex flex-wrap items-center gap-2 md:justify-end">
+          {(modeSwitcher || actions || shareConfig || hasDropdownMenu) && (
+            <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
               {modeSwitcher}
               {actions}
-              {shareConfig && (
-                <button
-                  type="button"
-                  onClick={() => setIsShareOpen(true)}
-                  aria-label={`Bagikan profil ${shareConfig.name}`}
-                  title="Bagikan profil"
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)]"
-                >
-                  <MoreHorizontal className="size-4" aria-hidden="true" />
-                </button>
+              {(hasDropdownMenu || shareConfig) && (
+                <div ref={menuContainerRef} className="relative shrink-0">
+                  <button
+                    ref={menuTriggerRef}
+                    type="button"
+                    aria-haspopup={hasDropdownMenu ? "menu" : undefined}
+                    aria-expanded={hasDropdownMenu ? isMenuOpen : undefined}
+                    aria-label={
+                      hasDropdownMenu
+                        ? `Opsi profil ${name}`
+                        : `Bagikan profil ${shareConfig!.name}`
+                    }
+                    title={hasDropdownMenu ? "Opsi profil" : "Bagikan profil"}
+                    onClick={() => {
+                      if (hasDropdownMenu) {
+                        setIsMenuOpen((prev) => !prev);
+                        return;
+                      }
+                      setIsShareOpen(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (hasDropdownMenu && e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setIsMenuOpen(true);
+                        requestAnimationFrame(() => {
+                          menuListRef.current
+                            ?.querySelector<HTMLElement>('[role="menuitem"]')
+                            ?.focus();
+                        });
+                      }
+                    }}
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)]"
+                  >
+                    <MoreHorizontal className="size-4" aria-hidden="true" />
+                  </button>
+
+                  {hasDropdownMenu && isMenuOpen && (
+                    <div
+                      ref={menuListRef}
+                      role="menu"
+                      aria-label={`Opsi profil ${name}`}
+                      onKeyDown={handleMenuKeyDown}
+                      className="absolute right-0 top-full z-40 mt-1.5 w-48 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-1 text-[var(--color-ink)] shadow-lg"
+                    >
+                      {menuItems.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setIsMenuOpen(false);
+                            item.onSelect();
+                          }}
+                          className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] focus-visible:bg-[var(--color-paper-3)] focus-visible:outline-none cursor-pointer"
+                        >
+                          {item.icon}
+                          <span>{item.label}</span>
+                        </button>
+                      ))}
+                      {shareConfig && (
+                        <>
+                          <hr
+                            aria-hidden="true"
+                            className="my-1 border-[var(--color-rule)]"
+                          />
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setIsMenuOpen(false);
+                              setIsShareOpen(true);
+                            }}
+                            className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] focus-visible:bg-[var(--color-paper-3)] focus-visible:outline-none cursor-pointer"
+                          >
+                            <Share2
+                              className="size-4 shrink-0 text-[var(--color-muted)]"
+                              aria-hidden="true"
+                            />
+                            <span>Bagikan Profil</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           )}
         </div>
 
         {/* Identity, Verified Badge, Meta, Bio, Topics, Social */}
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex flex-wrap items-center gap-1.5">
               <HeadingTag
@@ -323,6 +470,50 @@ export function EntityProfileHeader({
                   <span>{item.label}</span>
                 </span>
               ))}
+            </div>
+          )}
+
+          {inlineStats.length > 0 && (
+            <div
+              className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-[var(--color-ink-2)]"
+              aria-label="Statistik sosial"
+            >
+              {inlineStats.map((stat, idx) => {
+                const inner = (
+                  <>
+                    <span className="font-semibold tabular-nums text-[var(--color-ink)]">
+                      {stat.value}
+                    </span>
+                    <span>{stat.label}</span>
+                  </>
+                );
+                return (
+                  <span key={stat.label} className="inline-flex items-center">
+                    {idx > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="mr-2 text-[var(--color-muted)]"
+                      >
+                        ·
+                      </span>
+                    )}
+                    {stat.onClick ? (
+                      <button
+                        type="button"
+                        onClick={stat.onClick}
+                        title={stat.title}
+                        className="-my-1.5 inline-flex min-h-11 items-center gap-1 rounded-sm px-0.5 transition-colors hover:text-[var(--color-ink)] hover:underline cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)]"
+                      >
+                        {inner}
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1">
+                        {inner}
+                      </span>
+                    )}
+                  </span>
+                );
+              })}
             </div>
           )}
 

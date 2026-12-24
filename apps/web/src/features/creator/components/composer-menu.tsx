@@ -22,6 +22,7 @@ type ComposerMenuProps = {
   canUsePaidTier?: boolean;
   compact?: boolean;
   floating?: boolean;
+  variant?: "primary" | "outline";
   onStartBookManuscript?: () => void;
   onStartCreateEvent?: () => void;
   onRequireSignIn?: () => void;
@@ -33,6 +34,7 @@ export function ComposerMenu({
   canCreateEvent = false,
   compact = false,
   floating = false,
+  variant = "primary",
   onStartBookManuscript,
   onStartCreateEvent,
   onRequireSignIn,
@@ -65,10 +67,14 @@ export function ComposerMenu({
     };
   }, [menuOpen]);
 
-  const handleSelectType = (choice: "note" | "book" | "event") => {
+  const handleSelectType = (choice: "note" | "article" | "book" | "event") => {
     setMenuOpen(false);
     if (!isSignedIn) {
       onRequireSignIn?.();
+      return;
+    }
+    if (choice === "article") {
+      void navigate({ to: "/studio/articles/new" });
       return;
     }
     if (choice === "book") {
@@ -103,11 +109,11 @@ export function ComposerMenu({
         className={
           floating
             ? "inline-flex size-13 sm:size-14 items-center justify-center rounded-full bg-[var(--color-accent)] text-[var(--color-accent-ink)] shadow-lg ring-1 ring-black/10 transition-[transform,filter] duration-150 hover:brightness-95 active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            : `inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--color-accent)] text-[var(--color-accent-ink)] font-semibold transition-opacity hover:opacity-90 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
-                compact
-                  ? "size-11 mx-auto p-0"
-                  : "min-h-11 w-full px-4 py-2 text-sm shadow-xs"
-              }`
+            : `inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+                variant === "outline"
+                  ? "border border-[var(--color-rule)] bg-[var(--color-paper)] text-foreground hover:bg-muted"
+                  : "bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 shadow-xs"
+              } ${compact ? "size-11 mx-auto p-0" : "min-h-11 w-full px-4 py-2 text-sm"}`
         }
         title="Buat karya baru"
       >
@@ -151,27 +157,30 @@ export function ComposerMenu({
               aria-hidden="true"
             />
             <div className="min-w-0 flex-1">
-              <p className="font-medium leading-tight">Catatan</p>
+              <p className="font-medium leading-tight">Cerita</p>
               <p className="text-[11px] text-muted-foreground">
                 Tulisan singkat ke feed
               </p>
             </div>
           </button>
 
-          <div
+          <button
+            type="button"
             role="menuitem"
-            aria-disabled="true"
-            className="flex w-full min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground/70 cursor-not-allowed select-none"
+            onClick={() => handleSelectType("article")}
+            className="flex w-full min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-foreground hover:bg-muted/70 cursor-pointer"
           >
-            <FileText className="size-4 shrink-0" aria-hidden="true" />
+            <FileText
+              className="size-4 shrink-0 text-[var(--color-accent-text)]"
+              aria-hidden="true"
+            />
             <div className="min-w-0 flex-1">
               <p className="font-medium leading-tight">Artikel</p>
-              <p className="text-[11px]">Esai panjang &amp; buletin</p>
+              <p className="text-[11px] text-muted-foreground">
+                Esai panjang &amp; buletin
+              </p>
             </div>
-            <span className="rounded-md border border-[var(--color-rule)] bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground shrink-0">
-              Coming soon
-            </span>
-          </div>
+          </button>
 
           <hr className="my-1 border-[var(--color-rule)]" />
 

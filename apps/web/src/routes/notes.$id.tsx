@@ -33,7 +33,7 @@ export const Route = createFileRoute("/notes/$id")({
     }
   },
   head: () => ({
-    meta: [{ title: `Catatan | ${siteConfig.name}` }],
+    meta: [{ title: `Cerita | ${siteConfig.name}` }],
   }),
   component: NoteDetailPage,
 });

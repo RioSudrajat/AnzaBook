@@ -691,6 +691,54 @@ export async function uploadMediaImage(file: File): Promise<UploadedMediaDto> {
   return payload.data;
 }
 
+export async function uploadMediaAudio(file: File): Promise<UploadedMediaDto> {
+  const allowedTypes = new Set([
+    "audio/mpeg",
+    "audio/mp3",
+    "audio/mp4",
+    "audio/x-m4a",
+    "audio/m4a",
+    "audio/wav",
+    "audio/x-wav",
+    "audio/ogg",
+    "audio/webm",
+    "video/webm",
+  ]);
+  const baseMime = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
+  const allowedContentType = allowedTypes.has(baseMime)
+    ? baseMime
+    : "application/octet-stream";
+
+  const url = new URL("/api/media/upload-audio", API_URL);
+  const response = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      accept: "application/json",
+      "content-type": allowedContentType,
+    },
+    body: file,
+  });
+
+  if (!response.ok) {
+    let message = "Gagal mengunggah berkas audio.";
+    let code = "UPLOAD_FAILED";
+    try {
+      const payload = (await response.json()) as {
+        error?: { code?: string; message?: string };
+      };
+      if (payload.error?.message) message = payload.error.message;
+      if (payload.error?.code) code = payload.error.code;
+    } catch {
+      // Fallback to default message when server does not return JSON.
+    }
+    throw new ApiError(response.status, code, message);
+  }
+
+  const payload = (await response.json()) as DataResponse<UploadedMediaDto>;
+  return payload.data;
+}
+
 export async function updatePublisherProfile(
   slug: string,
   input: UpdatePublisherInput,

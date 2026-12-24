@@ -96,7 +96,7 @@ export const SKIPPED_TIPTAP_NODES = new Set([
   "horizontalRule",
   "audioEmbed",
   "videoEmbed",
-  "substackButton",
+  "actionButton",
   "financialChart",
   "latexBlock",
   "pollBlock",

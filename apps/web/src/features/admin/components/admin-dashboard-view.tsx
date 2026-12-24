@@ -68,7 +68,7 @@ const PERIOD_OPTIONS: ReadonlyArray<{
 
 const READING_CHART_CONFIG = {
   activeReaders: {
-    label: "Pembaca Aktif",
+    label: "Pengguna Aktif",
     color: "var(--color-accent-text)",
   },
   validSessions: {
@@ -76,7 +76,7 @@ const READING_CHART_CONFIG = {
     color: "var(--color-green)",
   },
   newUsers: {
-    label: "Pembaca Baru",
+    label: "Pengguna Baru",
     color: "var(--color-water)",
   },
   prevActiveReaders: {
@@ -286,10 +286,10 @@ export function AdminDashboardView({
     const rows: string[][] = [
       ["Metrik", "Nilai"],
       ["Periode", data.period],
-      ["Total Pembaca Terdaftar", String(data.northStar.totalUsers)],
-      ["Pembaca Baru di Periode", String(data.northStar.newUsersInPeriod)],
+      ["Total Pengguna Terdaftar", String(data.northStar.totalUsers)],
+      ["Pengguna Baru di Periode", String(data.northStar.newUsersInPeriod)],
       [
-        "Pembaca Aktif di Periode",
+        "Pengguna Aktif (Membaca di Periode)",
         String(data.northStar.activeReadersInPeriod),
       ],
       [
@@ -446,11 +446,11 @@ export function AdminDashboardView({
       {/* Row 1: Growth KPI Cards with Delta & Mini Sparkline */}
       <section aria-label="Metrik Utama Pertumbuhan" className="space-y-2.5">
         <h2 className="text-xs font-semibold text-muted-foreground">
-          Metrik Pertumbuhan Pembaca
+          Metrik Pertumbuhan Pengguna
         </h2>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           <MetricCard
-            label="Total Pembaca"
+            label="Total Pengguna"
             value={
               data ? data.northStar.totalUsers.toLocaleString("id-ID") : "…"
             }
@@ -464,13 +464,13 @@ export function AdminDashboardView({
             sparkColor="var(--color-water)"
           />
           <MetricCard
-            label="Pembaca Aktif"
+            label="Pengguna Aktif"
             value={
               data
                 ? data.northStar.activeReadersInPeriod.toLocaleString("id-ID")
                 : "…"
             }
-            sub="Sesi baca periode ini"
+            sub="Membaca di periode ini"
             deltaPercent={activeReadersDelta}
             sparkData={readingSpark.map((d) => d.activeReaders)}
             sparkColor="var(--color-accent-text)"
@@ -523,10 +523,10 @@ export function AdminDashboardView({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <figcaption className="font-serif text-base font-bold text-foreground">
-                Tren Pertumbuhan &amp; Pembacaan Aktif
+                Tren Pertumbuhan Pengguna &amp; Aktivitas Baca
               </figcaption>
               <p className="text-xs text-muted-foreground">
-                Bandingkan pembaca aktif, sesi valid (≥ 2 menit), dan
+                Bandingkan pengguna aktif membaca, sesi valid (≥ 2 menit), dan
                 pendaftaran baru terhadap periode sebelumnya.
               </p>
             </div>
@@ -535,11 +535,11 @@ export function AdminDashboardView({
                 [
                   [
                     "activeReaders",
-                    "Pembaca Aktif",
+                    "Pengguna Aktif",
                     "var(--color-accent-text)",
                   ],
                   ["validSessions", "Sesi Valid", "var(--color-green)"],
-                  ["newUsers", "Pembaca Baru", "var(--color-water)"],
+                  ["newUsers", "Pengguna Baru", "var(--color-water)"],
                   ["prevActiveReaders", "Periode Lalu", "var(--color-muted)"],
                 ] as const
               ).map(([key, label, dotColor]) => {
@@ -847,7 +847,7 @@ export function AdminDashboardView({
         <figure className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-4">
           <div>
             <figcaption className="font-serif text-base font-bold text-foreground">
-              Corong Aktivasi &amp; Konversi Pembaca
+              Corong Aktivasi &amp; Konversi Pengguna
             </figcaption>
             <p className="text-xs text-muted-foreground">
               Konversi keseluruhan akun terdaftar dari verifikasi email hingga

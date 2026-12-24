@@ -3,8 +3,10 @@ import {
   AlignCenter,
   AlignLeft,
   AlertTriangle,
+  Check,
   Globe,
   Loader2,
+  PenLine,
 } from "lucide-react";
 import type {
   CardAspect,
@@ -12,7 +14,12 @@ import type {
   QuotePostConfig,
   QuoteTemplate,
 } from "@starter/shared/types";
-import { useTogglePostHighlight } from "@/features/social/hooks";
+import { isUsableAssetUrl } from "@/lib/media-url";
+import { NoteComposerDialog } from "@/features/creator/components/note-composer-dialog";
+import {
+  useTogglePostHighlight,
+  useUploadMediaImage,
+} from "@/features/social/hooks";
 import type { ReaderTheme } from "@/features/reader/components/reader-toolbar";
 import {
   buildQuoteShareCaption,
@@ -20,6 +27,7 @@ import {
   getQuoteExcerptValidation,
 } from "../card-helpers";
 import { renderQuoteCardToCanvas } from "../card-renderer";
+import { canvasToPngBlob, sanitizeShareFilename } from "../web-share";
 import {
   CanvasPreviewFrame,
   ComposerDialogShell,
@@ -58,20 +66,18 @@ export type QuotePostComposerDialogProps = {
   }) => void;
 };
 
-const QUOTE_TEMPLATE_OPTIONS: Array<{
+const QUOTE_BACKDROP_SWATCHES: Array<{
   id: QuoteTemplate;
   label: string;
-  hint: string;
 }> = [
-  { id: "book_cover", label: "Sampul Buku", hint: "Latar sampul & kartu" },
-  { id: "furrow_paper", label: "Kertas Manila", hint: "Tipografi editorial" },
-  { id: "night_stabilo", label: "Stabilo Malam", hint: "Konteks teks gelap" },
-  { id: "cover_tint", label: "Warna Sampul", hint: "Nada warna buku" },
+  { id: "photo_blur", label: "Foto latar blur gelap" },
+  { id: "accent_solid", label: "Oranye AnzaBook" },
+  { id: "clean_paper", label: "Putih bersih" },
 ];
 
 const DEFAULT_QUOTE_CONFIG: QuotePostConfig = {
-  template: "book_cover",
-  aspect: "story",
+  template: "photo_blur",
+  aspect: "portrait",
   alignment: "left",
   includeNote: false,
 };
@@ -85,7 +91,26 @@ export function QuotePostComposerDialog({
   onPublishedChange,
 }: QuotePostComposerDialogProps) {
   const [config, setConfig] = useState<QuotePostConfig>(DEFAULT_QUOTE_CONFIG);
-  const [previewAspect, setPreviewAspect] = useState<CardAspect>("story");
+  const [previewAspect, setPreviewAspect] = useState<CardAspect>("portrait");
+  const [pendingGagasan, setPendingGagasan] = useState<{
+    imageUrl: string;
+    bodyText: string;
+    quoteText: string;
+  } | null>(null);
+
+  if (pendingGagasan) {
+    return (
+      <NoteComposerDialog
+        initialBodyText={pendingGagasan.bodyText}
+        initialMediaUrls={[pendingGagasan.imageUrl]}
+        initialQuoteText={pendingGagasan.quoteText}
+        onClose={() => {
+          setPendingGagasan(null);
+          onClose();
+        }}
+      />
+    );
+  }
 
   if (!target) {
     return (
@@ -115,6 +140,7 @@ export function QuotePostComposerDialog({
       }}
       fallbackAspect={previewAspect}
       onPublishedChange={onPublishedChange}
+      onExportToGagasan={(draft) => setPendingGagasan(draft)}
     />
   );
 }
@@ -129,6 +155,11 @@ type QuotePostComposerInnerProps = {
   fallbackAspect: CardAspect;
   onConfigSnapshot: (next: QuotePostConfig) => void;
   onPublishedChange?: QuotePostComposerDialogProps["onPublishedChange"];
+  onExportToGagasan: (draft: {
+    imageUrl: string;
+    bodyText: string;
+    quoteText: string;
+  }) => void;
 };
 
 function QuotePostComposerInner({
@@ -141,12 +172,15 @@ function QuotePostComposerInner({
   fallbackAspect,
   onConfigSnapshot,
   onPublishedChange,
+  onExportToGagasan,
 }: QuotePostComposerInnerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const captionId = useId();
   const includeNoteId = useId();
   const includeQrId = useId();
   const togglePostMutation = useTogglePostHighlight();
+  const uploadMutation = useUploadMediaImage();
+  const [isExportingGagasan, setIsExportingGagasan] = useState(false);
 
   const [config, setConfig] = useState<QuotePostConfig>(() => ({
     template: initialConfig.template ?? "book_cover",
@@ -280,6 +314,39 @@ function QuotePostComposerInner({
     }
   };
 
+  const handleExportToGagasan = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || isExportingGagasan) return;
+    setPublishError(null);
+    setIsExportingGagasan(true);
+    try {
+      const blob = await canvasToPngBlob(canvas);
+      const filename = sanitizeShareFilename(
+        "kutipan",
+        target.bookTitle,
+        config.aspect,
+      );
+      const file = new File([blob], filename, { type: "image/png" });
+      const uploaded = await uploadMutation.mutateAsync(file);
+      const intro = postCaption.trim()
+        ? postCaption.trim()
+        : `Kutipan dari "${target.bookTitle}"${target.bookAuthor ? ` oleh ${target.bookAuthor}` : ""}`;
+      onExportToGagasan({
+        imageUrl: uploaded.url,
+        bodyText: intro,
+        quoteText: target.selectedText.trim().slice(0, 320),
+      });
+    } catch (err) {
+      setPublishError(
+        err instanceof Error
+          ? err.message
+          : "Gagal mengekspor kartu gambar ke Cerita baru.",
+      );
+    } finally {
+      setIsExportingGagasan(false);
+    }
+  };
+
   const previewNode = (
     <CanvasPreviewFrame aspect={config.aspect}>
       <canvas
@@ -322,29 +389,52 @@ function QuotePostComposerInner({
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="flex flex-wrap items-start justify-between gap-5">
         <div>
-          <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-            Template Kartu
+          <span className="mb-2.5 block text-xs font-semibold text-[var(--color-muted)]">
+            Latar belakang
           </span>
-          <div className="grid grid-cols-2 gap-2">
-            {QUOTE_TEMPLATE_OPTIONS.map((tpl) => {
+          <div className="flex items-center gap-3">
+            {QUOTE_BACKDROP_SWATCHES.map((tpl) => {
               const active = config.template === tpl.id;
+              const isPhoto = tpl.id === "photo_blur";
+              const isAccent = tpl.id === "accent_solid";
               return (
                 <button
                   key={tpl.id}
                   type="button"
+                  aria-label={tpl.label}
+                  aria-pressed={active}
+                  title={tpl.label}
                   onClick={() => updateConfig({ template: tpl.id })}
-                  className={`flex min-h-11 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
+                  className={`relative inline-flex size-11 items-center justify-center overflow-hidden rounded-full border-2 transition-transform hover:scale-105 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
                     active
-                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
-                      : "border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink-2)] hover:bg-[var(--color-paper-3)]"
+                      ? "border-[var(--color-ink)] ring-2 ring-[var(--color-accent)]/35"
+                      : "border-[var(--color-rule)]"
                   }`}
+                  style={
+                    isPhoto
+                      ? {
+                          backgroundColor: target.bookCoverColor || "#241F1A",
+                          backgroundImage: isUsableAssetUrl(target.bookCoverUrl)
+                            ? `linear-gradient(rgba(19,17,15,0.22), rgba(19,17,15,0.42)), url(${target.bookCoverUrl})`
+                            : "linear-gradient(135deg, #3D3529 0%, #161412 100%)",
+                          backgroundSize: "cover",
+                          backgroundPosition: "center",
+                        }
+                      : {
+                          backgroundColor: isAccent ? "#F06A24" : "#FFFFFF",
+                        }
+                  }
                 >
-                  <span className="text-xs font-semibold">{tpl.label}</span>
-                  <span className="text-[11px] text-[var(--color-muted)]">
-                    {tpl.hint}
-                  </span>
+                  {active && (
+                    <Check
+                      className={`size-4 stroke-[2.5] ${
+                        isPhoto ? "text-white" : "text-[#13110F]"
+                      }`}
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
               );
             })}
@@ -353,24 +443,25 @@ function QuotePostComposerInner({
 
         <div className="flex flex-col gap-3">
           <div>
-            <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-              Rasio Kanvas
+            <span className="mb-2.5 block text-xs font-semibold text-[var(--color-muted)]">
+              Rasio aspek
             </span>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="flex flex-wrap gap-2">
               {(
                 [
-                  { id: "story", label: "9:16" },
-                  { id: "square", label: "1:1" },
-                  { id: "4:3", label: "4:3" },
+                  { id: "story", label: "Vertikal" },
+                  { id: "portrait", label: "Instagram" },
+                  { id: "square", label: "Persegi" },
                 ] as const
               ).map((item) => (
                 <button
                   key={item.id}
                   type="button"
+                  aria-pressed={config.aspect === item.id}
                   onClick={() => updateConfig({ aspect: item.id })}
-                  className={`min-h-11 rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
+                  className={`min-h-10 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
                     config.aspect === item.id
-                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
+                      ? "border-[var(--color-ink)] bg-[var(--color-ink)] text-[var(--color-paper)]"
                       : "border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink-2)] hover:bg-[var(--color-paper-3)]"
                   }`}
                 >
@@ -381,14 +472,14 @@ function QuotePostComposerInner({
           </div>
 
           <div>
-            <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+            <span className="mb-2 block text-xs font-semibold text-[var(--color-muted)]">
               Perataan Teks
             </span>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => updateConfig({ alignment: "left" })}
-                className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
+                className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
                   config.alignment === "left"
                     ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
                     : "border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink-2)] hover:bg-[var(--color-paper-3)]"
@@ -400,7 +491,7 @@ function QuotePostComposerInner({
               <button
                 type="button"
                 onClick={() => updateConfig({ alignment: "center" })}
-                className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
+                className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
                   config.alignment === "center"
                     ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
                     : "border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink-2)] hover:bg-[var(--color-paper-3)]"
@@ -534,6 +625,22 @@ function QuotePostComposerInner({
           ) : null}
         </div>
       ) : null}
+
+      <div className="flex flex-wrap items-center gap-2.5">
+        <button
+          type="button"
+          disabled={isExportingGagasan}
+          onClick={() => void handleExportToGagasan()}
+          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-[var(--color-ink)]/25 bg-[var(--color-paper)] px-4 py-2.5 text-sm font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+        >
+          {isExportingGagasan ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <PenLine className="h-4 w-4" aria-hidden="true" />
+          )}
+          <span>Bagikan ke Cerita</span>
+        </button>
+      </div>
 
       <ComposerShareBar
         canvasRef={canvasRef}

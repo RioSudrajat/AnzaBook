@@ -11,6 +11,11 @@ export type ValidatedImageType = {
   ext: "jpg" | "png" | "webp";
 };
 
+export type ValidatedAudioType = {
+  mime: "audio/mpeg" | "audio/mp4" | "audio/wav" | "audio/ogg" | "audio/webm";
+  ext: "mp3" | "m4a" | "wav" | "ogg" | "webm";
+};
+
 export interface StorageProvider {
   putObject(key: string, buffer: Buffer, contentType: string): Promise<string>;
   readObject(key: string): Promise<Buffer | null>;
@@ -492,6 +497,87 @@ export async function storeValidatedOgPng(
   return {
     key: cleanKey,
     url: storage.getPublicUrl(cleanKey),
+    bytes: buffer.length,
+  };
+}
+
+/**
+ * Validates real audio binary magic bytes (MP3, M4A/MP4, WAV, OGG, WebM) so spoofed MIME headers are rejected.
+ */
+export function detectValidatedAudioType(
+  buffer: Buffer,
+): ValidatedAudioType | null {
+  if (buffer.length < 12) return null;
+
+  // MP3 with ID3 tag or MPEG frame sync (0xFF 0xE0..0xFF)
+  if (buffer.subarray(0, 3).toString("ascii") === "ID3") {
+    return { mime: "audio/mpeg", ext: "mp3" };
+  }
+  if (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0) {
+    return { mime: "audio/mpeg", ext: "mp3" };
+  }
+
+  // M4A / MP4 audio: bytes 4..8 === "ftyp"
+  if (buffer.subarray(4, 8).toString("ascii") === "ftyp") {
+    return { mime: "audio/mp4", ext: "m4a" };
+  }
+
+  // WAV: "RIFF" .... "WAVE"
+  if (
+    buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buffer.subarray(8, 12).toString("ascii") === "WAVE"
+  ) {
+    return { mime: "audio/wav", ext: "wav" };
+  }
+
+  // OGG: "OggS"
+  if (buffer.subarray(0, 4).toString("ascii") === "OggS") {
+    return { mime: "audio/ogg", ext: "ogg" };
+  }
+
+  // WebM (MediaRecorder output): EBML header 1A 45 DF A3 with "webm" DocType
+  if (
+    buffer[0] === 0x1a &&
+    buffer[1] === 0x45 &&
+    buffer[2] === 0xdf &&
+    buffer[3] === 0xa3 &&
+    buffer.subarray(0, 64).toString("latin1").toLowerCase().includes("webm")
+  ) {
+    return { mime: "audio/webm", ext: "webm" };
+  }
+
+  return null;
+}
+
+export async function storeValidatedAudio(buffer: Buffer): Promise<{
+  key: string;
+  url: string;
+  contentType: string;
+  bytes: number;
+}> {
+  if (buffer.length === 0) {
+    throw new HttpError(400, "EMPTY_FILE", "Berkas audio tidak boleh kosong.");
+  }
+  if (buffer.length > 25 * 1024 * 1024) {
+    throw new HttpError(413, "FILE_TOO_LARGE", "Ukuran audio maksimal 25 MB.");
+  }
+  const detected = detectValidatedAudioType(buffer);
+  if (!detected) {
+    throw new HttpError(
+      415,
+      "UNSUPPORTED_MEDIA_TYPE",
+      "Format audio harus MP3, M4A, WAV, OGG, atau WEBM yang valid.",
+    );
+  }
+
+  const key = `audio/${randomUUID()}.${detected.ext}`;
+  const storage = getStorageService();
+  await storage.putObject(key, buffer, detected.mime);
+
+  return {
+    key,
+    url: storage.getPublicUrl(key),
+    contentType: detected.mime,
     bytes: buffer.length,
   };
 }

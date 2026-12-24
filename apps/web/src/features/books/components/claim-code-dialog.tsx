@@ -19,6 +19,7 @@ type ClaimCodeDialogProps = {
   hasClaimedDigital: boolean;
   returnTo?: string | null;
   className?: string;
+  triggerLabel?: React.ReactNode;
 };
 
 export function ClaimCodeDialog({
@@ -27,6 +28,7 @@ export function ClaimCodeDialog({
   hasClaimedDigital,
   returnTo,
   className,
+  triggerLabel = "Klaim Akses Digital Buku Fisik",
 }: ClaimCodeDialogProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [code, setCode] = useState("");
@@ -116,7 +118,7 @@ export function ClaimCodeDialog({
           className="size-3.5 text-[var(--color-accent)]"
           aria-hidden="true"
         />
-        <span>Klaim Akses Digital Buku Fisik</span>
+        <span>{triggerLabel}</span>
       </Button>
 
       <dialog

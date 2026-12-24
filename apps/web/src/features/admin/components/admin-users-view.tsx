@@ -493,7 +493,7 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
           }`}
         >
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>Total Pembaca</span>
+            <span>Total Pengguna</span>
             <Users className="size-4 shrink-0" aria-hidden="true" />
           </div>
           <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-foreground">

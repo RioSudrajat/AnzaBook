@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Ban,
   BookOpen,
   CheckCircle2,
+  Crown,
   ExternalLink,
   KeyRound,
   LogOut,
@@ -15,6 +16,7 @@ import { membershipUsernameSchema } from "@starter/shared/validators/membership"
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useMyBookPurchases } from "@/features/books/hooks";
 import {
   useBlockedUsers,
   useUnblockUserAccount,
@@ -62,13 +64,11 @@ export function DashboardSettings({
   linkError,
 }: DashboardSettingsProps) {
   const [activeSubTab, setActiveSubTab] = useState<
-    | "account"
-    | "gifts"
-    | "reading_pref"
-    | "notifications"
-    | "dues_history"
-    | "orders_history"
+    "account" | "gifts" | "reading_pref" | "notifications" | "transactions"
   >("account");
+  const [txTypeFilter, setTxTypeFilter] = useState<
+    "all" | "membership" | "book"
+  >("all");
 
   const [isQrOpen, setIsQrOpen] = useState(false);
   const [defaultLayout, setDefaultLayout] = useState<"scroll" | "slide">(
@@ -322,7 +322,8 @@ export function DashboardSettings({
   };
   const membership = useMembershipSummary();
   const cancelNakama = useCancelMembership();
-  const orders = useMembershipOrders(activeSubTab === "dues_history");
+  const orders = useMembershipOrders(activeSubTab === "transactions");
+  const bookPurchases = useMyBookPurchases(activeSubTab === "transactions");
   const saveUsername = useSaveMembershipUsername();
   const saveReminders = useSaveMembershipReminders();
   const queryClient = useQueryClient();
@@ -422,16 +423,70 @@ export function DashboardSettings({
     { id: "gifts" as const, label: "Hadiah" },
     { id: "reading_pref" as const, label: "Preferensi Membaca" },
     { id: "notifications" as const, label: "Notifikasi" },
-    { id: "dues_history" as const, label: "Riwayat Iuran Keanggotaan" },
-    { id: "orders_history" as const, label: "Riwayat Pembelian Buku" },
+    { id: "transactions" as const, label: "Riwayat Transaksi" },
   ];
+
+  const unifiedTransactions = useMemo(() => {
+    const items = [
+      ...(orders.data ?? []).map((order) => ({
+        key: `mem-${order.id}`,
+        kind: "membership" as const,
+        createdAt: order.createdAt,
+        title: `Nakama ${order.months} bulan`,
+        subtitle: order.recipientUsername
+          ? `Hadiah untuk @${order.recipientUsername}`
+          : "Iuran keanggotaan",
+        priceIdr: order.priceIdr,
+        statusLabel: orderStatusLabel[order.status],
+        status: order.status,
+        to: "membership" as const,
+        orderId: order.id,
+        bookSlug: null as string | null,
+      })),
+      ...(bookPurchases.data ?? []).map((purchase) => ({
+        key: `book-${purchase.id}`,
+        kind: "book" as const,
+        createdAt: purchase.createdAt,
+        title: purchase.bookTitle,
+        subtitle: "Pembelian buku digital",
+        priceIdr: purchase.priceIdr,
+        statusLabel:
+          purchase.status === "refunded"
+            ? "Dana dikembalikan"
+            : orderStatusLabel[purchase.status],
+        status: purchase.status,
+        to: "book" as const,
+        orderId: purchase.id,
+        bookSlug: purchase.bookSlug,
+      })),
+    ];
+    items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return items;
+  }, [bookPurchases.data, orders.data]);
+
+  const filteredTransactions = useMemo(
+    () =>
+      txTypeFilter === "all"
+        ? unifiedTransactions
+        : unifiedTransactions.filter((item) => item.kind === txTypeFilter),
+    [txTypeFilter, unifiedTransactions],
+  );
+
+  const txMembershipCount = unifiedTransactions.filter(
+    (item) => item.kind === "membership",
+  ).length;
+  const txBookCount = unifiedTransactions.filter(
+    (item) => item.kind === "book",
+  ).length;
+  const isTxLoading = orders.isPending || bookPurchases.isPending;
+  const isTxError = orders.isError && bookPurchases.isError;
 
   return (
     <div className="space-y-8 pb-16">
       {/* Header Subtitle */}
       <div className="pb-3 border-b border-border">
         <p className="text-xs text-muted-foreground font-sans">
-          Kelola akun, hadiah, preferensi membaca, dan riwayat pembelianmu.
+          Kelola akun, hadiah, preferensi membaca, dan riwayat transaksi.
         </p>
       </div>
 
@@ -1270,70 +1325,182 @@ export function DashboardSettings({
         </div>
       )}
 
-      {activeSubTab === "dues_history" && (
-        <div className="max-w-2xl space-y-3 text-sm">
-          <h2 className="font-serif text-xl font-bold">
-            Riwayat Pembayaran Iuran
-          </h2>
-          {orders.isPending && (
-            <p role="status" className="text-muted-foreground">
-              Memuat riwayat pembayaran…
+      {activeSubTab === "transactions" && (
+        <div className="max-w-2xl space-y-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-serif text-xl font-bold">Riwayat Transaksi</h2>
+
+            <div
+              role="group"
+              aria-label="Filter tipe transaksi"
+              className="inline-flex items-center rounded-xl border border-border bg-card p-1 text-xs"
+            >
+              {(
+                [
+                  {
+                    id: "all",
+                    label: "Semua",
+                    count: unifiedTransactions.length,
+                  },
+                  {
+                    id: "membership",
+                    label: "Iuran",
+                    count: txMembershipCount,
+                  },
+                  {
+                    id: "book",
+                    label: "Buku",
+                    count: txBookCount,
+                  },
+                ] as const
+              ).map((opt) => {
+                const active = txTypeFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setTxTypeFilter(opt.id)}
+                    className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg px-3 font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-ring ${
+                      active
+                        ? "bg-foreground text-background"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="font-mono text-[11px] tabular-nums opacity-75">
+                      {opt.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {(orders.isError || bookPurchases.isError) && !isTxError && (
+            <p role="alert" className="text-xs text-muted-foreground">
+              Sebagian riwayat belum termuat.{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  void orders.refetch();
+                  void bookPurchases.refetch();
+                }}
+                className="underline text-foreground cursor-pointer"
+              >
+                Muat ulang
+              </button>
             </p>
           )}
-          {orders.isError && (
-            <Button
-              variant="link"
-              className="min-h-11"
-              onClick={() => void orders.refetch()}
+
+          {isTxLoading ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              Memuat riwayat transaksi…
+            </p>
+          ) : isTxError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-center space-y-2.5"
             >
-              Muat ulang riwayat
-            </Button>
-          )}
-          {orders.data?.length === 0 && (
-            <p className="text-muted-foreground">Belum ada pembayaran iuran.</p>
-          )}
-          {!!orders.data?.length && (
-            <ul className="divide-y divide-border border-y border-border">
-              {orders.data.map((order) => (
-                <li key={order.id}>
-                  <Link
-                    to="/membership/checkout/$orderId"
-                    params={{ orderId: order.id }}
-                    className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-sm px-2 py-3 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-                  >
-                    <span>
-                      <strong>Nakama {order.months} bulan</strong>
-                      {order.recipientUsername &&
-                        ` · Hadiah untuk @${order.recipientUsername}`}
-                      <span className="block text-muted-foreground">
-                        {formatMembershipDate(order.createdAt)}
-                      </span>
-                    </span>
-                    <span>
-                      <strong className="tabular-nums">
-                        {formatRupiah(order.priceIdr)}
-                      </strong>
-                      <span className="block text-muted-foreground">
-                        {orderStatusLabel[order.status]}
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
+              <p className="text-xs text-foreground">
+                Gagal memuat riwayat transaksi.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-10 cursor-pointer"
+                onClick={() => {
+                  void orders.refetch();
+                  void bookPurchases.refetch();
+                }}
+              >
+                Muat ulang riwayat
+              </Button>
+            </div>
+          ) : filteredTransactions.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center text-xs text-muted-foreground">
+              {txTypeFilter === "membership"
+                ? "Belum ada pembayaran iuran keanggotaan."
+                : txTypeFilter === "book"
+                  ? "Belum ada transaksi pembelian buku."
+                  : "Belum ada transaksi tercatat."}
+            </div>
+          ) : (
+            <ul className="divide-y divide-border rounded-xl border border-border bg-card overflow-hidden">
+              {filteredTransactions.map((tx) => {
+                const statusColor =
+                  tx.status === "paid"
+                    ? "text-[var(--color-green)]"
+                    : tx.status === "pending"
+                      ? "text-[var(--color-accent-text)]"
+                      : "text-muted-foreground";
+                const rowContent = (
+                  <>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground">
+                          {tx.kind === "membership" ? (
+                            <>
+                              <Crown className="size-3" aria-hidden="true" />
+                              Iuran Nakama
+                            </>
+                          ) : (
+                            <>
+                              <BookOpen className="size-3" aria-hidden="true" />
+                              Pembelian Buku
+                            </>
+                          )}
+                        </span>
+                        <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                          {formatMembershipDate(tx.createdAt)}
+                        </span>
+                      </div>
+                      <p className="font-semibold text-foreground truncate">
+                        {tx.title}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {tx.subtitle}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right space-y-0.5">
+                      <p className="font-mono font-bold tabular-nums text-foreground">
+                        {formatRupiah(tx.priceIdr)}
+                      </p>
+                      <p className={`text-[11px] font-medium ${statusColor}`}>
+                        {tx.statusLabel}
+                      </p>
+                    </div>
+                  </>
+                );
+
+                return (
+                  <li key={tx.key}>
+                    {tx.to === "membership" ? (
+                      <Link
+                        to="/membership/checkout/$orderId"
+                        params={{ orderId: tx.orderId }}
+                        className="flex min-h-11 items-start justify-between gap-4 p-4 hover:bg-muted/60 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                      >
+                        {rowContent}
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/books/$slug/checkout/$purchaseId"
+                        params={{
+                          slug: tx.bookSlug!,
+                          purchaseId: tx.orderId,
+                        }}
+                        className="flex min-h-11 items-start justify-between gap-4 p-4 hover:bg-muted/60 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                      >
+                        {rowContent}
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
-        </div>
-      )}
-
-      {/* Sub-Tab 6: Riwayat Pembelian Buku */}
-      {activeSubTab === "orders_history" && (
-        <div className="space-y-3 text-xs font-mono animate-in fade-in duration-100">
-          <h3 className="font-serif text-base font-bold text-foreground font-sans">
-            Pesanan Buku Cetak
-          </h3>
-          <div className="p-8 text-center text-muted-foreground border border-dashed border-border rounded-[10px]">
-            Riwayat pemesanan buku fisik belum tersedia.
-          </div>
         </div>
       )}
 

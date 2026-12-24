@@ -1,17 +1,21 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  Bookmark,
   BookMarked,
   BookOpen,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Compass,
+  Flame,
   Highlighter,
   Inbox,
 } from "lucide-react";
 import type {
   BookSummaryDto,
   ReadingSessionDto,
+  ReadingTelemetrySummaryDto,
   ShelfItemDto,
 } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
@@ -23,10 +27,13 @@ import { BookAccessBadge } from "@/features/books/components/book-access-badge";
 import { BookCard } from "@/features/books/components/book-card";
 import { BookCover } from "@/features/books/components/book-cover";
 import { useBookSessions } from "@/features/books/hooks";
+import { ArticleFeedCard } from "@/features/creator/components/feed-cards";
+import { useMyBookmarkedPosts } from "@/features/creator/hooks";
 import { CompletedBookDialog } from "./completed-book-dialog";
 
 type DashboardLibraryProps = {
   shelves: ShelfItemDto[];
+  readingSummary?: ReadingTelemetrySummaryDto | null;
   isLoading?: boolean;
   onOpenAllHighlights: () => void;
   onOpenFlexStory: (session: ReadingSessionDto, bookTitle: string) => void;
@@ -34,6 +41,7 @@ type DashboardLibraryProps = {
 
 export function DashboardLibrary({
   shelves,
+  readingSummary,
   isLoading = false,
   onOpenAllHighlights,
   onOpenFlexStory,
@@ -41,6 +49,8 @@ export function DashboardLibrary({
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
   const [completedBookModal, setCompletedBookModal] =
     useState<BookSummaryDto | null>(null);
+  const bookmarksQuery = useMyBookmarkedPosts({ limit: 20 });
+  const savedArticles = bookmarksQuery.data?.items ?? [];
 
   if (isLoading && shelves.length === 0) {
     return <LibrarySkeleton />;
@@ -52,24 +62,89 @@ export function DashboardLibrary({
     (item) => item.shelfStatus === "want_to_read" || Boolean(item.favorite),
   );
   const completed = shelves.filter((item) => item.shelfStatus === "finished");
+  const booksCompleted = readingSummary?.booksCompleted ?? completed.length;
+  const totalMinutesRead = readingSummary?.totalMinutesRead ?? 0;
+  const currentStreakDays = readingSummary?.currentStreakDays ?? 0;
+  const totalPagesRead = readingSummary?.totalPagesRead ?? 0;
+  const rawAvgWpm = readingSummary?.avgWpm ?? 0;
+  const avgWpm = totalMinutesRead >= 1 && rawAvgWpm <= 900 ? rawAvgWpm : 0;
 
   return (
-    <div className="space-y-12 pb-16">
+    <div className="space-y-10 pb-16">
       {/* Top Header & Highlights Button */}
-      <div className="flex items-center justify-between gap-4 pb-4 border-b border-border">
-        <p className="text-xs text-muted-foreground font-sans">
-          Kelola progres bacaan dan koleksi bukumu.
-        </p>
+      <div className="space-y-4 pb-5 border-b border-[var(--color-rule)]">
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-xs text-muted-foreground font-sans">
+            Kelola progres bacaan dan koleksi bukumu.
+          </p>
 
-        <Button
-          onClick={onOpenAllHighlights}
-          variant="outline"
-          size="sm"
-          className="font-mono text-xs gap-1.5 h-9 bg-card hover:bg-muted ml-auto cursor-pointer"
+          <Button
+            onClick={onOpenAllHighlights}
+            variant="outline"
+            size="sm"
+            className="font-mono text-xs gap-1.5 min-h-10 bg-card hover:bg-muted ml-auto cursor-pointer"
+          >
+            <Highlighter className="size-3.5 text-amber-500" />
+            <span>Highlights</span>
+          </Button>
+        </div>
+
+        {/* Reading Metrics Strip */}
+        <dl
+          aria-label="Ringkasan aktivitas membaca"
+          className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3"
         >
-          <Highlighter className="size-3.5 text-amber-500" />
-          <span>Highlights</span>
-        </Button>
+          <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 py-3">
+            <dt className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--color-muted)]">
+              <BookOpen className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Sedang Dibaca</span>
+            </dt>
+            <dd className="mt-1 font-serif text-xl sm:text-2xl font-bold tabular-nums text-[var(--color-ink)]">
+              {currentlyReading.length}
+            </dd>
+          </div>
+          <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 py-3">
+            <dt className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--color-muted)]">
+              <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Buku Tamat</span>
+            </dt>
+            <dd className="mt-1 font-serif text-xl sm:text-2xl font-bold tabular-nums text-[var(--color-ink)]">
+              {booksCompleted}
+            </dd>
+          </div>
+          <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 py-3">
+            <dt className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--color-muted)]">
+              <Clock className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Total Menit Baca</span>
+            </dt>
+            <dd className="mt-1 font-serif text-xl sm:text-2xl font-bold tabular-nums text-[var(--color-ink)]">
+              {totalMinutesRead}
+              <span className="ml-1 font-mono text-xs font-normal text-[var(--color-muted)]">
+                menit
+              </span>
+            </dd>
+          </div>
+          <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 py-3">
+            <dt className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--color-muted)]">
+              <Flame className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Runtutan Baca</span>
+            </dt>
+            <dd className="mt-1 font-serif text-xl sm:text-2xl font-bold tabular-nums text-[var(--color-ink)]">
+              {currentStreakDays}
+              <span className="ml-1 font-mono text-xs font-normal text-[var(--color-muted)]">
+                hari
+              </span>
+            </dd>
+          </div>
+        </dl>
+
+        {(totalPagesRead > 0 || avgWpm > 0) && (
+          <p className="font-mono text-xs tabular-nums text-[var(--color-muted)]">
+            {totalPagesRead > 0 && `${totalPagesRead} halaman terbaca`}
+            {totalPagesRead > 0 && avgWpm > 0 && " · "}
+            {avgWpm > 0 && `rata-rata ${avgWpm} kata/menit`}
+          </p>
+        )}
       </div>
 
       {/* 1. Subseksi: Sedang Dibaca */}
@@ -233,6 +308,92 @@ export function DashboardLibrary({
             shelves={completed}
             onSelectBook={setCompletedBookModal}
           />
+        )}
+      </section>
+
+      {/* 4. Subseksi: Artikel Tersimpan */}
+      <section aria-labelledby="saved-articles-heading" className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Bookmark className="size-4 text-[var(--color-accent-text)]" />
+            <h2
+              id="saved-articles-heading"
+              className="font-serif text-lg font-bold"
+            >
+              Artikel Tersimpan
+            </h2>
+          </div>
+          {savedArticles.length > 0 && (
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              {savedArticles.length} artikel
+            </span>
+          )}
+        </div>
+
+        {bookmarksQuery.isLoading ? (
+          <div className="space-y-3">
+            {[1, 2].map((n) => (
+              <div
+                key={n}
+                className="h-32 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] animate-pulse motion-reduce:animate-none"
+              />
+            ))}
+          </div>
+        ) : bookmarksQuery.isError ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-center space-y-2.5"
+          >
+            <p className="text-sm font-medium text-foreground">
+              Gagal memuat daftar artikel tersimpan.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void bookmarksQuery.refetch()}
+              className="min-h-10"
+            >
+              Coba Lagi
+            </Button>
+          </div>
+        ) : savedArticles.length === 0 ? (
+          <div className="py-14 rounded-[12px] border border-dashed border-border/80 flex flex-col items-center justify-center text-center p-6 space-y-2 text-muted-foreground">
+            <div className="size-12 rounded-full bg-muted/40 flex items-center justify-center mb-1">
+              <Bookmark className="size-5 opacity-60" />
+            </div>
+            <p className="font-sans text-xs font-semibold text-foreground/80">
+              Belum ada artikel yang disimpan
+            </p>
+            <p className="font-sans text-xs max-w-sm leading-relaxed opacity-70">
+              Ketuk ikon simpan pada kartu atau halaman artikel agar mudah
+              dibaca kembali kapan saja.
+            </p>
+            <div className="pt-2">
+              <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                className="font-mono text-xs text-[var(--color-accent-text)]"
+              >
+                <Link to="/app" search={{ tab: "explore" }}>
+                  <Compass className="size-3.5 mr-1.5" />
+                  Jelajahi Artikel
+                </Link>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {savedArticles.map((article) => (
+              <ArticleFeedCard
+                key={article.id}
+                post={article}
+                likedByMe={article.likedByMe}
+                isSignedIn
+              />
+            ))}
+          </div>
         )}
       </section>
 
