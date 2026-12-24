@@ -85,27 +85,28 @@ test.describe("Issue #6 Payments Alignment & Event Host / Co-Host Flows", () => 
       .click();
 
     await expect(
-      partnerPage.getByText("Buat Acara Baru", { exact: true }),
+      partnerPage.getByText("Lembar Undangan Baru", { exact: true }),
     ).toBeVisible();
     expect(await fitsWidth(partnerPage)).toBe(true);
 
-    // Verify Harga Tiket shows Gratis and Coming Soon (zero Stripe text)
+    // Verify Harga Tiket shows Gratis and upcoming paid-ticket note (zero Stripe text)
     await partnerPage.getByRole("button", { name: /Gratis/i }).click();
-    const popover = partnerPage.getByRole("region", {
-      name: "Informasi Tiket Acara",
+    const popover = partnerPage.getByRole("dialog", {
+      name: "Info tiket berbayar",
     });
     await expect(popover).toBeVisible();
-    await expect(popover).toContainText("Coming Soon");
+    await expect(popover).toContainText(/sedang disiapkan/i);
     await expect(popover).not.toContainText(/Stripe/i);
     await popover.getByRole("button", { name: "Mengerti" }).click();
     await expect(popover).toHaveCount(0);
 
     // Fill title, custom event type, virtual location, description, and add Co-Host
     const eventTitle = `Diskusi Sastra Kolaboratif ${suffix}`;
-    await partnerPage.getByPlaceholder("Nama Acara").fill(eventTitle);
+    await partnerPage.getByPlaceholder("Judul Acara Anda...").fill(eventTitle);
 
     await partnerPage
-      .getByRole("button", { name: /Add \/ Pilih Jenis/i })
+      .locator("#create-event-studio-form")
+      .getByRole("button", { name: "Klub Buku" })
       .click();
     const typeModal = partnerPage.locator("dialog[open]");
     await expect(typeModal).toBeVisible();
@@ -121,22 +122,32 @@ test.describe("Issue #6 Payments Alignment & Event Host / Co-Host Flows", () => 
     await partnerPage.getByText("Tambahkan Lokasi Acara").click();
     await partnerPage.getByRole("button", { name: "Buat Google Meet" }).click();
 
-    await partnerPage.getByText("Tambahkan Deskripsi Acara").click();
+    await partnerPage
+      .getByRole("button", {
+        name: /Tulis sinopsis singkat, susunan sesi, atau catatan pembuka acara/i,
+      })
+      .click();
     await partnerPage
       .getByPlaceholder("Siapa yang harus datang? Tentang apa acara ini?")
       .fill("Sesi diskusi buku bersama co-host komunitas lintas kota.");
     await partnerPage.getByRole("button", { name: "Selesai" }).click();
 
-    await partnerPage.getByRole("button", { name: "+ Tambah" }).click();
-    await partnerPage
+    await partnerPage.getByRole("button", { name: "Kolaborator" }).click();
+    const coHostDialog = partnerPage.locator("dialog[open]");
+    await expect(coHostDialog).toBeVisible();
+    await coHostDialog.getByRole("button", { name: "+ Tambah" }).click();
+    await coHostDialog
       .getByLabel("Nama kolaborator acara")
       .fill("Klub Baca Nusantara");
-    await partnerPage.getByLabel("Peran kolaborator acara").fill("Co-Host");
-    await partnerPage
+    await coHostDialog.getByLabel("Peran kolaborator acara").fill("Co-Host");
+    await coHostDialog
       .getByRole("button", { name: "Tambah", exact: true })
       .click();
+    await expect(coHostDialog.getByText("Klub Baca Nusantara")).toBeVisible();
+    await coHostDialog.getByRole("button", { name: "Selesai" }).click();
+    await expect(coHostDialog).toHaveCount(0);
 
-    await expect(partnerPage.getByText("Klub Baca Nusantara")).toBeVisible();
+    await expect(partnerPage.getByText("1 Kolaborator")).toBeVisible();
 
     await partnerPage
       .getByRole("button", { name: "Buat Acara", exact: true })
@@ -250,12 +261,12 @@ test.describe("Issue #6 Payments Alignment & Event Host / Co-Host Flows", () => 
 
     await expect(
       page
-        .getByRole("button", { name: /Klaim Akses Digital Buku Fisik/i })
+        .getByRole("button", { name: /Klaim Kode Cetak/i })
         .locator(":visible")
         .first(),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: /Beli Buku Digital — Rp49\.000/i })
+      .getByRole("button", { name: /Beli · Rp49\.000/i })
       .first()
       .click();
 
@@ -326,16 +337,16 @@ test.describe("Issue #6 Payments Alignment & Event Host / Co-Host Flows", () => 
     await page.goto(`/books/${bookSlug}`);
     await page.waitForLoadState("networkidle");
 
-    // Secondary CTA says Mulai Membaca (never Baca Cuplikan Chapter 1)
+    // Secondary CTA says Baca Sampel (never Baca Cuplikan Chapter 1)
     await expect(
       page.getByRole("button", { name: /Baca Cuplikan Chapter 1/i }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "Mulai Membaca", exact: true }).first(),
+      page.getByRole("button", { name: "Baca Sampel", exact: true }).first(),
     ).toBeVisible();
 
     await page
-      .getByRole("button", { name: /Beli Buku Digital — Rp79\.000/i })
+      .getByRole("button", { name: /Beli · Rp79\.000/i })
       .first()
       .click();
 

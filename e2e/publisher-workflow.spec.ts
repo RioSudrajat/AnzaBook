@@ -223,7 +223,7 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
     await configDialog
       .getByRole("button", { name: /Kirim Naskah ke Penerbit/i })
       .click();
-    await expect(authorPage).toHaveURL(/\/app/);
+    await expect(authorPage).toHaveURL(/\/studio/);
     await authorContext.close();
 
     // 4. Publisher owner opens Dedicated Studio and verifies 3 tabs, Edit Profil modal, & incoming manuscript
@@ -484,16 +484,13 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
     await configDialog
       .getByRole("button", { name: /Kirim Naskah ke Penerbit/i })
       .click();
-    await expect(writerPage).toHaveURL(/\/app/);
+    await expect(writerPage).toHaveURL(/\/studio/);
 
-    // Test ⋮ Action Drawer -> "Tarik Pengajuan" (withdraw) on Studio Penulis tab, then card click to reopen
-    const studioPenulisBtn = writerPage
-      .getByRole("tab", {
-        name: /Studio Penulis/i,
-      })
-      .first();
-    await expect(studioPenulisBtn).toBeVisible();
-    await studioPenulisBtn.click();
+    // Test ⋮ Action Drawer -> "Tarik Pengajuan" (withdraw) on Studio Tulisan tab, then card click to reopen
+    await expect(
+      writerPage.getByRole("tab", { name: /Tulisan/i }).first(),
+    ).toBeVisible();
+    await writerPage.getByRole("button", { name: /Disembunyikan/i }).click();
 
     const authorActionTrigger = writerPage
       .getByRole("button", {
@@ -507,10 +504,12 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
     });
     await expect(withdrawBtn).toBeVisible();
     await withdrawBtn.click();
-    await expect(
-      writerPage.getByText(/Naskah berhasil ditarik kembali ke draf/i),
-    ).toBeVisible();
+    const draftFilterBtn = writerPage
+      .getByRole("group", { name: "Status tulisan" })
+      .getByRole("button", { name: /^Draf\s+1$/ });
+    await expect(draftFilterBtn).toBeVisible();
 
+    await draftFilterBtn.click();
     await writerPage
       .getByRole("link", { name: new RegExp(`Buka naskah ${bookTitle}`, "i") })
       .first()
@@ -522,7 +521,7 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
     await resubmitDialog
       .getByRole("button", { name: /Kirim Naskah ke Penerbit/i })
       .click();
-    await expect(writerPage).toHaveURL(/\/app/);
+    await expect(writerPage).toHaveURL(/\/studio/);
     await writerContext.close();
 
     // Owner checks Studio Inbox -> sees Penulis Rekanan badge & author notes
@@ -693,21 +692,16 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
       ownerPage.locator('img[src*="/api/media/images/"]:visible').first(),
     ).toBeVisible();
     await expect(
-      ownerPage
-        .getByText("Premium", { exact: true })
-        .locator(":visible")
-        .first(),
+      ownerPage.getByRole("img", { name: "Buku premium" }).first(),
     ).toBeVisible();
     await expect(
       ownerPage.getByText("Seri Pustaka Baru").first(),
     ).toBeVisible();
     await expect(
-      ownerPage.getByRole("button", { name: /Beli Buku Digital/i }).first(),
+      ownerPage.getByRole("button", { name: /Beli · Rp/i }).first(),
     ).toBeVisible();
     await expect(
-      ownerPage
-        .getByRole("button", { name: /Klaim Akses Digital Buku Fisik/i })
-        .first(),
+      ownerPage.getByRole("button", { name: /Klaim Kode Cetak/i }).first(),
     ).toBeVisible();
     await expect(
       ownerPage.getByRole("heading", {
@@ -727,7 +721,7 @@ test.describe("Publisher Studio, Dual Submission Flow, and Admin Cleanup (Issue 
     await ownerPage.goto("/app?tab=profile");
     await ownerPage.waitForLoadState("networkidle");
     await expect(
-      ownerPage.getByRole("button", { name: /Sunting Profil/i }),
+      ownerPage.getByRole("button", { name: /Opsi profil/i }),
     ).toBeVisible();
     expect(await fitsWidth(ownerPage)).toBe(true);
     await maybeCapture(ownerPage, "00-user-profile-desktop.png");

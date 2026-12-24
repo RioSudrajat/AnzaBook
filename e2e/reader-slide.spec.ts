@@ -138,15 +138,17 @@ test("book sharing uses a public catalog link with a server-rendered PNG preview
     "href",
     /wa\.me/,
   );
-  await expect(dialog.getByRole("button", { name: "IG Story" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Unduh PNG" })).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Bagikan ke Instagram Story" }),
+  ).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Unduh" })).toBeVisible();
   await expect
     .poll(() =>
       dialog
-        .getByRole("img")
-        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+        .getByLabel(/Pratinjau kartu buku/i)
+        .evaluate((el: HTMLCanvasElement) => el.width),
     )
-    .toBe(1200);
+    .toBe(1080);
   await page.keyboard.press("Escape");
   await expect(share).toBeFocused();
 
@@ -159,7 +161,7 @@ test("book sharing uses a public catalog link with a server-rendered PNG preview
   const detailDialog = page.getByRole("dialog", { name: "Bagikan buku" });
   await expect(detailDialog).toBeVisible();
   await expect(
-    detailDialog.getByRole("button", { name: "IG Story" }),
+    detailDialog.getByRole("button", { name: "Bagikan ke Instagram Story" }),
   ).toBeVisible();
   await expect(
     detailDialog.getByRole("textbox", { name: "Tautan buku" }),

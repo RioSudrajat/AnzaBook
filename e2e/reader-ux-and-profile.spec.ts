@@ -310,9 +310,10 @@ test.describe("E-Reader UX, Themes, Progress Sync & Profile Safeguards", () => {
       page.getByRole("link", { name: /Sunting Profil/i }),
     ).toHaveCount(0);
 
-    // Own dashboard profile exposes Sunting Profil -> inline edit view with zero banner overlap
+    // Own dashboard profile exposes Edit Profil inside the profile options menu -> inline edit view with zero banner overlap
     await page.goto("/app?tab=profile");
-    const editBtn = page.getByRole("button", { name: /Sunting Profil/i });
+    await page.getByRole("button", { name: /Opsi profil/i }).click();
+    const editBtn = page.getByRole("menuitem", { name: /Edit Profil/i });
     await expect(editBtn).toBeVisible();
     await editBtn.click();
     await expect(page).toHaveURL(

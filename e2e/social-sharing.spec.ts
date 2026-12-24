@@ -59,12 +59,16 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
       );
       expect(privateOgRes.status()).toBe(404);
 
-      // Publish via real Quote Post Composer UI from Profile -> Aktivitas (unified with Public Profile)
+      // Publish via real Quote Post Composer UI from Library -> Highlights (unposted items stay out of Profile Aktivitas)
       await page.goto("/app?tab=profile");
       await expect(
         page.getByRole("tab", { name: /Rak Bacaan/i }),
       ).toBeVisible();
       await page.getByRole("tab", { name: /Aktivitas/i }).click();
+      await expect(page.getByText(quoteText)).toHaveCount(0);
+
+      await page.goto("/app?tab=library");
+      await page.getByRole("button", { name: /Highlights/i }).click();
       await expect(page.getByText(quoteText)).toBeVisible();
 
       await page
@@ -76,7 +80,7 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
       });
       await expect(composer).toBeVisible();
 
-      await composer.getByRole("button", { name: /Stabilo Malam/i }).click();
+      await composer.getByRole("button", { name: /Oranye AnzaBook/i }).click();
       await composer
         .getByPlaceholder("Tulis mengapa paragraf ini berkesan bagimu...")
         .fill(postCaption);
@@ -92,7 +96,7 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
       await page.goto("/app?tab=explore");
       await page.getByRole("button", { name: "Terbaru", exact: true }).click();
       const exploreQuoteCard = page
-        .locator('[data-quote-card][data-quote-template="night_stabilo"]')
+        .locator('[data-quote-card][data-quote-template="accent_solid"]')
         .filter({ hasText: quoteText })
         .first();
       await expect(exploreQuoteCard).toBeVisible();
@@ -115,7 +119,7 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
       await anonPage.goto(`/u/${encodeURIComponent(profileHandle)}`);
       await anonPage.getByRole("tab", { name: /Aktivitas/i }).click();
       const profileQuoteCard = anonPage
-        .locator('[data-quote-card][data-quote-template="night_stabilo"]')
+        .locator('[data-quote-card][data-quote-template="accent_solid"]')
         .filter({ hasText: quoteText })
         .first();
       await expect(profileQuoteCard).toBeVisible();
@@ -123,7 +127,7 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
 
       await anonPage.goto(`/post/quote/${highlight.id}`);
       const standaloneCard = anonPage.locator(
-        '[data-quote-card][data-quote-template="night_stabilo"]',
+        '[data-quote-card][data-quote-template="accent_solid"]',
       );
       await expect(standaloneCard).toBeVisible();
       await expect(standaloneCard).toContainText(quoteText);
@@ -218,20 +222,14 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
       .getByRole("button", { name: "Post / Bagikan Sesi" })
       .click();
     const sessionComposer = page.getByRole("dialog", {
-      name: "Bagikan & Post Sesi Baca",
+      name: "Bagikan Sesi Baca",
     });
     await expect(sessionComposer).toBeVisible();
     await sessionComposer.getByRole("button", { name: "Tutup dialog" }).click();
     await expect(sessionComposer).not.toBeVisible();
 
-    // Dismiss the post-reading summary sheet on /app and verify no duplicate session was created
+    // Closing the composer keeps the exit summary open and creates no duplicate session
     await expect(exitDialog).toBeVisible();
-    await exitDialog
-      .getByRole("button", { name: "Tutup", exact: true })
-      .click();
-    await expect(exitDialog).not.toBeVisible();
-    await expect(page).toHaveURL(/\/app/);
-
     await expect
       .poll(async () => {
         const res = await page.request.get(
@@ -263,31 +261,55 @@ test.describe("Social Sharing, Styled Feed Cards & Public OG Previews (Issue #14
         ).status(),
       ).toBe(404);
 
-      // 2. Publish session via Profile -> Aktivitas -> Session Composer with WPM & duration hidden (FLEX-03)
-      await page.goto("/app?tab=profile");
-      await page.getByRole("tab", { name: /Aktivitas/i }).click();
-      await page
-        .getByRole("button", { name: /Post & Bagikan/i })
-        .first()
+      // 2. Publish session via Exit Sheet -> Session Composer with WPM & duration hidden (FLEX-03)
+      await exitDialog
+        .getByRole("button", { name: "Post / Bagikan Sesi" })
         .click();
       const composer = page.getByRole("dialog", {
-        name: "Bagikan & Post Sesi Baca",
+        name: "Bagikan Sesi Baca",
       });
       await expect(composer).toBeVisible();
 
-      await composer.getByRole("button", { name: /Indeks Literasi/i }).click();
       await composer
-        .getByPlaceholder("Baca Malam · Bumi Manusia")
-        .fill("Sesi Fokus Bab Dua");
-      await composer.getByLabel("Durasi Baca").uncheck();
-      await composer.getByLabel("Ritme & WPM").uncheck();
+        .getByRole("button", { name: "Indeks", exact: true })
+        .click();
+      await composer.getByPlaceholder("Baca Malam").fill("Sesi Fokus Bab Dua");
+      const durationToggle = composer.getByRole("button", {
+        name: "Durasi",
+        exact: true,
+      });
+      if ((await durationToggle.getAttribute("aria-pressed")) === "true") {
+        await durationToggle.click();
+      }
+      const speedToggle = composer.getByRole("button", {
+        name: "Kecepatan",
+        exact: true,
+      });
+      if ((await speedToggle.count()) > 0) {
+        if ((await speedToggle.getAttribute("aria-pressed")) === "true") {
+          await speedToggle.click();
+        }
+      }
       await composer
-        .getByRole("button", { name: "Post ke Feed AnzaBook" })
+        .getByRole("button", { name: "Post ke Feed", exact: true })
         .click();
       await expect(
-        composer.getByRole("button", { name: "Perbarui di Feed AnzaBook" }),
+        composer.getByRole("button", { name: "Perbarui Feed", exact: true }),
       ).toBeVisible();
       await composer.getByRole("button", { name: "Tutup dialog" }).click();
+      await exitDialog
+        .getByRole("button", { name: "Tutup ringkasan sesi" })
+        .click();
+      await expect(exitDialog).not.toBeVisible();
+      await expect(page).toHaveURL(/\/app/);
+
+      // Ensure publishing from Exit Sheet still kept exactly 1 reading session
+      const sessionsAfterRes = await page.request.get(
+        `${API_URL}/api/reading/sessions/${book.id}`,
+      );
+      expect(
+        ((await sessionsAfterRes.json()) as { data: unknown[] }).data,
+      ).toHaveLength(1);
 
       // 3. Verify Explore styled session card respects FLEX-03 hidden metrics
       await page.goto("/app?tab=explore");

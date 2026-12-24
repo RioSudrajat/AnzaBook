@@ -558,14 +558,17 @@ export function resolveSessionCardViewModel(
       value: `${post.pagesRead} hlm`,
     });
   }
-  if (
-    showWpm &&
+  const hasRealisticWpm =
+    typeof post.durationSeconds === "number" &&
+    Number.isFinite(post.durationSeconds) &&
+    post.durationSeconds >= 20 &&
     typeof post.avgWpm === "number" &&
     Number.isFinite(post.avgWpm) &&
-    post.avgWpm > 0
-  ) {
-    const tempo = shareTempoLabel(post.avgWpm);
-    const wpmText = `${Math.round(post.avgWpm)} wpm`;
+    post.avgWpm > 0 &&
+    post.avgWpm <= 900;
+  if (showWpm && hasRealisticWpm) {
+    const tempo = shareTempoLabel(post.avgWpm!);
+    const wpmText = `${Math.round(post.avgWpm!)} wpm`;
     metrics.push({
       key: "tempo",
       label: "Ritme Baca",

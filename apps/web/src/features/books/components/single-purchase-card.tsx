@@ -169,14 +169,21 @@ export function SinglePurchaseCard({
       <>
         <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
           {hasFullAccess ? (
-            <Button
-              type="button"
-              onClick={onStartReading}
-              className="min-h-11 rounded-full bg-[var(--color-accent)] px-6 text-xs sm:text-sm font-semibold text-[var(--color-accent-ink)] shadow-md hover:brightness-95 gap-2 cursor-pointer"
-            >
-              <BookOpen className="size-4" aria-hidden="true" />
-              <span>Mulai Membaca</span>
-            </Button>
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
+              {sandboxUnlockedSlug === book.slug && (
+                <p role="status" className="text-xs font-medium text-white/90">
+                  Simulasi Pembelian Berhasil
+                </p>
+              )}
+              <Button
+                type="button"
+                onClick={onStartReading}
+                className="min-h-11 rounded-full bg-[var(--color-accent)] px-6 text-xs sm:text-sm font-semibold text-[var(--color-accent-ink)] shadow-md hover:brightness-95 gap-2 cursor-pointer"
+              >
+                <BookOpen className="size-4" aria-hidden="true" />
+                <span>Mulai Membaca</span>
+              </Button>
+            </div>
           ) : (
             <>
               <Button
