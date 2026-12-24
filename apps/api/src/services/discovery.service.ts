@@ -49,8 +49,10 @@ import {
   userFollows,
 } from "../db/schema";
 import {
+  CREATOR_POST_SUMMARY_SELECT,
   getBlockedUserIds,
   hydrateCreatorPosts,
+  viewerHasPaidCreatorAccess,
 } from "./creator-post-hydration";
 
 const MAX_FOLLOWS_PER_TYPE = 200;
@@ -1228,18 +1230,25 @@ export async function getExploreOverview(
       return { featuredNotes: [], featuredArticles: [] };
     }
 
-    const rawRows = await db
-      .select()
-      .from(creatorPosts)
-      .where(inArray(creatorPosts.id, postIds))
-      .orderBy(
-        desc(
-          sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`,
+    const [rawRows, hasPaidAccess] = await Promise.all([
+      db
+        .select(CREATOR_POST_SUMMARY_SELECT)
+        .from(creatorPosts)
+        .where(inArray(creatorPosts.id, postIds))
+        .orderBy(
+          desc(
+            sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.createdAt})`,
+          ),
+          desc(creatorPosts.id),
         ),
-        desc(creatorPosts.id),
-      );
+      viewerHasPaidCreatorAccess(viewerUserId),
+    ]);
 
-    const hydrated = await hydrateCreatorPosts(rawRows, { viewerUserId });
+    const hydrated = await hydrateCreatorPosts(rawRows, {
+      viewerUserId,
+      viewerHasPaidAccess: hasPaidAccess,
+      includeFullBody: false,
+    });
     return {
       featuredNotes: hydrated.filter((p) => p.postType === "note").slice(0, 4),
       featuredArticles: hydrated
@@ -1416,9 +1425,9 @@ export async function getExploreOverview(
       title: leadArticle.title || "Esai Pilihan AnzaBook",
       subtitle:
         leadArticle.excerpt ||
-        leadArticle.bodyText.slice(0, 160) ||
+        leadArticle.quoteText ||
         `Oleh ${leadArticle.author.name}`,
-      href: `/discussions/article/${encodeURIComponent(leadArticle.id)}`,
+      href: `/articles/${encodeURIComponent(leadArticle.id)}`,
       coverBook: null,
       imageUrl: leadArticle.coverUrl,
       badgeLabel: "Esai Pilihan",

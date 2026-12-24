@@ -44,6 +44,7 @@ type SinglePurchaseCardProps = {
   onStartReading: () => void;
   onRequireAuth?: (title: string, description: string) => void;
   returnTo?: string | null;
+  variant?: "card" | "stage";
 };
 
 export function SinglePurchaseCard({
@@ -52,6 +53,7 @@ export function SinglePurchaseCard({
   onStartReading,
   onRequireAuth,
   returnTo,
+  variant = "card",
 }: SinglePurchaseCardProps) {
   const navigate = useNavigate();
   const startCheckout = useStartBookCheckout(book.slug);
@@ -160,6 +162,211 @@ export function SinglePurchaseCard({
       );
     }
   };
+
+  if (variant === "stage") {
+    const buyLabel = formattedPrice ? `Beli · ${formattedPrice}` : "Beli Buku";
+    return (
+      <>
+        <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+          {hasFullAccess ? (
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
+              {sandboxUnlockedSlug === book.slug && (
+                <p role="status" className="text-xs font-medium text-white/90">
+                  Simulasi Pembelian Berhasil
+                </p>
+              )}
+              <Button
+                type="button"
+                onClick={onStartReading}
+                className="min-h-11 rounded-full bg-[var(--color-accent)] px-6 text-xs sm:text-sm font-semibold text-[var(--color-accent-ink)] shadow-md hover:brightness-95 gap-2 cursor-pointer"
+              >
+                <BookOpen className="size-4" aria-hidden="true" />
+                <span>Mulai Membaca</span>
+              </Button>
+            </div>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onStartReading}
+                className="min-h-11 flex-1 rounded-full border-white/25 bg-black/35 px-4 text-xs font-medium text-white backdrop-blur-md hover:bg-black/50 hover:text-white gap-1.5 cursor-pointer sm:flex-none"
+              >
+                <BookOpen className="size-3.5" aria-hidden="true" />
+                <span>Baca Sampel</span>
+              </Button>
+              {isLoggedIn ? (
+                <Button
+                  type="button"
+                  onClick={() => void handleCheckout()}
+                  disabled={startCheckout.isPending}
+                  className="min-h-11 flex-1 rounded-full bg-[var(--color-accent)] px-5 sm:flex-none sm:px-6 text-xs sm:text-sm font-semibold text-[var(--color-accent-ink)] shadow-md hover:brightness-95 gap-2 cursor-pointer"
+                >
+                  {startCheckout.isPending ? (
+                    <>
+                      <Loader2
+                        className="size-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span>Menyiapkan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShoppingBag className="size-4" aria-hidden="true" />
+                      <span>{buyLabel}</span>
+                    </>
+                  )}
+                </Button>
+              ) : onRequireAuth ? (
+                <Button
+                  type="button"
+                  onClick={() =>
+                    onRequireAuth(
+                      "Masuk untuk membeli buku digital",
+                      `Masuk atau buat akun AnzaBook untuk membeli akses penuh "${book.title}".`,
+                    )
+                  }
+                  className="min-h-11 flex-1 rounded-full bg-[var(--color-accent)] px-5 sm:flex-none sm:px-6 text-xs sm:text-sm font-semibold text-[var(--color-accent-ink)] shadow-md hover:brightness-95 gap-2 cursor-pointer"
+                >
+                  <ShoppingBag className="size-4" aria-hidden="true" />
+                  <span>{buyLabel}</span>
+                </Button>
+              ) : (
+                <Button
+                  asChild
+                  className="min-h-11 flex-1 rounded-full bg-[var(--color-accent)] px-5 sm:flex-none sm:px-6 text-xs sm:text-sm font-semibold text-[var(--color-accent-ink)] shadow-md hover:brightness-95 gap-2"
+                >
+                  <Link
+                    to="/sign-in"
+                    search={{ redirect: `/books/${book.slug}` }}
+                  >
+                    <ShoppingBag className="size-4" aria-hidden="true" />
+                    <span>{buyLabel}</span>
+                  </Link>
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+
+        {checkoutError && (
+          <p
+            role="alert"
+            className="w-full text-right text-xs font-sans text-red-200"
+          >
+            {checkoutError}
+          </p>
+        )}
+
+        <dialog
+          ref={sandboxDialogRef}
+          aria-labelledby={sandboxTitleId}
+          {...({ closedby: "any" } as Record<string, string>)}
+          onClose={() => {
+            if (sandboxDialogRef.current)
+              sandboxDialogRef.current.returnValue = "";
+            if (isSandboxDialogOpen) setIsSandboxDialogOpen(false);
+          }}
+          onPointerDown={(e) => {
+            const dialog = sandboxDialogRef.current;
+            if (!dialog) return;
+            const r = dialog.getBoundingClientRect();
+            pressedOutsideSandboxRef.current =
+              e.clientX < r.left ||
+              e.clientX > r.right ||
+              e.clientY < r.top ||
+              e.clientY > r.bottom;
+          }}
+          onPointerUp={(e) => {
+            const dialog = sandboxDialogRef.current;
+            if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+            const r = dialog.getBoundingClientRect();
+            const releasedOutside =
+              e.clientX < r.left ||
+              e.clientX > r.right ||
+              e.clientY < r.top ||
+              e.clientY > r.bottom;
+            if (pressedOutsideSandboxRef.current && releasedOutside) {
+              setIsSandboxDialogOpen(false);
+            }
+            pressedOutsideSandboxRef.current = false;
+          }}
+          className="m-auto w-[min(92vw,28rem)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-6 text-[var(--color-ink)] shadow-2xl backdrop:bg-black/60"
+        >
+          {isSandboxDialogOpen && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--color-ink)]">
+                  Simulasi Sandbox (Demo)
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <h2
+                  id={sandboxTitleId}
+                  className="font-serif text-xl font-bold text-[var(--color-ink)]"
+                >
+                  Simulasi Pembelian Buku Digital
+                </h2>
+                <p className="text-xs text-[var(--color-muted)]">
+                  {book.title} · {book.author}
+                </p>
+              </div>
+
+              {formattedPrice && (
+                <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-4 flex items-center justify-between">
+                  <span className="text-xs font-medium text-[var(--color-ink-2)]">
+                    Total Simulasi
+                  </span>
+                  <span className="font-mono text-lg font-bold text-[var(--color-ink)] tabular-nums">
+                    {formattedPrice}
+                  </span>
+                </div>
+              )}
+
+              <p className="text-xs leading-relaxed text-[var(--color-muted)]">
+                Kunci Midtrans QRIS belum dikonfigurasi di server lokal ini,
+                jadi pembelian dapat disimulasikan langsung dalam mode sandbox
+                untuk membuka akses penuh semua chapter.
+              </p>
+
+              {sandboxError && (
+                <p
+                  role="alert"
+                  className="text-xs font-sans text-[var(--color-error)]"
+                >
+                  {sandboxError}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--color-rule)]">
+                <Button
+                  type="button"
+                  variant="outline"
+                  autoFocus
+                  disabled={purchaseSandbox.isPending}
+                  onClick={() => setIsSandboxDialogOpen(false)}
+                  className="min-h-11 px-4 text-xs border-[var(--color-rule)] cursor-pointer"
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="button"
+                  disabled={purchaseSandbox.isPending}
+                  onClick={() => void handleConfirmSandboxPurchase()}
+                  className="min-h-11 px-5 text-xs font-semibold bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:brightness-95 cursor-pointer"
+                >
+                  {purchaseSandbox.isPending
+                    ? "Memproses..."
+                    : "Konfirmasi Simulasi"}
+                </Button>
+              </div>
+            </div>
+          )}
+        </dialog>
+      </>
+    );
+  }
 
   if (hasFullAccess) {
     return (

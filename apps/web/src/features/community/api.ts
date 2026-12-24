@@ -36,6 +36,15 @@ export async function upsertShelf(input: UpsertShelfInput) {
   return data;
 }
 
+export async function removeShelfItem(bookId: string) {
+  const { data } = await apiFetch<
+    DataResponse<{ removed: boolean; favorite: boolean }>
+  >(`/api/shelves/${encodeURIComponent(bookId)}`, {
+    method: "DELETE",
+  });
+  return data;
+}
+
 export function listReadingSessions(
   params?: ListReadingSessionsQuery,
   signal?: AbortSignal,

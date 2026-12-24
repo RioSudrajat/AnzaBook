@@ -58,13 +58,13 @@ export function EventDetailDrawer({
         style={{ overscrollBehavior: "contain" }}
       />
 
-      {/* Slide-over Drawer (matching Luma right drawer) */}
+      {/* Slide-over detail drawer */}
       <aside
         data-lenis-prevent
         className="fixed top-0 right-0 z-50 flex h-full w-full max-w-[440px] sm:max-w-[480px] flex-col border-l border-white/10 bg-[#121316] text-white shadow-2xl animate-in slide-in-from-right duration-250 select-none"
         style={{ overscrollBehavior: "contain" }}
       >
-        {/* Top Header Bar matching Luma: >> | Salin Tautan | Halaman Acara ↗ | ^ v */}
+        {/* Top Header Bar: close, copy link, event page, prev/next */}
         <div className="flex h-13 shrink-0 items-center justify-between border-b border-white/10 px-4 bg-[#141518]">
           {/* Collapse Button */}
           <button
@@ -107,7 +107,7 @@ export function EventDetailDrawer({
             </a>
           </div>
 
-          {/* Up / Down Event Switchers (Luma Screenshot 4) */}
+          {/* Up / Down Event Switchers */}
           <div className="flex items-center gap-0.5 border-l border-white/10 pl-2">
             <button
               type="button"

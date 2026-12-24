@@ -1,3 +1,5 @@
+import { isAllowedEmbedUrl as sharedIsAllowedEmbedUrl } from "@starter/shared/article-content";
+
 type TipTapJsonNode = {
   type?: string;
   text?: string;
@@ -10,17 +12,7 @@ const SKIPPED_TIPTAP_NODES = new Set([
   "horizontalRule",
   "audioEmbed",
   "videoEmbed",
-  "substackButton",
-]);
-
-const ALLOWED_EMBED_HOSTS = new Set([
-  "youtube.com",
-  "www.youtube.com",
-  "youtube-nocookie.com",
-  "www.youtube-nocookie.com",
-  "player.vimeo.com",
-  "open.spotify.com",
-  "w.soundcloud.com",
+  "actionButton",
 ]);
 
 function collectInlineText(node: TipTapJsonNode): string {
@@ -189,15 +181,5 @@ export function sanitizeReaderHtml(html: string): string {
 }
 
 export function isAllowedEmbedUrl(rawUrl?: string | null): boolean {
-  if (!rawUrl) return false;
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return false;
-
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== "https:") return false;
-    return ALLOWED_EMBED_HOSTS.has(parsed.hostname.toLowerCase());
-  } catch {
-    return false;
-  }
+  return sharedIsAllowedEmbedUrl(rawUrl);
 }

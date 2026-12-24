@@ -19,6 +19,10 @@ type HighlightsSidebarProps = {
     chapterNumber: number;
     title: string;
   }[];
+  headerTitle?: string;
+  showChapter?: boolean;
+  emptyDescription?: string;
+  shareButtonLabel?: string;
   onSelectHighlight: (h: BookHighlightDto) => void;
   onFlexHighlight: (h: BookHighlightDto) => void;
   onDeleteHighlight?: (id: string) => void;
@@ -30,6 +34,10 @@ export function HighlightsSidebar({
   onClose,
   highlights,
   allChapters,
+  headerTitle = "Highlights",
+  showChapter = true,
+  emptyDescription = "Pilih teks di dalam naskah untuk memunculkan warna stabilo dan menyimpannya ke catatan.",
+  shareButtonLabel = "Bagikan / Post",
   onSelectHighlight,
   onFlexHighlight,
   onDeleteHighlight,
@@ -101,7 +109,7 @@ export function HighlightsSidebar({
       <div className="flex items-center justify-between px-6 py-4 border-b border-border">
         <div className="flex items-center gap-2">
           <h2 className="font-serif text-lg font-bold text-foreground">
-            Highlights ({highlights.length})
+            {headerTitle} ({highlights.length})
           </h2>
         </div>
         <div className="flex items-center gap-1.5">
@@ -141,8 +149,7 @@ export function HighlightsSidebar({
               Belum ada kutipan yang distabilo.
             </p>
             <p className="text-xs font-mono text-muted-foreground max-w-xs mx-auto">
-              Pilih teks di dalam naskah untuk memunculkan warna stabilo dan
-              menyimpannya ke catatan.
+              {emptyDescription}
             </p>
           </div>
         ) : (
@@ -163,18 +170,20 @@ export function HighlightsSidebar({
 
                 <div className="flex-1 min-w-0 space-y-2">
                   {/* Chapter Link */}
-                  <button
-                    type="button"
-                    onClick={() => onSelectHighlight(h)}
-                    className="w-full text-left text-xs font-mono text-muted-foreground hover:text-foreground flex items-center justify-between gap-1 group/btn transition-colors cursor-pointer"
-                  >
-                    <span className="truncate">
-                      Chapter {h.chapterNumber} &bull; {chapTitle}
-                    </span>
-                    <ChevronRight className="size-3.5 opacity-60 group-hover/btn:translate-x-0.5 group-hover/btn:opacity-100 transition-all shrink-0" />
-                  </button>
+                  {showChapter && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectHighlight(h)}
+                      className="w-full text-left text-xs font-mono text-muted-foreground hover:text-foreground flex items-center justify-between gap-1 group/btn transition-colors cursor-pointer"
+                    >
+                      <span className="truncate">
+                        Chapter {h.chapterNumber} &bull; {chapTitle}
+                      </span>
+                      <ChevronRight className="size-3.5 opacity-60 group-hover/btn:translate-x-0.5 group-hover/btn:opacity-100 transition-all shrink-0" />
+                    </button>
+                  )}
 
-                  {/* Rounded Quote Box matching SS 5 */}
+                  {/* Rounded quote card */}
                   <div
                     onClick={() => onSelectHighlight(h)}
                     className={`p-4 rounded-[10px] border cursor-pointer transition-all hover:brightness-105 shadow-sm space-y-2 ${colorClass} ${
@@ -225,7 +234,7 @@ export function HighlightsSidebar({
                       >
                         <Share2 className="size-3" />
                         <span>
-                          {h.isPosted ? "Dipost · Bagikan" : "Bagikan / Post"}
+                          {h.isPosted ? "Dipost · Bagikan" : shareButtonLabel}
                         </span>
                       </Button>
                     </div>

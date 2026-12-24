@@ -135,7 +135,7 @@ export function PublisherSearchRow({
           </div>
 
           <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-muted-foreground truncate">
-            <span>/p/{entity.handle}</span>
+            <span>@{entity.handle}</span>
             {publisher.city ? <span>· {publisher.city}</span> : null}
           </div>
 
@@ -205,7 +205,7 @@ export function CommunitySearchRow({
           </div>
 
           <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-muted-foreground truncate">
-            <span>/c/{entity.handle}</span>
+            <span>@{entity.handle}</span>
             {community.city ? <span>· {community.city}</span> : null}
           </div>
 

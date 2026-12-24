@@ -40,19 +40,23 @@ import {
   X,
 } from "lucide-react";
 import {
-  SubstackInsertDialog,
-  type SubstackInsertType,
-} from "./substack-insert-dialog";
+  ManuscriptInsertDialog,
+  type ManuscriptInsertType,
+} from "./manuscript-insert-dialog";
+import {
+  AudioInsertDialog,
+  type AudioInsertResult,
+} from "@/components/editor/audio-insert-dialog";
 
-interface SubstackEditorToolbarProps {
+interface ManuscriptEditorToolbarProps {
   editor: Editor | null;
   className?: string;
 }
 
-export function SubstackEditorToolbar({
+export function ManuscriptEditorToolbar({
   editor,
   className = "",
-}: SubstackEditorToolbarProps) {
+}: ManuscriptEditorToolbarProps) {
   // Dropdown states
   const [isStyleMenuOpen, setIsStyleMenuOpen] = React.useState(false);
   const [isTextColorMenuOpen, setIsTextColorMenuOpen] = React.useState(false);
@@ -66,19 +70,19 @@ export function SubstackEditorToolbar({
     React.useState(false);
 
   // Active color indicator
-  const [currentTextColor, setCurrentTextColor] = React.useState("#ef4444"); // Red underline by default like Substack
+  const [currentTextColor, setCurrentTextColor] = React.useState("#ef4444");
   const [currentHighlightColor, setCurrentHighlightColor] =
     React.useState("#fef08a"); // Yellow highlighter bar by default
   const [mediaError, setMediaError] = React.useState<string | null>(null);
 
   // Hidden native file inputs for direct device selection (zero prompt / zero link typing)
   const imageInputRef = React.useRef<HTMLInputElement>(null);
-  const audioInputRef = React.useRef<HTMLInputElement>(null);
   const videoInputRef = React.useRef<HTMLInputElement>(null);
+  const [isAudioDialogOpen, setIsAudioDialogOpen] = React.useState(false);
 
   // In-App Insert Dialog State for specialized blocks (LaTeX, Collapsible, Poll, etc.)
   const [activeInsertType, setActiveInsertType] =
-    React.useState<SubstackInsertType | null>(null);
+    React.useState<ManuscriptInsertType | null>(null);
   const [insertInitial1, setInsertInitial1] = React.useState<
     string | undefined
   >();
@@ -195,33 +199,27 @@ export function SubstackEditorToolbar({
   const handleAddAudio = () => {
     closeAllMenus();
     setMediaError(null);
-    audioInputRef.current?.click();
+    setIsAudioDialogOpen(true);
   };
 
-  const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setMediaError(null);
-    if (file.size > 45 * 1024) {
-      setMediaError(
-        "Audio lokal dibatasi maks 45 KB agar draf tetap bisa disimpan. Gunakan menu Lainnya > Embed Audio/Spotify/SoundCloud dengan tautan URL.",
-      );
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      editor
-        .chain()
-        .focus()
-        .insertContent({
+  const handleAudioInsert = (audio: AudioInsertResult): boolean => {
+    return editor
+      .chain()
+      .focus()
+      .insertContent([
+        {
           type: "audioEmbed",
-          attrs: { src: dataUrl, title: file.name },
-        })
-        .run();
-    };
-    reader.readAsDataURL(file);
+          attrs: {
+            src: audio.src,
+            title: audio.title,
+            durationSec: audio.durationSec,
+            isNarration: audio.isNarration,
+            allowDownload: audio.allowDownload,
+          },
+        },
+        { type: "paragraph" },
+      ])
+      .run();
   };
 
   const handleAddVideo = () => {
@@ -301,14 +299,14 @@ export function SubstackEditorToolbar({
   };
 
   // Button Insertion (Direct Inline Insertion - Zero Dialog)
-  const handleInsertSubstackButton = (variant: "free" | "paid" | "custom") => {
+  const handleInsertActionButton = (variant: "free" | "paid" | "custom") => {
     closeAllMenus();
     if (variant === "free") {
       editor
         .chain()
         .focus()
         .insertContent({
-          type: "substackButton",
+          type: "actionButton",
           attrs: { text: "Langganan Gratis", variant: "free", url: "#" },
         })
         .run();
@@ -317,7 +315,7 @@ export function SubstackEditorToolbar({
         .chain()
         .focus()
         .insertContent({
-          type: "substackButton",
+          type: "actionButton",
           attrs: {
             text: "Beli Naskah / Member Nakama",
             variant: "paid",
@@ -330,7 +328,7 @@ export function SubstackEditorToolbar({
         .chain()
         .focus()
         .insertContent({
-          type: "substackButton",
+          type: "actionButton",
           attrs: {
             text: "Kunjungi Halaman Penting",
             variant: "custom",
@@ -430,7 +428,7 @@ export function SubstackEditorToolbar({
         .chain()
         .focus()
         .insertContent({
-          type: "substackButton",
+          type: "actionButton",
           attrs: { text: val1, variant: "custom", url: val2 || "#" },
         })
         .run();
@@ -504,7 +502,7 @@ export function SubstackEditorToolbar({
     setActiveInsertType(null);
   };
 
-  // Template Insertion (Matching SS 1, SS 2, SS 3)
+  // Template Insertion
   const handleInsertTemplate = (
     type:
       | "chapter1"
@@ -578,7 +576,7 @@ export function SubstackEditorToolbar({
         ])
         .run();
     } else if (type === "sceneBreak") {
-      // Sesuai Screenshot 2: Jeda adegan dengan ✦ ✦ ✦ diapit garis tipis
+      // Scene break divider with centered star glyphs
       editor
         .chain()
         .focus()
@@ -701,7 +699,7 @@ export function SubstackEditorToolbar({
             ],
           },
           {
-            type: "substackButton",
+            type: "actionButton",
             attrs: {
               text: "Dukung Penulis di AnzaBook",
               variant: "paid",
@@ -729,7 +727,7 @@ export function SubstackEditorToolbar({
       ref={containerRef}
       className={`w-full bg-background/95 backdrop-blur-md border-b border-border/80 px-2 sm:px-4 py-1.5 flex items-center justify-between gap-1 overflow-visible select-none z-30 transition-colors shadow-2xs ${className}`}
       role="toolbar"
-      aria-label="Substack Editorial Toolbar"
+      aria-label="Alat Sunting Naskah"
     >
       {/* Hidden file inputs for direct device selection */}
       <input
@@ -737,13 +735,6 @@ export function SubstackEditorToolbar({
         ref={imageInputRef}
         onChange={handleImageFileChange}
         accept="image/*"
-        className="hidden"
-      />
-      <input
-        type="file"
-        ref={audioInputRef}
-        onChange={handleAudioFileChange}
-        accept="audio/*"
         className="hidden"
       />
       <input
@@ -1143,13 +1134,13 @@ export function SubstackEditorToolbar({
           <ImageIcon className="size-3.5" />
         </button>
 
-        {/* 12. Audio Embed (Direct Device File Selection) */}
+        {/* 12. Audio Embed */}
         <button
           type="button"
           onClick={handleAddAudio}
           className="size-8 rounded-lg flex items-center justify-center text-xs text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
-          title="Sisipkan Audio dari Perangkat (Device File)"
-          aria-label="Audio Embed"
+          title="Tambah Audio (Unggah atau Rekam)"
+          aria-label="Tambah Audio"
         >
           <Headphones className="size-3.5" />
         </button>
@@ -1283,7 +1274,7 @@ export function SubstackEditorToolbar({
           type="button"
           onClick={() => handleInsertChapterBreak()}
           className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-foreground border border-primary/20 transition-all cursor-pointer shrink-0"
-          title="Tambah Chapter Baru (Chapter 1: Format SS 1 / Chapter 2+: Format SS 3)"
+          title="Tambah Chapter Baru"
         >
           <BookOpen className="size-3.5 text-[var(--color-accent)]" />
           <span>+ Chapter Baru</span>
@@ -1346,7 +1337,7 @@ export function SubstackEditorToolbar({
                 </span>
               </button>
 
-              {/* 3. Pembatas Halaman (✦ ✦ ✦ SS 2) */}
+              {/* 3. Pembatas Halaman (✦ ✦ ✦) */}
               <button
                 type="button"
                 onClick={handleInsertPageBreak}
@@ -1405,7 +1396,7 @@ export function SubstackEditorToolbar({
           )}
         </div>
 
-        {/* 18. Tombol ▼ (Substack Button CTA) */}
+        {/* 18. Tombol ▼ (Action Button CTA) */}
         <div className="relative">
           <button
             type="button"
@@ -1429,7 +1420,7 @@ export function SubstackEditorToolbar({
             <div className="absolute top-full right-0 mt-1 w-44 rounded-xl border border-border bg-popover p-1 shadow-xl z-50 text-xs animate-in fade-in zoom-in-95 duration-100 space-y-0.5">
               <button
                 type="button"
-                onClick={() => handleInsertSubstackButton("free")}
+                onClick={() => handleInsertActionButton("free")}
                 className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted transition-colors flex items-center gap-2"
               >
                 <MousePointerClick className="size-3.5 text-muted-foreground" />
@@ -1437,7 +1428,7 @@ export function SubstackEditorToolbar({
               </button>
               <button
                 type="button"
-                onClick={() => handleInsertSubstackButton("paid")}
+                onClick={() => handleInsertActionButton("paid")}
                 className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted transition-colors flex items-center gap-2"
               >
                 <Lock className="size-3.5 text-amber-500" />
@@ -1445,7 +1436,7 @@ export function SubstackEditorToolbar({
               </button>
               <button
                 type="button"
-                onClick={() => handleInsertSubstackButton("custom")}
+                onClick={() => handleInsertActionButton("custom")}
                 className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted transition-colors flex items-center gap-2"
               >
                 <FileText className="size-3.5 text-muted-foreground" />
@@ -1489,7 +1480,7 @@ export function SubstackEditorToolbar({
                 <div>
                   <div className="font-medium">Chapter 1: Permulaan</div>
                   <div className="text-[10px] text-muted-foreground">
-                    Header garis atas & bawah (SS 1)
+                    Header garis atas &amp; bawah
                   </div>
                 </div>
               </button>
@@ -1502,7 +1493,7 @@ export function SubstackEditorToolbar({
                 <div>
                   <div className="font-medium">Chapter 2+: Lanjutan</div>
                   <div className="text-[10px] text-muted-foreground">
-                    Transisi 4 manik bulat (SS 3)
+                    Transisi 4 manik bulat
                   </div>
                 </div>
               </button>
@@ -1517,7 +1508,7 @@ export function SubstackEditorToolbar({
                 <div>
                   <div className="font-medium">Jeda Halaman / Adegan</div>
                   <div className="text-[10px] text-muted-foreground">
-                    Bintang diamond ✦ ✦ ✦ (SS 2)
+                    Bintang diamond ✦ ✦ ✦
                   </div>
                 </div>
               </button>
@@ -1555,7 +1546,7 @@ export function SubstackEditorToolbar({
           )}
         </div>
 
-        {/* 20. Lainnya ▼ (Full 12-item Substack Menu from SS 2) */}
+        {/* 20. Lainnya ▼ */}
         <div className="relative">
           <button
             type="button"
@@ -1857,12 +1848,19 @@ export function SubstackEditorToolbar({
       </div>
 
       {/* Modern In-App Insert Dialog (Zero window.prompt) */}
-      <SubstackInsertDialog
+      <ManuscriptInsertDialog
         isOpen={activeInsertType !== null}
         onClose={() => setActiveInsertType(null)}
         type={activeInsertType}
         initialValue1={insertInitial1}
         onConfirm={handleConfirmInsert}
+      />
+
+      <AudioInsertDialog
+        isOpen={isAudioDialogOpen}
+        onClose={() => setIsAudioDialogOpen(false)}
+        onInsert={handleAudioInsert}
+        defaultTitle="Audio Narasi Bab"
       />
 
       {mediaError && (

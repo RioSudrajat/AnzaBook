@@ -1,5 +1,7 @@
 import { Router } from "express";
 import {
+  articleHighlightIdParamSchema,
+  createArticleHighlightSchema,
   createCreatorPostReplySchema,
   createCreatorPostSchema,
   createCreatorReportSchema,
@@ -10,39 +12,51 @@ import {
   feedRuleIdParamSchema,
   feedTopicsQuerySchema,
   homeFeedQuerySchema,
+  listMyBookmarksQuerySchema,
   listMyCreatorPostsQuerySchema,
+  listStudioPostsQuerySchema,
   pinFeedTopicSchema,
   reorderFeedPinsSchema,
   studioAnalyticsQuerySchema,
   targetUserIdParamSchema,
+  updateArticleHighlightSchema,
   updateCreatorPostSchema,
 } from "@starter/shared/validators/creator";
 import { getAuth, optionalAuth, requireAuth } from "../middleware/auth";
-import { jsonBody } from "../middleware/body";
+import { articleJsonBody, jsonBody } from "../middleware/body";
 import { requireTrustedOrigin } from "../middleware/origin";
+import { publicArticleReadRateLimit } from "../middleware/spot-rate-limit";
 import { createUserWindowLimiter } from "../middleware/user-rate-limit";
 import { env } from "../config/env";
 import {
   blockUserAccount,
   listBlockedUsers,
   unblockUserAccount,
+  createArticleHighlight,
   createCreatorContentReport,
   createCreatorPost,
   createCreatorPostReply,
   createDiscussionReply,
+  deleteArticleHighlight,
   deleteCreatorPost,
   deleteCreatorPostReply,
   deleteDiscussionTarget,
   getCreatorPostDetail,
   getDiscussionDetail,
+  getEditableArticlePost,
   getHomeFeed,
   getHomeRecommendations,
   getStudioAnalytics,
+  listArticleHighlights,
+  listMyBookmarkedPosts,
   listMyCreatorPosts,
+  listStudioCreatorPosts,
   setDiscussionLikeState,
+  toggleCreatorPostBookmark,
   toggleCreatorPostLike,
   toggleCreatorPostReplyLike,
   toggleDiscussionLike,
+  updateArticleHighlight,
   updateCreatorPost,
 } from "../services/creator.service";
 import {
@@ -65,9 +79,23 @@ const creatorWriteLimiter = createUserWindowLimiter({
     "Terlalu banyak permintaan dalam waktu singkat. Coba lagi sebentar lagi.",
 });
 
+const articleAutosaveLimiter = createUserWindowLimiter({
+  limit: 40,
+  windowMs: 60_000,
+  code: "RATE_LIMIT_EXCEEDED",
+  message:
+    "Terlalu banyak penyimpanan draf dalam waktu singkat. Tunggu sebentar lalu coba lagi.",
+});
+
 function enforceCreatorWriteLimit(userId: string) {
   if (!env.isTest) {
     creatorWriteLimiter(userId);
+  }
+}
+
+function enforceArticleAutosaveLimit(userId: string) {
+  if (!env.isTest) {
+    articleAutosaveLimiter(userId);
   }
 }
 
@@ -172,21 +200,62 @@ creatorRouter.get("/posts/mine", requireAuth, async (req, res) => {
   res.json({ data: posts });
 });
 
-creatorRouter.get("/posts/:id", optionalAuth, async (req, res) => {
-  const viewerUserId = req.auth?.user.id ?? null;
-  const { id } = creatorPostIdParamSchema.parse(req.params);
-  const rawReplyId =
-    typeof req.query.replyId === "string" ? req.query.replyId.trim() : null;
-  const focusedReplyId =
-    rawReplyId &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      rawReplyId,
-    )
-      ? rawReplyId
-      : null;
-  const detail = await getCreatorPostDetail(id, viewerUserId, focusedReplyId);
-  res.json({ data: detail });
+creatorRouter.get("/studio/posts", requireAuth, async (req, res) => {
+  const userId = getAuth(req).user.id;
+  const query = listStudioPostsQuerySchema.parse(req.query);
+  const result = await listStudioCreatorPosts(userId, query);
+  res.set("Cache-Control", "private, no-store");
+  res.json({ data: result });
 });
+
+creatorRouter.get("/bookmarks", requireAuth, async (req, res) => {
+  const userId = getAuth(req).user.id;
+  const query = listMyBookmarksQuerySchema.parse(req.query);
+  const result = await listMyBookmarkedPosts(userId, query);
+  res.set("Cache-Control", "private, no-store");
+  res.json({ data: result });
+});
+
+creatorRouter.get("/posts/:id/edit", requireAuth, async (req, res) => {
+  const userId = getAuth(req).user.id;
+  const { id } = creatorPostIdParamSchema.parse(req.params);
+  const post = await getEditableArticlePost(userId, id);
+  res.set("Cache-Control", "private, no-store");
+  res.json({ data: post });
+});
+
+creatorRouter.get(
+  "/posts/:id",
+  publicArticleReadRateLimit,
+  optionalAuth,
+  async (req, res) => {
+    const viewerUserId = req.auth?.user.id ?? null;
+    const { id } = creatorPostIdParamSchema.parse(req.params);
+    const rawReplyId =
+      typeof req.query.replyId === "string" ? req.query.replyId.trim() : null;
+    const focusedReplyId =
+      rawReplyId &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        rawReplyId,
+      )
+        ? rawReplyId
+        : null;
+    const detail = await getCreatorPostDetail(
+      id,
+      viewerUserId,
+      focusedReplyId,
+      {
+        authSessionId: req.auth?.session.id ?? null,
+        userRole: req.auth?.user.role ?? null,
+        ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
+      },
+    );
+    if (detail.watermark) {
+      res.set("Cache-Control", "private, no-store");
+    }
+    res.json({ data: detail });
+  },
+);
 
 creatorRouter.post(
   "/posts/:id/like",
@@ -196,6 +265,19 @@ creatorRouter.post(
     const userId = getAuth(req).user.id;
     const { id } = creatorPostIdParamSchema.parse(req.params);
     const result = await toggleCreatorPostLike(userId, id);
+    res.json({ data: result });
+  },
+);
+
+creatorRouter.post(
+  "/posts/:id/bookmark",
+  requireAuth,
+  requireTrustedOrigin,
+  async (req, res) => {
+    const userId = getAuth(req).user.id;
+    enforceCreatorWriteLimit(userId);
+    const { id } = creatorPostIdParamSchema.parse(req.params);
+    const result = await toggleCreatorPostBookmark(userId, id);
     res.json({ data: result });
   },
 );
@@ -287,7 +369,7 @@ creatorRouter.post(
   "/posts",
   requireAuth,
   requireTrustedOrigin,
-  jsonBody,
+  articleJsonBody,
   async (req, res) => {
     const userId = getAuth(req).user.id;
     enforceCreatorWriteLimit(userId);
@@ -301,9 +383,10 @@ creatorRouter.patch(
   "/posts/:id",
   requireAuth,
   requireTrustedOrigin,
-  jsonBody,
+  articleJsonBody,
   async (req, res) => {
     const userId = getAuth(req).user.id;
+    enforceArticleAutosaveLimit(userId);
     const { id } = creatorPostIdParamSchema.parse(req.params);
     const input = updateCreatorPostSchema.parse(req.body);
     const updated = await updateCreatorPost(userId, id, input);
@@ -325,6 +408,7 @@ creatorRouter.delete(
 
 creatorRouter.get(
   "/discussions/:targetType/:id",
+  publicArticleReadRateLimit,
   optionalAuth,
   async (req, res) => {
     const viewerUserId = req.auth?.user.id ?? null;
@@ -351,7 +435,15 @@ creatorRouter.get(
           ? replyOffsetRaw
           : undefined,
       },
+      {
+        authSessionId: req.auth?.session.id ?? null,
+        userRole: req.auth?.user.role ?? null,
+        ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
+      },
     );
+    if (detail.watermark) {
+      res.set("Cache-Control", "private, no-store");
+    }
     res.json({ data: detail });
   },
 );
@@ -420,6 +512,56 @@ creatorRouter.delete(
     const userId = getAuth(req).user.id;
     const { targetType, id } = discussionParamsSchema.parse(req.params);
     await deleteDiscussionTarget(userId, targetType, id);
+    res.status(204).end();
+  },
+);
+
+creatorRouter.get("/posts/:id/highlights", requireAuth, async (req, res) => {
+  const userId = getAuth(req).user.id;
+  const { id } = creatorPostIdParamSchema.parse(req.params);
+  const items = await listArticleHighlights(userId, id);
+  res.set("Cache-Control", "private, no-store");
+  res.json({ data: items });
+});
+
+creatorRouter.post(
+  "/posts/:id/highlights",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const userId = getAuth(req).user.id;
+    enforceCreatorWriteLimit(userId);
+    const { id } = creatorPostIdParamSchema.parse(req.params);
+    const input = createArticleHighlightSchema.parse(req.body);
+    const created = await createArticleHighlight(userId, id, input);
+    res.status(201).json({ data: created });
+  },
+);
+
+creatorRouter.patch(
+  "/highlights/:highlightId",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const userId = getAuth(req).user.id;
+    enforceCreatorWriteLimit(userId);
+    const { highlightId } = articleHighlightIdParamSchema.parse(req.params);
+    const input = updateArticleHighlightSchema.parse(req.body);
+    const updated = await updateArticleHighlight(userId, highlightId, input);
+    res.json({ data: updated });
+  },
+);
+
+creatorRouter.delete(
+  "/highlights/:highlightId",
+  requireAuth,
+  requireTrustedOrigin,
+  async (req, res) => {
+    const userId = getAuth(req).user.id;
+    const { highlightId } = articleHighlightIdParamSchema.parse(req.params);
+    await deleteArticleHighlight(userId, highlightId);
     res.status(204).end();
   },
 );

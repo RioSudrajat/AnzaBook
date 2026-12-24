@@ -4,11 +4,19 @@ import { HttpError } from "../lib/http-error";
 // One default size limit for standard JSON endpoints the API accepts.
 export const BODY_LIMIT_BYTES = 100 * 1024;
 
+// Long-form article TipTap JSON payloads require a larger limit than standard
+// 100 kB JSON bodies while remaining safely beneath Workers memory budgets.
+export const ARTICLE_BODY_LIMIT_BYTES = 512 * 1024;
+
 // Full-book manuscript drafts (up to 15+ chapters of TipTap JSON) need a larger
 // cap while staying safely beneath Vercel's 4.5 MB request body ceiling.
 export const MANUSCRIPT_BODY_LIMIT_BYTES = 4 * 1024 * 1024;
 
 const parseJson = express.json({ limit: BODY_LIMIT_BYTES, strict: true });
+const parseArticleJson = express.json({
+  limit: ARTICLE_BODY_LIMIT_BYTES,
+  strict: true,
+});
 const parseManuscriptJson = express.json({
   limit: MANUSCRIPT_BODY_LIMIT_BYTES,
   strict: true,
@@ -35,6 +43,9 @@ function withJsonContentType(parser: RequestHandler): RequestHandler {
 // anonymous or cross-site request gets 401/403 before its body is read. Body
 // parsing is per-route on purpose: Better Auth needs the raw request stream.
 export const jsonBody: RequestHandler = withJsonContentType(parseJson);
+
+export const articleJsonBody: RequestHandler =
+  withJsonContentType(parseArticleJson);
 
 export const manuscriptJsonBody: RequestHandler =
   withJsonContentType(parseManuscriptJson);

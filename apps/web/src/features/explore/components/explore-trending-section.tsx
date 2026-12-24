@@ -12,11 +12,6 @@ function resolveTopicEyebrow(topic: TrendingTopicDto): string {
   return "Sedang tren di AnzaBook";
 }
 
-function resolveTopicCountLabel(topic: TrendingTopicDto): string {
-  const totalPosts = topic.postCount + topic.bookCount;
-  return `${totalPosts.toLocaleString("id-ID")} postingan`;
-}
-
 export function ExploreTrendingSection({
   topics,
   limit = 6,
@@ -73,9 +68,6 @@ export function ExploreTrendingSection({
                   </span>
                   <span className="block text-[15px] font-bold text-foreground group-hover:text-[var(--color-accent-text)] transition-colors truncate">
                     {topic.label}
-                  </span>
-                  <span className="block font-mono text-[11px] text-muted-foreground">
-                    {resolveTopicCountLabel(topic)}
                   </span>
                 </span>
 

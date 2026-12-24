@@ -198,12 +198,21 @@ export const publicCatalogRateLimit = createSpotRateLimiter({
   message: "Terlalu banyak permintaan katalog. Coba lagi dalam 1 menit.",
 });
 
-// 14. POST /api/media/upload-image: max 20 uploads / hour / user
+// 14. POST /api/media/upload-image: max 40 uploads / hour / user
 export const postMediaUploadRateLimit = createSpotRateLimiter({
   keyPrefix: "media_upload",
   windowMs: 60 * 60 * 1000,
-  max: 20,
+  max: 40,
   message: "Batas unggah gambar per jam tercapai. Coba lagi nanti.",
+});
+
+// 14b. GET /api/creator/posts/:id & /discussions/:targetType/:id: max 120 / minute
+export const publicArticleReadRateLimit = createSpotRateLimiter({
+  keyPrefix: "public_article_read",
+  windowMs: 60 * 1000,
+  max: 120,
+  message:
+    "Terlalu banyak permintaan membaca artikel. Coba lagi sebentar lagi.",
 });
 
 // 15. POST member/writer directory lookup: max 20 / minute / user

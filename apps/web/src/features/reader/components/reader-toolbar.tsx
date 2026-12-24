@@ -3,6 +3,7 @@ import {
   Check,
   Eye,
   Headphones,
+  Highlighter,
   Languages,
   Lock,
   Moon,
@@ -22,12 +23,7 @@ import {
 import { AnzaLogoMark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { FlagIcon } from "@/components/ui/flag-icon";
-import {
-  IosArrowLeft,
-  IosHighlighter,
-  IosList,
-  IosShare,
-} from "@/components/ui/ios-icons";
+import { IosArrowLeft, IosList, IosShare } from "@/components/ui/ios-icons";
 
 export type ReaderTheme = "manila" | "sepia" | "night";
 export type ReaderFont = "serif" | "sans" | "dyslexia";
@@ -627,7 +623,7 @@ export function ReaderToolbar({
                 aria-label="Catatan & Stabilo"
                 aria-expanded={isHighlightsOpen}
               >
-                <IosHighlighter className="size-4 text-black dark:rounded-sm dark:bg-[var(--book-cover-text)]" />
+                <Highlighter className="size-4" aria-hidden="true" />
                 {highlightCount > 0 && (
                   <span className="sr-only">({highlightCount})</span>
                 )}
@@ -1117,7 +1113,10 @@ export function ReaderToolbar({
                         : "border-border text-foreground hover:bg-muted/60"
                     }`}
                   >
-                    <IosHighlighter className="size-4 shrink-0 text-black dark:rounded-sm dark:bg-[var(--book-cover-text)]" />
+                    <Highlighter
+                      className="size-4 shrink-0"
+                      aria-hidden="true"
+                    />
                     <span className="truncate">
                       Stabilo{highlightCount > 0 ? ` (${highlightCount})` : ""}
                     </span>

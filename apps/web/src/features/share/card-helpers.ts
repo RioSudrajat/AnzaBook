@@ -451,6 +451,9 @@ export type SessionCardViewModel = {
 };
 
 const VALID_QUOTE_TEMPLATES = new Set<QuoteTemplate>([
+  "photo_blur",
+  "accent_solid",
+  "clean_paper",
   "book_cover",
   "furrow_paper",
   "night_stabilo",
@@ -555,14 +558,17 @@ export function resolveSessionCardViewModel(
       value: `${post.pagesRead} hlm`,
     });
   }
-  if (
-    showWpm &&
+  const hasRealisticWpm =
+    typeof post.durationSeconds === "number" &&
+    Number.isFinite(post.durationSeconds) &&
+    post.durationSeconds >= 20 &&
     typeof post.avgWpm === "number" &&
     Number.isFinite(post.avgWpm) &&
-    post.avgWpm > 0
-  ) {
-    const tempo = shareTempoLabel(post.avgWpm);
-    const wpmText = `${Math.round(post.avgWpm)} wpm`;
+    post.avgWpm > 0 &&
+    post.avgWpm <= 900;
+  if (showWpm && hasRealisticWpm) {
+    const tempo = shareTempoLabel(post.avgWpm!);
+    const wpmText = `${Math.round(post.avgWpm!)} wpm`;
     metrics.push({
       key: "tempo",
       label: "Ritme Baca",
@@ -634,6 +640,12 @@ export function sanitizeShareFilename(
     .replace(/^-+|-+$/g, "")
     .slice(0, 42);
   const ratioTag =
-    aspect === "story" ? "9x16" : aspect === "4:3" ? "4x3" : "1x1";
+    aspect === "story"
+      ? "9x16"
+      : aspect === "portrait"
+        ? "4x5"
+        : aspect === "4:3"
+          ? "4x3"
+          : "1x1";
   return `anzabook-${prefix}-${cleanTitle || "kartu"}-${ratioTag}.png`;
 }

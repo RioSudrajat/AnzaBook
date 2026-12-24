@@ -70,7 +70,8 @@ test("signup, persisted session, signout, rejected password, and signin work acr
   await page.goto("/sign-in");
   await expect(page).toHaveURL(/\/app$/);
   await profileNav.click();
-  await page.getByRole("button", { name: "Pengaturan" }).click();
+  await page.getByRole("button", { name: /Opsi profil/i }).click();
+  await page.getByRole("menuitem", { name: "Pengaturan" }).click();
   await page.getByRole("button", { name: "Keluar", exact: true }).click();
   await expect(page).toHaveURL("/");
   await page.goto("/spots");

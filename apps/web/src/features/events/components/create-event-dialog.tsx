@@ -2,25 +2,31 @@ import * as React from "react";
 import { roleHasPermission } from "@starter/shared/permissions";
 import { Link } from "@tanstack/react-router";
 import {
+  AlignLeft,
   ArrowLeft,
   BookOpen,
-  Calendar as CalendarIcon,
   Camera,
   Check,
   ChevronDown,
-  Clock,
+  ChevronsUpDown,
+  ClipboardList,
   Globe,
+  Info,
   Loader2,
   Lock,
-  MapPin,
   Pencil,
   Plus,
   Search,
+  Shuffle,
   Ticket,
   Users,
   Video,
+  X,
 } from "lucide-react";
-import type { EventCoHostDto } from "@starter/shared/types";
+import type {
+  EventCoHostDto,
+  EventRegistrationQuestionDto,
+} from "@starter/shared/types";
 import {
   detectMeetingPlatform,
   encodeEventThemeSpec,
@@ -49,10 +55,14 @@ import { uploadEventOgCard } from "../event-og-renderer";
 import { getEventTypeLabel } from "../event-share";
 import { EventAtmosphereDock } from "./event-atmosphere-dock";
 import { EventCoHostsField } from "./event-cohosts-field";
-import { EventDescriptionInlineEditor } from "./event-description-dialog";
+import { EventDescriptionDialog } from "./event-description-dialog";
+import { EventRegistrationQuestionsEditor } from "./event-registration-questions-editor";
 import { EventTypePickerModal } from "./event-type-picker-modal";
 import {
+  EVENT_THEME_PRESETS,
   EventAtmosphereBackdrop,
+  HARMONIOUS_THEME_MIXES,
+  ThemeMiniatureGraphic,
   resolveEventThemeVars,
 } from "./event-theme-atmosphere";
 import {
@@ -66,110 +76,109 @@ interface CreateEventDialogProps {
   onSuccess?: (eventSlug: string) => void;
 }
 
-const INDONESIAN_WEEKDAYS = [
-  "Minggu",
-  "Senin",
-  "Selasa",
-  "Rabu",
-  "Kamis",
-  "Jumat",
-  "Sabtu",
-] as const;
+type SubDialogKey = "work" | "cohosts" | "questions" | "logistics" | null;
 
-const INDONESIAN_MONTHS_SHORT = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "Mei",
-  "Jun",
-  "Jul",
-  "Agu",
-  "Sep",
-  "Okt",
-  "Nov",
-  "Des",
-] as const;
-
-function getJakartaDateParts(date: Date): {
-  weekday: string;
-  day: number;
-  month: string;
-} {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Jakarta",
-    weekday: "short",
-    day: "numeric",
-    month: "numeric",
-  }).formatToParts(date);
-  const lookup = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((item) => item.type === type)?.value ?? "";
-  const weekdayMap: Record<string, number> = {
-    Sun: 0,
-    Mon: 1,
-    Tue: 2,
-    Wed: 3,
-    Thu: 4,
-    Fri: 5,
-    Sat: 6,
-  };
-  const weekdayIdx = weekdayMap[lookup("weekday")] ?? date.getUTCDay();
-  const monthIdx = Math.max(
-    0,
-    Math.min(11, (Number(lookup("month")) || 1) - 1),
-  );
-  return {
-    weekday: INDONESIAN_WEEKDAYS[weekdayIdx] ?? "Agenda",
-    day: Number(lookup("day")) || date.getUTCDate(),
-    month: INDONESIAN_MONTHS_SHORT[monthIdx] ?? "Jan",
-  };
-}
-
-function formatSchedulePreview(
+function formatDurationBadge(
   startDate: string,
   startTime: string,
   endDate: string,
   endTime: string,
-): { label: string; durationLabel: string | null; isInvalid: boolean } {
+): { durationLabel: string | null; isInvalid: boolean } {
   const start = new Date(`${startDate}T${startTime}:00+07:00`);
   const end = new Date(`${endDate}T${endTime}:00+07:00`);
-
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-    return {
-      label: "Jadwal belum lengkap",
-      durationLabel: null,
-      isInvalid: false,
-    };
+    return { durationLabel: null, isInvalid: false };
   }
-
   const diffMinutes = Math.round((end.getTime() - start.getTime()) / 60000);
-  const startParts = getJakartaDateParts(start);
-  const endParts = getJakartaDateParts(end);
-
   if (diffMinutes <= 0) {
     return {
-      label: `${startParts.weekday}, ${startParts.day} ${startParts.month} · ${startTime} WIB`,
-      durationLabel: "Waktu selesai harus setelah waktu mulai",
+      durationLabel: "Waktu selesai tidak valid",
       isInvalid: true,
     };
   }
-
   const hours = Math.floor(diffMinutes / 60);
   const mins = diffMinutes % 60;
-  const durationParts: string[] = [];
-  if (hours > 0) durationParts.push(`${hours} jam`);
-  if (mins > 0) durationParts.push(`${mins} mnt`);
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours} jam`);
+  if (mins > 0) parts.push(`${mins} mnt`);
+  return { durationLabel: parts.join(" "), isInvalid: false };
+}
 
-  const sameDay = startDate === endDate;
-  const timeRange = sameDay
-    ? `${startTime}–${endTime} WIB`
-    : `${startTime} WIB s.d. ${endParts.day} ${endParts.month} ${endTime} WIB`;
+function CreateEventSubDialog({
+  open,
+  title,
+  subtitle,
+  maxWidthClass = "max-w-lg",
+  onClose,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  subtitle?: string;
+  maxWidthClass?: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const dialogRef = React.useRef<HTMLDialogElement>(null);
+  const titleId = React.useId();
 
-  return {
-    label: `${startParts.weekday}, ${startParts.day} ${startParts.month} · ${timeRange}`,
-    durationLabel: durationParts.join(" "),
-    isInvalid: false,
-  };
+  React.useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+      dialog.focus();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      tabIndex={-1}
+      {...({ closedby: "any" } as Record<string, string>)}
+      data-lenis-prevent=""
+      aria-labelledby={titleId}
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) onClose();
+      }}
+      className={`m-auto max-h-[88dvh] w-[calc(100vw-24px)] ${maxWidthClass} overflow-y-auto overscroll-contain rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper)] p-5 sm:p-6 text-[var(--color-ink)] shadow-lift outline-none backdrop:bg-black/55 backdrop:backdrop-blur-xs`}
+    >
+      <div className="flex items-start justify-between gap-3 pb-4 border-b border-[var(--color-rule)]">
+        <div className="min-w-0">
+          <h2
+            id={titleId}
+            className="font-serif text-lg font-semibold tracking-tight text-foreground"
+          >
+            {title}
+          </h2>
+          {subtitle && (
+            <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={`Tutup ${title}`}
+          className="-mr-2 -mt-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+      <div className="pt-4">{children}</div>
+      <div className="mt-5 flex justify-end border-t border-[var(--color-rule)] pt-4">
+        <Button
+          type="button"
+          onClick={onClose}
+          className="min-h-11 rounded-xl bg-[var(--color-accent)] px-5 text-xs font-semibold text-[var(--color-accent-ink)] hover:opacity-90"
+        >
+          Selesai
+        </Button>
+      </div>
+    </dialog>
+  );
 }
 
 export function CreateEventDialog({
@@ -206,14 +215,18 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
     [calendars, userRole],
   );
 
-  const [mobilePane, setMobilePane] = React.useState<"compose" | "preview">(
-    "compose",
-  );
   const [selectedCalendarId, setSelectedCalendarId] = React.useState("");
   const [isCalendarMenuOpen, setIsCalendarMenuOpen] = React.useState(false);
+  const [isVisibilityMenuOpen, setIsVisibilityMenuOpen] = React.useState(false);
   const [isPaymentPopoverOpen, setIsPaymentPopoverOpen] = React.useState(false);
-  const [isBookPickerOpen, setIsBookPickerOpen] = React.useState(false);
+  const [isCapacityEditing, setIsCapacityEditing] = React.useState(false);
+  const [isTagEditing, setIsTagEditing] = React.useState(false);
+  const [isThemeOpen, setIsThemeOpen] = React.useState(false);
+  const [isDescriptionOpen, setIsDescriptionOpen] = React.useState(false);
   const [isTypeModalOpen, setIsTypeModalOpen] = React.useState(false);
+  const [activeSubDialog, setActiveSubDialog] =
+    React.useState<SubDialogKey>(null);
+  const [isBookPickerOpen, setIsBookPickerOpen] = React.useState(false);
   const [bookSearch, setBookSearch] = React.useState("");
   const [isUploadingPoster, setIsUploadingPoster] = React.useState(false);
 
@@ -269,6 +282,9 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
   const [requiresApproval, setRequiresApproval] = React.useState(
     defaults.requiresApproval,
   );
+  const [registrationQuestions, setRegistrationQuestions] = React.useState<
+    EventRegistrationQuestionDto[]
+  >([]);
   const [isUnlimitedCapacity, setIsUnlimitedCapacity] = React.useState(
     defaults.isUnlimitedCapacity,
   );
@@ -276,15 +292,16 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
     String(defaults.capacity),
   );
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
-  const formScrollRef = React.useRef<HTMLFormElement | null>(null);
+
+  const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
   const errorBannerRef = React.useRef<HTMLDivElement | null>(null);
   const calendarMenuRef = React.useRef<HTMLDivElement | null>(null);
+  const visibilityMenuRef = React.useRef<HTMLDivElement | null>(null);
 
   const reportFormError = React.useCallback((message: string) => {
     setErrorMsg(message);
-    setMobilePane("compose");
     requestAnimationFrame(() => {
-      formScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
       errorBannerRef.current?.focus();
     });
   }, []);
@@ -310,39 +327,64 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (isDescriptionOpen || isTypeModalOpen || activeSubDialog !== null) {
+        return;
+      }
       if (isCalendarMenuOpen) {
         setIsCalendarMenuOpen(false);
         return;
       }
-      if (isBookPickerOpen) {
-        setIsBookPickerOpen(false);
+      if (isVisibilityMenuOpen) {
+        setIsVisibilityMenuOpen(false);
         return;
       }
       if (isPaymentPopoverOpen) {
         setIsPaymentPopoverOpen(false);
         return;
       }
+      if (isThemeOpen) {
+        setIsThemeOpen(false);
+        return;
+      }
       onClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isBookPickerOpen, isCalendarMenuOpen, isPaymentPopoverOpen, onClose]);
+  }, [
+    activeSubDialog,
+    isCalendarMenuOpen,
+    isDescriptionOpen,
+    isPaymentPopoverOpen,
+    isThemeOpen,
+    isTypeModalOpen,
+    isVisibilityMenuOpen,
+    onClose,
+  ]);
 
   React.useEffect(() => {
-    if (!isCalendarMenuOpen) return;
+    if (!isCalendarMenuOpen && !isVisibilityMenuOpen) return;
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (
+        isCalendarMenuOpen &&
         calendarMenuRef.current &&
         target &&
         !calendarMenuRef.current.contains(target)
       ) {
         setIsCalendarMenuOpen(false);
       }
+      if (
+        isVisibilityMenuOpen &&
+        visibilityMenuRef.current &&
+        target &&
+        !visibilityMenuRef.current.contains(target)
+      ) {
+        setIsVisibilityMenuOpen(false);
+      }
     };
     window.addEventListener("pointerdown", handlePointerDown);
     return () => window.removeEventListener("pointerdown", handlePointerDown);
-  }, [isCalendarMenuOpen]);
+  }, [isCalendarMenuOpen, isVisibilityMenuOpen]);
 
   const handlePosterUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -368,6 +410,19 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
     } finally {
       setIsUploadingPoster(false);
     }
+  };
+
+  const handleShuffleTheme = () => {
+    const currentIdx = HARMONIOUS_THEME_MIXES.findIndex(
+      (mix) =>
+        mix.preset === themeSpec.preset &&
+        mix.style === themeSpec.style &&
+        mix.accent === themeSpec.accent &&
+        mix.mode === themeSpec.mode,
+    );
+    const nextMix =
+      HARMONIOUS_THEME_MIXES[(currentIdx + 1) % HARMONIOUS_THEME_MIXES.length];
+    setThemeSpec({ ...nextMix });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -416,7 +471,7 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
     }
     if (description.trim().length < 10) {
       reportFormError(
-        "Deskripsi acara minimal 10 karakter. Klik 'Tambahkan Deskripsi Acara' untuk mengisi.",
+        "Deskripsi acara minimal 10 karakter. Klik 'Tambahkan Deskripsi' untuk mengisi.",
       );
       return;
     }
@@ -438,8 +493,6 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
       reportFormError("Waktu selesai harus setelah waktu mulai.");
       return;
     }
-    const startIso = startDateObj.toISOString();
-    const endIso = endDateObj.toISOString();
 
     const normalizedWorkUrl = workUrl.trim()
       ? normalizeOptionalHttpUrl(workUrl)
@@ -481,6 +534,44 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
         };
       })
       .filter((item) => Boolean(item.name));
+
+    const normalizedQuestions: EventRegistrationQuestionDto[] = [];
+    for (let i = 0; i < registrationQuestions.length; i += 1) {
+      const q = registrationQuestions[i];
+      const cleanLabel = q.label.trim();
+      if (cleanLabel.length < 2) {
+        reportFormError(
+          `Isi teks pertanyaan ${i + 1} pada formulir pendaftaran (minimal 2 karakter).`,
+        );
+        return;
+      }
+      if (q.type === "select" || q.type === "multi_select") {
+        const cleanOptions = (q.options ?? [])
+          .map((opt) => opt.trim())
+          .filter(Boolean);
+        if (cleanOptions.length < 2) {
+          reportFormError(
+            `Pertanyaan "${cleanLabel}" harus memiliki minimal 2 pilihan jawaban.`,
+          );
+          return;
+        }
+        normalizedQuestions.push({
+          id: q.id,
+          type: q.type,
+          label: cleanLabel,
+          required: q.required,
+          options: cleanOptions,
+        });
+        continue;
+      }
+      normalizedQuestions.push({
+        id: q.id,
+        type: q.type,
+        label: cleanLabel,
+        ...(q.placeholder?.trim() ? { placeholder: q.placeholder.trim() } : {}),
+        required: q.required,
+      });
+    }
 
     try {
       const payload: CreateEventInput = {
@@ -525,12 +616,13 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
           activeFormat !== "online"
             ? locationState.hideAddressUntilApproved
             : false,
-        startsAt: startIso,
-        endsAt: endIso,
+        startsAt: startDateObj.toISOString(),
+        endsAt: endDateObj.toISOString(),
         timezone: "Asia/Jakarta",
         capacity: parsedCapacity,
         requiresApproval,
         allowWaitlist: true,
+        registrationQuestions: normalizedQuestions,
         coHosts: sanitizedCoHosts,
       };
 
@@ -556,36 +648,20 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
   const currentEventTypeLabel = getEventTypeLabel(eventType);
   const descriptionExcerpt = eventDescriptionToPlainExcerpt(description);
   const effectiveMeetingUrl = locationState.onlineMeetingUrl || "";
-  const isTemplateMeetingUrl =
-    effectiveMeetingUrl === "https://zoom.us/j/anzabook-session" ||
-    effectiveMeetingUrl === "https://meet.google.com/anzabook-diskusi";
   const normalizedPreviewMeeting =
     normalizeOptionalHttpUrl(effectiveMeetingUrl);
   const detectedMeetingPlatform = detectMeetingPlatform(
     normalizedPreviewMeeting || effectiveMeetingUrl,
   );
   const previewPlatformMeta = getMeetingPlatformMeta(detectedMeetingPlatform);
-  const hasVenue = Boolean(
-    locationState.venueName?.trim() || locationState.venueAddress?.trim(),
-  );
-  const hasMeeting = Boolean(normalizedPreviewMeeting);
-  const schedule = formatSchedulePreview(
+  const scheduleMeta = formatDurationBadge(
     startDate,
     startTime,
     endDate,
     endTime,
   );
-
-  const isTitleReady = title.trim().length >= 3;
-  const isScheduleReady =
-    !schedule.isInvalid && Boolean(schedule.durationLabel);
-  const isLocationReady =
-    locationState.format === "online"
-      ? hasMeeting
-      : locationState.format === "hybrid"
-        ? hasVenue && hasMeeting
-        : hasVenue;
-  const isDescriptionReady = description.trim().length >= 10;
+  const linkedWorkLabel =
+    isLinkingWork && workTitle.trim() ? workTitle.trim() : null;
 
   return (
     <div
@@ -600,156 +676,115 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
         <header
           style={themeVars.glassElevatedStyle}
-          className="evt-glass-elevated relative z-40 shrink-0 border-b px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3"
+          className="evt-glass-elevated relative z-30 shrink-0 border-b px-3 sm:px-6 lg:px-8"
         >
-          <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-2 sm:gap-3">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="mx-auto flex h-14 max-w-[1000px] items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Tutup dialog buat acara"
+                aria-label="Kembali"
                 style={{
                   backgroundColor: "var(--evt-control-bg, var(--background))",
                   borderColor: "var(--evt-border-subtle, var(--border))",
                 }}
-                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 text-xs font-medium text-foreground hover:border-foreground/30 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                className="inline-flex min-h-11 sm:min-h-10 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium text-foreground transition-colors hover:border-foreground/30 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <ArrowLeft className="size-4" aria-hidden="true" />
                 <span className="hidden sm:inline">Kembali</span>
               </button>
+              <span
+                aria-hidden="true"
+                className="hidden h-5 w-px bg-[var(--evt-border-subtle,var(--border))] sm:block"
+              />
+              <h1
+                id="create-event-dialog-title"
+                className="truncate font-serif text-base font-bold text-foreground sm:text-lg"
+              >
+                <span className="sm:hidden">Acara Baru</span>
+                <span className="hidden sm:inline">Lembar Undangan Baru</span>
+              </h1>
+            </div>
 
-              <div className="h-5 w-px bg-border hidden sm:block" />
-
-              <div className="flex items-center gap-2 min-w-0">
-                <CalendarIcon
-                  className="size-4 text-[var(--color-accent)] shrink-0 hidden sm:block"
-                  aria-hidden="true"
-                />
-                <h1
-                  id="create-event-dialog-title"
-                  className="font-serif text-sm sm:text-lg font-bold text-foreground truncate"
-                >
-                  Buat Acara Baru
-                </h1>
-              </div>
-
-              <div ref={calendarMenuRef} className="relative hidden md:block">
+            <div className="flex shrink-0 items-center gap-2">
+              <div ref={visibilityMenuRef} className="relative">
                 <button
                   type="button"
-                  onClick={() => setIsCalendarMenuOpen(!isCalendarMenuOpen)}
-                  aria-expanded={isCalendarMenuOpen}
+                  aria-expanded={isVisibilityMenuOpen}
                   aria-haspopup="menu"
-                  aria-label="Pilih kalender penyelenggara"
+                  aria-label={`Visibilitas acara: ${visibility === "public" ? "Publik" : "Tautan Pribadi"}`}
+                  onClick={() => setIsVisibilityMenuOpen((prev) => !prev)}
                   style={{
                     backgroundColor: "var(--evt-control-bg, var(--background))",
                     borderColor: "var(--evt-border-subtle, var(--border))",
                   }}
-                  className="min-h-11 flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium text-foreground hover:border-foreground/30 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                  className="inline-flex min-h-11 sm:min-h-10 items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 text-xs font-medium text-foreground transition-colors hover:border-foreground/30 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  <span
-                    className="size-2 rounded-full bg-[var(--color-accent)] shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span className="max-w-[210px] truncate">
-                    {activeCalendar
-                      ? activeCalendar.name
-                      : "Pilih Kalender Komunitas"}
+                  {visibility === "public" ? (
+                    <Globe className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <Lock className="size-3.5" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {visibility === "public" ? "Publik" : "Privat"}
                   </span>
                   <ChevronDown
-                    className={`size-3.5 text-muted-foreground shrink-0 transition-transform duration-150 ${
-                      isCalendarMenuOpen ? "rotate-180" : ""
-                    }`}
+                    className="size-3.5 text-muted-foreground"
                     aria-hidden="true"
                   />
                 </button>
 
-                {isCalendarMenuOpen && (
+                {isVisibilityMenuOpen && (
                   <div
                     role="menu"
-                    aria-label="Daftar kalender kelolaan"
-                    className="absolute left-0 top-12 z-50 w-72 rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
-                    style={{ overscrollBehavior: "contain" }}
+                    aria-label="Visibilitas acara"
+                    className="absolute right-0 top-11 z-50 w-52 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-xl"
                   >
-                    <div className="px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                      Kalender Kelolaan Anda
-                    </div>
-                    {managedCalendars.length === 0 ? (
-                      <div className="p-2.5 text-xs text-muted-foreground">
-                        Anda belum memiliki kalender komunitas terverifikasi.
-                      </div>
-                    ) : (
-                      <div
-                        data-lenis-prevent
-                        className="max-h-60 overflow-y-auto space-y-0.5 pr-0.5"
-                      >
-                        {managedCalendars.map((cal) => (
-                          <button
-                            key={cal.id}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={effectiveCalendarId === cal.id}
-                            onClick={() => {
-                              setSelectedCalendarId(cal.id);
-                              setIsCalendarMenuOpen(false);
-                            }}
-                            className={`flex w-full min-h-11 items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition-colors cursor-pointer ${
-                              effectiveCalendarId === cal.id
-                                ? "bg-[var(--color-accent-soft)] text-foreground font-semibold"
-                                : "text-foreground hover:bg-muted"
-                            }`}
-                          >
-                            <span className="truncate">{cal.name}</span>
-                            {effectiveCalendarId === cal.id && (
-                              <Check className="size-3.5 text-[var(--color-accent)] shrink-0" />
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <div className="mt-1 border-t border-border pt-1 space-y-0.5">
-                      {activeCalendar && (
-                        <Link
-                          to="/c/$slug"
-                          params={{ slug: activeCalendar.slug }}
-                          onClick={() => {
-                            setIsCalendarMenuOpen(false);
-                            onClose();
-                          }}
-                          className="flex w-full min-h-11 items-center gap-1.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-muted transition-colors"
-                        >
-                          <Plus
-                            className="size-3.5 text-[var(--color-accent)]"
-                            aria-hidden="true"
-                          />
-                          <span>Kelola Host &amp; Pengurus Komunitas</span>
-                        </Link>
-                      )}
-                      <Link
-                        to="/partner-program"
+                    {(
+                      [
+                        {
+                          id: "public",
+                          label: "Publik",
+                          desc: "Tampil di halaman Agenda",
+                          Icon: Globe,
+                        },
+                        {
+                          id: "private_link",
+                          label: "Tautan Pribadi",
+                          desc: "Hanya lewat tautan undangan",
+                          Icon: Lock,
+                        },
+                      ] as const
+                    ).map(({ id, label, desc, Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={visibility === id}
                         onClick={() => {
-                          setIsCalendarMenuOpen(false);
-                          onClose();
+                          setVisibility(id);
+                          setIsVisibilityMenuOpen(false);
                         }}
-                        className="flex w-full min-h-11 items-center gap-1.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-[var(--color-accent)] hover:bg-muted transition-colors"
+                        className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors cursor-pointer ${
+                          visibility === id
+                            ? "bg-[var(--color-accent-soft)] text-foreground"
+                            : "hover:bg-muted text-foreground"
+                        }`}
                       >
-                        <Plus className="size-3.5" aria-hidden="true" />
-                        <span>Daftarkan Komunitas (Partner Program)</span>
-                      </Link>
-                    </div>
+                        <Icon
+                          className="mt-0.5 size-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0">
+                          <span className="block font-semibold">{label}</span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            {desc}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 )}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4 ml-auto">
-              <div
-                className="hidden xl:flex items-center gap-3 text-xs text-muted-foreground"
-                aria-label="Kesiapan penerbitan"
-              >
-                <ReadinessStep label="Judul" done={isTitleReady} />
-                <ReadinessStep label="Jadwal" done={isScheduleReady} />
-                <ReadinessStep label="Lokasi" done={isLocationReady} />
-                <ReadinessStep label="Deskripsi" done={isDescriptionReady} />
               </div>
 
               <Button
@@ -757,10 +792,10 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
                 form="create-event-studio-form"
                 disabled={createEventMutation.isPending || !effectiveCalendarId}
                 style={themeVars.ctaPrimaryStyle}
-                className="min-h-11 rounded-xl font-semibold text-xs sm:text-sm px-5 hover:opacity-90 cursor-pointer disabled:opacity-50"
+                className="min-h-11 sm:min-h-10 rounded-lg px-4 sm:px-5 text-xs sm:text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
               >
                 {createEventMutation.isPending
-                  ? "Menerbitkan Acara..."
+                  ? "Menerbitkan..."
                   : "Buat Acara"}
               </Button>
             </div>
@@ -768,1064 +803,722 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
         </header>
 
         <div
-          style={themeVars.glassElevatedStyle}
-          className="evt-glass-elevated shrink-0 border-b px-4 py-2 lg:hidden"
+          ref={scrollContainerRef}
+          data-lenis-prevent
+          className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-3.5"
+          style={{ overscrollBehavior: "contain" }}
         >
-          <div
-            role="tablist"
-            aria-label="Mode tampilan studio acara"
-            style={{
-              backgroundColor: "var(--evt-control-bg, var(--background))",
-              borderColor: "var(--evt-border-subtle, var(--border))",
-            }}
-            className="inline-flex w-full rounded-xl border p-1 text-xs"
+          <form
+            id="create-event-studio-form"
+            noValidate
+            onSubmit={handleSubmit}
+            className="mx-auto w-full max-w-[1000px] space-y-3"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mobilePane === "compose"}
-              onClick={() => setMobilePane("compose")}
-              className={`min-h-11 flex-1 rounded-lg font-medium transition-colors cursor-pointer ${
-                mobilePane === "compose"
-                  ? "bg-card text-foreground font-semibold border border-border shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Susun Lembar
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mobilePane === "preview"}
-              onClick={() => setMobilePane("preview")}
-              className={`min-h-11 flex-1 rounded-lg font-medium transition-colors cursor-pointer ${
-                mobilePane === "preview"
-                  ? "bg-card text-foreground font-semibold border border-border shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Pratinjau Undangan
-            </button>
-          </div>
-        </div>
+            {errorMsg && (
+              <div
+                ref={errorBannerRef}
+                tabIndex={-1}
+                role="alert"
+                className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-4 py-3 text-xs font-medium text-[var(--color-error)] outline-none"
+              >
+                {errorMsg}
+              </div>
+            )}
 
-        <div className="flex-1 min-h-0 overflow-hidden">
-          <div className="mx-auto grid h-full w-full max-w-[1380px] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_390px] xl:grid-cols-[minmax(0,1fr)_420px]">
-            <form
-              ref={formScrollRef}
-              id="create-event-studio-form"
-              noValidate
-              onSubmit={handleSubmit}
-              data-lenis-prevent
-              className={`h-full overflow-y-auto scrollbar-none px-4 sm:px-8 lg:px-10 py-6 ${
-                mobilePane === "compose" ? "block" : "hidden lg:block"
-              }`}
-              style={{ overscrollBehavior: "contain" }}
+            {/* Editorial Broadsheet Invitation Sheet */}
+            <div
+              style={themeVars.glassSurfaceStyle}
+              className="evt-glass overflow-visible rounded-2xl border shadow-sm"
             >
-              <div className="mx-auto max-w-2xl space-y-5 pb-6">
-                {errorMsg && (
-                  <div
-                    ref={errorBannerRef}
-                    tabIndex={-1}
-                    role="alert"
-                    className="rounded-2xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-4 text-xs font-medium text-[var(--color-error)] outline-none"
-                  >
-                    {errorMsg}
-                  </div>
-                )}
-
-                <section
-                  style={themeVars.glassSurfaceStyle}
-                  className="relative z-30 evt-glass rounded-2xl border p-5 sm:p-6 space-y-5"
+              {/* Band 1: Split Masthead (Title & Metadata left, Book-jacket Poster right) */}
+              <div className="grid grid-cols-[minmax(0,1fr)_88px] gap-x-3 gap-y-3 p-3.5 sm:px-6 sm:py-4 lg:grid-cols-[minmax(0,1fr)_188px] lg:grid-rows-[auto_auto_auto_1fr] lg:gap-x-7 lg:gap-y-2.5">
+                {/* Publisher / Calendar Overline */}
+                <div
+                  ref={calendarMenuRef}
+                  className="relative z-30 col-span-2 flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2 lg:col-span-1 lg:col-start-1 lg:row-start-1"
                 >
-                  {managedCalendars.length > 0 && (
-                    <div className="md:hidden space-y-1.5">
-                      <span className="block text-xs font-mono text-muted-foreground">
-                        Penyelenggara
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {managedCalendars.map((cal) => {
-                          const active = effectiveCalendarId === cal.id;
-                          return (
+                  <span className="font-mono text-[10px] tracking-wider text-muted-foreground sm:text-[11px]">
+                    DITERBITKAN OLEH
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsCalendarMenuOpen((prev) => !prev)}
+                    aria-expanded={isCalendarMenuOpen}
+                    aria-haspopup="menu"
+                    aria-label="Pilih kalender penyelenggara"
+                    className="inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-lg border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-2.5 text-xs font-semibold text-foreground transition-colors hover:border-foreground/30 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9"
+                  >
+                    <span
+                      className="size-2 shrink-0 rounded-full bg-[var(--color-accent)]"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate sm:max-w-[240px]">
+                      {activeCalendar
+                        ? activeCalendar.name
+                        : "Pilih Kalender Komunitas"}
+                    </span>
+                    <ChevronDown
+                      className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${
+                        isCalendarMenuOpen ? "rotate-180" : ""
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {isCalendarMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Daftar kalender kelolaan"
+                      className="absolute left-0 top-full mt-1.5 z-50 w-72 max-w-[calc(100vw-48px)] rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
+                      style={{ overscrollBehavior: "contain" }}
+                    >
+                      <div className="px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+                        Kalender Kelolaan
+                      </div>
+                      {managedCalendars.length === 0 ? (
+                        <div className="p-2.5 text-xs text-muted-foreground">
+                          Anda belum memiliki kalender komunitas terverifikasi.
+                        </div>
+                      ) : (
+                        <div
+                          data-lenis-prevent
+                          className="max-h-56 space-y-0.5 overflow-y-auto"
+                        >
+                          {managedCalendars.map((cal) => (
                             <button
                               key={cal.id}
                               type="button"
-                              aria-pressed={active}
-                              onClick={() => setSelectedCalendarId(cal.id)}
-                              className={`min-h-10 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
-                                active
-                                  ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-foreground font-semibold"
-                                  : "border-border bg-background/60 text-muted-foreground"
+                              role="menuitemradio"
+                              aria-checked={effectiveCalendarId === cal.id}
+                              onClick={() => {
+                                setSelectedCalendarId(cal.id);
+                                setIsCalendarMenuOpen(false);
+                              }}
+                              className={`flex min-h-11 w-full items-center justify-between rounded-xl px-2.5 text-left text-xs transition-colors cursor-pointer ${
+                                effectiveCalendarId === cal.id
+                                  ? "bg-[var(--color-accent-soft)] font-semibold text-foreground"
+                                  : "text-foreground hover:bg-muted"
                               }`}
                             >
-                              {cal.name}
+                              <span className="truncate">{cal.name}</span>
+                              {effectiveCalendarId === cal.id && (
+                                <Check className="size-3.5 shrink-0 text-[var(--color-accent)]" />
+                              )}
                             </button>
-                          );
-                        })}
+                          ))}
+                        </div>
+                      )}
+                      <div className="mt-1 space-y-0.5 border-t border-border pt-1">
+                        {activeCalendar && (
+                          <Link
+                            to="/c/$slug"
+                            params={{ slug: activeCalendar.slug }}
+                            onClick={() => {
+                              setIsCalendarMenuOpen(false);
+                              onClose();
+                            }}
+                            className="flex min-h-10 w-full items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-foreground hover:bg-muted"
+                          >
+                            <Plus
+                              className="size-3.5 text-[var(--color-accent)]"
+                              aria-hidden="true"
+                            />
+                            <span>Kelola Pengurus Komunitas</span>
+                          </Link>
+                        )}
+                        <Link
+                          to="/partner-program"
+                          onClick={() => {
+                            setIsCalendarMenuOpen(false);
+                            onClose();
+                          }}
+                          className="flex min-h-10 w-full items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold text-[var(--color-accent-text)] hover:bg-muted"
+                        >
+                          <Plus className="size-3.5" aria-hidden="true" />
+                          <span>Daftarkan Komunitas</span>
+                        </Link>
                       </div>
                     </div>
                   )}
+                </div>
 
-                  <div className="space-y-2">
-                    <label
-                      htmlFor="create-event-title"
-                      className="block text-xs font-mono text-muted-foreground"
-                    >
-                      Judul Acara
-                    </label>
-                    <input
-                      id="create-event-title"
-                      type="text"
-                      required
-                      autoFocus
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      placeholder="Nama Acara"
-                      style={{
-                        fontFamily: themeVars.fontFamily,
-                        borderColor: "var(--evt-border-subtle, var(--border))",
-                      }}
-                      className="w-full min-h-12 bg-transparent border-b pb-2.5 text-2xl sm:text-3xl font-bold text-foreground placeholder:text-muted-foreground/55 focus:border-[var(--color-accent)] outline-none transition-colors"
+                {/* Bare Editorial Display Title */}
+                <div className="col-start-1 row-start-2 self-center lg:row-start-2 lg:self-start">
+                  <label htmlFor="create-event-title" className="sr-only">
+                    Nama Acara
+                  </label>
+                  <input
+                    id="create-event-title"
+                    type="text"
+                    required
+                    autoFocus
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Judul Acara Anda..."
+                    style={{ fontFamily: themeVars.fontFamily }}
+                    className="w-full bg-transparent py-1 text-xl sm:text-3xl lg:text-4xl font-bold leading-tight tracking-tight text-foreground placeholder:text-muted-foreground/50 outline-none"
+                  />
+                </div>
+
+                {/* Right Portrait Book-Jacket Poster & Preset Strip */}
+                <div className="contents lg:col-start-2 lg:row-start-1 lg:row-span-4 lg:flex lg:flex-col lg:gap-2">
+                  <div className="relative col-start-2 row-start-2 w-full self-start">
+                    <img
+                      src={coverUrl}
+                      alt=""
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-1.5 scale-105 rounded-2xl object-cover blur-2xl opacity-30 sm:inset-2"
                     />
-                  </div>
-
-                  <div className="space-y-2">
-                    <span className="block text-xs font-medium text-foreground">
-                      Jenis Acara
-                    </span>
-                    <div
-                      style={{
-                        borderColor: "var(--evt-border-subtle, var(--border))",
-                        backgroundColor:
-                          "var(--evt-control-bg, var(--background))",
-                      }}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <span className="block text-[11px] font-mono text-muted-foreground">
-                          Terpilih
-                        </span>
-                        <span className="block text-sm font-semibold text-foreground truncate">
-                          {currentEventTypeLabel}
-                        </span>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setIsTypeModalOpen(true)}
-                        className="min-h-10 rounded-lg text-xs font-semibold shrink-0 cursor-pointer"
-                      >
-                        <Plus className="size-3.5" aria-hidden="true" />
-                        <span>Add / Pilih Jenis</span>
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                    <div className="space-y-1.5">
-                      <span className="block text-xs font-medium text-foreground">
-                        Visibilitas Halaman
-                      </span>
-                      <div
-                        role="group"
-                        aria-label="Visibilitas acara"
-                        style={{
-                          backgroundColor:
-                            "var(--evt-control-bg, var(--background))",
-                          borderColor:
-                            "var(--evt-border-subtle, var(--border))",
-                        }}
-                        className="inline-flex w-full rounded-xl border p-1 text-xs"
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={visibility === "public"}
-                          onClick={() => setVisibility("public")}
-                          className={`min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-                            visibility === "public"
-                              ? "bg-card text-foreground font-semibold border border-border shadow-xs"
-                              : "text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          <Globe className="size-3.5" aria-hidden="true" />
-                          <span>Publik</span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={visibility === "private_link"}
-                          onClick={() => setVisibility("private_link")}
-                          className={`min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-                            visibility === "private_link"
-                              ? "bg-card text-foreground font-semibold border border-border shadow-xs"
-                              : "text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          <Lock className="size-3.5" aria-hidden="true" />
-                          <span>Tautan Pribadi</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
+                    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-[3px_10px_10px_3px] border border-[var(--evt-border-subtle,var(--border))] bg-muted shadow-md lg:rounded-[4px_12px_12px_4px]">
+                      <img
+                        src={coverUrl}
+                        alt="Poster acara"
+                        className="size-full object-cover"
+                      />
                       <label
-                        htmlFor="create-event-tag"
-                        className="block text-xs font-medium text-foreground"
+                        aria-label="Unggah poster acara"
+                        title="Unggah poster acara"
+                        className="absolute bottom-1.5 right-1.5 inline-flex size-9 items-center justify-center rounded-full border border-white/25 bg-black/75 text-white shadow-md backdrop-blur-xs transition-colors hover:bg-black/90 cursor-pointer focus-within:outline-2 focus-within:outline-white lg:bottom-2.5 lg:right-2.5 lg:size-10"
                       >
-                        Tag Topik
+                        {isUploadingPoster ? (
+                          <Loader2
+                            className="size-4 animate-spin motion-reduce:animate-none"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Camera className="size-4" aria-hidden="true" />
+                        )}
+                        <input
+                          type="file"
+                          accept="image/png, image/jpeg, image/webp"
+                          onChange={(event) => void handlePosterUpload(event)}
+                          className="sr-only"
+                        />
                       </label>
-                      <Input
-                        id="create-event-tag"
+                    </div>
+                  </div>
+
+                  <div className="col-span-2 grid grid-cols-4 gap-2 lg:gap-1.5">
+                    {PRESET_EVENT_BANNERS.map((preset, idx) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setCoverUrl(preset)}
+                        aria-label={`Pilih poster bawaan ${idx + 1}`}
+                        aria-pressed={coverUrl === preset}
+                        className={`h-11 w-full overflow-hidden rounded-md border-2 transition-transform cursor-pointer focus-visible:outline-2 focus-visible:outline-ring lg:h-auto lg:aspect-[4/3] lg:min-h-9 ${
+                          coverUrl === preset
+                            ? "border-[var(--color-accent)] scale-[1.03]"
+                            : "border-[var(--evt-border-subtle,var(--border))] opacity-75 hover:opacity-100"
+                        }`}
+                      >
+                        <img
+                          src={preset}
+                          alt=""
+                          className="size-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Literary Metadata Strip */}
+                <div className="col-span-2 grid grid-cols-2 gap-1.5 text-xs sm:flex sm:flex-wrap sm:items-center sm:gap-2 lg:col-span-1 lg:col-start-1 lg:row-start-3 lg:self-start">
+                  <button
+                    type="button"
+                    onClick={() => setIsTypeModalOpen(true)}
+                    className="inline-flex min-h-10 w-full items-center gap-1.5 rounded-md border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-2.5 font-medium text-foreground transition-colors hover:border-[var(--color-accent)] cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9 sm:w-auto"
+                  >
+                    <span>{currentEventTypeLabel}</span>
+                  </button>
+
+                  {isTagEditing ? (
+                    <div className="inline-flex min-h-10 w-full items-center gap-1 rounded-md border border-[var(--color-accent)] bg-[var(--color-paper)] px-2 sm:min-h-9 sm:w-auto">
+                      <span className="font-mono text-xs text-muted-foreground">
+                        #
+                      </span>
+                      <input
+                        autoFocus
+                        type="text"
                         value={categoryTag}
+                        maxLength={50}
+                        aria-label="Tag topik acara"
                         onChange={(e) => setCategoryTag(e.target.value)}
-                        placeholder="Literasi"
-                        className="h-12 bg-[var(--evt-control-bg,var(--background))] border-[var(--evt-border-subtle,var(--border))] text-xs"
+                        onBlur={() => setIsTagEditing(false)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === "Escape") {
+                            e.preventDefault();
+                            setIsTagEditing(false);
+                          }
+                        }}
+                        className="w-full bg-transparent font-mono text-xs text-foreground outline-none sm:w-24"
                       />
                     </div>
-                  </div>
-                </section>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setIsTagEditing(true)}
+                      className="inline-flex min-h-10 w-full items-center rounded-md border border-dashed border-[var(--evt-border-subtle,var(--border))] px-2.5 font-mono text-xs text-muted-foreground transition-colors hover:border-[var(--color-accent)] hover:text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9 sm:w-auto"
+                    >
+                      <span className="truncate">
+                        #{categoryTag.trim() || "Topik"}
+                      </span>
+                    </button>
+                  )}
 
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsLinkingWork(true);
+                      setActiveSubDialog("work");
+                    }}
+                    className={`inline-flex min-h-10 w-full items-center gap-1.5 rounded-md border px-2.5 font-medium transition-colors hover:border-[var(--color-accent)] cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9 sm:w-auto ${
+                      linkedWorkLabel
+                        ? "border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)]/50 text-foreground"
+                        : "border-dashed border-[var(--evt-border-subtle,var(--border))] text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <BookOpen
+                      className="size-3.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate sm:max-w-[180px]">
+                      {linkedWorkLabel ?? "Kaitkan Karya"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubDialog("cohosts")}
+                    className={`inline-flex min-h-10 w-full items-center gap-1.5 rounded-md border px-2.5 font-medium transition-colors hover:border-[var(--color-accent)] cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9 sm:w-auto ${
+                      coHosts.length > 0
+                        ? "border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)]/50 text-foreground"
+                        : "border-dashed border-[var(--evt-border-subtle,var(--border))] text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Users className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {coHosts.length > 0
+                        ? `${coHosts.length} Kolaborator`
+                        : "Kolaborator"}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Description Lead Rule */}
+                <button
+                  type="button"
+                  onClick={() => setIsDescriptionOpen(true)}
+                  className="group col-span-2 flex min-h-11 w-full items-start justify-between gap-3 border-t border-dashed border-[var(--evt-border-subtle,var(--border))] pt-2.5 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring rounded-sm lg:col-span-1 lg:col-start-1 lg:row-start-4 lg:self-end"
+                >
+                  <span className="flex min-w-0 items-start gap-2.5">
+                    <AlignLeft
+                      className="mt-0.5 size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
+                      aria-hidden="true"
+                    />
+                    <span
+                      className={`line-clamp-2 text-sm leading-relaxed ${
+                        descriptionExcerpt
+                          ? "text-foreground"
+                          : "text-muted-foreground group-hover:text-foreground"
+                      }`}
+                    >
+                      {descriptionExcerpt ||
+                        "Tulis sinopsis singkat, susunan sesi, atau catatan pembuka acara..."}
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--color-accent-text)] group-hover:underline">
+                    {descriptionExcerpt ? "Sunting" : "Tulis"}
+                  </span>
+                </button>
+              </div>
+
+              {/* Band 2: Ruled Two-Column Ledger (Jadwal & Tempat | Pendaftaran & Logistik) */}
+              <div className="grid grid-cols-1 border-t border-[var(--evt-border-subtle,var(--border))] lg:grid-cols-2">
+                {/* Jadwal & Tempat */}
                 <section
-                  style={themeVars.glassSurfaceStyle}
-                  className="relative z-20 evt-glass rounded-2xl border p-5 sm:p-6 space-y-5"
+                  aria-label="Jadwal dan tempat"
+                  className="relative z-20 space-y-2.5 p-3.5 sm:px-6 sm:py-3.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="font-serif text-lg font-bold text-foreground">
+                    <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                       Jadwal &amp; Tempat
                     </h2>
-                    <div className="flex items-center gap-2 font-mono text-xs">
-                      {schedule.durationLabel && (
-                        <span
-                          className={`rounded-lg px-2.5 py-1 border ${
-                            schedule.isInvalid
-                              ? "border-[var(--color-error)]/40 bg-[var(--color-error-soft)] text-[var(--color-error)]"
-                              : "border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] text-foreground"
-                          }`}
-                        >
-                          {schedule.durationLabel}
-                        </span>
-                      )}
-                      <span className="inline-flex items-center gap-1 text-muted-foreground">
-                        <Clock className="size-3.5" aria-hidden="true" />
+                    <div className="flex items-center gap-2 font-mono text-[11px]">
+                      <span className="text-muted-foreground">
                         GMT+07:00 WIB
                       </span>
+                      {scheduleMeta.durationLabel && (
+                        <span
+                          className={`font-semibold ${
+                            scheduleMeta.isInvalid
+                              ? "text-[var(--color-error)]"
+                              : "text-[var(--color-accent-text)]"
+                          }`}
+                        >
+                          · {scheduleMeta.durationLabel}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <span className="block text-xs font-medium text-foreground">
-                        Waktu Mulai
+                  <div className="divide-y divide-[var(--evt-border-subtle,var(--border))] border-y border-[var(--evt-border-subtle,var(--border))]">
+                    <div className="flex items-center gap-2 py-2 sm:gap-2.5 sm:py-1.5">
+                      <span className="w-11 shrink-0 text-xs font-medium text-muted-foreground sm:w-12">
+                        Mulai
                       </span>
-                      <div className="flex items-center gap-2">
-                        <input
-                          aria-label="Tanggal mulai"
-                          type="date"
-                          value={startDate}
-                          onChange={(e) => setStartDate(e.target.value)}
-                          className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-3 text-xs text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-                        />
-                        <input
-                          aria-label="Jam mulai"
-                          type="time"
-                          value={startTime}
-                          onChange={(e) => setStartTime(e.target.value)}
-                          className="h-11 w-28 shrink-0 rounded-xl border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-2.5 text-xs font-mono text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <span className="block text-xs font-medium text-foreground">
-                        Waktu Selesai
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <input
-                          aria-label="Tanggal selesai"
-                          type="date"
-                          value={endDate}
-                          onChange={(e) => setEndDate(e.target.value)}
-                          className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-3 text-xs text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-                        />
-                        <input
-                          aria-label="Jam selesai"
-                          type="time"
-                          value={endTime}
-                          onChange={(e) => setEndTime(e.target.value)}
-                          className="h-11 w-28 shrink-0 rounded-xl border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-2.5 text-xs font-mono text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div className="space-y-1.5">
-                      <span className="block text-xs font-medium text-foreground">
-                        Format Pertemuan
-                      </span>
-                      <div
-                        role="radiogroup"
-                        aria-label="Format pertemuan acara"
-                        style={{
-                          backgroundColor:
-                            "var(--evt-control-bg, var(--background))",
-                          borderColor:
-                            "var(--evt-border-subtle, var(--border))",
-                        }}
-                        className="inline-flex w-full rounded-xl border p-1 text-xs"
-                      >
-                        {(
-                          [
-                            { id: "offline", label: "Tatap Muka" },
-                            { id: "online", label: "Daring" },
-                            { id: "hybrid", label: "Hibrida" },
-                          ] as const
-                        ).map((opt) => {
-                          const active = locationState.format === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              role="radio"
-                              aria-checked={active}
-                              onClick={() =>
-                                setLocationState((prev) => ({
-                                  ...prev,
-                                  format: opt.id,
-                                }))
-                              }
-                              className={`min-h-11 flex-1 rounded-lg px-3 font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-                                active
-                                  ? "bg-card text-foreground font-semibold border border-border shadow-xs"
-                                  : "text-muted-foreground hover:text-foreground"
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {locationState.format !== "online" && (
-                      <LocationPickerPopover
-                        variant="ruled"
-                        value={locationState}
-                        onChange={setLocationState}
+                      <input
+                        aria-label="Tanggal mulai"
+                        type="date"
+                        value={startDate}
+                        onChange={(e) => setStartDate(e.target.value)}
+                        className="h-10 min-w-0 flex-1 rounded-md border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-2.5 text-xs text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:h-9"
                       />
-                    )}
+                      <input
+                        aria-label="Jam mulai"
+                        type="time"
+                        value={startTime}
+                        onChange={(e) => setStartTime(e.target.value)}
+                        className="h-10 w-[116px] shrink-0 rounded-md border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-2.5 font-mono text-xs text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:h-9"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2 py-2 sm:gap-2.5 sm:py-1.5">
+                      <span className="w-11 shrink-0 text-xs font-medium text-muted-foreground sm:w-12">
+                        Akhir
+                      </span>
+                      <input
+                        aria-label="Tanggal selesai"
+                        type="date"
+                        value={endDate}
+                        onChange={(e) => setEndDate(e.target.value)}
+                        className="h-10 min-w-0 flex-1 rounded-md border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-2.5 text-xs text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:h-9"
+                      />
+                      <input
+                        aria-label="Jam selesai"
+                        type="time"
+                        value={endTime}
+                        onChange={(e) => setEndTime(e.target.value)}
+                        className="h-10 w-[116px] shrink-0 rounded-md border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-2.5 font-mono text-xs text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:h-9"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-0.5">
+                    <LocationPickerPopover
+                      variant="ruled"
+                      value={locationState}
+                      onChange={setLocationState}
+                    />
 
                     {locationState.format !== "offline" && (
-                      <div
-                        style={{
-                          backgroundColor:
-                            "var(--evt-control-bg, var(--background))",
-                          borderColor:
-                            "var(--evt-border-subtle, var(--border))",
-                        }}
-                        className="rounded-xl border p-4 space-y-3 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <label
-                            htmlFor="create-event-meeting-url"
-                            className="flex items-center gap-1.5 font-semibold text-foreground"
-                          >
-                            <Video
-                              className="size-4 text-[var(--color-water)]"
-                              aria-hidden="true"
-                            />
-                            <span>Ruang Rapat Virtual</span>
-                          </label>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const url =
-                                  "https://meet.google.com/anzabook-diskusi";
-                                setLocationState((prev) => ({
-                                  ...prev,
-                                  onlineMeetingUrl: url,
-                                }));
-                              }}
-                              className="min-h-11 rounded-lg border border-[var(--evt-border-subtle,var(--border))] bg-card px-2.5 text-[11px] font-medium text-foreground hover:border-[var(--color-accent)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-                            >
-                              + Google Meet
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const url =
-                                  "https://zoom.us/j/anzabook-session";
-                                setLocationState((prev) => ({
-                                  ...prev,
-                                  onlineMeetingUrl: url,
-                                }));
-                              }}
-                              className="min-h-11 rounded-lg border border-[var(--evt-border-subtle,var(--border))] bg-card px-2.5 text-[11px] font-medium text-foreground hover:border-[var(--color-accent)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-                            >
-                              + Zoom
-                            </button>
-                          </div>
-                        </div>
-
-                        <Input
-                          id="create-event-meeting-url"
+                      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-3 py-2 text-xs">
+                        <Video
+                          className="size-4 shrink-0 text-[var(--color-water)]"
+                          aria-hidden="true"
+                        />
+                        <input
                           type="text"
                           inputMode="url"
-                          autoCorrect="off"
-                          autoCapitalize="none"
-                          spellCheck={false}
+                          aria-label="Tautan rapat virtual"
                           value={effectiveMeetingUrl}
-                          onChange={(e) => {
-                            const val = e.target.value;
+                          onChange={(e) =>
                             setLocationState((prev) => ({
                               ...prev,
-                              onlineMeetingUrl: val,
-                            }));
-                          }}
+                              onlineMeetingUrl: e.target.value,
+                            }))
+                          }
                           placeholder="Tempel tautan Google Meet, Zoom, atau ruang virtual..."
-                          className="h-11 bg-card border-border text-xs"
+                          className="h-8 min-w-[160px] flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none"
                         />
-
-                        {hasMeeting ? (
-                          <div className="flex items-center gap-2 rounded-lg border border-[var(--evt-border-subtle,var(--border))] bg-card px-3 py-2 text-[11px] text-foreground">
-                            <Check
-                              className="size-3.5 text-[var(--color-green)] shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span>
-                              {isTemplateMeetingUrl ? (
-                                <>
-                                  Menggunakan tautan contoh{" "}
-                                  <strong>{previewPlatformMeta.label}</strong>.
-                                  Ganti dengan tautan ruang rapat aslimu sebelum
-                                  mempublikasikan acara.
-                                </>
-                              ) : (
-                                <>
-                                  Terdeteksi{" "}
-                                  <strong>{previewPlatformMeta.label}</strong>:
-                                  peserta hanya melihat tombol{" "}
-                                  <strong>
-                                    {previewPlatformMeta.ctaLabel}
-                                  </strong>{" "}
-                                  tanpa alamat URL mentah.
-                                </>
-                              )}
-                            </span>
-                          </div>
-                        ) : (
-                          <p className="text-[11px] text-muted-foreground">
-                            Alamat URL disimpan aman di balik tombol platform
-                            (misalnya Buka Google Meet atau Gabung via Zoom).
-                          </p>
+                        {normalizedPreviewMeeting && (
+                          <span className="rounded-md bg-[var(--color-green-soft)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-green)]">
+                            {previewPlatformMeta.label}
+                          </span>
                         )}
                       </div>
                     )}
                   </div>
                 </section>
 
+                {/* Pendaftaran & Logistik */}
                 <section
-                  style={themeVars.glassSurfaceStyle}
-                  className="relative z-10 evt-glass rounded-2xl border p-5 sm:p-6 space-y-4"
+                  aria-label="Pendaftaran dan logistik"
+                  className="space-y-1.5 border-t border-[var(--evt-border-subtle,var(--border))] p-3.5 sm:px-6 sm:py-3.5 lg:border-l lg:border-t-0"
                 >
-                  <div>
-                    <h2 className="font-serif text-lg font-bold text-foreground">
-                      Deskripsi &amp; Susunan Acara
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      Jelaskan topik pembahasan dan hal yang perlu diketahui
-                      peserta.
-                    </p>
-                  </div>
+                  <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Pendaftaran &amp; Logistik
+                  </h2>
 
-                  <EventDescriptionInlineEditor
-                    value={description}
-                    onChange={setDescription}
-                  />
-                </section>
-
-                <section
-                  style={themeVars.glassSurfaceStyle}
-                  className="relative z-10 evt-glass rounded-2xl border p-5 sm:p-6 space-y-5 text-xs"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <BookOpen
-                          className="size-4 text-[var(--color-accent)] shrink-0"
+                  <div className="divide-y divide-[var(--evt-border-subtle,var(--border))] text-xs">
+                    {/* Ticket Price */}
+                    <div className="relative flex items-center justify-between gap-3 py-0.5 sm:py-1.5">
+                      <span className="flex items-center gap-2.5 font-medium text-foreground">
+                        <Ticket
+                          className="size-4 shrink-0 text-muted-foreground"
                           aria-hidden="true"
                         />
-                        <span className="font-medium text-foreground">
-                          Kaitkan Karya (Buku, Film, atau Artikel)
-                        </span>
-                      </div>
+                        <span>Harga Tiket</span>
+                      </span>
                       <button
                         type="button"
-                        onClick={() => setIsLinkingWork(!isLinkingWork)}
-                        className="min-h-11 px-2 text-xs text-[var(--color-accent)] hover:underline font-semibold cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                        aria-expanded={isPaymentPopoverOpen}
+                        onClick={() => setIsPaymentPopoverOpen((prev) => !prev)}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-black/5 hover:text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9"
                       >
-                        {isLinkingWork ? "Tutup" : "+ Kaitkan"}
+                        <span>Gratis</span>
+                        <Pencil className="size-3" aria-hidden="true" />
+                      </button>
+
+                      {isPaymentPopoverOpen && (
+                        <div
+                          role="dialog"
+                          aria-label="Info tiket berbayar"
+                          className="absolute right-0 top-11 z-40 w-64 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl space-y-2 sm:top-10"
+                        >
+                          <p className="text-xs leading-relaxed text-muted-foreground">
+                            Tiket berbayar untuk agenda komunitas sedang
+                            disiapkan. Saat ini semua acara gratis.
+                          </p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setIsPaymentPopoverOpen(false)}
+                            className="h-9 w-full text-xs sm:h-8"
+                          >
+                            Mengerti
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Requires Approval switch */}
+                    <div className="flex items-center justify-between gap-3 py-0.5 sm:py-1.5">
+                      <span className="flex items-center gap-2.5 font-medium text-foreground">
+                        <Lock
+                          className="size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <span>Persetujuan Host</span>
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={requiresApproval}
+                        aria-label="Memerlukan persetujuan host"
+                        onClick={() => setRequiresApproval((prev) => !prev)}
+                        className="inline-flex min-h-11 min-w-11 items-center justify-end rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:min-h-9"
+                      >
+                        <span
+                          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors motion-reduce:transition-none ${
+                            requiresApproval
+                              ? "bg-[var(--color-accent)]"
+                              : "border border-[var(--color-rule)] bg-[var(--color-paper-3)]"
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`inline-block size-5 rounded-full bg-white shadow-xs transition-transform motion-reduce:transition-none ${
+                              requiresApproval
+                                ? "translate-x-5"
+                                : "translate-x-0.5"
+                            }`}
+                          />
+                        </span>
                       </button>
                     </div>
 
-                    {isLinkingWork && (
-                      <div className="space-y-3 border-t border-[var(--evt-border-subtle,var(--border))] pt-3">
-                        <div className="flex flex-wrap gap-2">
-                          {(["book", "film", "article", "other"] as const).map(
-                            (mt) => (
-                              <button
-                                key={mt}
-                                type="button"
-                                onClick={() => {
-                                  setWorkMediaType(mt);
-                                  if (mt !== "book") setSelectedBookId("");
-                                }}
-                                className={`min-h-11 rounded-xl border px-3 text-xs font-medium capitalize cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-                                  workMediaType === mt
-                                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-foreground font-semibold"
-                                    : "border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] text-muted-foreground hover:text-foreground"
-                                }`}
-                              >
-                                {mt === "book"
-                                  ? "Buku"
-                                  : mt === "film"
-                                    ? "Film"
-                                    : mt === "article"
-                                      ? "Artikel"
-                                      : "Lainnya"}
-                              </button>
-                            ),
-                          )}
-                        </div>
-
-                        {workMediaType === "book" && (
-                          <div className="relative space-y-1.5">
-                            <span className="text-xs font-medium text-foreground block">
-                              Pilih Buku Katalog AnzaBook (Auto-Unlock Sampel)
-                            </span>
-                            <button
-                              type="button"
-                              aria-expanded={isBookPickerOpen}
-                              onClick={() =>
-                                setIsBookPickerOpen((prev) => !prev)
-                              }
-                              className="flex h-11 w-full items-center justify-between gap-2 rounded-xl border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-3 text-left text-xs text-foreground hover:border-foreground/30 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-                            >
-                              <span className="truncate">
-                                {selectedBook
-                                  ? `${selectedBook.title} (${selectedBook.author})`
-                                  : "Pilih buku dari katalog (opsional)"}
-                              </span>
-                              <ChevronDown
-                                className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${
-                                  isBookPickerOpen ? "rotate-180" : ""
-                                }`}
-                                aria-hidden="true"
-                              />
-                            </button>
-
-                            {isBookPickerOpen && (
-                              <div className="rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-xl space-y-2">
-                                <div className="flex items-center gap-2 rounded-lg border border-border bg-background/60 px-2.5">
-                                  <Search
-                                    className="size-3.5 text-muted-foreground shrink-0"
-                                    aria-hidden="true"
-                                  />
-                                  <input
-                                    type="text"
-                                    value={bookSearch}
-                                    onChange={(e) =>
-                                      setBookSearch(e.target.value)
-                                    }
-                                    placeholder="Cari judul buku atau penulis..."
-                                    aria-label="Cari buku katalog"
-                                    className="h-9 w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none"
-                                    autoFocus
-                                  />
-                                </div>
-
-                                <div className="max-h-48 overflow-y-auto space-y-0.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setSelectedBookId("");
-                                      setIsBookPickerOpen(false);
-                                    }}
-                                    className="flex w-full min-h-10 items-center rounded-lg px-2.5 text-left text-xs text-muted-foreground hover:bg-muted cursor-pointer"
-                                  >
-                                    Tanpa buku katalog
-                                  </button>
-                                  {filteredBooks.map((b) => (
-                                    <button
-                                      key={b.id}
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedBookId(b.id);
-                                        setWorkTitle(b.title);
-                                        setWorkCreator(b.author);
-                                        setIsBookPickerOpen(false);
-                                      }}
-                                      className={`flex w-full min-h-10 items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
-                                        selectedBookId === b.id
-                                          ? "bg-[var(--color-accent-soft)] font-semibold text-foreground"
-                                          : "text-foreground hover:bg-muted"
-                                      }`}
-                                    >
-                                      <span className="truncate">
-                                        {b.title}{" "}
-                                        <span className="text-muted-foreground font-normal">
-                                          ({b.author})
-                                        </span>
-                                      </span>
-                                      {selectedBookId === b.id && (
-                                        <Check className="size-3.5 text-[var(--color-accent)] shrink-0" />
-                                      )}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <Input
-                            value={workTitle}
-                            onChange={(e) => setWorkTitle(e.target.value)}
-                            placeholder="Judul karya (misal: Laut Bercerita)"
-                            className="h-11 bg-[var(--evt-control-bg,var(--background))] border-[var(--evt-border-subtle,var(--border))] text-xs"
-                          />
-                          <Input
-                            value={workCreator}
-                            onChange={(e) => setWorkCreator(e.target.value)}
-                            placeholder="Penulis atau sutradara"
-                            className="h-11 bg-[var(--evt-control-bg,var(--background))] border-[var(--evt-border-subtle,var(--border))] text-xs"
-                          />
-                        </div>
-
-                        <Input
-                          value={workUrl}
-                          onChange={(e) => setWorkUrl(e.target.value)}
-                          type="text"
-                          inputMode="url"
-                          autoCorrect="off"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          placeholder="Tautan referensi (https://...)"
-                          className="h-11 bg-[var(--evt-control-bg,var(--background))] border-[var(--evt-border-subtle,var(--border))] text-xs"
+                    {/* Capacity inline editor */}
+                    <div className="flex items-center justify-between gap-3 py-0.5 sm:py-1.5">
+                      <span className="flex items-center gap-2.5 font-medium text-foreground">
+                        <Users
+                          className="size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
                         />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="border-t border-[var(--evt-border-subtle,var(--border))] pt-5">
-                    <EventCoHostsField
-                      variant="ruled"
-                      coHosts={coHosts}
-                      onChange={setCoHosts}
-                      calendarSlug={activeCalendar?.slug}
-                      calendars={calendars}
-                    />
-                  </div>
-
-                  <div className="border-t border-[var(--evt-border-subtle,var(--border))] pt-5 space-y-4">
-                    <h2 className="font-serif text-lg font-bold text-foreground">
-                      Pendaftaran &amp; Logistik
-                    </h2>
-
-                    <div className="divide-y divide-[var(--evt-border-subtle,var(--border))] border-y border-[var(--evt-border-subtle,var(--border))]">
-                      <div
-                        className="relative flex items-center justify-between gap-3 py-3.5"
-                        onKeyDown={(e) => {
-                          if (e.key === "Escape" && isPaymentPopoverOpen) {
-                            e.stopPropagation();
-                            setIsPaymentPopoverOpen(false);
-                          }
-                        }}
-                      >
-                        <div>
-                          <span className="font-medium text-foreground block">
-                            Harga Tiket
-                          </span>
-                          <span className="text-[11px] text-muted-foreground">
-                            Pengaturan biaya masuk acara komunitas
-                          </span>
+                        <span>Kapasitas</span>
+                      </span>
+                      {isCapacityEditing ? (
+                        <div className="flex items-center gap-1.5 py-1 sm:py-0">
+                          <input
+                            autoFocus
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            aria-label="Jumlah kursi maksimal"
+                            value={isUnlimitedCapacity ? "" : capacityInput}
+                            placeholder="∞"
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(
+                                /[^0-9]/g,
+                                "",
+                              );
+                              if (!digits) {
+                                setIsUnlimitedCapacity(true);
+                                setCapacityInput("");
+                              } else {
+                                setIsUnlimitedCapacity(false);
+                                setCapacityInput(digits);
+                              }
+                            }}
+                            className="h-9 w-16 rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 text-center font-mono text-xs text-foreground outline-none focus:border-[var(--color-focus)] sm:h-8"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsUnlimitedCapacity(true);
+                              setCapacityInput("");
+                              setIsCapacityEditing(false);
+                            }}
+                            className="min-h-9 px-1.5 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer sm:min-h-0 sm:px-0"
+                          >
+                            Reset
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsCapacityEditing(false)}
+                            className="min-h-9 rounded-md bg-[var(--color-paper-3)] px-2.5 py-1 text-[11px] font-semibold text-foreground cursor-pointer sm:min-h-0 sm:px-2"
+                          >
+                            OK
+                          </button>
                         </div>
-
+                      ) : (
                         <button
                           type="button"
-                          aria-expanded={isPaymentPopoverOpen}
-                          aria-controls="ticket-coming-soon-popover"
-                          onClick={() =>
-                            setIsPaymentPopoverOpen(!isPaymentPopoverOpen)
-                          }
-                          className="min-h-11 flex items-center gap-1.5 rounded-xl border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-3 text-foreground hover:border-foreground/30 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                          onClick={() => setIsCapacityEditing(true)}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-black/5 hover:text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9"
                         >
-                          <span className="font-medium">Gratis</span>
-                          <Pencil
-                            className="size-3.5 text-muted-foreground"
-                            aria-hidden="true"
-                          />
+                          <span className="tabular-nums">
+                            {isUnlimitedCapacity
+                              ? "Tak terbatas"
+                              : `${capacityInput || "1"} kursi`}
+                          </span>
+                          <Pencil className="size-3" aria-hidden="true" />
                         </button>
-
-                        {isPaymentPopoverOpen && (
-                          <div
-                            id="ticket-coming-soon-popover"
-                            role="region"
-                            aria-label="Informasi Tiket Acara"
-                            className="absolute right-0 bottom-14 sm:bottom-auto sm:top-14 z-30 w-80 max-w-full rounded-2xl border border-border bg-popover p-5 text-popover-foreground shadow-2xl"
-                            style={{ overscrollBehavior: "contain" }}
-                          >
-                            <div className="mb-3 flex items-center justify-between">
-                              <div className="flex size-10 items-center justify-center rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
-                                <Ticket className="size-5" aria-hidden="true" />
-                              </div>
-                              <span className="rounded-md border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-foreground">
-                                Coming Soon
-                              </span>
-                            </div>
-                            <h4 className="font-serif text-sm font-bold text-foreground mb-1.5">
-                              Tiket Acara Berbayar
-                            </h4>
-                            <p className="text-xs leading-relaxed text-muted-foreground mb-4">
-                              Saat ini seluruh acara komunitas bersifat gratis.
-                              Fitur penjualan tiket berbayar sedang disiapkan
-                              (Coming Soon).
-                            </p>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              onClick={() => setIsPaymentPopoverOpen(false)}
-                              className="w-full min-h-11"
-                            >
-                              Mengerti
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4 py-3.5">
-                        <div>
-                          <span className="font-medium text-foreground block">
-                            Memerlukan Persetujuan
-                          </span>
-                          <span className="text-[11px] text-muted-foreground">
-                            Host menyetujui pendaftar sebelum alamat dan tiket
-                            dibuka
-                          </span>
-                        </div>
-                        <label className="min-h-11 min-w-11 flex items-center justify-end cursor-pointer">
-                          <input
-                            type="checkbox"
-                            aria-label="Memerlukan persetujuan host"
-                            checked={requiresApproval}
-                            onChange={(e) =>
-                              setRequiresApproval(e.target.checked)
-                            }
-                            className="size-5 accent-[var(--color-accent)] cursor-pointer"
-                          />
-                        </label>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
-                        <div>
-                          <span className="font-medium text-foreground block">
-                            Kapasitas Kursi
-                          </span>
-                          <span className="text-[11px] text-muted-foreground">
-                            Batas jumlah peserta yang dapat mendaftar
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div
-                            role="group"
-                            aria-label="Mode kapasitas peserta"
-                            style={{
-                              backgroundColor:
-                                "var(--evt-control-bg, var(--background))",
-                              borderColor:
-                                "var(--evt-border-subtle, var(--border))",
-                            }}
-                            className="inline-flex rounded-xl border p-1 text-xs"
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={isUnlimitedCapacity}
-                              onClick={() => setIsUnlimitedCapacity(true)}
-                              className={`min-h-10 rounded-lg px-3 font-medium transition-colors cursor-pointer ${
-                                isUnlimitedCapacity
-                                  ? "bg-card text-foreground font-semibold border border-border shadow-xs"
-                                  : "text-muted-foreground hover:text-foreground"
-                              }`}
-                            >
-                              Tak terbatas
-                            </button>
-                            <button
-                              type="button"
-                              aria-pressed={!isUnlimitedCapacity}
-                              onClick={() => setIsUnlimitedCapacity(false)}
-                              className={`min-h-10 rounded-lg px-3 font-medium transition-colors cursor-pointer ${
-                                !isUnlimitedCapacity
-                                  ? "bg-card text-foreground font-semibold border border-border shadow-xs"
-                                  : "text-muted-foreground hover:text-foreground"
-                              }`}
-                            >
-                              Batasi Kursi
-                            </button>
-                          </div>
-
-                          {!isUnlimitedCapacity && (
-                            <div className="flex items-center gap-1.5">
-                              <label
-                                htmlFor="create-event-capacity"
-                                className="sr-only"
-                              >
-                                Jumlah kursi maksimal
-                              </label>
-                              <input
-                                id="create-event-capacity"
-                                type="text"
-                                inputMode="numeric"
-                                pattern="[0-9]*"
-                                value={capacityInput}
-                                onChange={(e) =>
-                                  setCapacityInput(
-                                    e.target.value.replace(/[^0-9]/g, ""),
-                                  )
-                                }
-                                className="h-11 w-20 rounded-xl border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-2.5 text-center font-mono text-xs text-foreground"
-                              />
-                              <span className="text-muted-foreground">
-                                kursi
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
+                      )}
                     </div>
 
-                    <div className="space-y-1.5 pt-1">
-                      <label
-                        htmlFor="create-event-logistics"
-                        className="font-medium text-foreground block"
+                    {/* Registration Questions modal trigger */}
+                    <div className="flex items-center justify-between gap-3 py-0.5 sm:py-1.5">
+                      <span className="flex items-center gap-2.5 font-medium text-foreground">
+                        <ClipboardList
+                          className="size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <span>Formulir Pendaftaran</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveSubDialog("questions")}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-black/5 hover:text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9"
                       >
-                        Catatan Logistik Peserta (Opsional)
-                      </label>
-                      <Input
-                        id="create-event-logistics"
-                        value={logisticsNotes}
-                        onChange={(e) => setLogisticsNotes(e.target.value)}
-                        placeholder="Bawa buku catatan atau kode pintu masuk..."
-                        className="h-11 bg-[var(--evt-control-bg,var(--background))] border-[var(--evt-border-subtle,var(--border))] text-xs"
-                      />
+                        <span
+                          className={
+                            registrationQuestions.length > 0
+                              ? "font-semibold text-[var(--color-accent-text)]"
+                              : ""
+                          }
+                        >
+                          {registrationQuestions.length > 0
+                            ? `${registrationQuestions.length} pertanyaan`
+                            : "Atur pertanyaan"}
+                        </span>
+                        <Pencil className="size-3" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {/* Logistics note modal trigger */}
+                    <div className="flex items-center justify-between gap-3 py-0.5 sm:py-1.5">
+                      <span className="flex items-center gap-2.5 font-medium text-foreground">
+                        <Info
+                          className="size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <span>Catatan Logistik</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveSubDialog("logistics")}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-black/5 hover:text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9"
+                      >
+                        <span className="max-w-[140px] truncate">
+                          {logisticsNotes.trim() || "Opsional"}
+                        </span>
+                        <Pencil className="size-3" aria-hidden="true" />
+                      </button>
                     </div>
                   </div>
                 </section>
               </div>
-            </form>
 
-            <aside
-              data-lenis-prevent
-              aria-label="Pratinjau undangan dan poster"
-              className={`h-full overflow-y-auto scrollbar-none px-4 sm:px-6 lg:pr-8 py-6 space-y-5 ${
-                mobilePane === "preview" ? "block" : "hidden lg:block"
-              }`}
-              style={{ overscrollBehavior: "contain" }}
-            >
-              <div className="relative mx-auto max-w-[300px] lg:max-w-none">
-                <img
-                  src={coverUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-3 scale-105 rounded-3xl object-cover blur-2xl opacity-35"
-                />
-                <div className="relative aspect-square w-full overflow-hidden rounded-2xl border border-[var(--evt-border-subtle,var(--border))] bg-muted shadow-sm">
-                  <img
-                    src={coverUrl}
-                    alt="Poster pratinjau acara"
-                    className="size-full object-cover"
-                  />
-                  <label className="absolute bottom-3 right-3 inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/25 bg-black/75 px-3.5 text-xs font-semibold text-white shadow-md backdrop-blur-xs hover:bg-black/85 cursor-pointer focus-within:outline-2 focus-within:outline-white">
-                    {isUploadingPoster ? (
-                      <Loader2
-                        className="size-3.5 animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Camera className="size-3.5" aria-hidden="true" />
-                    )}
-                    <span>
-                      {isUploadingPoster ? "Mengunggah..." : "Unggah Poster"}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/png, image/jpeg, image/webp"
-                      onChange={(event) => void handlePosterUpload(event)}
-                      className="sr-only"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-4 gap-2">
-                {PRESET_EVENT_BANNERS.map((preset, idx) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setCoverUrl(preset)}
-                    aria-label={`Pilih preset poster ${idx + 1}`}
-                    aria-pressed={coverUrl === preset}
-                    className={`aspect-square min-h-11 w-full rounded-xl overflow-hidden border-2 transition-transform cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-                      coverUrl === preset
-                        ? "border-[var(--color-accent)] scale-[1.03]"
-                        : "border-[var(--evt-border-subtle,var(--border))] opacity-75 hover:opacity-100"
-                    }`}
-                  >
-                    <img
-                      src={preset}
-                      alt=""
-                      className="size-full object-cover"
-                    />
-                  </button>
-                ))}
-              </div>
-
-              <div
-                style={themeVars.glassSurfaceStyle}
-                className="evt-glass rounded-2xl border p-5 space-y-3.5"
-              >
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="font-mono uppercase tracking-wider text-muted-foreground">
-                    Pratinjau Kartu Undangan
+              {/* Band 3: Inline Print-Theme Colophon Footer */}
+              <div className="flex flex-col gap-2.5 border-t border-[var(--evt-border-subtle,var(--border))] px-3.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6 sm:py-2.5">
+                <div className="flex items-center justify-between gap-2 sm:contents">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:order-1 sm:mr-1">
+                    Suasana Cetak
                   </span>
-                  <span className="font-mono text-muted-foreground">
-                    {themeVars.presetMeta.name}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                  <span
-                    style={themeVars.badgeStyle}
-                    className="rounded-md border px-2.5 py-0.5 font-medium"
-                  >
-                    {currentEventTypeLabel}
-                  </span>
-                  {categoryTag.trim() && (
-                    <span
-                      className="font-mono"
-                      style={themeVars.cardMutedStyle}
+                  <div className="flex items-center gap-1.5 sm:order-3">
+                    <button
+                      type="button"
+                      aria-expanded={isThemeOpen}
+                      onClick={() => setIsThemeOpen((prev) => !prev)}
+                      className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] px-2.5 text-[11px] font-medium text-foreground hover:border-foreground/30 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9"
                     >
-                      #{categoryTag.trim()}
-                    </span>
-                  )}
-                  <span
-                    className="ml-auto inline-flex items-center gap-1 font-mono"
-                    style={themeVars.cardMutedStyle}
-                  >
-                    {visibility === "public" ? (
-                      <>
-                        <Globe className="size-3" aria-hidden="true" />
-                        Publik
-                      </>
-                    ) : (
-                      <>
-                        <Lock className="size-3" aria-hidden="true" />
-                        Privat
-                      </>
-                    )}
-                  </span>
-                </div>
-
-                <div>
-                  <h3
-                    style={{ fontFamily: themeVars.fontFamily }}
-                    className="text-xl font-bold leading-snug break-words text-foreground"
-                  >
-                    {title.trim() || "Judul Acara Anda"}
-                  </h3>
-                  {descriptionExcerpt && (
-                    <p
-                      style={themeVars.cardMutedStyle}
-                      className="mt-1.5 text-xs leading-relaxed line-clamp-2"
+                      <span>Tema Lain</span>
+                      <ChevronsUpDown
+                        className="size-3.5 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleShuffleTheme}
+                      aria-label="Acak tema acara"
+                      title="Racik tema"
+                      className="inline-flex size-10 items-center justify-center rounded-lg border border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] text-foreground hover:border-foreground/30 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:size-9"
                     >
-                      {descriptionExcerpt}
-                    </p>
-                  )}
-                </div>
-
-                <div
-                  className="space-y-2 text-xs"
-                  style={themeVars.cardMutedStyle}
-                >
-                  <div className="flex items-start gap-2 font-mono tabular-nums">
-                    <CalendarIcon
-                      className="size-3.5 mt-0.5 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>{schedule.label}</span>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    {locationState.format === "online" ? (
-                      <Video
-                        className="size-3.5 mt-0.5 shrink-0"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <MapPin
-                        className="size-3.5 mt-0.5 shrink-0"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="break-words">
-                      {locationState.format === "online"
-                        ? hasMeeting
-                          ? `Daring via ${previewPlatformMeta.label}`
-                          : "Sesi Daring (ruang virtual belum dipilih)"
-                        : locationState.format === "hybrid"
-                          ? `${locationState.venueName || "Lokasi tatap muka"} · ${
-                              hasMeeting ? previewPlatformMeta.label : "Daring"
-                            }`
-                          : `${locationState.venueName || "Lokasi belum ditentukan"}${
-                              locationState.city
-                                ? `, ${locationState.city}`
-                                : ""
-                            }`}
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    <Users
-                      className="size-3.5 mt-0.5 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      Diselenggarakan oleh{" "}
-                      <strong className="font-semibold text-foreground">
-                        {activeCalendar?.name || "Komunitas AnzaBook"}
-                      </strong>
-                      {coHosts.length > 0 && ` + ${coHosts.length} kolaborator`}
-                    </span>
+                      <Shuffle className="size-3.5" aria-hidden="true" />
+                    </button>
                   </div>
                 </div>
 
-                <div
-                  style={themeVars.cardMutedStyle}
-                  className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-current/25 pt-3 text-[11px] font-mono"
-                >
-                  <span>Tiket: Gratis</span>
-                  <span>
-                    {isUnlimitedCapacity
-                      ? "Kursi tak terbatas"
-                      : `Maks. ${capacityInput || "1"} kursi`}
-                    {requiresApproval ? " · Perlu ACC" : ""}
-                  </span>
+                <div className="grid w-full grid-cols-5 gap-1.5 sm:order-2 sm:mr-auto sm:flex sm:w-auto sm:items-center sm:gap-2">
+                  {EVENT_THEME_PRESETS.slice(0, 5).map((preset) => {
+                    const selected = themeSpec.preset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-label={`Pilih tema ${preset.name}`}
+                        aria-pressed={selected}
+                        onClick={() => setThemeSpec({ ...preset.defaults })}
+                        className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9 sm:justify-start ${
+                          selected
+                            ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50 text-foreground font-semibold"
+                            : "border-[var(--evt-border-subtle,var(--border))] bg-[var(--evt-control-bg,var(--background))] text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <span className="inline-flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-black/10 sm:size-5">
+                          <ThemeMiniatureGraphic
+                            compact
+                            styleId={preset.defaults.style}
+                            bg={preset.thumbBg}
+                            paper={preset.thumbPaper}
+                            ink={preset.thumbInk}
+                            accent={preset.thumbAccent}
+                          />
+                        </span>
+                        <span className="hidden sm:inline">{preset.name}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-            </aside>
-          </div>
+            </div>
+          </form>
         </div>
-
-        <EventAtmosphereDock value={themeSpec} onChange={setThemeSpec} />
+        {isThemeOpen && (
+          <EventAtmosphereDock value={themeSpec} onChange={setThemeSpec} />
+        )}
       </div>
 
       <EventTypePickerModal
@@ -1834,28 +1527,226 @@ function CreateEventForm({ onClose, onSuccess }: CreateEventFormProps) {
         onSelect={setEventType}
         onClose={() => setIsTypeModalOpen(false)}
       />
-    </div>
-  );
-}
 
-function ReadinessStep({ label, done }: { label: string; done: boolean }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-1 font-medium ${
-        done ? "text-foreground" : "text-muted-foreground"
-      }`}
-    >
-      <span
-        className={`flex size-4 items-center justify-center rounded-full border text-[10px] ${
-          done
-            ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-accent-ink)]"
-            : "border-border bg-background"
-        }`}
-        aria-hidden="true"
+      <EventDescriptionDialog
+        open={isDescriptionOpen}
+        value={description}
+        onSave={setDescription}
+        onClose={() => setIsDescriptionOpen(false)}
+      />
+
+      <CreateEventSubDialog
+        open={activeSubDialog === "questions"}
+        title="Formulir Pendaftaran"
+        subtitle="Tambahkan pertanyaan yang diisi peserta saat mendaftar."
+        maxWidthClass="max-w-xl"
+        onClose={() => setActiveSubDialog(null)}
       >
-        {done ? <Check className="size-2.5" /> : null}
-      </span>
-      <span>{label}</span>
-    </span>
+        <EventRegistrationQuestionsEditor
+          embedded
+          questions={registrationQuestions}
+          onChange={setRegistrationQuestions}
+          requiresApproval={requiresApproval}
+          idPrefix="create-reg-q"
+        />
+      </CreateEventSubDialog>
+
+      <CreateEventSubDialog
+        open={activeSubDialog === "work"}
+        title="Kaitkan Karya"
+        subtitle="Pilih buku katalog AnzaBook (sampel terbuka otomatis) atau tautkan film/artikel."
+        onClose={() => {
+          if (!workTitle.trim() && !selectedBookId && !workUrl.trim()) {
+            setIsLinkingWork(false);
+          }
+          setActiveSubDialog(null);
+        }}
+      >
+        <div className="space-y-3 text-xs">
+          <div className="flex flex-wrap gap-2">
+            {(["book", "film", "article", "other"] as const).map((mt) => (
+              <button
+                key={mt}
+                type="button"
+                onClick={() => {
+                  setWorkMediaType(mt);
+                  if (mt !== "book") setSelectedBookId("");
+                }}
+                className={`min-h-10 rounded-xl border px-3 text-xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
+                  workMediaType === mt
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] font-semibold text-foreground"
+                    : "border-[var(--color-rule)] bg-[var(--color-paper-2)] text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {mt === "book"
+                  ? "Buku"
+                  : mt === "film"
+                    ? "Film"
+                    : mt === "article"
+                      ? "Artikel"
+                      : "Lainnya"}
+              </button>
+            ))}
+          </div>
+
+          {workMediaType === "book" && (
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                aria-expanded={isBookPickerOpen}
+                onClick={() => setIsBookPickerOpen((prev) => !prev)}
+                className="flex h-11 w-full items-center justify-between gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3 text-left text-xs text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <span className="truncate">
+                  {selectedBook
+                    ? `${selectedBook.title} (${selectedBook.author})`
+                    : "Pilih buku dari katalog (opsional)"}
+                </span>
+                <ChevronDown
+                  className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${
+                    isBookPickerOpen ? "rotate-180" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {isBookPickerOpen && (
+                <div className="rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-md space-y-2">
+                  <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5">
+                    <Search
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="text"
+                      value={bookSearch}
+                      onChange={(e) => setBookSearch(e.target.value)}
+                      placeholder="Cari judul buku atau penulis..."
+                      aria-label="Cari buku katalog"
+                      className="h-9 w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none"
+                      autoFocus
+                    />
+                  </div>
+                  <div className="max-h-48 overflow-y-auto space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedBookId("");
+                        setIsBookPickerOpen(false);
+                      }}
+                      className="flex min-h-10 w-full items-center rounded-lg px-2.5 text-left text-xs text-muted-foreground hover:bg-muted cursor-pointer"
+                    >
+                      Tanpa buku katalog
+                    </button>
+                    {filteredBooks.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedBookId(b.id);
+                          setWorkTitle(b.title);
+                          setWorkCreator(b.author);
+                          setIsBookPickerOpen(false);
+                        }}
+                        className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                          selectedBookId === b.id
+                            ? "bg-[var(--color-accent-soft)] font-semibold text-foreground"
+                            : "text-foreground hover:bg-muted"
+                        }`}
+                      >
+                        <span className="truncate">
+                          {b.title}{" "}
+                          <span className="font-normal text-muted-foreground">
+                            ({b.author})
+                          </span>
+                        </span>
+                        {selectedBookId === b.id && (
+                          <Check className="size-3.5 shrink-0 text-[var(--color-accent)]" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <Input
+              value={workTitle}
+              onChange={(e) => setWorkTitle(e.target.value)}
+              placeholder="Judul karya"
+              className="h-11 bg-[var(--color-paper-2)] text-xs"
+            />
+            <Input
+              value={workCreator}
+              onChange={(e) => setWorkCreator(e.target.value)}
+              placeholder="Penulis atau sutradara"
+              className="h-11 bg-[var(--color-paper-2)] text-xs"
+            />
+          </div>
+
+          <Input
+            value={workUrl}
+            onChange={(e) => setWorkUrl(e.target.value)}
+            type="text"
+            inputMode="url"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="Tautan referensi (https://...)"
+            className="h-11 bg-[var(--color-paper-2)] text-xs"
+          />
+
+          {linkedWorkLabel && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedBookId("");
+                setWorkTitle("");
+                setWorkCreator("");
+                setWorkUrl("");
+                setIsLinkingWork(false);
+              }}
+              className="text-xs font-medium text-[var(--color-error)] hover:underline cursor-pointer"
+            >
+              Hapus kaitan karya
+            </button>
+          )}
+        </div>
+      </CreateEventSubDialog>
+
+      <CreateEventSubDialog
+        open={activeSubDialog === "cohosts"}
+        title="Kolaborator Acara"
+        subtitle="Tambahkan penulis, narasumber, atau komunitas pendamping."
+        onClose={() => setActiveSubDialog(null)}
+      >
+        <EventCoHostsField
+          variant="ruled"
+          coHosts={coHosts}
+          onChange={setCoHosts}
+          calendarSlug={activeCalendar?.slug}
+          calendars={calendars}
+        />
+      </CreateEventSubDialog>
+
+      <CreateEventSubDialog
+        open={activeSubDialog === "logistics"}
+        title="Catatan Logistik Peserta"
+        subtitle="Tampil hanya bagi peserta yang sudah disetujui atau terdaftar."
+        onClose={() => setActiveSubDialog(null)}
+      >
+        <textarea
+          rows={3}
+          maxLength={3000}
+          aria-label="Catatan logistik peserta"
+          value={logisticsNotes}
+          onChange={(e) => setLogisticsNotes(e.target.value)}
+          placeholder="Misal: bawa buku catatan, masuk lewat pintu samping, atau kode akses ruang..."
+          className="w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-3 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-[var(--color-focus)]"
+        />
+      </CreateEventSubDialog>
+    </div>
   );
 }

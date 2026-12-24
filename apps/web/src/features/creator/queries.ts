@@ -6,19 +6,25 @@ import {
 import type { DiscussionTargetType, HomeFeedMode } from "@starter/shared/types";
 import type {
   HomeFeedQuery,
+  ListMyBookmarksQuery,
   ListMyCreatorPostsQuery,
+  ListStudioPostsQuery,
   StudioAnalyticsQuery,
 } from "@starter/shared/validators/creator";
 import {
   getBlockedUsersApi,
   getCreatorPostDetailApi,
   getDiscussionDetailApi,
+  getEditableArticleApi,
   getFeedPreferencesApi,
   getFeedTopicsApi,
   getHomeFeedApi,
   getHomeRecommendationsApi,
   getStudioAnalyticsApi,
+  listArticleHighlightsApi,
+  listMyBookmarkedPostsApi,
   listMyCreatorPostsApi,
+  listStudioCreatorPostsApi,
 } from "./api";
 
 export type HomeFeedInfiniteParams = {
@@ -81,6 +87,14 @@ export const creatorKeys = {
   recommendations: () => [...creatorKeys.all, "recommendations"] as const,
   myPosts: (query: Partial<ListMyCreatorPostsQuery> = {}) =>
     [...creatorKeys.all, "my-posts", query] as const,
+  studioPosts: (query: Partial<ListStudioPostsQuery> = {}) =>
+    [...creatorKeys.all, "studio-posts", query] as const,
+  editableArticle: (id: string) =>
+    [...creatorKeys.all, "editable-article", id] as const,
+  articleHighlights: (postId: string) =>
+    [...creatorKeys.all, "article-highlights", postId] as const,
+  bookmarks: (query: Partial<ListMyBookmarksQuery> = {}) =>
+    [...creatorKeys.all, "bookmarks", query] as const,
   analytics: (query: Partial<StudioAnalyticsQuery>) =>
     [...creatorKeys.all, "analytics", query] as const,
   blocks: () => [...creatorKeys.all, "blocks"] as const,
@@ -156,6 +170,33 @@ export const myCreatorPostsQuery = (
     staleTime: 20_000,
   });
 
+export const studioCreatorPostsQuery = (
+  query: Partial<ListStudioPostsQuery> = {},
+) =>
+  queryOptions({
+    queryKey: creatorKeys.studioPosts(query),
+    queryFn: ({ signal }) => listStudioCreatorPostsApi(query, signal),
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+  });
+
+export const editableArticleQuery = (id: string) =>
+  queryOptions({
+    queryKey: creatorKeys.editableArticle(id),
+    queryFn: ({ signal }) => getEditableArticleApi(id, signal),
+    staleTime: 10_000,
+  });
+
+export const myBookmarkedPostsQuery = (
+  query: Partial<ListMyBookmarksQuery> = {},
+) =>
+  queryOptions({
+    queryKey: creatorKeys.bookmarks(query),
+    queryFn: ({ signal }) => listMyBookmarkedPostsApi(query, signal),
+    placeholderData: keepPreviousData,
+    staleTime: 20_000,
+  });
+
 export const studioAnalyticsQuery = (query: Partial<StudioAnalyticsQuery>) =>
   queryOptions({
     queryKey: creatorKeys.analytics(query),
@@ -182,5 +223,12 @@ export const discussionDetailQuery = (
     queryFn: ({ signal }) =>
       getDiscussionDetailApi(targetType, id, replyId, { replyLimit, signal }),
     placeholderData: keepPreviousData,
+    staleTime: 15_000,
+  });
+
+export const articleHighlightsQuery = (postId: string) =>
+  queryOptions({
+    queryKey: creatorKeys.articleHighlights(postId),
+    queryFn: ({ signal }) => listArticleHighlightsApi(postId, signal),
     staleTime: 15_000,
   });

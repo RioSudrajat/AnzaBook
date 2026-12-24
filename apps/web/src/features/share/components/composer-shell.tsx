@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   Check,
-  Copy,
   Download,
   ExternalLink,
+  Link2,
   MessageCircle,
+  Send,
   X,
 } from "lucide-react";
 import { InstagramIcon } from "./instagram-icon";
@@ -158,9 +159,11 @@ export function CanvasPreviewFrame({
   const frameClass =
     aspect === "story"
       ? "w-full max-w-[270px] sm:max-w-[300px] aspect-[9/16]"
-      : aspect === "4:3"
-        ? "w-full max-w-[360px] aspect-[4/3]"
-        : "w-full max-w-[340px] sm:max-w-[360px] aspect-square";
+      : aspect === "portrait"
+        ? "w-full max-w-[300px] sm:max-w-[320px] aspect-[4/5]"
+        : aspect === "4:3"
+          ? "w-full max-w-[360px] aspect-[4/3]"
+          : "w-full max-w-[340px] sm:max-w-[360px] aspect-square";
 
   return (
     <div className="flex w-full flex-col items-center gap-2">
@@ -183,9 +186,11 @@ export function CanvasPreviewFrame({
       <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--color-muted)]">
         {aspect === "story"
           ? "Kanvas 1080 × 1920 px (9:16)"
-          : aspect === "4:3"
-            ? "Kanvas 1440 × 1080 px (4:3)"
-            : "Kanvas 1080 × 1080 px (1:1)"}
+          : aspect === "portrait"
+            ? "Kanvas 1080 × 1350 px (4:5)"
+            : aspect === "4:3"
+              ? "Kanvas 1440 × 1080 px (4:3)"
+              : "Kanvas 1080 × 1080 px (1:1)"}
       </p>
     </div>
   );
@@ -333,55 +338,97 @@ export function ComposerShareBar({
   };
 
   const whatsappHref = buildWhatsAppShareUrl(shareText);
+  const encodedUrl = encodeURIComponent(shareUrl);
+  const encodedTextOnly = encodeURIComponent(shareText);
 
   return (
     <div className="flex flex-col gap-2.5 border-t border-[var(--color-rule)] pt-4">
-      <p className="text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-        Bagikan ke Luar & Ekspor 1080p
-      </p>
-
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
-          onClick={handleNativeShare}
-          disabled={isExporting}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+          onClick={handleCopyLink}
+          aria-label="Salin tautan"
+          title={copied ? "Tautan tersalin" : "Salin tautan"}
+          className="inline-flex size-11 flex-1 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
         >
-          <InstagramIcon className="h-4 w-4 shrink-0 text-[var(--color-accent)]" />
-          <span>{supportsNativeFiles ? "IG Story / Share" : "IG Story"}</span>
+          {copied ? (
+            <Check
+              className="size-4 text-[var(--color-green)]"
+              aria-hidden="true"
+            />
+          ) : (
+            <Link2 className="size-4" aria-hidden="true" />
+          )}
         </button>
 
         <button
           type="button"
           onClick={handleDownload}
           disabled={isExporting}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+          aria-label="Unduh gambar PNG"
+          title="Unduh PNG"
+          className="inline-flex size-11 flex-1 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
         >
-          <Download className="h-4 w-4 shrink-0" />
-          <span>Unduh PNG</span>
+          <Download className="size-4" aria-hidden="true" />
         </button>
+
+        <a
+          href={`https://x.com/intent/post?text=${encodedTextOnly}&url=${encodedUrl}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Bagikan ke X"
+          title="X"
+          className="inline-flex size-11 flex-1 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] text-xs font-bold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+        >
+          X
+        </a>
+
+        <a
+          href={`https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Bagikan ke Facebook"
+          title="Facebook"
+          className="inline-flex size-11 flex-1 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] text-xs font-bold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+        >
+          f
+        </a>
 
         <a
           href={whatsappHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+          aria-label="Bagikan ke WhatsApp"
+          title="WhatsApp"
+          className="inline-flex size-11 flex-1 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
         >
-          <MessageCircle className="h-4 w-4 shrink-0 text-[#15803D]" />
-          <span>WhatsApp</span>
+          <MessageCircle className="size-4" aria-hidden="true" />
+        </a>
+
+        <a
+          href={`https://t.me/share/url?url=${encodedUrl}&text=${encodedTextOnly}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Bagikan ke Telegram"
+          title="Telegram"
+          className="inline-flex size-11 flex-1 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+        >
+          <Send className="size-4" aria-hidden="true" />
         </a>
 
         <button
           type="button"
-          onClick={handleCopyLink}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 py-2 text-xs font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+          onClick={handleNativeShare}
+          disabled={isExporting}
+          aria-label={
+            supportsNativeFiles
+              ? "Bagikan ke Instagram Story"
+              : "Unduh kartu untuk Instagram Story"
+          }
+          title="IG Story"
+          className="inline-flex size-11 flex-1 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] transition-colors hover:bg-[var(--color-paper-3)] disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
         >
-          {copied ? (
-            <Check className="h-4 w-4 shrink-0 text-[#15803D]" />
-          ) : (
-            <Copy className="h-4 w-4 shrink-0" />
-          )}
-          <span>{copied ? "Tersalin" : "Salin Tautan"}</span>
+          <InstagramIcon className="size-4" aria-hidden="true" />
         </button>
       </div>
 
@@ -389,7 +436,7 @@ export function ComposerShareBar({
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--color-accent)]/35 bg-[var(--color-paper)] px-3.5 py-2.5 text-xs text-[var(--color-ink-2)]">
           <p className="min-w-0 flex-1 leading-relaxed">
             Kartu PNG sudah diunduh. Di desktop, browser belum bisa membuka
-            editor IG Story langsung — unggah lewat Instagram atau buka AnzaBook
+            editor IG Story langsung. Unggah lewat Instagram atau buka AnzaBook
             di HP untuk kirim langsung ke IG Story.
           </p>
           <a

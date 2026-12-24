@@ -10,6 +10,7 @@ type SmartBackButtonProps = {
   /** Explicit safe in-app return path (takes precedence over browser history). */
   returnTo?: string | null;
   label?: ReactNode;
+  iconOnly?: boolean;
   className?: string;
 };
 
@@ -34,6 +35,7 @@ export function SmartBackButton({
   fallbackTo = "/app",
   returnTo,
   label = "Kembali",
+  iconOnly = false,
   className,
 }: SmartBackButtonProps) {
   const router = useRouter();
@@ -62,13 +64,17 @@ export function SmartBackButton({
     <button
       type="button"
       onClick={goBack}
+      aria-label={iconOnly ? String(label || "Kembali") : undefined}
+      title={iconOnly ? String(label || "Kembali") : undefined}
       className={cn(
-        "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-sm font-mono text-[var(--color-muted)] transition-colors hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]",
+        iconOnly
+          ? "inline-flex size-10 min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-full text-[var(--color-muted)] transition-colors hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]"
+          : "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-sm font-mono text-[var(--color-muted)] transition-colors hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]",
         className,
       )}
     >
       <ArrowLeft className="size-4" aria-hidden="true" />
-      <span>{label}</span>
+      {!iconOnly && <span>{label}</span>}
     </button>
   );
 }

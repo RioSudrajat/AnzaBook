@@ -16,7 +16,7 @@ const STATIC_ASSET =
 // in production, so a local HTTPS setup never pins a development hostname.
 const SECURITY_HEADERS: Record<string, string> = {
   "Content-Security-Policy":
-    "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+    "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://open.spotify.com https://w.soundcloud.com",
   "X-Frame-Options": "DENY",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",

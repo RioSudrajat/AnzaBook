@@ -149,6 +149,9 @@
   --color-error-soft: oklch(92% 0.04 25);
   --color-verified: #1d9bf0;
   --color-verified-soft: color-mix(in oklch, #1d9bf0 14%, var(--color-paper-2));
+  --highlight-paper-yellow: oklch(93% 0.085 95);
+  --highlight-paper-tangerine: oklch(91% 0.075 48);
+  --highlight-paper-sage: oklch(92% 0.05 150);
 
   --evt-surface: color-mix(in oklch, var(--color-paper-2) 84%, transparent);
   --evt-surface-elevated: color-mix(
@@ -212,6 +215,9 @@
   --color-muted: oklch(42% 0.02 55);
   --color-rule: oklch(81% 0.028 78);
   --color-grid: oklch(84% 0.026 78);
+  --highlight-paper-yellow: oklch(87% 0.09 92);
+  --highlight-paper-tangerine: oklch(86% 0.08 46);
+  --highlight-paper-sage: oklch(86% 0.055 150);
 }
 
 .dark,
@@ -239,6 +245,9 @@
   --color-error-soft: oklch(28% 0.06 25);
   --color-verified: #38a8f5;
   --color-verified-soft: color-mix(in oklch, #38a8f5 20%, var(--color-paper-2));
+  --highlight-paper-yellow: oklch(34% 0.075 90);
+  --highlight-paper-tangerine: oklch(33% 0.08 42);
+  --highlight-paper-sage: oklch(31% 0.055 150);
 
   --evt-surface: color-mix(in oklch, var(--color-paper-2) 86%, transparent);
   --evt-surface-elevated: color-mix(
@@ -606,7 +615,7 @@
 
   /* In edit mode, let clicks on embedded anchors/buttons/iframes select the block node cleanly. */
   .tiptap-editorial-canvas:not(.is-preview-reading-mode)
-    [data-type="substack-button"]
+    [data-type="action-button"]
     a,
   .tiptap-editorial-canvas:not(.is-preview-reading-mode)
     [data-type="poll-block"]
@@ -738,6 +747,249 @@
     .anza-book-card-stage {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
+  }
+
+  /* Article feed card container query & stretched-link layering */
+  .anza-article-card {
+    position: relative;
+    container-type: inline-size;
+  }
+
+  .anza-article-card .anza-article-card-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+
+  .anza-article-card :is(a:not(.anza-article-card-link), button) {
+    position: relative;
+    z-index: 2;
+  }
+
+  .anza-article-card:has(.anza-article-card-link:focus-visible) {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  /* Theme-safe editorial highlights (3 curated paper tokens) */
+  mark[data-highlight="paper-yellow"] {
+    background-color: var(--highlight-paper-yellow);
+    color: var(--color-ink);
+    border-radius: 3px;
+    padding-inline: 0.15em;
+  }
+
+  mark[data-highlight="paper-tangerine"] {
+    background-color: var(--highlight-paper-tangerine);
+    color: var(--color-ink);
+    border-radius: 3px;
+    padding-inline: 0.15em;
+  }
+
+  mark[data-highlight="paper-sage"] {
+    background-color: var(--highlight-paper-sage);
+    color: var(--color-ink);
+    border-radius: 3px;
+    padding-inline: 0.15em;
+  }
+
+  /* Article editor & reader editorial typography */
+  .anza-article-prose {
+    font-family: var(--font-display);
+    color: var(--color-ink);
+    font-optical-sizing: auto;
+    line-height: 1.75;
+  }
+
+  .anza-article-prose h2 {
+    font-family: var(--font-display);
+    font-size: clamp(1.35rem, 2.2vw, 1.65rem);
+    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--color-ink);
+    margin-top: 2.1em;
+    margin-bottom: 0.65em;
+  }
+
+  .anza-article-prose h3 {
+    font-family: var(--font-display);
+    font-size: clamp(1.125rem, 1.8vw, 1.3rem);
+    line-height: 1.32;
+    font-weight: 600;
+    color: var(--color-ink);
+    margin-top: 1.7em;
+    margin-bottom: 0.5em;
+  }
+
+  .anza-article-prose p {
+    margin-bottom: 1.25em;
+    text-wrap: pretty;
+  }
+
+  .anza-article-prose p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    color: var(--color-muted);
+    float: left;
+    height: 0;
+    pointer-events: none;
+  }
+
+  .anza-article-prose blockquote {
+    border-left: 2px solid var(--color-accent);
+    padding-left: 1.15rem;
+    margin-block: 1.5em;
+    font-style: italic;
+    color: var(--color-ink-2);
+  }
+
+  .anza-article-prose ul {
+    list-style-type: disc;
+    padding-left: 1.45rem;
+    margin-block: 1.15em;
+  }
+
+  .anza-article-prose ol {
+    list-style-type: decimal;
+    padding-left: 1.45rem;
+    margin-block: 1.15em;
+  }
+
+  .anza-article-prose li {
+    margin-bottom: 0.4em;
+  }
+
+  .anza-article-prose li > p {
+    margin-bottom: 0.35em;
+  }
+
+  .anza-article-prose a {
+    color: var(--color-accent-text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+
+  .anza-article-prose code {
+    font-family: var(--font-outlier);
+    font-size: 0.875em;
+    background: var(--color-paper-3);
+    border: 1px solid var(--color-rule);
+    border-radius: 5px;
+    padding: 0.1em 0.35em;
+  }
+
+  .anza-article-prose pre {
+    font-family: var(--font-outlier);
+    font-size: 0.875rem;
+    line-height: 1.65;
+    background: var(--color-paper-3);
+    border: 1px solid var(--color-rule);
+    border-radius: 12px;
+    padding: 1rem 1.15rem;
+    overflow-x: auto;
+    margin-block: 1.5em;
+  }
+
+  .anza-article-prose pre code {
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+
+  .anza-article-prose hr {
+    border: none;
+    border-top: 1px solid var(--color-rule);
+    margin-block: 2.25em;
+  }
+
+  .anza-article-prose img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: 12px;
+    border: 1px solid var(--color-rule);
+    margin-inline: auto;
+  }
+
+  .anza-article-prose .ProseMirror {
+    outline: none;
+    min-height: 42vh;
+    padding-bottom: 5rem;
+  }
+
+  .anza-article-prose
+    .ProseMirror-selectednode:not(figure):not(:has(> figure)) {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 4px;
+    border-radius: 10px;
+  }
+
+  .anza-article-prose [data-type="article-embed"] iframe {
+    pointer-events: none;
+  }
+
+  /* Article reader selection highlights via CSS Custom Highlight API */
+  ::highlight(anza-art-yellow) {
+    background-color: #fde68a;
+    color: #1c1917;
+  }
+  ::highlight(anza-art-green) {
+    background-color: #a7f3d0;
+    color: #064e3b;
+  }
+  ::highlight(anza-art-coral) {
+    background-color: #fecdd3;
+    color: #881337;
+  }
+  ::highlight(anza-art-blue) {
+    background-color: #bae6fd;
+    color: #0c4a6e;
+  }
+
+  /* Anchored popover enhancement for Studio filters & Article typography */
+  @supports (position-area: block-end) {
+    [popover].anza-anchored-popover {
+      inset: auto;
+      margin: 0;
+      margin-block-start: 0.5rem;
+      position-area: block-end span-inline-start;
+      position-try-fallbacks:
+        flip-block,
+        flip-inline,
+        flip-block flip-inline;
+    }
+  }
+
+  /* Scroll-driven article reading progress bar */
+  .anza-read-progress {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--color-accent);
+    transform-origin: left center;
+    transform: scaleX(0);
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: scroll()) {
+      @keyframes anza-grow-read-progress {
+        from {
+          transform: scaleX(0);
+        }
+        to {
+          transform: scaleX(1);
+        }
+      }
+      .anza-read-progress {
+        animation: anza-grow-read-progress linear both;
+        animation-timeline: scroll(root block);
+      }
+    }
   }
 }
 

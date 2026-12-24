@@ -9,6 +9,7 @@ import {
   feedPreferencesQuery,
   homeFeedInfiniteQuery,
   homeRecommendationsQuery,
+  myBookmarkedPostsQuery,
 } from "@/features/creator/queries";
 import {
   exploreOverviewQuery,
@@ -128,6 +129,7 @@ export async function prefetchAppTab(
       await Promise.allSettled([
         queryClient.prefetchQuery(userShelvesQuery()),
         queryClient.prefetchQuery(readingSessionsQuery()),
+        queryClient.prefetchQuery(myBookmarkedPostsQuery({ limit: 20 })),
       ]);
       return;
     case "profile":

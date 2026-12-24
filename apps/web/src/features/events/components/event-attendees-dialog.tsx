@@ -1,7 +1,16 @@
 import * as React from "react";
-import { Check, QrCode, Search, Users, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ExternalLink,
+  QrCode,
+  Search,
+  Users,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { safeExternalHref } from "@/lib/safe-url";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
 import { formatEventApiError } from "../event-description-doc";
 import {
@@ -68,6 +77,18 @@ function EventAttendeesDialogContent({
   const [busyRsvpIds, setBusyRsvpIds] = React.useState<Set<string>>(
     () => new Set(),
   );
+  const [expandedAnswerIds, setExpandedAnswerIds] = React.useState<Set<string>>(
+    () => new Set(),
+  );
+
+  const toggleAnswers = (rsvpId: string) => {
+    setExpandedAnswerIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(rsvpId)) next.delete(rsvpId);
+      else next.add(rsvpId);
+      return next;
+    });
+  };
 
   const setRsvpBusy = (rsvpId: string, busy: boolean) => {
     setBusyRsvpIds((prev) => {
@@ -439,92 +460,161 @@ function EventAttendeesDialogContent({
               const isCheckedIn = Boolean(att.checkedInAt);
               const badge = renderStatusBadge(att.status);
               const isBusy = busyRsvpIds.has(att.id);
+              const answers = att.registrationAnswers ?? [];
+              const answersOpen = expandedAnswerIds.has(att.id);
               return (
                 <div
                   key={att.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-border bg-[var(--color-paper-2)] p-3.5"
+                  className="rounded-xl border border-border bg-[var(--color-paper-2)] p-3.5 space-y-3"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-[var(--color-accent-soft)] text-foreground font-bold text-xs uppercase">
-                      {att.userName?.trim()?.[0]?.toUpperCase() || "?"}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-foreground text-xs truncate">
-                          {att.userName}
-                        </span>
-                        <span
-                          className={`rounded px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}
-                        >
-                          {badge.label}
-                        </span>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-[var(--color-accent-soft)] text-foreground font-bold text-xs uppercase">
+                        {att.userName?.trim()?.[0]?.toUpperCase() || "?"}
                       </div>
-                      <div className="text-[11px] text-muted-foreground truncate">
-                        {att.userEmail}
-                      </div>
-                      <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
-                        Kode:{" "}
-                        <span className="text-foreground font-semibold">
-                          {att.checkinCode}
-                        </span>
-                        {isCheckedIn && (
-                          <span className="text-[var(--color-green)] font-sans font-semibold ml-2">
-                            Sudah Hadir
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-foreground text-xs truncate">
+                            {att.userName}
                           </span>
-                        )}
+                          <span
+                            className={`rounded px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}
+                          >
+                            {badge.label}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-muted-foreground truncate">
+                          {att.userEmail}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono text-muted-foreground mt-0.5">
+                          <span>
+                            Kode:{" "}
+                            <span className="text-foreground font-semibold">
+                              {att.checkinCode}
+                            </span>
+                          </span>
+                          {isCheckedIn && (
+                            <span className="text-[var(--color-green)] font-sans font-semibold">
+                              Sudah Hadir
+                            </span>
+                          )}
+                          {answers.length > 0 && (
+                            <button
+                              type="button"
+                              aria-expanded={answersOpen}
+                              onClick={() => toggleAnswers(att.id)}
+                              className="inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 font-sans text-[11px] font-semibold text-[var(--color-accent-text)] hover:bg-background cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                            >
+                              <ChevronDown
+                                aria-hidden="true"
+                                className={`size-3.5 transition-transform ${
+                                  answersOpen ? "rotate-180" : ""
+                                }`}
+                              />
+                              <span>Lihat jawaban ({answers.length})</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                    {(att.status === "pending_approval" ||
-                      att.status === "waitlisted") && (
-                      <>
-                        <Button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() =>
-                            void handleApprove(att.id, att.userName)
-                          }
-                          className="min-h-11 px-3.5 rounded-lg bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 font-semibold text-xs"
-                        >
-                          <Check className="size-3.5 mr-1" aria-hidden="true" />
-                          Setujui
-                        </Button>
-                        {att.status === "pending_approval" && (
+                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                      {(att.status === "pending_approval" ||
+                        att.status === "waitlisted") && (
+                        <>
                           <Button
                             type="button"
-                            variant="outline"
                             disabled={isBusy}
                             onClick={() =>
-                              void handleReject(att.id, att.userName)
+                              void handleApprove(att.id, att.userName)
                             }
-                            className="min-h-11 px-3 rounded-lg text-xs"
+                            className="min-h-11 px-3.5 rounded-lg bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 font-semibold text-xs"
                           >
-                            Tolak
+                            <Check
+                              className="size-3.5 mr-1"
+                              aria-hidden="true"
+                            />
+                            Setujui
                           </Button>
-                        )}
-                      </>
-                    )}
+                          {att.status === "pending_approval" && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleReject(att.id, att.userName)
+                              }
+                              className="min-h-11 px-3 rounded-lg text-xs"
+                            >
+                              Tolak
+                            </Button>
+                          )}
+                        </>
+                      )}
 
-                    {att.status === "going" && !isCheckedIn && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void handleQuickCheckIn(
-                            att.id,
-                            att.checkinCode,
-                            att.userName,
-                          )
-                        }
-                        className="min-h-11 px-3.5 rounded-lg text-xs font-semibold"
-                      >
-                        Check-in
-                      </Button>
-                    )}
+                      {att.status === "going" && !isCheckedIn && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void handleQuickCheckIn(
+                              att.id,
+                              att.checkinCode,
+                              att.userName,
+                            )
+                          }
+                          className="min-h-11 px-3.5 rounded-lg text-xs font-semibold"
+                        >
+                          Check-in
+                        </Button>
+                      )}
+                    </div>
                   </div>
+
+                  {answers.length > 0 && answersOpen && (
+                    <dl className="divide-y divide-border/70 rounded-lg border border-border/80 bg-background px-3.5 py-1">
+                      {answers.map((ans) => {
+                        const urlHref =
+                          ans.type === "url" && typeof ans.value === "string"
+                            ? safeExternalHref(ans.value)
+                            : null;
+                        return (
+                          <div key={ans.questionId} className="py-2 text-xs">
+                            <dt className="font-medium text-muted-foreground">
+                              {ans.label}
+                            </dt>
+                            <dd className="mt-0.5 text-foreground break-words">
+                              {ans.type === "checkbox" ? (
+                                ans.value === true ? (
+                                  "Disetujui"
+                                ) : (
+                                  "Belum disetujui"
+                                )
+                              ) : Array.isArray(ans.value) ? (
+                                ans.value.join(", ")
+                              ) : urlHref ? (
+                                <a
+                                  href={urlHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[var(--color-accent-text)] hover:underline"
+                                >
+                                  <span className="break-all">{ans.value}</span>
+                                  <ExternalLink
+                                    className="size-3 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                </a>
+                              ) : (
+                                ans.value
+                              )}
+                            </dd>
+                          </div>
+                        );
+                      })}
+                    </dl>
+                  )}
                 </div>
               );
             })

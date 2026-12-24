@@ -43,6 +43,11 @@ import { escapeLikePattern } from "../lib/sql-utils";
 import { incrementAnalyticsRollup } from "./analytics-rollup.service";
 import { toBookSummary } from "./books.service";
 import {
+  buildCreatorPostDto,
+  CREATOR_POST_SUMMARY_SELECT,
+  hydrateCreatorPosts,
+} from "./creator-post-hydration";
+import {
   quotePostConfigSchema,
   sessionPostConfigSchema,
   type ApplyAuthorInput,
@@ -346,6 +351,7 @@ export async function getSocialProfile(
     reviewRows,
     quoteRows,
     sessionRows,
+    noteRows,
     approvedRow,
   ] = await Promise.all([
     db
@@ -478,6 +484,20 @@ export async function getSocialProfile(
         ),
       )
       .orderBy(desc(readingSessions.createdAt))
+      .limit(30),
+    db
+      .select(CREATOR_POST_SUMMARY_SELECT)
+      .from(creatorPosts)
+      .where(
+        and(
+          eq(creatorPosts.authorUserId, targetUser.id),
+          eq(creatorPosts.postType, "note"),
+          eq(creatorPosts.status, "published"),
+          eq(creatorPosts.accessTier, "free"),
+          isNull(creatorPosts.moderatedAt),
+        ),
+      )
+      .orderBy(desc(creatorPosts.publishedAt), desc(creatorPosts.createdAt))
       .limit(30),
     isSelf
       ? db
@@ -693,6 +713,15 @@ export async function getSocialProfile(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
 
+  const publicNotes: CreatorPostDto[] =
+    noteRows.length > 0
+      ? await hydrateCreatorPosts(noteRows, {
+          viewerUserId: currentUserId ?? null,
+          viewerHasPaidAccess: false,
+          includeFullBody: true,
+        })
+      : [];
+
   const booksCompletedCount = publicShelves.filter(
     (item) => item.shelfStatus === "finished",
   ).length;
@@ -735,6 +764,7 @@ export async function getSocialProfile(
     publicShelves,
     publicReviews,
     publicActivities,
+    publicNotes,
     booksCompletedCount,
     createdAt: targetUser.createdAt.toISOString(),
   };
@@ -2004,7 +2034,7 @@ export async function unifiedExplore(
       needCreatorPosts
         ? db
             .select({
-              post: creatorPosts,
+              post: CREATOR_POST_SUMMARY_SELECT,
               author: {
                 id: user.id,
                 name: user.name,
@@ -2026,6 +2056,13 @@ export async function unifiedExplore(
                 name: readingSpots.name,
                 city: readingSpots.city,
               },
+              bookmarkedByMe: currentUserId
+                ? sql<boolean>`EXISTS (
+                    SELECT 1 FROM creator_post_bookmarks cpb
+                    WHERE cpb.post_id = ${creatorPosts.id}
+                      AND cpb.user_id = ${currentUserId}
+                  )`
+                : sql<boolean>`false`,
             })
             .from(creatorPosts)
             .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
@@ -2214,50 +2251,23 @@ export async function unifiedExplore(
   }
 
   const hydratedCreatorPosts: CreatorPostDto[] = visibleCreatorRows.map(
-    ({ post, author, quotedBook, spot }) => {
-      const mediaUrls =
-        Array.isArray(post.mediaUrls) && post.mediaUrls.length > 0
-          ? post.mediaUrls
-          : post.coverUrl
-            ? [post.coverUrl]
-            : [];
-      const isPaywalled =
-        post.accessTier === "paid" &&
-        currentUserId !== post.authorUserId &&
-        !hasPaidAccess;
-
-      return {
-        id: post.id,
-        authorUserId: post.authorUserId,
-        postType: post.postType,
-        status: post.status,
-        accessTier: post.accessTier,
-        isPaywalled,
-        title: post.title ?? null,
-        excerpt: post.excerpt ?? null,
-        coverUrl: post.coverUrl ?? null,
-        mediaUrls: isPaywalled ? [] : mediaUrls,
-        bodyText: isPaywalled ? "" : post.bodyText,
-        bodyJson: isPaywalled ? null : (post.bodyJson ?? null),
-        topicTag: post.topicTag ?? null,
-        quoteText: post.quoteText ?? null,
-        quotedBookId: post.quotedBookId ?? null,
+    ({ post, author, quotedBook, spot, bookmarkedByMe }) =>
+      buildCreatorPostDto({
+        row: post,
+        author,
         quotedBook: quotedBook?.id ? quotedBook : null,
-        spotId: post.spotId ?? null,
         spot: spot?.id ? spot : null,
-        hasSpoiler: post.hasSpoiler,
-        likeCount: post.likeCount,
         likedByMe: currentUserId
           ? Boolean(socialLikeMap.get(`${post.postType}:${post.id}`)?.liked)
           : false,
-        commentCount: post.commentCount,
-        repostCount: post.repostCount,
-        publishedAt: post.publishedAt ? post.publishedAt.toISOString() : null,
-        createdAt: post.createdAt.toISOString(),
-        updatedAt: post.updatedAt.toISOString(),
-        author,
-      };
-    },
+        bookmarkedByMe: Boolean(bookmarkedByMe),
+        viewerContext: {
+          viewerUserId: currentUserId ?? null,
+          viewerHasPaidAccess: hasPaidAccess,
+          includeFullBody: false,
+        },
+        includeFullBody: false,
+      }),
   );
 
   const articlesList = hydratedCreatorPosts.filter(

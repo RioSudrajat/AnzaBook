@@ -4,30 +4,21 @@ import {
   ArrowRight,
   BookMarked,
   BookOpen,
-  Building2,
-  Calendar,
   Clock,
   Edit3,
-  Layers,
   MapPin,
-  PenTool,
   Plus,
   Quote,
-  RotateCcw,
   Settings,
-  Trash2,
   UserCheck,
   UserPlus,
-  Users,
 } from "lucide-react";
 import type {
   BookHighlightDto,
   ExplorePostItemDto,
-  ManuscriptSubmissionDto,
   ReadingSessionDto,
   SocialProfileDto,
 } from "@starter/shared/types";
-import { EntityDirectoryCard } from "@/components/profile/entity-directory-card";
 import { ProfileSkeleton } from "@/components/ui/page-skeletons";
 import { EntityProfileHeader } from "@/components/profile/entity-profile-header";
 import {
@@ -40,45 +31,22 @@ import {
   type ProfileTabItem,
 } from "@/components/profile/profile-tabs";
 import { Button } from "@/components/ui/button";
-import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
-import {
-  ItemActionDrawer,
-  type ItemActionOption,
-} from "@/components/ui/item-action-drawer";
 import { BookCard } from "@/features/books/components/book-card";
-import { BookCover } from "@/features/books/components/book-cover";
-import { CreatorWorkspace } from "@/features/creator/components/creator-workspace";
-import { ManuscriptCoverPlaceholder } from "@/features/books/components/manuscript-cover-placeholder";
+import { useMyCreatorPosts } from "@/features/creator/hooks";
 import { useAllHighlights } from "@/features/books/hooks";
 import { useReadingSessions, useUserShelves } from "@/features/community/hooks";
-import { getManuscriptStatusBadgeClass } from "@/features/publisher/publisher-helpers";
 import { HighlightStoryDialog } from "@/features/reader/components/highlight-story-dialog";
 import { FlexReadingDialog } from "@/features/share/components/flex-reading-dialog";
 import { SocialRelationsDialog } from "@/features/social/components/social-relations-dialog";
 import {
   useCreateManuscriptDraft,
-  useDeleteAuthorManuscript,
   useFollowUser,
-  useMyManuscripts,
   useMySocialProfile,
   useUnfollowUser,
-  useWithdrawManuscript,
 } from "@/features/social/hooks";
-import {
-  formatDigitalPolicy,
-  formatManuscriptStatus,
-  formatRoleName,
-} from "@/lib/formatters";
-import { isUsableAssetUrl } from "@/lib/media-url";
 import { EditProfileView } from "./edit-profile-view";
 
-export type ProfileSubTab =
-  | "activity"
-  | "reviews"
-  | "works"
-  | "community"
-  | "author_studio"
-  | "publisher_studio";
+export type ProfileSubTab = "activity" | "reviews" | "works";
 
 type DashboardProfileProps = {
   isOwnProfile?: boolean;
@@ -127,42 +95,21 @@ function DashboardProfileContent({
 
   const isVerifiedAuthor = profile?.authorStatus === "verified";
   const isPendingAuthor = profile?.authorStatus === "pending";
-  const canAccessAuthorStudio =
-    Boolean(profile?.canAccessAuthorStudio) ||
-    isVerifiedAuthor ||
-    Boolean(profile?.isApprovedWriter);
 
   const { data: shelves = [] } = useUserShelves(isOwnProfile);
   const { data: sessionsData } = useReadingSessions(undefined, isOwnProfile);
   const sessions = sessionsData?.data || [];
   const telemetrySummary = sessionsData?.summary;
-  const { data: manuscripts = [], refetch: refetchManuscripts } =
-    useMyManuscripts(isOwnProfile && canAccessAuthorStudio);
   const userHighlights = useAllHighlights(isOwnProfile);
+  const myNotesQuery = useMyCreatorPosts(
+    { postType: "note", status: "published", limit: 30 },
+    isOwnProfile,
+  );
 
   const followMutation = useFollowUser();
   const unfollowMutation = useUnfollowUser();
   const createDraftMutation = useCreateManuscriptDraft();
-  const withdrawMutation = useWithdrawManuscript();
-  const deleteManuscriptMutation = useDeleteAuthorManuscript();
-  const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
-  const [withdrawFeedback, setWithdrawFeedback] = useState<{
-    id: string;
-    message: string;
-    isError?: boolean;
-  } | null>(null);
-  const [deleteTarget, setDeleteTarget] =
-    useState<ManuscriptSubmissionDto | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const navigate = useNavigate();
-  const isPublisher = Boolean(
-    profile?.isPublisher ||
-    (profile?.managedPublishers && profile.managedPublishers.length > 0),
-  );
-  const isCommunityOwner = Boolean(
-    profile?.isCommunityOwner ||
-    (profile?.managedCommunities && profile.managedCommunities.length > 0),
-  );
 
   const [localSubTab, setLocalSubTab] = useState<ProfileSubTab>(
     subtab ?? "activity",
@@ -203,10 +150,7 @@ function DashboardProfileContent({
     };
   };
 
-  const [fallbackTimestamp] = useState(() => Date.now());
   const [isCreatingDraft, setIsCreatingDraft] = useState(false);
-
-  const finishedBooks = shelves.filter((s) => s.shelfStatus === "finished");
 
   const handleToggleFollow = async () => {
     if (!profile) return;
@@ -219,8 +163,6 @@ function DashboardProfileContent({
       });
     }
   };
-
-  const authorStudioReturnTo = "/app?tab=profile&subtab=author_studio";
 
   const handleStartNewManuscript = async () => {
     try {
@@ -238,13 +180,12 @@ function DashboardProfileContent({
           },
         ],
       });
-      await refetchManuscripts();
       void navigate({
         to: "/read/$slug",
         params: { slug: `manuscript-${created.id}` },
         search: {
           editorial: "edit",
-          returnTo: authorStudioReturnTo,
+          returnTo: "/studio",
         } as never,
       });
     } catch {
@@ -289,13 +230,6 @@ function DashboardProfileContent({
     profile?.bio ||
     "Pembaca setia AnzaBook. Menikmati perjumpaan gagasan, catatan marjinalia, dan buku berkualitas.";
 
-  const totalMinutesRead =
-    profile?.totalReadingMinutes ||
-    telemetrySummary?.totalMinutesRead ||
-    Math.round(
-      sessions.reduce((acc, s) => acc + (s.durationSeconds || 0), 0) / 60,
-    );
-
   const ownerAuthorSummary = {
     id: profile?.id || "me",
     name,
@@ -304,98 +238,107 @@ function DashboardProfileContent({
   };
 
   const activityEntries: ProfileActivityEntry[] = [
-    ...(userHighlights.data ?? []).map((hl): ProfileActivityEntry => {
-      const meta = resolveBookMeta(hl.bookId, hl.bookTitle, hl.bookCoverUrl);
-      const quotePost: ExplorePostItemDto = {
-        id: hl.id,
-        type: "quote",
-        content: hl.selectedText,
-        note: hl.note,
-        postCaption: hl.postCaption ?? null,
-        postConfig: hl.postConfig ?? null,
-        color: hl.color,
-        chapterNumber: hl.chapterNumber,
-        pageNumber: hl.pageNumber,
-        createdAt: hl.postedAt || hl.createdAt,
-        author: ownerAuthorSummary,
-        book: {
-          id: hl.bookId,
-          slug: hl.bookSlug || meta.slug || hl.bookId,
-          title: hl.bookTitle || meta.title,
-          author: hl.bookAuthor || meta.author || "AnzaBook",
-          coverUrl: hl.bookCoverUrl ?? meta.coverUrl,
-          coverColor: hl.bookCoverColor ?? meta.coverColor,
-          publishedYear: hl.bookPublishedYear ?? meta.publishedYear,
-          genres: hl.bookGenres ?? meta.genres,
-          pageCount: hl.bookPageCount ?? meta.pageCount,
-        },
-      };
+    ...(myNotesQuery.data ?? []).map((creatorPost): ProfileActivityEntry => ({
+      kind: "note",
+      creatorPost,
+      createdAt: creatorPost.publishedAt || creatorPost.createdAt,
+    })),
+    ...(userHighlights.data ?? [])
+      .filter((hl) => Boolean(hl.isPosted))
+      .map((hl): ProfileActivityEntry => {
+        const meta = resolveBookMeta(hl.bookId, hl.bookTitle, hl.bookCoverUrl);
+        const quotePost: ExplorePostItemDto = {
+          id: hl.id,
+          type: "quote",
+          content: hl.selectedText,
+          note: hl.note,
+          postCaption: hl.postCaption ?? null,
+          postConfig: hl.postConfig ?? null,
+          color: hl.color,
+          chapterNumber: hl.chapterNumber,
+          pageNumber: hl.pageNumber,
+          createdAt: hl.postedAt || hl.createdAt,
+          author: ownerAuthorSummary,
+          book: {
+            id: hl.bookId,
+            slug: hl.bookSlug || meta.slug || hl.bookId,
+            title: hl.bookTitle || meta.title,
+            author: hl.bookAuthor || meta.author || "AnzaBook",
+            coverUrl: hl.bookCoverUrl ?? meta.coverUrl,
+            coverColor: hl.bookCoverColor ?? meta.coverColor,
+            publishedYear: hl.bookPublishedYear ?? meta.publishedYear,
+            genres: hl.bookGenres ?? meta.genres,
+            pageCount: hl.bookPageCount ?? meta.pageCount,
+          },
+        };
 
-      return {
-        post: quotePost,
-        isPosted: Boolean(hl.isPosted),
-        onOwnerShare: isOwnProfile
-          ? () => {
-              if (onOpenQuoteStory) {
-                onOpenQuoteStory(hl);
-                return;
+        return {
+          post: quotePost,
+          isPosted: true,
+          onOwnerShare: isOwnProfile
+            ? () => {
+                if (onOpenQuoteStory) {
+                  onOpenQuoteStory(hl);
+                  return;
+                }
+                setInternalQuoteTarget(hl);
               }
-              setInternalQuoteTarget(hl);
-            }
-          : undefined,
-      };
-    }),
-    ...sessions.map((session): ProfileActivityEntry => {
-      const meta = resolveBookMeta(
-        session.bookId,
-        session.bookTitle,
-        session.bookCoverUrl,
-      );
-      const sessionPost: ExplorePostItemDto = {
-        id: session.id,
-        type: "session",
-        title: session.title ?? null,
-        content: session.note?.trim() || "Menyelesaikan sesi membaca.",
-        note: session.note ?? null,
-        postConfig: session.postConfig ?? null,
-        pagesRead: session.pagesRead,
-        wordsRead: session.wordsRead ?? null,
-        durationSeconds: session.durationSeconds,
-        avgWpm: session.avgWpm,
-        startProgressPercent: session.startProgressPercent ?? null,
-        endProgressPercent: session.endProgressPercent ?? null,
-        startChapterNumber: session.startChapterNumber ?? null,
-        endChapterNumber: session.endChapterNumber ?? null,
-        highlightsCount: session.highlightsCount ?? 0,
-        createdAt: session.postedAt || session.createdAt,
-        author: ownerAuthorSummary,
-        book: {
-          id: session.bookId,
-          slug: meta.slug || session.bookId,
-          title: session.bookTitle || meta.title,
-          author: meta.author || "AnzaBook",
-          coverUrl: session.bookCoverUrl ?? meta.coverUrl,
-          coverColor: meta.coverColor,
-          publishedYear: meta.publishedYear,
-          genres: meta.genres,
-          pageCount: meta.pageCount,
-        },
-      };
+            : undefined,
+        };
+      }),
+    ...sessions
+      .filter((session) => Boolean(session.isPosted))
+      .map((session): ProfileActivityEntry => {
+        const meta = resolveBookMeta(
+          session.bookId,
+          session.bookTitle,
+          session.bookCoverUrl,
+        );
+        const sessionPost: ExplorePostItemDto = {
+          id: session.id,
+          type: "session",
+          title: session.title ?? null,
+          content: session.note?.trim() || "Menyelesaikan sesi membaca.",
+          note: session.note ?? null,
+          postConfig: session.postConfig ?? null,
+          pagesRead: session.pagesRead,
+          wordsRead: session.wordsRead ?? null,
+          durationSeconds: session.durationSeconds,
+          avgWpm: session.avgWpm,
+          startProgressPercent: session.startProgressPercent ?? null,
+          endProgressPercent: session.endProgressPercent ?? null,
+          startChapterNumber: session.startChapterNumber ?? null,
+          endChapterNumber: session.endChapterNumber ?? null,
+          highlightsCount: session.highlightsCount ?? 0,
+          createdAt: session.postedAt || session.createdAt,
+          author: ownerAuthorSummary,
+          book: {
+            id: session.bookId,
+            slug: meta.slug || session.bookId,
+            title: session.bookTitle || meta.title,
+            author: meta.author || "AnzaBook",
+            coverUrl: session.bookCoverUrl ?? meta.coverUrl,
+            coverColor: meta.coverColor,
+            publishedYear: meta.publishedYear,
+            genres: meta.genres,
+            pageCount: meta.pageCount,
+          },
+        };
 
-      return {
-        post: sessionPost,
-        isPosted: Boolean(session.isPosted),
-        onOwnerShare: isOwnProfile
-          ? () => {
-              if (onOpenFlexStory) {
-                onOpenFlexStory(session, session.bookTitle);
-                return;
+        return {
+          post: sessionPost,
+          isPosted: true,
+          onOwnerShare: isOwnProfile
+            ? () => {
+                if (onOpenFlexStory) {
+                  onOpenFlexStory(session, session.bookTitle);
+                  return;
+                }
+                setInternalSessionTarget(session);
               }
-              setInternalSessionTarget(session);
-            }
-          : undefined,
-      };
-    }),
+            : undefined,
+        };
+      }),
     ...(profile?.publicReviews ?? []).map((review): ProfileActivityEntry => ({
       post: {
         id: review.id,
@@ -408,11 +351,11 @@ function DashboardProfileContent({
       },
       isPosted: true,
     })),
-  ].sort(
-    (a, b) =>
-      new Date(b.post.createdAt).getTime() -
-      new Date(a.post.createdAt).getTime(),
-  );
+  ].sort((a, b) => {
+    const aTime = a.kind === "note" ? a.createdAt : a.post.createdAt;
+    const bTime = b.kind === "note" ? b.createdAt : b.post.createdAt;
+    return new Date(bTime).getTime() - new Date(aTime).getTime();
+  });
 
   const profileTabs: ProfileTabItem<ProfileSubTab>[] = [
     {
@@ -434,40 +377,6 @@ function DashboardProfileContent({
             label: "Karya",
             count: profile?.publishedBooks?.length || null,
             icon: <BookOpen className="size-4" aria-hidden="true" />,
-          },
-        ]
-      : []),
-    ...(isOwnProfile
-      ? [
-          {
-            id: "author_studio" as const,
-            label: canAccessAuthorStudio ? "Studio Penulis" : "Ruang Karya",
-            count: manuscripts.length > 0 ? manuscripts.length : null,
-            icon: <PenTool className="size-4" aria-hidden="true" />,
-          },
-        ]
-      : []),
-    ...(isOwnProfile &&
-    (isPublisher ||
-      (profile?.managedPublishers && profile.managedPublishers.length > 0))
-      ? [
-          {
-            id: "publisher_studio" as const,
-            label: "Studio Penerbit",
-            count: profile?.managedPublishers?.length || null,
-            icon: <Layers className="size-4" aria-hidden="true" />,
-          },
-        ]
-      : []),
-    ...(isOwnProfile &&
-    (isCommunityOwner ||
-      (profile?.managedCommunities && profile.managedCommunities.length > 0))
-      ? [
-          {
-            id: "community" as const,
-            label: "Komunitas Saya",
-            count: profile?.managedCommunities?.length || null,
-            icon: <Calendar className="size-4" aria-hidden="true" />,
           },
         ]
       : []),
@@ -544,32 +453,7 @@ function DashboardProfileContent({
           ) : undefined
         }
         actions={
-          isOwnProfile ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onStartEdit?.()}
-                className="min-h-11 px-4 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 rounded-xl border-[var(--color-rule)] bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)] text-[var(--color-ink)] transition-colors"
-              >
-                <Edit3 className="size-4" aria-hidden="true" />
-                <span>Sunting Profil</span>
-              </Button>
-
-              {onNavigateSettings && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={onNavigateSettings}
-                  className="min-h-11 px-4 text-xs font-medium cursor-pointer inline-flex items-center gap-1.5 rounded-xl border-[var(--color-rule)] bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)]"
-                  title="Buka Pengaturan Akun"
-                >
-                  <Settings className="size-4" aria-hidden="true" />
-                  <span>Pengaturan</span>
-                </Button>
-              )}
-            </>
-          ) : (
+          isOwnProfile ? undefined : (
             <Button
               type="button"
               onClick={handleToggleFollow}
@@ -594,11 +478,42 @@ function DashboardProfileContent({
             </Button>
           )
         }
-        metrics={[
+        menuItems={
+          isOwnProfile
+            ? [
+                {
+                  id: "edit-profile",
+                  label: "Edit Profil",
+                  icon: (
+                    <Edit3
+                      className="size-4 shrink-0 text-[var(--color-muted)]"
+                      aria-hidden="true"
+                    />
+                  ),
+                  onSelect: () => onStartEdit?.(),
+                },
+                ...(onNavigateSettings
+                  ? [
+                      {
+                        id: "settings",
+                        label: "Pengaturan",
+                        icon: (
+                          <Settings
+                            className="size-4 shrink-0 text-[var(--color-muted)]"
+                            aria-hidden="true"
+                          />
+                        ),
+                        onSelect: () => onNavigateSettings(),
+                      },
+                    ]
+                  : []),
+              ]
+            : undefined
+        }
+        inlineStats={[
           {
-            label: "Pengikut",
+            label: "pengikut",
             value: profile?.followersCount || 0,
-            icon: <Users className="size-3.5" aria-hidden="true" />,
             title: "Lihat daftar pengikut",
             onClick: () =>
               setRelationsDialogState({
@@ -607,26 +522,14 @@ function DashboardProfileContent({
               }),
           },
           {
-            label: "Mengikuti",
+            label: "mengikuti",
             value: profile?.followingCount || 0,
-            icon: <UserCheck className="size-3.5" aria-hidden="true" />,
             title: "Lihat daftar akun yang diikuti",
             onClick: () =>
               setRelationsDialogState({
                 isOpen: true,
                 initialTab: "following",
               }),
-          },
-          {
-            label: "Buku Tamat",
-            value: finishedBooks.length,
-            icon: <BookMarked className="size-3.5" aria-hidden="true" />,
-          },
-          {
-            label: "Total Menit Baca",
-            value: totalMinutesRead,
-            unit: "menit",
-            icon: <Clock className="size-3.5" aria-hidden="true" />,
           },
         ]}
       />
@@ -731,522 +634,7 @@ function DashboardProfileContent({
             </div>
           </div>
         )}
-
-        {/* Sub-Tab 5: Ruang Karya & Studio Penulis */}
-        {activeSubTab === "author_studio" && (
-          <div
-            role="tabpanel"
-            aria-labelledby="dash-profile-tab-author_studio"
-            className="space-y-6"
-          >
-            <CreatorWorkspace
-              userId={profile?.id}
-              canCreateBook={canAccessAuthorStudio}
-              canUsePaidTier={canAccessAuthorStudio || isPublisher}
-              onStartBookManuscript={
-                canAccessAuthorStudio ? handleStartNewManuscript : undefined
-              }
-            />
-
-            {canAccessAuthorStudio && (
-              <div className="space-y-3">
-                <h4 className="font-serif text-base font-bold flex items-center gap-2">
-                  <BookOpen
-                    className="size-4 text-[var(--color-accent)]"
-                    aria-hidden="true"
-                  />
-                  <span>Naskah &amp; Draf Saya ({manuscripts.length})</span>
-                </h4>
-
-                {manuscripts.length === 0 ? (
-                  <div className="p-10 rounded-xl border border-dashed border-[var(--color-rule)] text-center space-y-3">
-                    <p className="text-xs text-[var(--color-muted)]">
-                      Anda belum memiliki draf atau naskah buku di studio.
-                    </p>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={handleStartNewManuscript}
-                      disabled={isCreatingDraft}
-                      className="min-h-11 text-xs cursor-pointer inline-flex items-center gap-1.5"
-                    >
-                      <Plus className="size-3.5" aria-hidden="true" />
-                      <span>Mulai Tulis Naskah Baru</span>
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {manuscripts.map((item) => {
-                      const hasTitle = item.title.trim().length > 0;
-                      const displayTitle = hasTitle
-                        ? item.title
-                        : "Naskah Tanpa Judul";
-                      const hasRealCover =
-                        item.coverUrl === "template" ||
-                        isUsableAssetUrl(item.coverUrl);
-                      const isLockedByPublisher =
-                        item.status === "in_editing" ||
-                        item.status === "published";
-                      const editorialMode =
-                        item.status === "draft" ? "edit" : "preview";
-
-                      const actionItems: ItemActionOption[] = [
-                        {
-                          id: "edit",
-                          label: "Edit Naskah",
-                          icon: (
-                            <PenTool className="size-4" aria-hidden="true" />
-                          ),
-                          onSelect: () => {
-                            void navigate({
-                              to: "/read/$slug",
-                              params: { slug: `manuscript-${item.id}` },
-                              search: {
-                                editorial: editorialMode,
-                                returnTo: authorStudioReturnTo,
-                              } as never,
-                            });
-                          },
-                        },
-                        ...(item.status === "pending_review"
-                          ? [
-                              {
-                                id: "withdraw",
-                                label:
-                                  withdrawingId === item.id
-                                    ? "Menarik Pengajuan..."
-                                    : "Tarik Pengajuan",
-                                icon: (
-                                  <RotateCcw
-                                    className="size-4"
-                                    aria-hidden="true"
-                                  />
-                                ),
-                                disabled: withdrawingId === item.id,
-                                onSelect: () => {
-                                  void (async () => {
-                                    setWithdrawFeedback(null);
-                                    setWithdrawingId(item.id);
-                                    try {
-                                      await withdrawMutation.mutateAsync(
-                                        item.id,
-                                      );
-                                      setWithdrawFeedback({
-                                        id: item.id,
-                                        message:
-                                          "Naskah berhasil ditarik kembali ke draf.",
-                                      });
-                                    } catch (error) {
-                                      setWithdrawFeedback({
-                                        id: item.id,
-                                        isError: true,
-                                        message:
-                                          error instanceof Error
-                                            ? error.message
-                                            : "Gagal menarik kembali naskah.",
-                                      });
-                                    } finally {
-                                      setWithdrawingId(null);
-                                    }
-                                  })();
-                                },
-                              } satisfies ItemActionOption,
-                            ]
-                          : []),
-                        {
-                          id: "delete",
-                          label: "Hapus Naskah",
-                          variant: "destructive",
-                          icon: (
-                            <Trash2 className="size-4" aria-hidden="true" />
-                          ),
-                          disabled: isLockedByPublisher,
-                          description:
-                            item.status === "in_editing"
-                              ? "Sedang disunting penerbit. Tidak dapat dihapus."
-                              : item.status === "published"
-                                ? "Sudah terbit menjadi buku resmi."
-                                : item.status === "pending_review"
-                                  ? "Pengajuan akan ditarik dulu sebelum dihapus."
-                                  : undefined,
-                          onSelect: () => {
-                            setDeleteError(null);
-                            setDeleteTarget(item);
-                          },
-                        },
-                      ];
-
-                      return (
-                        <div
-                          key={item.id}
-                          className="relative rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 sm:p-5 hover:border-[var(--color-ink)]/40 hover:z-20 focus-within:z-20 transition-colors"
-                        >
-                          <Link
-                            to="/read/$slug"
-                            params={{ slug: `manuscript-${item.id}` }}
-                            search={
-                              {
-                                editorial: editorialMode,
-                                returnTo: authorStudioReturnTo,
-                              } as never
-                            }
-                            aria-label={`Buka naskah ${displayTitle}`}
-                            className="absolute inset-0 z-[1] rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)]"
-                          />
-
-                          <div className="relative z-[3] pointer-events-none flex items-start gap-4">
-                            {hasRealCover ? (
-                              <BookCover
-                                book={{
-                                  title: displayTitle,
-                                  author: item.authorName || name,
-                                  coverUrl: item.coverUrl,
-                                  coverColor: item.coverColor,
-                                  genres: item.category
-                                    ? [item.category]
-                                    : undefined,
-                                }}
-                                className="w-16 shrink-0"
-                                decorative
-                              />
-                            ) : (
-                              <ManuscriptCoverPlaceholder
-                                title={item.title}
-                                compact
-                                className="w-16 shrink-0"
-                              />
-                            )}
-
-                            <div className="min-w-0 flex-1 space-y-1.5">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <h5
-                                  className={
-                                    hasTitle
-                                      ? "font-serif text-base font-bold text-[var(--color-ink)]"
-                                      : "font-serif text-base font-normal italic text-[var(--color-muted)]"
-                                  }
-                                >
-                                  {displayTitle}
-                                </h5>
-                                <span
-                                  className={`px-2.5 py-0.5 rounded-md text-[10px] font-semibold uppercase border ${getManuscriptStatusBadgeClass(
-                                    item.status,
-                                  )}`}
-                                >
-                                  {formatManuscriptStatus(item.status)}
-                                </span>
-                              </div>
-
-                              <p className="text-xs text-[var(--color-muted)] line-clamp-2">
-                                {item.synopsis.trim() ||
-                                  "Belum ada sinopsis naskah."}
-                              </p>
-
-                              {item.editorialNotes && (
-                                <div className="mt-2 p-2.5 rounded-lg bg-[var(--color-paper)] border border-[var(--color-rule)] text-xs text-[var(--color-ink-2)]">
-                                  <span className="font-semibold text-xs block text-[var(--color-ink)] mb-0.5">
-                                    Catatan Redaksi Penerbit:
-                                  </span>
-                                  {item.editorialNotes}
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="pointer-events-auto shrink-0">
-                              <ItemActionDrawer
-                                ariaLabel={`Tindakan untuk ${displayTitle}`}
-                                title={displayTitle}
-                                iconVariant="vertical"
-                                items={actionItems}
-                              />
-                            </div>
-                          </div>
-
-                          {withdrawFeedback?.id === item.id && (
-                            <p
-                              role={
-                                withdrawFeedback.isError ? "alert" : "status"
-                              }
-                              className={`relative z-[2] mt-3 text-xs rounded-lg px-3 py-2 border ${
-                                withdrawFeedback.isError
-                                  ? "border-[var(--color-error)]/40 bg-[var(--color-error-soft)] text-[var(--color-ink)]"
-                                  : "border-[var(--color-green)]/40 bg-[var(--color-green-soft)] text-[var(--color-ink)]"
-                              }`}
-                            >
-                              {withdrawFeedback.message}
-                            </p>
-                          )}
-
-                          <div className="relative z-[2] pointer-events-none mt-3 pt-2.5 border-t border-[var(--color-rule)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-muted)] font-mono">
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                              <span>
-                                {item.chapters?.length ||
-                                  item.totalChapters ||
-                                  1}{" "}
-                                chapter
-                              </span>
-                              <span>
-                                Diperbarui{" "}
-                                {new Date(
-                                  item.updatedAt || fallbackTimestamp,
-                                ).toLocaleDateString("id-ID")}
-                              </span>
-                            </div>
-                            <div>
-                              Skema:{" "}
-                              <strong className="text-[var(--color-ink)] font-sans font-semibold">
-                                {formatDigitalPolicy(
-                                  item.proposedDigitalPolicy,
-                                )}
-                              </strong>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Sub-Tab: Studio Penerbit */}
-        {activeSubTab === "publisher_studio" && (
-          <div
-            role="tabpanel"
-            aria-labelledby="dash-profile-tab-publisher_studio"
-            className="space-y-6"
-          >
-            <div className="p-6 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--color-rule)] pb-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <Building2
-                      className="size-5 text-[var(--color-accent)]"
-                      aria-hidden="true"
-                    />
-                    <h3 className="font-serif text-lg font-bold">
-                      Studio Penerbit Anda
-                    </h3>
-                  </div>
-                  <p className="text-xs text-[var(--color-muted)]">
-                    Kelola kotak masuk naskah, katalog buku terbit, tim redaksi,
-                    dan analitik penerbit yang Anda kelola.
-                  </p>
-                </div>
-
-                <Link
-                  to="/publishers/new"
-                  className="inline-flex min-h-11 items-center gap-1.5 px-4 rounded-xl bg-[var(--color-ink)] text-[var(--color-paper)] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer self-start sm:self-auto shrink-0"
-                >
-                  <Plus className="size-3.5" aria-hidden="true" />
-                  <span>Daftarkan Penerbit Baru</span>
-                </Link>
-              </div>
-
-              {!profile?.managedPublishers ||
-              profile.managedPublishers.length === 0 ? (
-                <div className="p-8 rounded-xl border border-dashed border-[var(--color-rule)] text-center space-y-3">
-                  <p className="text-xs text-[var(--color-muted)]">
-                    Anda belum terdaftar sebagai pengurus penerbit atau
-                    pengajuan masih diproses.
-                  </p>
-                  <Link
-                    to="/publishers/new"
-                    className="inline-flex min-h-11 items-center gap-1.5 px-4 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] hover:bg-[var(--color-paper-3)] text-xs font-medium"
-                  >
-                    <Plus className="size-3.5" aria-hidden="true" />
-                    <span>Ajukan Pendaftaran Penerbit</span>
-                  </Link>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {profile.managedPublishers.map((p) => {
-                    const isVerified = p.verificationStatus === "verified";
-                    const isPending = p.verificationStatus === "pending";
-                    return (
-                      <EntityDirectoryCard
-                        key={p.id}
-                        kind="publisher"
-                        name={p.name}
-                        to="/p/$slug"
-                        params={{ slug: p.slug }}
-                        avatarUrl={p.logoUrl}
-                        bannerUrl={p.headerImageUrl}
-                        city={p.city}
-                        description={p.description}
-                        topics={p.topics}
-                        verificationStatus={p.verificationStatus}
-                        rejectionReason={p.rejectionReason}
-                        footerMeta={`Peran: ${formatRoleName(p.role)}`}
-                        notice={
-                          isPending ? (
-                            <p className="mt-2 text-xs text-[var(--color-muted)] bg-[var(--color-paper)] border border-[var(--color-rule)] p-2.5 rounded-lg leading-relaxed">
-                              Pengajuan penerbit sedang ditinjau oleh tim kurasi
-                              AnzaBook.
-                            </p>
-                          ) : undefined
-                        }
-                        actions={
-                          <>
-                            <Link
-                              to="/p/$slug"
-                              params={{ slug: p.slug }}
-                              className="inline-flex min-h-11 items-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium hover:bg-[var(--color-paper-3)]"
-                            >
-                              Halaman Publik
-                            </Link>
-                            {isVerified ? (
-                              <Link
-                                to="/p/$slug/studio"
-                                params={{ slug: p.slug }}
-                                search={{
-                                  returnTo:
-                                    "/app?tab=profile&subtab=publisher_studio",
-                                }}
-                                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-3.5 text-xs font-semibold text-[var(--color-accent-ink)] hover:brightness-95"
-                              >
-                                <span>Buka Studio Penerbit</span>
-                                <ArrowRight
-                                  className="size-3.5"
-                                  aria-hidden="true"
-                                />
-                              </Link>
-                            ) : (
-                              <span className="text-xs text-[var(--color-muted)] italic">
-                                Verifikasi dibutuhkan
-                              </span>
-                            )}
-                          </>
-                        }
-                      />
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Sub-Tab: Komunitas Saya */}
-        {activeSubTab === "community" && (
-          <div
-            role="tabpanel"
-            aria-labelledby="dash-profile-tab-community"
-            className="space-y-6"
-          >
-            <div className="p-6 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--color-rule)] pb-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <Calendar
-                      className="size-5 text-[var(--color-accent)]"
-                      aria-hidden="true"
-                    />
-                    <h3 className="font-serif text-lg font-bold">
-                      Komunitas Literasi yang Dikelola
-                    </h3>
-                  </div>
-                  <p className="text-xs text-[var(--color-muted)]">
-                    Atur kalender agenda bedah buku, peserta acara, dan tautan
-                    komunitas Anda.
-                  </p>
-                </div>
-
-                <Link
-                  to="/communities/new"
-                  className="inline-flex min-h-11 items-center gap-1.5 px-4 rounded-xl bg-[var(--color-ink)] text-[var(--color-paper)] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer self-start sm:self-auto shrink-0"
-                >
-                  <Plus className="size-3.5" aria-hidden="true" />
-                  <span>Daftarkan Komunitas</span>
-                </Link>
-              </div>
-
-              {!profile?.managedCommunities ||
-              profile.managedCommunities.length === 0 ? (
-                <p className="text-xs text-[var(--color-muted)]">
-                  Anda belum mengelola komunitas literasi mana pun.
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {profile.managedCommunities.map((comm) => (
-                    <EntityDirectoryCard
-                      key={comm.id}
-                      kind="community"
-                      name={comm.name}
-                      to="/c/$slug"
-                      params={{ slug: comm.slug }}
-                      avatarUrl={comm.avatarUrl}
-                      bannerUrl={comm.coverUrl}
-                      city={comm.city}
-                      description={comm.description}
-                      verificationStatus={comm.verificationStatus}
-                      rejectionReason={comm.rejectionReason}
-                      footerMeta={`Peran: ${formatRoleName(comm.role)}`}
-                      actions={
-                        <Link
-                          to="/c/$slug"
-                          params={{ slug: comm.slug }}
-                          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-3.5 text-xs font-semibold text-[var(--color-accent-ink)] hover:brightness-95"
-                        >
-                          <span>Kelola Komunitas</span>
-                          <ArrowRight className="size-3.5" aria-hidden="true" />
-                        </Link>
-                      }
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
       </div>
-
-      <ConfirmDeleteDialog
-        open={Boolean(deleteTarget)}
-        title={
-          deleteTarget?.title.trim()
-            ? `Hapus "${deleteTarget.title}"?`
-            : "Hapus Naskah Tanpa Judul?"
-        }
-        description={
-          deleteTarget?.status === "pending_review"
-            ? "Naskah ini sedang menunggu peninjauan penerbit. Menghapus akan menarik pengajuan terlebih dahulu lalu menghapus seluruh isi naskah secara permanen."
-            : "Naskah dan seluruh chapter di dalamnya akan dihapus permanen dan tidak dapat dikembalikan."
-        }
-        warningNote={
-          deleteTarget?.status === "pending_review"
-            ? "Status saat ini: Menunggu Peninjauan. Pengajuan ke penerbit akan dibatalkan otomatis."
-            : undefined
-        }
-        confirmLabel="Hapus Naskah"
-        isPending={deleteManuscriptMutation.isPending}
-        errorMessage={deleteError}
-        onConfirm={async () => {
-          if (!deleteTarget) return;
-          setDeleteError(null);
-          try {
-            await deleteManuscriptMutation.mutateAsync({
-              idOrSlug: deleteTarget.id,
-              withdrawFirst: deleteTarget.status === "pending_review",
-            });
-            setDeleteTarget(null);
-          } catch (error) {
-            setDeleteError(
-              error instanceof Error
-                ? error.message
-                : "Gagal menghapus naskah. Silakan coba lagi.",
-            );
-          }
-        }}
-        onClose={() => {
-          if (!deleteManuscriptMutation.isPending) {
-            setDeleteTarget(null);
-            setDeleteError(null);
-          }
-        }}
-      />
 
       <SocialRelationsDialog
         isOpen={relationsDialogState.isOpen}

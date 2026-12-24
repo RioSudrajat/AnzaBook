@@ -107,7 +107,7 @@
 }
 
 /* Custom Blocks Polish */
-div[data-type="substack-button"] a {
+div[data-type="action-button"] a {
   text-decoration: none;
 }
 

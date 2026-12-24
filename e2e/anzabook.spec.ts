@@ -17,10 +17,11 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
       page.getByRole("button", { name: "Lihat Pilihan Iuran" }),
     ).toHaveCount(0);
     await expect(
-      page.getByText("Premium", { exact: true }).first(),
+      page.getByRole("img", { name: "Buku premium" }).first(),
     ).toBeVisible();
+    await expect(page.getByText("Premium", { exact: true })).toHaveCount(0);
     await page
-      .getByRole("button", { name: "Mulai Membaca" })
+      .getByRole("button", { name: "Baca Sampel" })
       .locator(":visible")
       .first()
       .click();
@@ -293,13 +294,13 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
       }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: /Klaim Akses Digital Buku Fisik/i }),
+      page.getByRole("button", { name: /Klaim Kode Cetak/i }),
     ).toBeVisible();
 
     // Action buttons
     await expect(
       page
-        .getByRole("button", { name: /Mulai Membaca/i })
+        .getByRole("button", { name: /Baca Sampel/i })
         .locator(":visible")
         .first(),
     ).toBeVisible();
@@ -507,14 +508,14 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     // 1. Cycle 1: 7 high-risk strikes trigger immediate auto-suspend in E-Reader
     await triggerSevenHighRiskStrikes();
     await expect(
-      page.getByRole("heading", { name: "Akses E-Reader Dibekukan Sementara" }),
+      page.getByRole("heading", { name: "Akses Baca Dibekukan Sementara" }),
     ).toBeVisible();
     await expect(page.getByText(/siklus ke-1/i)).toBeVisible();
 
     // Reloading confirms backend GET /read enforces 403 READER_SUSPENDED
     await page.reload();
     await expect(
-      page.getByRole("heading", { name: "Akses E-Reader Dibekukan Sementara" }),
+      page.getByRole("heading", { name: "Akses Baca Dibekukan Sementara" }),
     ).toBeVisible();
 
     // 2. Reader submits appeal for Admin review
@@ -589,13 +590,13 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
 
     await triggerSevenHighRiskStrikes();
     await expect(
-      page.getByRole("heading", { name: "Akses E-Reader Dibekukan Sementara" }),
+      page.getByRole("heading", { name: "Akses Baca Dibekukan Sementara" }),
     ).toBeVisible();
     await expect(page.getByText(/siklus ke-2/i)).toBeVisible();
 
     await page.reload();
     await expect(
-      page.getByRole("heading", { name: "Akses E-Reader Dibekukan Sementara" }),
+      page.getByRole("heading", { name: "Akses Baca Dibekukan Sementara" }),
     ).toBeVisible();
   });
 });

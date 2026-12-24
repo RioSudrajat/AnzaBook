@@ -4,6 +4,7 @@ import {
   desc,
   eq,
   gte,
+  ilike,
   inArray,
   isNull,
   ne,
@@ -11,7 +12,23 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import {
+  ARTICLE_MAX_ACTIVE_DRAFTS,
+  ARTICLE_MAX_BODY_LENGTH,
+  ARTICLE_MAX_IMAGES,
+  ARTICLE_PUBLISH_MIN_BODY_LENGTH,
+  countWords,
+  extractImageUrlsFromArticleJson,
+  extractLeadQuoteFromArticleJson,
+  extractPlainTextFromArticleJson,
+  validateArticleBodyJson,
+} from "@starter/shared/article-content";
+import { hasStaffAccess } from "@starter/shared/permissions";
 import type {
+  ArticleHighlightDto,
+  BookDistributionModel,
+  CreatorBookmarkToggleDto,
+  CreatorBookmarksResponseDto,
   CreatorPostDetailDto,
   CreatorPostDto,
   CreatorPostReplyDto,
@@ -23,24 +40,41 @@ import type {
   HomeFeedResponseDto,
   HomeRecommendationItemDto,
   HomeRecommendationsDto,
+  MyCreatorPostsResponseDto,
+  StudioAnalyticsBreakdownDto,
   StudioAnalyticsDailyPointDto,
   StudioAnalyticsSummaryDto,
+  StudioAnalyticsTopArticleDto,
+  StudioAnalyticsTopBookDto,
 } from "@starter/shared/types";
 import {
+  NOTE_MAX_IMAGES,
   NOTE_MAX_LENGTH,
+  type CreateArticleHighlightInput,
   type CreateCreatorPostInput,
   type CreateCreatorPostReplyInput,
   type CreateCreatorReportInput,
   type HomeFeedQuery,
+  type ListMyBookmarksQuery,
   type ListMyCreatorPostsQuery,
+  type ListStudioPostsQuery,
   type StudioAnalyticsQuery,
+  type UpdateArticleHighlightInput,
   type UpdateCreatorPostInput,
 } from "@starter/shared/validators/creator";
+import { env } from "../config/env";
 import { db } from "../db";
+import { escapeLikePattern } from "../lib/sql-utils";
 import { incrementAnalyticsRollup } from "./analytics-rollup.service";
+import {
+  assertReaderNotSuspended,
+  createGuestDrmWatermark,
+  issueOrGetDrmWatermarkSession,
+} from "./drm.service";
 import {
   adminAuditLogs,
   analyticsDailyRollups,
+  articleHighlights,
   bookHighlights,
   bookPurchases,
   books,
@@ -49,6 +83,7 @@ import {
   communityCalendars,
   communityEvents,
   creatorContentReports,
+  creatorPostBookmarks,
   creatorPostLikes,
   creatorPostReplies,
   creatorPostReplyLikes,
@@ -83,9 +118,11 @@ import {
   type FeedBookMeta,
 } from "./feed-preferences.service";
 import {
+  CREATOR_POST_SUMMARY_SELECT,
   getBlockedUserIds,
   hydrateCreatorPosts,
   viewerHasPaidCreatorAccess,
+  type CreatorPostHydrationRow,
 } from "./creator-post-hydration";
 import {
   getPublicSocialPost,
@@ -127,6 +164,33 @@ async function canUsePaidCreatorTier(userId: string): Promise<boolean> {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function getArticleValidationOptions() {
+  return {
+    allowExternalImageHttps: !env.isProduction,
+    allowExternalAudioHttps: false,
+    allowLocalDevAudio: !env.isProduction,
+    mediaPublicOrigin: env.R2_PUBLIC_DOMAIN || undefined,
+    apiPublicOrigin: env.BETTER_AUTH_URL || undefined,
+  };
+}
+
+function assertArticlePublishable(title: string | null, bodyText: string) {
+  if (!title || title.trim().length < 3) {
+    throw new HttpError(
+      422,
+      "ARTICLE_INCOMPLETE",
+      "Judul artikel minimal 3 karakter sebelum diterbitkan.",
+    );
+  }
+  if (bodyText.trim().length < ARTICLE_PUBLISH_MIN_BODY_LENGTH) {
+    throw new HttpError(
+      422,
+      "ARTICLE_INCOMPLETE",
+      `Isi artikel minimal ${ARTICLE_PUBLISH_MIN_BODY_LENGTH} karakter sebelum diterbitkan.`,
+    );
+  }
+}
+
 export async function createCreatorPost(
   userId: string,
   input: CreateCreatorPostInput,
@@ -142,15 +206,6 @@ export async function createCreatorPost(
     }
   }
 
-  const resolvedMediaUrls =
-    input.mediaUrls !== undefined
-      ? input.mediaUrls.filter(Boolean)
-      : input.coverUrl?.trim()
-        ? [input.coverUrl.trim()]
-        : [];
-  const resolvedCoverUrl =
-    input.coverUrl?.trim() || resolvedMediaUrls[0] || null;
-
   if (input.requestId) {
     const [existingByReq] = await db
       .select()
@@ -163,9 +218,118 @@ export async function createCreatorPost(
       )
       .limit(1);
     if (existingByReq) {
-      const [dto] = await hydrateCreatorPosts([existingByReq]);
+      const [dto] = await hydrateCreatorPosts([existingByReq], {
+        viewerUserId: userId,
+        viewerHasPaidAccess: true,
+        includeFullBody: true,
+      });
       return dto!;
     }
+  }
+
+  let resolvedBodyText = input.bodyText.trim();
+  const resolvedBodyJson: Record<string, unknown> | null =
+    input.bodyJson ?? null;
+  let resolvedMediaUrls: string[] = [];
+  let resolvedCoverUrl: string | null = null;
+  let resolvedWordCount = 0;
+  let resolvedExcerpt = input.excerpt?.trim() || null;
+  let resolvedQuoteText = input.quoteText?.trim() || null;
+  const resolvedTitle = input.title?.trim() || null;
+
+  if (input.postType === "article") {
+    if (input.status === "draft") {
+      const [draftCountRow] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(creatorPosts)
+        .where(
+          and(
+            eq(creatorPosts.authorUserId, userId),
+            eq(creatorPosts.postType, "article"),
+            eq(creatorPosts.status, "draft"),
+          ),
+        );
+      if ((draftCountRow?.count ?? 0) >= ARTICLE_MAX_ACTIVE_DRAFTS) {
+        throw new HttpError(
+          422,
+          "DRAFT_LIMIT_REACHED",
+          `Maksimal ${ARTICLE_MAX_ACTIVE_DRAFTS} draf artikel aktif per akun. Hapus atau terbitkan draf lama terlebih dahulu.`,
+        );
+      }
+    }
+
+    if (resolvedBodyJson !== null) {
+      const validation = validateArticleBodyJson(
+        resolvedBodyJson,
+        getArticleValidationOptions(),
+      );
+      if (!validation.ok) {
+        throw new HttpError(422, "INVALID_ARTICLE_CONTENT", validation.message);
+      }
+      resolvedBodyText = extractPlainTextFromArticleJson(resolvedBodyJson);
+      if (resolvedBodyText.length > ARTICLE_MAX_BODY_LENGTH) {
+        throw new HttpError(
+          422,
+          "INVALID_ARTICLE_CONTENT",
+          `Isi artikel maksimal ${ARTICLE_MAX_BODY_LENGTH.toLocaleString("id-ID")} karakter.`,
+        );
+      }
+      resolvedMediaUrls = extractImageUrlsFromArticleJson(resolvedBodyJson);
+      if (resolvedMediaUrls.length > ARTICLE_MAX_IMAGES) {
+        throw new HttpError(
+          422,
+          "INVALID_ARTICLE_CONTENT",
+          `Maksimal ${ARTICLE_MAX_IMAGES} gambar per artikel.`,
+        );
+      }
+    } else {
+      resolvedMediaUrls = (input.mediaUrls ?? []).filter(Boolean);
+    }
+
+    resolvedWordCount = countWords(resolvedBodyText);
+
+    if (input.status === "published") {
+      assertArticlePublishable(resolvedTitle, resolvedBodyText);
+    }
+
+    const stopAtPaywall = input.accessTier === "paid";
+    const autoImages =
+      resolvedBodyJson !== null
+        ? extractImageUrlsFromArticleJson(resolvedBodyJson, { stopAtPaywall })
+        : resolvedMediaUrls;
+
+    resolvedCoverUrl =
+      input.coverUrl === undefined
+        ? (autoImages[0] ?? null)
+        : input.coverUrl?.trim() || null;
+
+    if (input.status === "published") {
+      if (!resolvedExcerpt) {
+        const safeText =
+          resolvedBodyJson !== null
+            ? extractPlainTextFromArticleJson(resolvedBodyJson, {
+                stopAtPaywall,
+              })
+            : stopAtPaywall
+              ? ""
+              : resolvedBodyText;
+        resolvedExcerpt = safeText ? safeText.slice(0, 180).trim() : null;
+      }
+      if (!resolvedQuoteText && resolvedBodyJson !== null) {
+        resolvedQuoteText = extractLeadQuoteFromArticleJson(resolvedBodyJson, {
+          stopAtPaywall,
+        });
+      }
+    }
+  } else {
+    resolvedMediaUrls =
+      input.mediaUrls !== undefined
+        ? input.mediaUrls.filter(Boolean)
+        : input.coverUrl?.trim()
+          ? [input.coverUrl.trim()]
+          : [];
+    resolvedCoverUrl = input.coverUrl?.trim() || resolvedMediaUrls[0] || null;
+    resolvedWordCount = countWords(resolvedBodyText);
   }
 
   const now = new Date();
@@ -177,18 +341,15 @@ export async function createCreatorPost(
       postType: input.postType,
       status: input.status,
       accessTier: input.accessTier,
-      title: input.title?.trim() || null,
-      excerpt:
-        input.excerpt?.trim() ||
-        (input.postType === "article"
-          ? input.bodyText.slice(0, 180).trim()
-          : null),
+      title: resolvedTitle,
+      excerpt: resolvedExcerpt,
       coverUrl: resolvedCoverUrl,
       mediaUrls: resolvedMediaUrls,
-      bodyText: input.bodyText,
-      bodyJson: input.bodyJson ?? null,
+      bodyText: resolvedBodyText,
+      bodyJson: resolvedBodyJson,
+      wordCount: resolvedWordCount,
       topicTag: input.topicTag?.trim() || null,
-      quoteText: input.quoteText?.trim() || null,
+      quoteText: resolvedQuoteText,
       quotedBookId: input.quotedBookId ?? null,
       spotId: input.spotId ?? null,
       hasSpoiler: Boolean(input.hasSpoiler),
@@ -209,7 +370,11 @@ export async function createCreatorPost(
       )
       .limit(1);
     if (existingByReq) {
-      const [dto] = await hydrateCreatorPosts([existingByReq]);
+      const [dto] = await hydrateCreatorPosts([existingByReq], {
+        viewerUserId: userId,
+        viewerHasPaidAccess: true,
+        includeFullBody: true,
+      });
       return dto!;
     }
   }
@@ -222,7 +387,11 @@ export async function createCreatorPost(
     });
   }
 
-  const [dto] = await hydrateCreatorPosts([inserted!]);
+  const [dto] = await hydrateCreatorPosts([inserted!], {
+    viewerUserId: userId,
+    viewerHasPaidAccess: true,
+    includeFullBody: true,
+  });
   return dto!;
 }
 
@@ -258,16 +427,38 @@ export async function updateCreatorPost(
     }
   }
 
-  if (
-    existing.postType === "note" &&
-    input.bodyText !== undefined &&
-    input.bodyText.trim().length > NOTE_MAX_LENGTH
-  ) {
-    throw new HttpError(
-      422,
-      "NOTE_TOO_LONG",
-      `Catatan maksimal ${NOTE_MAX_LENGTH} karakter.`,
-    );
+  if (existing.postType === "note") {
+    if (input.bodyJson !== undefined && input.bodyJson !== null) {
+      throw new HttpError(
+        422,
+        "INVALID_NOTE_CONTENT",
+        "Catatan tidak mendukung dokumen rich text.",
+      );
+    }
+    if (input.mediaUrls && input.mediaUrls.length > NOTE_MAX_IMAGES) {
+      throw new HttpError(
+        422,
+        "NOTE_TOO_MANY_IMAGES",
+        `Maksimal ${NOTE_MAX_IMAGES} gambar per catatan.`,
+      );
+    }
+    if (input.bodyText !== undefined) {
+      const trimmed = input.bodyText.trim();
+      if (trimmed.length < 1) {
+        throw new HttpError(
+          422,
+          "NOTE_EMPTY",
+          "Isi catatan tidak boleh kosong.",
+        );
+      }
+      if (trimmed.length > NOTE_MAX_LENGTH) {
+        throw new HttpError(
+          422,
+          "NOTE_TOO_LONG",
+          `Catatan maksimal ${NOTE_MAX_LENGTH} karakter.`,
+        );
+      }
+    }
   }
 
   const attemptingPublishOrEscapeModeration =
@@ -306,6 +497,7 @@ export async function updateCreatorPost(
   const patch: Partial<typeof creatorPosts.$inferInsert> = {
     updatedAt: new Date(),
   };
+
   if (input.status !== undefined) {
     patch.status = input.status;
     if (input.status === "published" && !existing.publishedAt) {
@@ -316,18 +508,112 @@ export async function updateCreatorPost(
   if (input.title !== undefined) patch.title = input.title?.trim() || null;
   if (input.excerpt !== undefined)
     patch.excerpt = input.excerpt?.trim() || null;
-  if (input.mediaUrls !== undefined) {
-    const cleaned = input.mediaUrls.filter(Boolean);
-    patch.mediaUrls = cleaned;
-    if (input.coverUrl === undefined) {
-      patch.coverUrl = cleaned[0] ?? null;
+
+  if (existing.postType === "article") {
+    if (input.bodyJson !== undefined) {
+      if (input.bodyJson === null) {
+        patch.bodyJson = null;
+        if (input.bodyText !== undefined) {
+          patch.bodyText = input.bodyText.trim();
+          patch.wordCount = countWords(patch.bodyText);
+        }
+      } else {
+        const validation = validateArticleBodyJson(
+          input.bodyJson,
+          getArticleValidationOptions(),
+        );
+        if (!validation.ok) {
+          throw new HttpError(
+            422,
+            "INVALID_ARTICLE_CONTENT",
+            validation.message,
+          );
+        }
+        const extractedText = extractPlainTextFromArticleJson(input.bodyJson);
+        if (extractedText.length > ARTICLE_MAX_BODY_LENGTH) {
+          throw new HttpError(
+            422,
+            "INVALID_ARTICLE_CONTENT",
+            `Isi artikel maksimal ${ARTICLE_MAX_BODY_LENGTH.toLocaleString("id-ID")} karakter.`,
+          );
+        }
+        const extractedImages = extractImageUrlsFromArticleJson(input.bodyJson);
+        if (extractedImages.length > ARTICLE_MAX_IMAGES) {
+          throw new HttpError(
+            422,
+            "INVALID_ARTICLE_CONTENT",
+            `Maksimal ${ARTICLE_MAX_IMAGES} gambar per artikel.`,
+          );
+        }
+        patch.bodyJson = input.bodyJson;
+        patch.bodyText = extractedText;
+        patch.wordCount = countWords(extractedText);
+        patch.mediaUrls = extractedImages;
+      }
+    } else if (input.bodyText !== undefined) {
+      patch.bodyText = input.bodyText.trim();
+      patch.wordCount = countWords(patch.bodyText);
+    }
+
+    if (input.mediaUrls !== undefined && input.bodyJson === undefined) {
+      patch.mediaUrls = input.mediaUrls.filter(Boolean);
+    }
+
+    // For articles, coverUrl is ONLY updated when explicitly provided (preserves "no cover" null and custom covers).
+    if (input.coverUrl !== undefined) {
+      patch.coverUrl = input.coverUrl?.trim() || null;
+    }
+
+    const nextStatus = input.status ?? existing.status;
+    const nextAccessTier = input.accessTier ?? existing.accessTier;
+    const nextTitle = patch.title !== undefined ? patch.title : existing.title;
+    const nextBodyText =
+      patch.bodyText !== undefined ? patch.bodyText : existing.bodyText;
+    const nextBodyJson =
+      patch.bodyJson !== undefined ? patch.bodyJson : existing.bodyJson;
+
+    if (nextStatus === "published") {
+      assertArticlePublishable(nextTitle, nextBodyText);
+      const stopAtPaywall = nextAccessTier === "paid";
+      const nextExcerpt =
+        patch.excerpt !== undefined ? patch.excerpt : existing.excerpt;
+      const nextQuote =
+        input.quoteText !== undefined
+          ? input.quoteText?.trim() || null
+          : existing.quoteText;
+
+      if (!nextExcerpt) {
+        const safeText = nextBodyJson
+          ? extractPlainTextFromArticleJson(nextBodyJson, { stopAtPaywall })
+          : stopAtPaywall
+            ? ""
+            : nextBodyText;
+        if (safeText) patch.excerpt = safeText.slice(0, 180).trim();
+      }
+      if (!nextQuote && nextBodyJson) {
+        const lead = extractLeadQuoteFromArticleJson(nextBodyJson, {
+          stopAtPaywall,
+        });
+        if (lead) patch.quoteText = lead;
+      }
+    }
+  } else {
+    if (input.mediaUrls !== undefined) {
+      const cleaned = input.mediaUrls.filter(Boolean);
+      patch.mediaUrls = cleaned;
+      if (input.coverUrl === undefined) {
+        patch.coverUrl = cleaned[0] ?? null;
+      }
+    }
+    if (input.coverUrl !== undefined) {
+      patch.coverUrl = input.coverUrl?.trim() || null;
+    }
+    if (input.bodyText !== undefined) {
+      patch.bodyText = input.bodyText.trim();
+      patch.wordCount = countWords(patch.bodyText);
     }
   }
-  if (input.coverUrl !== undefined) {
-    patch.coverUrl = input.coverUrl?.trim() || null;
-  }
-  if (input.bodyText !== undefined) patch.bodyText = input.bodyText;
-  if (input.bodyJson !== undefined) patch.bodyJson = input.bodyJson;
+
   if (input.topicTag !== undefined) {
     patch.topicTag = input.topicTag?.trim() || null;
   }
@@ -338,15 +624,76 @@ export async function updateCreatorPost(
   if (input.spotId !== undefined) patch.spotId = input.spotId;
   if (input.hasSpoiler !== undefined) patch.hasSpoiler = input.hasSpoiler;
 
+  const whereConditions = [
+    eq(creatorPosts.id, postId),
+    eq(creatorPosts.authorUserId, userId),
+  ];
+  if (input.expectedVersion !== undefined) {
+    whereConditions.push(eq(creatorPosts.version, input.expectedVersion));
+  }
+
   const [updated] = await db
     .update(creatorPosts)
-    .set(patch)
-    .where(
-      and(eq(creatorPosts.id, postId), eq(creatorPosts.authorUserId, userId)),
-    )
+    .set({
+      ...patch,
+      version: sql`${creatorPosts.version} + 1`,
+    })
+    .where(and(...whereConditions))
     .returning();
 
-  const [dto] = await hydrateCreatorPosts([updated]);
+  if (!updated) {
+    throw new HttpError(
+      409,
+      "VERSION_CONFLICT",
+      "Artikel telah diperbarui di tab lain. Muat ulang versi terbaru sebelum menyimpan.",
+    );
+  }
+
+  if (existing.status !== "published" && updated.status === "published") {
+    await incrementAnalyticsRollup(db, {
+      entityType: "user",
+      entityId: userId,
+      viewsCount: 1,
+    });
+  }
+
+  const [dto] = await hydrateCreatorPosts([updated], {
+    viewerUserId: userId,
+    viewerHasPaidAccess: true,
+    includeFullBody: true,
+  });
+  return dto!;
+}
+
+export async function getEditableArticlePost(
+  userId: string,
+  postId: string,
+): Promise<CreatorPostDto> {
+  const [row] = await db
+    .select()
+    .from(creatorPosts)
+    .where(
+      and(
+        eq(creatorPosts.id, postId),
+        eq(creatorPosts.authorUserId, userId),
+        eq(creatorPosts.postType, "article"),
+      ),
+    )
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(
+      404,
+      "CREATOR_POST_NOT_FOUND",
+      "Artikel tidak ditemukan.",
+    );
+  }
+
+  const [dto] = await hydrateCreatorPosts([row], {
+    viewerUserId: userId,
+    viewerHasPaidAccess: true,
+    includeFullBody: true,
+  });
   return dto!;
 }
 
@@ -404,6 +751,11 @@ export async function getDiscussionDetail(
   viewerUserId: string | null,
   focusedReplyId?: string | null,
   pagination?: { replyLimit?: number; replyOffset?: number },
+  drmContext?: {
+    authSessionId?: string | null;
+    userRole?: string | null;
+    ipAddress?: string | null;
+  },
 ): Promise<DiscussionDetailDto> {
   let creatorPost: CreatorPostDto | null = null;
   let socialPost: ExplorePostItemDto | null = null;
@@ -411,19 +763,42 @@ export async function getDiscussionDetail(
   let baseLikeCount = 0;
   let baseCommentCount = 0;
   let repostCount = 0;
+  let articleWatermark: string | undefined;
 
   const blockedUserIds = await getBlockedUserIds(viewerUserId);
 
   if (targetType === "note" || targetType === "article") {
-    const [row] = await db
-      .select()
+    const [joined] = await db
+      .select({
+        post: creatorPosts,
+        authorBanned: user.banned,
+      })
       .from(creatorPosts)
+      .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
       .where(eq(creatorPosts.id, targetId))
       .limit(1);
+    const row = joined?.post;
+    const isOwner = Boolean(viewerUserId && row?.authorUserId === viewerUserId);
+    let viewerIsStaff = false;
+    if (
+      viewerUserId &&
+      !isOwner &&
+      (row?.moderatedAt || joined?.authorBanned)
+    ) {
+      const [viewerAcc] = await db
+        .select({ role: user.role })
+        .from(user)
+        .where(eq(user.id, viewerUserId))
+        .limit(1);
+      viewerIsStaff = hasStaffAccess(viewerAcc?.role);
+    }
     if (
       !row ||
       row.postType !== targetType ||
-      (row.status !== "published" && row.authorUserId !== viewerUserId) ||
+      (row.status !== "published" && !isOwner) ||
+      ((row.moderatedAt !== null || joined?.authorBanned === true) &&
+        !isOwner &&
+        !viewerIsStaff) ||
       blockedUserIds.has(row.authorUserId)
     ) {
       throw new HttpError(
@@ -432,15 +807,33 @@ export async function getDiscussionDetail(
         "Postingan tidak ditemukan.",
       );
     }
+    if (targetType === "article" && viewerUserId && !isOwner) {
+      await assertReaderNotSuspended(viewerUserId, drmContext?.userRole);
+    }
     const hasPaidAccess =
-      row.accessTier === "paid" && row.authorUserId !== viewerUserId
+      row.accessTier === "paid" && !isOwner
         ? await viewerHasPaidCreatorAccess(viewerUserId)
         : false;
-    const [hydrated] = await hydrateCreatorPosts([row], {
-      viewerUserId,
-      viewerHasPaidAccess: hasPaidAccess,
-    });
+    const [[hydrated], watermark] = await Promise.all([
+      hydrateCreatorPosts([row], {
+        viewerUserId,
+        viewerHasPaidAccess: hasPaidAccess,
+        includeFullBody: true,
+      }),
+      targetType === "article"
+        ? viewerUserId
+          ? issueOrGetDrmWatermarkSession({
+              userId: viewerUserId,
+              articleId: row.id,
+              authSessionId: drmContext?.authSessionId,
+            })
+          : Promise.resolve(
+              createGuestDrmWatermark(row.id, drmContext?.ipAddress),
+            )
+        : Promise.resolve(undefined),
+    ]);
     creatorPost = hydrated!;
+    articleWatermark = watermark;
     rootAuthorUserId = row.authorUserId;
     baseLikeCount = row.likeCount;
     baseCommentCount = row.commentCount;
@@ -491,7 +884,8 @@ export async function getDiscussionDetail(
           eq(creatorPostReplies.postId, targetId),
         ),
       )
-      .orderBy(asc(creatorPostReplies.createdAt)),
+      .orderBy(asc(creatorPostReplies.createdAt))
+      .limit(300),
   ]);
 
   const visibleReplyRows = replyRows.filter(
@@ -508,60 +902,63 @@ export async function getDiscussionDetail(
   ];
   const replyIds = visibleReplyRows.map((r) => r.id);
 
-  const [authorRow, followersRow, followCheck, replyAuthors, myReplyLikes] =
-    await Promise.all([
-      db
-        .select({
-          id: user.id,
-          name: user.name,
-          username: user.username,
-          image: user.image,
-          bio: user.bio,
-          authorStatus: user.authorStatus,
-        })
-        .from(user)
-        .where(eq(user.id, sidebarAuthorId))
-        .limit(1),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(userFollows)
-        .where(eq(userFollows.followingUserId, sidebarAuthorId)),
-      viewerUserId
-        ? db
-            .select({ id: userFollows.id })
-            .from(userFollows)
-            .where(
-              and(
-                eq(userFollows.followerUserId, viewerUserId),
-                eq(userFollows.followingUserId, sidebarAuthorId),
-              ),
-            )
-            .limit(1)
-        : Promise.resolve([]),
-      replyAuthorIds.length > 0
-        ? db
-            .select({
-              id: user.id,
-              name: user.name,
-              username: user.username,
-              image: user.image,
-              authorStatus: user.authorStatus,
-            })
-            .from(user)
-            .where(inArray(user.id, replyAuthorIds))
-        : Promise.resolve([]),
-      viewerUserId && replyIds.length > 0
-        ? db
-            .select({ replyId: creatorPostReplyLikes.replyId })
-            .from(creatorPostReplyLikes)
-            .where(
-              and(
-                eq(creatorPostReplyLikes.userId, viewerUserId),
-                inArray(creatorPostReplyLikes.replyId, replyIds),
-              ),
-            )
-        : Promise.resolve([]),
-    ]);
+  // Split into two tight waves (<= 4 queries each) to respect Workers pg.Pool max: 5.
+  const [authorRow, followersRow, followCheck] = await Promise.all([
+    db
+      .select({
+        id: user.id,
+        name: user.name,
+        username: user.username,
+        image: user.image,
+        bio: user.bio,
+        authorStatus: user.authorStatus,
+      })
+      .from(user)
+      .where(eq(user.id, sidebarAuthorId))
+      .limit(1),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(userFollows)
+      .where(eq(userFollows.followingUserId, sidebarAuthorId)),
+    viewerUserId
+      ? db
+          .select({ id: userFollows.id })
+          .from(userFollows)
+          .where(
+            and(
+              eq(userFollows.followerUserId, viewerUserId),
+              eq(userFollows.followingUserId, sidebarAuthorId),
+            ),
+          )
+          .limit(1)
+      : Promise.resolve([]),
+  ]);
+
+  const [replyAuthors, myReplyLikes] = await Promise.all([
+    replyAuthorIds.length > 0
+      ? db
+          .select({
+            id: user.id,
+            name: user.name,
+            username: user.username,
+            image: user.image,
+            authorStatus: user.authorStatus,
+          })
+          .from(user)
+          .where(inArray(user.id, replyAuthorIds))
+      : Promise.resolve([]),
+    viewerUserId && replyIds.length > 0
+      ? db
+          .select({ replyId: creatorPostReplyLikes.replyId })
+          .from(creatorPostReplyLikes)
+          .where(
+            and(
+              eq(creatorPostReplyLikes.userId, viewerUserId),
+              inArray(creatorPostReplyLikes.replyId, replyIds),
+            ),
+          )
+      : Promise.resolve([]),
+  ]);
 
   const replyAuthorMap = new Map(replyAuthors.map((a) => [a.id, a]));
   const likedReplyIds = new Set(myReplyLikes.map((l) => l.replyId));
@@ -656,6 +1053,7 @@ export async function getDiscussionDetail(
     replies: pagedReplies,
     hasMoreReplies,
     totalTopLevelReplies,
+    ...(articleWatermark ? { watermark: articleWatermark } : {}),
   };
 }
 
@@ -989,17 +1387,26 @@ export async function getCreatorPostDetail(
   postId: string,
   viewerUserId: string | null,
   focusedReplyId?: string | null,
+  drmContext?: {
+    authSessionId?: string | null;
+    userRole?: string | null;
+    ipAddress?: string | null;
+  },
 ): Promise<CreatorPostDetailDto> {
-  const [row] = await db
-    .select()
+  const [joined] = await db
+    .select({ post: creatorPosts, authorBanned: user.banned })
     .from(creatorPosts)
+    .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
     .where(eq(creatorPosts.id, postId))
     .limit(1);
+  const row = joined?.post;
+  const isOwner = Boolean(viewerUserId && row?.authorUserId === viewerUserId);
 
   const blockedUserIds = await getBlockedUserIds(viewerUserId);
   if (
     !row ||
-    (row.status !== "published" && row.authorUserId !== viewerUserId) ||
+    (row.status !== "published" && !isOwner) ||
+    ((row.moderatedAt !== null || joined?.authorBanned === true) && !isOwner) ||
     blockedUserIds.has(row.authorUserId)
   ) {
     throw new HttpError(
@@ -1009,14 +1416,31 @@ export async function getCreatorPostDetail(
     );
   }
 
+  if (row.postType === "article" && viewerUserId && !isOwner) {
+    await assertReaderNotSuspended(viewerUserId, drmContext?.userRole);
+  }
   const hasPaidAccess =
-    row.accessTier === "paid" && row.authorUserId !== viewerUserId
+    row.accessTier === "paid" && !isOwner
       ? await viewerHasPaidCreatorAccess(viewerUserId)
       : false;
-  const [postDto] = await hydrateCreatorPosts([row], {
-    viewerUserId,
-    viewerHasPaidAccess: hasPaidAccess,
-  });
+  const [[postDto], articleWatermark] = await Promise.all([
+    hydrateCreatorPosts([row], {
+      viewerUserId,
+      viewerHasPaidAccess: hasPaidAccess,
+      includeFullBody: true,
+    }),
+    row.postType === "article"
+      ? viewerUserId
+        ? issueOrGetDrmWatermarkSession({
+            userId: viewerUserId,
+            articleId: row.id,
+            authSessionId: drmContext?.authSessionId,
+          })
+        : Promise.resolve(
+            createGuestDrmWatermark(row.id, drmContext?.ipAddress),
+          )
+      : Promise.resolve(undefined),
+  ]);
 
   const [likeCheck, replyRows] = await Promise.all([
     viewerUserId
@@ -1160,6 +1584,7 @@ export async function getCreatorPostDetail(
       isFollowing: Boolean(followCheck[0]),
     },
     replies: topLevelReplies.reverse(),
+    ...(articleWatermark ? { watermark: articleWatermark } : {}),
   };
 }
 
@@ -1471,14 +1896,259 @@ export async function listMyCreatorPosts(
   }
 
   const rows = await db
-    .select()
+    .select(CREATOR_POST_SUMMARY_SELECT)
     .from(creatorPosts)
     .where(and(...conditions))
     .orderBy(desc(creatorPosts.updatedAt))
     .limit(query.limit)
     .offset(query.offset);
 
-  return hydrateCreatorPosts(rows);
+  return hydrateCreatorPosts(rows, {
+    viewerUserId: userId,
+    viewerHasPaidAccess: true,
+    includeFullBody: false,
+  });
+}
+
+export async function listStudioCreatorPosts(
+  userId: string,
+  query: ListStudioPostsQuery,
+): Promise<MyCreatorPostsResponseDto> {
+  const baseConditions = [eq(creatorPosts.authorUserId, userId)];
+  if (query.postType !== "all") {
+    baseConditions.push(eq(creatorPosts.postType, query.postType));
+  }
+  if (query.accessTier !== "all") {
+    baseConditions.push(eq(creatorPosts.accessTier, query.accessTier));
+  }
+  if (query.q) {
+    const pattern = `%${escapeLikePattern(query.q)}%`;
+    baseConditions.push(
+      or(
+        ilike(creatorPosts.title, pattern),
+        ilike(creatorPosts.excerpt, pattern),
+        ilike(creatorPosts.topicTag, pattern),
+        ilike(creatorPosts.quoteText, pattern),
+      )!,
+    );
+  }
+
+  const pageConditions = [...baseConditions];
+  if (query.status !== "all") {
+    pageConditions.push(eq(creatorPosts.status, query.status));
+  }
+
+  const orderByClauses =
+    query.sort === "published_desc"
+      ? [
+          desc(
+            sql`COALESCE(${creatorPosts.publishedAt}, ${creatorPosts.updatedAt})`,
+          ),
+          desc(creatorPosts.id),
+        ]
+      : query.sort === "popular_desc"
+        ? [
+            desc(
+              sql`(${creatorPosts.likeCount} + ${creatorPosts.commentCount} + ${creatorPosts.bookmarkCount})`,
+            ),
+            desc(creatorPosts.updatedAt),
+            desc(creatorPosts.id),
+          ]
+        : [desc(creatorPosts.updatedAt), desc(creatorPosts.id)];
+
+  const [rawRows, countRows] = await Promise.all([
+    db
+      .select(CREATOR_POST_SUMMARY_SELECT)
+      .from(creatorPosts)
+      .where(and(...pageConditions))
+      .orderBy(...orderByClauses)
+      .limit(query.limit + 1)
+      .offset(query.offset),
+    db
+      .select({
+        status: creatorPosts.status,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(creatorPosts)
+      .where(and(...baseConditions))
+      .groupBy(creatorPosts.status),
+  ]);
+
+  const counts = { published: 0, draft: 0, unpublished: 0 };
+  for (const row of countRows) {
+    if (row.status === "published") counts.published = row.count;
+    else if (row.status === "draft") counts.draft = row.count;
+    else if (row.status === "unpublished") counts.unpublished = row.count;
+  }
+
+  const hasMore = rawRows.length > query.limit;
+  const pageRows = hasMore ? rawRows.slice(0, query.limit) : rawRows;
+  const items = await hydrateCreatorPosts(pageRows, {
+    viewerUserId: userId,
+    viewerHasPaidAccess: true,
+    includeFullBody: false,
+  });
+
+  return {
+    items,
+    counts,
+    hasMore,
+    nextOffset: hasMore ? query.offset + items.length : null,
+  };
+}
+
+export async function toggleCreatorPostBookmark(
+  userId: string,
+  postId: string,
+): Promise<CreatorBookmarkToggleDto> {
+  const [joined] = await db
+    .select({
+      id: creatorPosts.id,
+      postType: creatorPosts.postType,
+      status: creatorPosts.status,
+      authorUserId: creatorPosts.authorUserId,
+      moderatedAt: creatorPosts.moderatedAt,
+      authorBanned: user.banned,
+    })
+    .from(creatorPosts)
+    .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
+    .where(eq(creatorPosts.id, postId))
+    .limit(1);
+
+  if (
+    !joined ||
+    joined.postType !== "article" ||
+    joined.status !== "published" ||
+    joined.moderatedAt !== null ||
+    joined.authorBanned === true
+  ) {
+    throw new HttpError(
+      404,
+      "CREATOR_POST_NOT_FOUND",
+      "Artikel tidak ditemukan.",
+    );
+  }
+
+  const blockedUserIds = await getBlockedUserIds(userId);
+  if (blockedUserIds.has(joined.authorUserId)) {
+    throw new HttpError(
+      403,
+      "USER_BLOCKED",
+      "Anda tidak dapat berinteraksi dengan akun ini.",
+    );
+  }
+
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ id: creatorPostBookmarks.id })
+      .from(creatorPostBookmarks)
+      .where(
+        and(
+          eq(creatorPostBookmarks.postId, postId),
+          eq(creatorPostBookmarks.userId, userId),
+        ),
+      )
+      .limit(1);
+
+    if (existing) {
+      const deleted = await tx
+        .delete(creatorPostBookmarks)
+        .where(eq(creatorPostBookmarks.id, existing.id))
+        .returning({ id: creatorPostBookmarks.id });
+      const [updated] =
+        deleted.length > 0
+          ? await tx
+              .update(creatorPosts)
+              .set({
+                bookmarkCount: sql`GREATEST(0, ${creatorPosts.bookmarkCount} - 1)`,
+              })
+              .where(eq(creatorPosts.id, postId))
+              .returning({ bookmarkCount: creatorPosts.bookmarkCount })
+          : await tx
+              .select({ bookmarkCount: creatorPosts.bookmarkCount })
+              .from(creatorPosts)
+              .where(eq(creatorPosts.id, postId))
+              .limit(1);
+      return {
+        bookmarked: false,
+        bookmarkCount: updated?.bookmarkCount ?? 0,
+      };
+    }
+
+    const inserted = await tx
+      .insert(creatorPostBookmarks)
+      .values({ postId, userId })
+      .onConflictDoNothing()
+      .returning({ id: creatorPostBookmarks.id });
+
+    const [updated] =
+      inserted.length > 0
+        ? await tx
+            .update(creatorPosts)
+            .set({
+              bookmarkCount: sql`${creatorPosts.bookmarkCount} + 1`,
+            })
+            .where(eq(creatorPosts.id, postId))
+            .returning({ bookmarkCount: creatorPosts.bookmarkCount })
+        : await tx
+            .select({ bookmarkCount: creatorPosts.bookmarkCount })
+            .from(creatorPosts)
+            .where(eq(creatorPosts.id, postId))
+            .limit(1);
+
+    return {
+      bookmarked: true,
+      bookmarkCount: updated?.bookmarkCount ?? 0,
+    };
+  });
+}
+
+export async function listMyBookmarkedPosts(
+  userId: string,
+  query: ListMyBookmarksQuery,
+): Promise<CreatorBookmarksResponseDto> {
+  const [blockedUserIds, hasPaidAccess] = await Promise.all([
+    getBlockedUserIds(userId),
+    viewerHasPaidCreatorAccess(userId),
+  ]);
+  const blockedArr = [...blockedUserIds];
+
+  const conditions = [
+    eq(creatorPostBookmarks.userId, userId),
+    eq(creatorPosts.postType, "article"),
+    eq(creatorPosts.status, "published"),
+    isNull(creatorPosts.moderatedAt),
+    or(isNull(user.banned), eq(user.banned, false)),
+  ];
+  if (blockedArr.length > 0) {
+    conditions.push(notInArray(creatorPosts.authorUserId, blockedArr));
+  }
+
+  const rows = await db
+    .select({ post: CREATOR_POST_SUMMARY_SELECT })
+    .from(creatorPostBookmarks)
+    .innerJoin(creatorPosts, eq(creatorPostBookmarks.postId, creatorPosts.id))
+    .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
+    .where(and(...conditions))
+    .orderBy(desc(creatorPostBookmarks.createdAt), desc(creatorPosts.id))
+    .limit(query.limit + 1)
+    .offset(query.offset);
+
+  const hasMore = rows.length > query.limit;
+  const pageRows = (hasMore ? rows.slice(0, query.limit) : rows).map(
+    (r) => r.post,
+  );
+  const items = await hydrateCreatorPosts(pageRows, {
+    viewerUserId: userId,
+    viewerHasPaidAccess: hasPaidAccess,
+    includeFullBody: false,
+  });
+
+  return {
+    items,
+    hasMore,
+    nextOffset: hasMore ? query.offset + items.length : null,
+  };
 }
 
 function decodeFeedCursor(raw?: string): { ts: Date; id: string } | null {
@@ -1563,7 +2233,7 @@ const TOPIC_CREATOR_CANDIDATE_LIMIT = 240;
 const TOPIC_SOCIAL_CANDIDATE_LIMIT = 140;
 
 async function hydrateFeedItemsWithStats(params: {
-  creatorRows: (typeof creatorPosts.$inferSelect)[];
+  creatorRows: CreatorPostHydrationRow[];
   socialPosts: ExplorePostItemDto[];
   viewerUserId: string | null;
   hasPaidAccess: boolean;
@@ -1575,6 +2245,7 @@ async function hydrateFeedItemsWithStats(params: {
   const hydratedCreatorPosts = await hydrateCreatorPosts(creatorRows, {
     viewerUserId,
     viewerHasPaidAccess: hasPaidAccess,
+    includeFullBody: false,
   });
 
   const creatorNoteIds = hydratedCreatorPosts
@@ -1850,7 +2521,7 @@ export async function getHomeFeed(
     const [creatorJoinRows, rawSocialPosts] = await Promise.all([
       ownershipChecks.length > 0
         ? db
-            .select({ post: creatorPosts })
+            .select({ post: CREATOR_POST_SUMMARY_SELECT })
             .from(creatorPosts)
             .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
             .where(and(...creatorConditions))
@@ -1964,7 +2635,7 @@ export async function getHomeFeed(
     const [recentCreatorRows, exactTagCreatorRows, rawSocialPosts] =
       await Promise.all([
         db
-          .select({ post: creatorPosts })
+          .select({ post: CREATOR_POST_SUMMARY_SELECT })
           .from(creatorPosts)
           .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
           .where(and(...baseCreatorConditions))
@@ -1977,7 +2648,7 @@ export async function getHomeFeed(
           .limit(TOPIC_CREATOR_CANDIDATE_LIMIT),
         profile.sqlTagVariants.length > 0
           ? db
-              .select({ post: creatorPosts })
+              .select({ post: CREATOR_POST_SUMMARY_SELECT })
               .from(creatorPosts)
               .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
               .where(
@@ -2004,7 +2675,7 @@ export async function getHomeFeed(
         }),
       ]);
 
-    const creatorById = new Map<string, typeof creatorPosts.$inferSelect>();
+    const creatorById = new Map<string, CreatorPostHydrationRow>();
     for (const row of [...exactTagCreatorRows, ...recentCreatorRows]) {
       creatorById.set(row.post.id, row.post);
     }
@@ -2098,7 +2769,7 @@ export async function getHomeFeed(
     activeSignals,
   ] = await Promise.all([
     db
-      .select({ post: creatorPosts })
+      .select({ post: CREATOR_POST_SUMMARY_SELECT })
       .from(creatorPosts)
       .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
       .where(and(...forYouCreatorConditions))
@@ -2548,6 +3219,7 @@ export async function getStudioAnalytics(
       date,
       views: row?.viewsCount ?? 0,
       validReadMinutes: row?.validReadMinutes ?? 0,
+      readingMinutes: row?.validReadMinutes ?? 0,
       followersDelta: row?.followersDelta ?? 0,
       rsvps: row?.rsvpCount ?? 0,
       checkins: row?.checkinCount ?? 0,
@@ -2565,9 +3237,19 @@ export async function getStudioAnalytics(
   let checkins = series.reduce((acc, s) => acc + s.checkins, 0);
   let revenueNetIdr = series.reduce((acc, s) => acc + s.revenueNetIdr, 0);
   let views = series.reduce((acc, s) => acc + s.views, 0);
+  let breakdown: StudioAnalyticsBreakdownDto | undefined;
+  let topBooks: StudioAnalyticsTopBookDto[] | undefined;
+  let topArticles: StudioAnalyticsTopArticleDto[] | undefined;
 
   if (query.entityType === "user" || query.entityType === "author") {
-    const [followerRow, postRow, authorBooks] = await Promise.all([
+    const [
+      followerRow,
+      postRow,
+      postSplitRows,
+      topArticleRows,
+      authorBooks,
+      walletRevRow,
+    ] = await Promise.all([
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(userFollows)
@@ -2582,12 +3264,89 @@ export async function getStudioAnalytics(
             gte(creatorPosts.createdAt, startTimestamp),
           ),
         ),
+      db
+        .select({
+          postType: creatorPosts.postType,
+          count: sql<number>`count(*)::int`,
+          likes: sql<number>`coalesce(sum(${creatorPosts.likeCount}), 0)::int`,
+          comments: sql<number>`coalesce(sum(${creatorPosts.commentCount}), 0)::int`,
+          bookmarks: sql<number>`coalesce(sum(${creatorPosts.bookmarkCount}), 0)::int`,
+        })
+        .from(creatorPosts)
+        .where(
+          and(
+            eq(creatorPosts.authorUserId, userId),
+            eq(creatorPosts.status, "published"),
+          ),
+        )
+        .groupBy(creatorPosts.postType),
+      db
+        .select({
+          id: creatorPosts.id,
+          title: creatorPosts.title,
+          coverUrl: creatorPosts.coverUrl,
+          publishedAt: creatorPosts.publishedAt,
+          likeCount: creatorPosts.likeCount,
+          commentCount: creatorPosts.commentCount,
+          bookmarkCount: creatorPosts.bookmarkCount,
+          wordCount: creatorPosts.wordCount,
+        })
+        .from(creatorPosts)
+        .where(
+          and(
+            eq(creatorPosts.authorUserId, userId),
+            eq(creatorPosts.postType, "article"),
+            eq(creatorPosts.status, "published"),
+          ),
+        )
+        .orderBy(
+          desc(
+            sql`${creatorPosts.likeCount} + ${creatorPosts.commentCount} + ${creatorPosts.bookmarkCount}`,
+          ),
+          desc(creatorPosts.publishedAt),
+        )
+        .limit(5),
       query.entityType === "author"
         ? db
-            .select({ id: books.id })
+            .select({
+              id: books.id,
+              slug: books.slug,
+              title: books.title,
+              coverUrl: books.coverUrl,
+              coverColor: books.coverColor,
+              digitalPolicy: books.digitalPolicy,
+              readCount: books.readCount,
+              ratingAvg: books.ratingAvg,
+              ratingCount: books.ratingCount,
+            })
             .from(books)
             .where(
               and(eq(books.authorUserId, userId), eq(books.isArchived, false)),
+            )
+            .orderBy(desc(books.readCount), desc(books.createdAt))
+        : Promise.resolve([]),
+      query.entityType === "author"
+        ? db
+            .select({
+              total: sql<number>`coalesce(sum(${walletLedgerEntries.amountIdr}), 0)::int`,
+            })
+            .from(walletLedgerEntries)
+            .innerJoin(
+              walletAccounts,
+              eq(walletLedgerEntries.walletAccountId, walletAccounts.id),
+            )
+            .where(
+              and(
+                eq(walletAccounts.ownerType, "author"),
+                eq(walletAccounts.ownerId, userId),
+                inArray(walletLedgerEntries.entryType, [
+                  "sale_credit",
+                  "nakama_settlement",
+                  "affiliate_commission",
+                ]),
+                sql`${walletLedgerEntries.amountIdr} > 0`,
+                gte(walletLedgerEntries.createdAt, startTimestamp),
+              ),
             )
         : Promise.resolve([]),
     ]);
@@ -2596,53 +3355,159 @@ export async function getStudioAnalytics(
     publishedPosts = postRow[0]?.count ?? 0;
     publishedBooks = authorBooks.length;
 
+    const articleAgg = postSplitRows.find((r) => r.postType === "article");
+    const noteAgg = postSplitRows.find((r) => r.postType === "note");
+    const articlesCount = articleAgg?.count ?? 0;
+    const notesCount = noteAgg?.count ?? 0;
+    const articleLikes = articleAgg?.likes ?? 0;
+    const articleComments = articleAgg?.comments ?? 0;
+    const articleBookmarks = articleAgg?.bookmarks ?? 0;
+
+    topArticles = topArticleRows.map((a) => ({
+      id: a.id,
+      title: a.title?.trim() || "Artikel Tanpa Judul",
+      coverUrl: a.coverUrl,
+      publishedAt: a.publishedAt ? a.publishedAt.toISOString() : null,
+      likeCount: a.likeCount,
+      commentCount: a.commentCount,
+      bookmarkCount: a.bookmarkCount,
+      wordCount: a.wordCount,
+    }));
+
+    const totalBookReads = authorBooks.reduce(
+      (sum, b) => sum + (b.readCount ?? 0),
+      0,
+    );
+    const totalRatingsCount = authorBooks.reduce(
+      (sum, b) => sum + (b.ratingCount ?? 0),
+      0,
+    );
+    const weightedRatingSum = authorBooks.reduce(
+      (sum, b) => sum + (b.ratingAvg ?? 0) * (b.ratingCount ?? 0),
+      0,
+    );
+    const bookRatingsAvg =
+      totalRatingsCount > 0
+        ? Math.round((weightedRatingSum / totalRatingsCount) * 10) / 10
+        : 0;
+
+    let totalReadingSessionsInPeriod = 0;
+    let totalReadingMinutesInPeriod = 0;
+    let royaltyValidMinutesInPeriod = 0;
+    let totalUniqueReadersInPeriod = 0;
+    const royaltyRevenueInPeriodIdr = walletRevRow[0]?.total ?? 0;
+
     if (query.entityType === "author" && authorBooks.length > 0) {
       const bookIds = authorBooks.map((b) => b.id);
-      const [sessionByDay, readersAgg] = await Promise.all([
-        db
-          .select({
-            day: sql<string>`to_char(${readingSessions.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
-            totalSec: sql<number>`coalesce(sum(${readingSessions.durationSeconds}), 0)::int`,
-            sessionCount: sql<number>`count(*)::int`,
-          })
-          .from(readingSessions)
-          .where(
-            and(
-              inArray(readingSessions.bookId, bookIds),
-              eq(readingSessions.isValidForRoyalty, true),
-              gte(readingSessions.createdAt, startTimestamp),
+      const [sessionByDay, allReadersAgg, validReadersAgg, byBookRows] =
+        await Promise.all([
+          db
+            .select({
+              day: sql<string>`to_char(${readingSessions.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
+              totalSec: sql<number>`coalesce(sum(${readingSessions.durationSeconds}), 0)::int`,
+              royaltySec: sql<number>`coalesce(sum(${readingSessions.durationSeconds}) filter (where ${readingSessions.isValidForRoyalty} = true), 0)::int`,
+              sessionCount: sql<number>`count(*)::int`,
+            })
+            .from(readingSessions)
+            .where(
+              and(
+                inArray(readingSessions.bookId, bookIds),
+                gte(readingSessions.createdAt, startTimestamp),
+              ),
+            )
+            .groupBy(
+              sql`to_char(${readingSessions.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
             ),
-          )
-          .groupBy(
-            sql`to_char(${readingSessions.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
-          ),
-        db
-          .select({
-            count: sql<number>`count(distinct ${readingSessions.userId})::int`,
-          })
-          .from(readingSessions)
-          .where(
-            and(
-              inArray(readingSessions.bookId, bookIds),
-              eq(readingSessions.isValidForRoyalty, true),
-              gte(readingSessions.createdAt, startTimestamp),
+          db
+            .select({
+              count: sql<number>`count(distinct ${readingSessions.userId})::int`,
+              sessions: sql<number>`count(*)::int`,
+              totalSec: sql<number>`coalesce(sum(${readingSessions.durationSeconds}), 0)::int`,
+              royaltySec: sql<number>`coalesce(sum(${readingSessions.durationSeconds}) filter (where ${readingSessions.isValidForRoyalty} = true), 0)::int`,
+            })
+            .from(readingSessions)
+            .where(
+              and(
+                inArray(readingSessions.bookId, bookIds),
+                gte(readingSessions.createdAt, startTimestamp),
+              ),
             ),
-          ),
-      ]);
+          db
+            .select({
+              count: sql<number>`count(distinct ${readingSessions.userId})::int`,
+            })
+            .from(readingSessions)
+            .where(
+              and(
+                inArray(readingSessions.bookId, bookIds),
+                eq(readingSessions.isValidForRoyalty, true),
+                gte(readingSessions.createdAt, startTimestamp),
+              ),
+            ),
+          db
+            .select({
+              bookId: readingSessions.bookId,
+              totalSec: sql<number>`coalesce(sum(${readingSessions.durationSeconds}), 0)::int`,
+              royaltySec: sql<number>`coalesce(sum(${readingSessions.durationSeconds}) filter (where ${readingSessions.isValidForRoyalty} = true), 0)::int`,
+              uniqueReaders: sql<number>`count(distinct ${readingSessions.userId})::int`,
+            })
+            .from(readingSessions)
+            .where(
+              and(
+                inArray(readingSessions.bookId, bookIds),
+                gte(readingSessions.createdAt, startTimestamp),
+              ),
+            )
+            .groupBy(readingSessions.bookId),
+        ]);
+
       for (const bucket of sessionByDay) {
         const pt = seriesByDate.get(bucket.day);
         if (pt) {
           pt.validReadMinutes = Math.max(
             pt.validReadMinutes,
+            Math.round((bucket.royaltySec ?? 0) / 60),
+          );
+          pt.readingMinutes = Math.max(
+            pt.readingMinutes ?? 0,
             Math.round((bucket.totalSec ?? 0) / 60),
           );
           pt.views = Math.max(pt.views, bucket.sessionCount ?? 0);
         }
       }
+
+      const agg = allReadersAgg[0];
+      totalReadingSessionsInPeriod = agg?.sessions ?? 0;
+      totalReadingMinutesInPeriod = Math.round((agg?.totalSec ?? 0) / 60);
+      royaltyValidMinutesInPeriod = Math.round((agg?.royaltySec ?? 0) / 60);
+      totalUniqueReadersInPeriod = agg?.count ?? 0;
+
       validReadMinutes = series.reduce((acc, s) => acc + s.validReadMinutes, 0);
       views = series.reduce((acc, s) => acc + s.views, 0);
-      uniqueReaders = readersAgg[0]?.count ?? 0;
-    } else if (query.entityType === "user") {
+      uniqueReaders = validReadersAgg[0]?.count ?? 0;
+      revenueNetIdr = Math.max(revenueNetIdr, royaltyRevenueInPeriodIdr);
+
+      const perBookStats = new Map(byBookRows.map((r) => [r.bookId, r]));
+      topBooks = authorBooks.slice(0, 5).map((b) => {
+        const stat = perBookStats.get(b.id);
+        return {
+          id: b.id,
+          slug: b.slug,
+          title: b.title,
+          coverUrl: b.coverUrl,
+          coverColor: b.coverColor,
+          digitalPolicy: b.digitalPolicy as BookDistributionModel,
+          readCount: b.readCount,
+          ratingAvg: b.ratingAvg,
+          ratingCount: b.ratingCount,
+          sessionMinutesInPeriod: Math.round((stat?.totalSec ?? 0) / 60),
+          royaltyMinutesInPeriod: Math.round((stat?.royaltySec ?? 0) / 60),
+          uniqueReadersInPeriod: stat?.uniqueReaders ?? 0,
+        };
+      });
+    } else if (query.entityType === "author") {
+      topBooks = [];
+    } else {
       const [postEngagement] = await db
         .select({
           totalEngagement: sql<number>`coalesce(sum(${creatorPosts.likeCount} + ${creatorPosts.commentCount}), 0)::int`,
@@ -2657,6 +3522,23 @@ export async function getStudioAnalytics(
         );
       uniqueReaders = postEngagement?.totalEngagement ?? 0;
     }
+
+    breakdown = {
+      booksCount: authorBooks.length,
+      articlesCount,
+      notesCount,
+      totalBookReads,
+      totalReadingSessionsInPeriod,
+      totalReadingMinutesInPeriod,
+      royaltyValidMinutesInPeriod,
+      totalUniqueReadersInPeriod,
+      articleLikes,
+      articleComments,
+      articleBookmarks,
+      bookRatingsAvg,
+      bookRatingsCount: totalRatingsCount,
+      royaltyRevenueInPeriodIdr,
+    };
   } else if (query.entityType === "publisher") {
     const [followerRow, pubBooks] = await Promise.all([
       db
@@ -2857,5 +3739,141 @@ export async function getStudioAnalytics(
       revenueNetIdr,
     },
     series,
+    ...(breakdown ? { breakdown } : {}),
+    ...(topBooks ? { topBooks } : {}),
+    ...(topArticles ? { topArticles } : {}),
   };
+}
+
+function toArticleHighlightDto(
+  row: typeof articleHighlights.$inferSelect,
+): ArticleHighlightDto {
+  return {
+    id: row.id,
+    userId: row.userId,
+    postId: row.postId,
+    selectedText: row.selectedText,
+    color: row.color,
+    note: row.note ?? null,
+    postCaption: row.postCaption ?? null,
+    postConfig: row.postConfig ?? null,
+    isPosted: row.isPosted,
+    postedAt: row.postedAt ? row.postedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function listArticleHighlights(
+  userId: string,
+  postId: string,
+): Promise<ArticleHighlightDto[]> {
+  const rows = await db
+    .select()
+    .from(articleHighlights)
+    .where(
+      and(
+        eq(articleHighlights.userId, userId),
+        eq(articleHighlights.postId, postId),
+      ),
+    )
+    .orderBy(desc(articleHighlights.createdAt));
+
+  return rows.map(toArticleHighlightDto);
+}
+
+export async function createArticleHighlight(
+  userId: string,
+  postId: string,
+  input: CreateArticleHighlightInput,
+): Promise<ArticleHighlightDto> {
+  const [post] = await db
+    .select({
+      id: creatorPosts.id,
+      postType: creatorPosts.postType,
+      status: creatorPosts.status,
+      accessTier: creatorPosts.accessTier,
+      authorUserId: creatorPosts.authorUserId,
+      moderatedAt: creatorPosts.moderatedAt,
+    })
+    .from(creatorPosts)
+    .where(eq(creatorPosts.id, postId))
+    .limit(1);
+
+  if (!post || post.postType !== "article") {
+    throw new HttpError(404, "NOT_FOUND", "Artikel tidak ditemukan.");
+  }
+
+  const isOwner = post.authorUserId === userId;
+  if (!isOwner && (post.status !== "published" || post.moderatedAt !== null)) {
+    throw new HttpError(404, "NOT_FOUND", "Artikel tidak tersedia.");
+  }
+
+  if (post.accessTier === "paid" && !isOwner) {
+    const hasAccess = await viewerHasPaidCreatorAccess(userId);
+    if (!hasAccess) {
+      throw new HttpError(
+        403,
+        "PAYWALL_REQUIRED",
+        "Hanya pelanggan Nakama yang dapat menyorot artikel berbayar ini.",
+      );
+    }
+  }
+
+  const [created] = await db
+    .insert(articleHighlights)
+    .values({
+      userId,
+      postId,
+      selectedText: input.selectedText.trim(),
+      color: input.color,
+      note: input.note?.trim() || null,
+    })
+    .returning();
+
+  return toArticleHighlightDto(created!);
+}
+
+export async function updateArticleHighlight(
+  userId: string,
+  highlightId: string,
+  input: UpdateArticleHighlightInput,
+): Promise<ArticleHighlightDto> {
+  const [updated] = await db
+    .update(articleHighlights)
+    .set({
+      ...(input.color !== undefined ? { color: input.color } : {}),
+      ...(input.note !== undefined ? { note: input.note?.trim() || null } : {}),
+    })
+    .where(
+      and(
+        eq(articleHighlights.id, highlightId),
+        eq(articleHighlights.userId, userId),
+      ),
+    )
+    .returning();
+
+  if (!updated) {
+    throw new HttpError(404, "NOT_FOUND", "Stabilo tidak ditemukan.");
+  }
+
+  return toArticleHighlightDto(updated);
+}
+
+export async function deleteArticleHighlight(
+  userId: string,
+  highlightId: string,
+): Promise<void> {
+  const deleted = await db
+    .delete(articleHighlights)
+    .where(
+      and(
+        eq(articleHighlights.id, highlightId),
+        eq(articleHighlights.userId, userId),
+      ),
+    )
+    .returning({ id: articleHighlights.id });
+
+  if (deleted.length === 0) {
+    throw new HttpError(404, "NOT_FOUND", "Stabilo tidak ditemukan.");
+  }
 }

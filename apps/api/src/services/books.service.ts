@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   and,
   desc,
@@ -52,6 +51,7 @@ import {
 } from "./ledger.service";
 import {
   assertReaderNotSuspended,
+  createGuestDrmWatermark,
   enforceChapterWindowRateLimit,
   issueOrGetDrmWatermarkSession,
 } from "./drm.service";
@@ -726,6 +726,27 @@ export async function startBookCheckout(
   });
 }
 
+export async function listMyBookPurchases(
+  userId: string,
+): Promise<BookPurchaseOrderDto[]> {
+  const rows = await db
+    .select({
+      purchase: bookPurchases,
+      book: {
+        slug: books.slug,
+        title: books.title,
+        coverUrl: books.coverUrl,
+      },
+    })
+    .from(bookPurchases)
+    .innerJoin(books, eq(bookPurchases.bookId, books.id))
+    .where(eq(bookPurchases.userId, userId))
+    .orderBy(desc(bookPurchases.createdAt))
+    .limit(50);
+
+  return rows.map((row) => toBookPurchaseOrderDto(row.purchase, row.book));
+}
+
 export async function getBookPurchaseOrder(
   userId: string,
   purchaseId: string,
@@ -1359,6 +1380,8 @@ export function toBookSummary(
     digitalPriceIdr: row.digitalPriceIdr,
     authorRoyaltyShareBps: row.authorRoyaltyShareBps,
     isArchived: row.isArchived,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
   };
 }
 
@@ -1841,18 +1864,6 @@ export function _resetBookReadCooldowns(): void {
   bookReadCooldownCache.clear();
 }
 
-function createGuestWatermark(
-  bookId: string,
-  ipAddress?: string | null,
-): string {
-  const digest = createHash("sha256")
-    .update(`${bookId}:${ipAddress ?? "guest"}`)
-    .digest("hex")
-    .slice(0, 8)
-    .toUpperCase();
-  return `GUEST-${digest}`;
-}
-
 async function recordBookReadOpen(
   bookId: string,
   userId: string | null,
@@ -2111,7 +2122,7 @@ export async function getBookReaderPayload(
           authSessionId,
         })
       : Promise.resolve(
-          createGuestWatermark(book.id, requestContext?.ipAddress),
+          createGuestDrmWatermark(book.id, requestContext?.ipAddress),
         ),
   ]);
 

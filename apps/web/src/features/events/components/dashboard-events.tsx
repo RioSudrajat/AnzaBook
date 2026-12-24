@@ -5,12 +5,14 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
 import {
   ArrowRight,
+  ArrowUpRight,
   BookOpen,
   Calendar as CalendarIcon,
   LayoutGrid,
   List,
   Lock,
   MapPin,
+  MoreHorizontal,
   Pencil,
   RotateCcw,
   Search,
@@ -27,6 +29,7 @@ import {
   parseEventThemeSpec,
 } from "@starter/shared/validators/community";
 import { Button } from "@/components/ui/button";
+import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
 import { EventsGridSkeleton } from "@/components/ui/page-skeletons";
 import { authClient } from "@/lib/auth-client";
 import { isUsableAssetUrl } from "@/lib/media-url";
@@ -82,8 +85,7 @@ function getRsvpBadgeMeta(
   if (status === "going") {
     return {
       label: "Terdaftar",
-      className:
-        "bg-[var(--color-green-soft)] text-[var(--color-green)] border-[var(--color-green)]/30",
+      className: "bg-background/95 text-foreground border-foreground/25",
     };
   }
   if (status === "pending_approval") {
@@ -221,9 +223,8 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
     React.useState<CommunityEventSummaryDto | null>(null);
   const [shareEvent, setShareEvent] =
     React.useState<CommunityEventSummaryDto | null>(null);
-  const [confirmDeleteSlug, setConfirmDeleteSlug] = React.useState<
-    string | null
-  >(null);
+  const [confirmDeleteEvent, setConfirmDeleteEvent] =
+    React.useState<CommunityEventSummaryDto | null>(null);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
 
   useBodyScrollLock(isHostGateOpen);
@@ -276,7 +277,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
   const handleSelectTab = (tab: EventsFilterTab) => {
     setRawFilterTab(tab);
     setDeleteError(null);
-    setConfirmDeleteSlug(null);
+    setConfirmDeleteEvent(null);
     if (tab === "hosting" || tab === "my_rsvps") {
       setLifecycleScope("upcoming");
     }
@@ -436,11 +437,12 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
     return Object.values(groups);
   }, [bodyEvents]);
 
-  const handleConfirmDelete = async (slug: string) => {
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteEvent) return;
     setDeleteError(null);
     try {
-      await deleteEventMutation.mutateAsync(slug);
-      setConfirmDeleteSlug(null);
+      await deleteEventMutation.mutateAsync(confirmDeleteEvent.slug);
+      setConfirmDeleteEvent(null);
     } catch (err: unknown) {
       setDeleteError(formatEventApiError(err, "Gagal menghapus acara."));
     }
@@ -523,6 +525,39 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
               );
             })}
           </div>
+
+          {filterTab === "hosting" && (
+            <div
+              role="group"
+              aria-label="Rentang waktu acara"
+              className="hidden sm:inline-flex shrink-0 items-center rounded-xl border border-border bg-[var(--color-paper-2)] p-1 text-xs"
+            >
+              <button
+                type="button"
+                aria-pressed={lifecycleScope === "upcoming"}
+                onClick={() => setLifecycleScope("upcoming")}
+                className={`min-h-11 rounded-lg px-3.5 font-medium transition-colors cursor-pointer ${
+                  lifecycleScope === "upcoming"
+                    ? "bg-background text-foreground font-semibold shadow-xs border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Aktif &amp; Mendatang
+              </button>
+              <button
+                type="button"
+                aria-pressed={lifecycleScope === "past"}
+                onClick={() => setLifecycleScope("past")}
+                className={`min-h-11 rounded-lg px-3.5 font-medium transition-colors cursor-pointer ${
+                  lifecycleScope === "past"
+                    ? "bg-background text-foreground font-semibold shadow-xs border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Selesai / Lewat
+              </button>
+            </div>
+          )}
 
           {showViewToggle && (
             <div
@@ -755,11 +790,19 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
         </search>
 
         {(filterTab === "hosting" || filterTab === "my_rsvps") && (
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-3 ${
+              filterTab === "hosting" && !hasActiveFilters ? "sm:hidden" : ""
+            }`}
+          >
             <div
               role="group"
               aria-label="Rentang waktu acara"
-              className="inline-flex items-center rounded-xl border border-border bg-[var(--color-paper-2)] p-1 text-xs"
+              className={`grid w-full grid-cols-2 items-center rounded-xl border border-border bg-[var(--color-paper-2)] p-1 text-xs ${
+                filterTab === "hosting"
+                  ? "sm:hidden"
+                  : "sm:inline-flex sm:w-auto"
+              }`}
             >
               <button
                 type="button"
@@ -788,7 +831,7 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
             </div>
 
             {hasActiveFilters && (
-              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <div className="flex items-center gap-3 text-xs text-muted-foreground sm:ml-auto">
                 <span className="font-mono tabular-nums">
                   Ditemukan {totalEventsCount} agenda
                 </span>
@@ -1035,173 +1078,20 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
           )}
         </div>
       ) : filterTab === "hosting" ? (
-        <div className="space-y-4">
-          {events.map((ev) => {
-            const isConfirming = confirmDeleteSlug === ev.slug;
-            const evSpec = parseEventThemeSpec(ev.themePreset);
-            const evTheme = resolveEventThemeVars(evSpec);
-            const seatInfo = getSeatSummaryText(ev);
-            const locationLabel = getLocationLabel(ev);
-            const eventTypeLabel =
-              EVENT_TYPE_LABELS[ev.eventType] ||
-              ev.eventType.trim() ||
-              "Agenda Komunitas";
-            return (
-              <div
-                key={ev.id}
-                className="rounded-2xl border border-border bg-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-              >
-                <div className="flex items-start gap-4 min-w-0">
-                  {isUsableAssetUrl(ev.coverUrl) ? (
-                    <img
-                      src={ev.coverUrl}
-                      alt={ev.title}
-                      className="size-20 sm:size-24 rounded-xl border border-border object-cover shrink-0 bg-muted"
-                    />
-                  ) : (
-                    <div
-                      aria-hidden="true"
-                      className="size-20 sm:size-24 rounded-xl border border-border shrink-0 bg-muted"
-                    />
-                  )}
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums">
-                      <span
-                        className="size-2 rounded-full shrink-0"
-                        style={{ backgroundColor: evTheme.accentMeta.swatch }}
-                        aria-hidden="true"
-                      />
-                      <span>{formatShortDate(ev.startsAt)}</span>
-                      <span>·</span>
-                      <span>{formatCardTime(ev.startsAt)}</span>
-                      <span className="rounded bg-[var(--color-paper-2)] border border-border px-1.5 py-0.5 font-sans text-[10px] font-medium text-foreground">
-                        {eventTypeLabel}
-                      </span>
-                      {ev.visibility === "private_link" && (
-                        <span className="inline-flex items-center gap-1 rounded bg-[var(--color-paper-2)] border border-border px-1.5 py-0.5 font-sans text-[10px] text-foreground">
-                          <Lock className="size-3" aria-hidden="true" />
-                          Privat
-                        </span>
-                      )}
-                      {ev.pendingRsvpCount !== undefined &&
-                        ev.pendingRsvpCount > 0 && (
-                          <span className="rounded bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/40 px-2 py-0.5 font-sans text-[10px] text-foreground font-semibold tabular-nums">
-                            {ev.pendingRsvpCount} perlu persetujuan
-                          </span>
-                        )}
-                    </div>
-
-                    <h3 className="font-serif text-lg font-bold text-foreground line-clamp-1 text-balance">
-                      {ev.title}
-                    </h3>
-
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                      <span className="font-medium text-foreground">
-                        {ev.calendarName}
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        {ev.format === "online" ? (
-                          <Video
-                            className="size-3.5 text-[var(--color-water)]"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <MapPin
-                            className="size-3.5 text-[var(--color-accent-text)]"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span>{locationLabel}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                        <Users className="size-3.5" aria-hidden="true" />
-                        <span>{seatInfo.text}</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
-                  <Button
-                    asChild
-                    variant="outline"
-                    className="min-h-11 text-xs"
-                  >
-                    <Link to="/events/$slug" params={{ slug: ev.slug }}>
-                      <span>Buka Halaman</span>
-                      <ArrowRight className="size-3.5" aria-hidden="true" />
-                    </Link>
-                  </Button>
-
-                  <Button
-                    type="button"
-                    onClick={() => setManagingAttendeesFor(ev)}
-                    className="min-h-11 bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:opacity-90 font-semibold text-xs"
-                  >
-                    <Users className="size-3.5" aria-hidden="true" />
-                    <span>Kelola Peserta</span>
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setShareEvent(ev)}
-                    className="min-h-11 text-xs"
-                  >
-                    <Share2 className="size-3.5" aria-hidden="true" />
-                    <span>Bagikan</span>
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setEditingEvent(ev)}
-                    className="min-h-11 text-xs"
-                  >
-                    <Pencil className="size-3.5" aria-hidden="true" />
-                    <span>Edit</span>
-                  </Button>
-
-                  {!isConfirming ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        setDeleteError(null);
-                        setConfirmDeleteSlug(ev.slug);
-                      }}
-                      className="min-h-11 text-xs text-[var(--color-error)] border-[var(--color-error)]/35"
-                    >
-                      <Trash2 className="size-3.5" aria-hidden="true" />
-                      <span>Hapus</span>
-                    </Button>
-                  ) : (
-                    <div className="col-span-2 flex items-center gap-1.5">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={deleteEventMutation.isPending}
-                        onClick={() => void handleConfirmDelete(ev.slug)}
-                        className="min-h-11 flex-1 sm:flex-none text-xs bg-[var(--color-error-soft)] text-[var(--color-error)] border-[var(--color-error)]/40 font-semibold"
-                      >
-                        {deleteEventMutation.isPending
-                          ? "Menghapus..."
-                          : "Konfirmasi Hapus"}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setConfirmDeleteSlug(null)}
-                        className="min-h-11 text-xs"
-                      >
-                        Batal
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+        <div className="space-y-3">
+          {events.map((ev) => (
+            <HostingEventCard
+              key={ev.id}
+              ev={ev}
+              onManageAttendees={setManagingAttendeesFor}
+              onShare={setShareEvent}
+              onEdit={setEditingEvent}
+              onRequestDelete={(target) => {
+                setDeleteError(null);
+                setConfirmDeleteEvent(target);
+              }}
+            />
+          ))}
         </div>
       ) : (
         <div
@@ -1361,6 +1251,27 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
         />
       )}
 
+      <ConfirmDeleteDialog
+        open={Boolean(confirmDeleteEvent)}
+        title="Hapus Acara Ini?"
+        description={
+          confirmDeleteEvent
+            ? `Acara "${confirmDeleteEvent.title}" beserta daftar pendaftarannya akan dihapus permanen.`
+            : ""
+        }
+        warningNote="Peserta yang sudah terdaftar tidak lagi dapat membuka tiket check-in acara ini."
+        confirmLabel="Hapus Acara"
+        isPending={deleteEventMutation.isPending}
+        errorMessage={deleteError}
+        onConfirm={handleConfirmDelete}
+        onClose={() => {
+          if (!deleteEventMutation.isPending) {
+            setConfirmDeleteEvent(null);
+            setDeleteError(null);
+          }
+        }}
+      />
+
       {isHostGateOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
@@ -1429,6 +1340,284 @@ export function DashboardEvents({ initialView }: DashboardEventsProps) {
         </div>
       )}
     </div>
+  );
+}
+
+function HostingEventCard({
+  ev,
+  onManageAttendees,
+  onShare,
+  onEdit,
+  onRequestDelete,
+}: {
+  ev: CommunityEventSummaryDto;
+  onManageAttendees: (ev: CommunityEventSummaryDto) => void;
+  onShare: (ev: CommunityEventSummaryDto) => void;
+  onEdit: (ev: CommunityEventSummaryDto) => void;
+  onRequestDelete: (ev: CommunityEventSummaryDto) => void;
+}) {
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const [openUpward, setOpenUpward] = React.useState(false);
+  const menuContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+  const menuRef = React.useRef<HTMLDivElement | null>(null);
+
+  const evSpec = parseEventThemeSpec(ev.themePreset);
+  const evTheme = resolveEventThemeVars(evSpec);
+  const seatInfo = getSeatSummaryText(ev);
+  const locationLabel = getLocationLabel(ev);
+  const eventTypeLabel =
+    EVENT_TYPE_LABELS[ev.eventType] ||
+    ev.eventType.trim() ||
+    "Agenda Komunitas";
+  const pendingCount = ev.pendingRsvpCount ?? 0;
+
+  React.useEffect(() => {
+    if (!menuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        menuContainerRef.current &&
+        target &&
+        !menuContainerRef.current.contains(target)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMenuOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [menuOpen]);
+
+  const toggleMenu = (focusFirst = false) => {
+    if (menuOpen) {
+      setMenuOpen(false);
+      return;
+    }
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (rect) {
+      setOpenUpward(window.innerHeight - rect.bottom < 168 && rect.top > 168);
+    }
+    setMenuOpen(true);
+    if (focusFirst) {
+      requestAnimationFrame(() => {
+        const first =
+          menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+        first?.focus();
+      });
+    }
+  };
+
+  const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? items.length - 1
+          : ((current < 0 ? 0 : current) +
+              (event.key === "ArrowUp" ? -1 : 1) +
+              items.length) %
+            items.length;
+    items[next]?.focus();
+  };
+
+  return (
+    <article className="group relative rounded-2xl border border-border bg-card p-4 sm:px-5 sm:py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors hover:border-foreground/30">
+      <div className="flex items-start gap-3.5 min-w-0">
+        {isUsableAssetUrl(ev.coverUrl) ? (
+          <img
+            src={ev.coverUrl}
+            alt={ev.title}
+            className="size-16 sm:size-20 rounded-xl border border-border object-cover shrink-0 bg-muted"
+          />
+        ) : (
+          <div
+            aria-hidden="true"
+            className="size-16 sm:size-20 rounded-xl border border-border shrink-0 bg-muted"
+          />
+        )}
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+            <span
+              className="size-2 rounded-full shrink-0"
+              style={{ backgroundColor: evTheme.accentMeta.swatch }}
+              aria-hidden="true"
+            />
+            <span>{formatShortDate(ev.startsAt)}</span>
+            <span aria-hidden="true">·</span>
+            <span>{formatCardTime(ev.startsAt)}</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-sans text-muted-foreground">
+              {eventTypeLabel}
+            </span>
+            {ev.visibility === "private_link" && (
+              <span className="inline-flex items-center gap-1 rounded bg-[var(--color-paper-2)] border border-border px-1.5 py-0.5 font-sans text-[10px] text-foreground">
+                <Lock className="size-3" aria-hidden="true" />
+                Privat
+              </span>
+            )}
+            {pendingCount > 0 && (
+              <span className="font-sans font-semibold text-[var(--color-accent-text)] tabular-nums">
+                · {pendingCount} menunggu
+              </span>
+            )}
+          </div>
+
+          <h3 className="font-serif text-lg font-bold text-foreground line-clamp-1 leading-snug text-balance group-hover:text-[var(--color-accent-text)] transition-colors">
+            <Link
+              to="/events/$slug"
+              params={{ slug: ev.slug }}
+              className="after:absolute after:inset-0 rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              {ev.title}
+            </Link>
+          </h3>
+
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">
+              {ev.calendarName}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              {ev.format === "online" ? (
+                <Video
+                  className="size-3.5 text-[var(--color-water)] shrink-0"
+                  aria-hidden="true"
+                />
+              ) : (
+                <MapPin
+                  className="size-3.5 text-[var(--color-accent-text)] shrink-0"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="truncate">{locationLabel}</span>
+            </span>
+            <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+              <Users className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{seatInfo.text}</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="relative z-10 flex items-center gap-2 shrink-0">
+        <Button
+          type="button"
+          onClick={() => onManageAttendees(ev)}
+          className="min-h-11 flex-1 md:flex-none rounded-xl bg-[var(--color-accent)] px-4 text-[var(--color-accent-ink)] hover:opacity-90 font-semibold text-xs cursor-pointer"
+        >
+          <Users className="size-3.5 shrink-0" aria-hidden="true" />
+          <span>Kelola Peserta</span>
+          {pendingCount > 0 && (
+            <span className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none tabular-nums">
+              {pendingCount}
+            </span>
+          )}
+        </Button>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          onClick={() => onShare(ev)}
+          aria-label={`Bagikan ${ev.title}`}
+          title="Bagikan acara"
+          className="size-11 shrink-0 rounded-xl border-border bg-background hover:bg-muted cursor-pointer"
+        >
+          <Share2 className="size-4" aria-hidden="true" />
+        </Button>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          onClick={() => onEdit(ev)}
+          aria-label={`Sunting ${ev.title}`}
+          title="Sunting acara"
+          className="size-11 shrink-0 rounded-xl border-border bg-background hover:bg-muted cursor-pointer"
+        >
+          <Pencil className="size-4" aria-hidden="true" />
+        </Button>
+
+        <div ref={menuContainerRef} className="relative shrink-0">
+          <Button
+            ref={triggerRef}
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-label={`Opsi lainnya untuk ${ev.title}`}
+            title="Opsi lainnya"
+            onClick={() => toggleMenu(false)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                toggleMenu(true);
+              }
+            }}
+            className="size-11 rounded-xl border-border bg-background hover:bg-muted cursor-pointer"
+          >
+            <MoreHorizontal className="size-4" aria-hidden="true" />
+          </Button>
+
+          {menuOpen && (
+            <div
+              ref={menuRef}
+              role="menu"
+              aria-label={`Aksi untuk ${ev.title}`}
+              onKeyDown={handleMenuKeyDown}
+              className={`absolute right-0 z-40 w-48 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg ${
+                openUpward ? "bottom-full mb-1.5" : "top-full mt-1.5"
+              }`}
+            >
+              <Link
+                role="menuitem"
+                to="/events/$slug"
+                params={{ slug: ev.slug }}
+                onClick={() => setMenuOpen(false)}
+                className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-foreground hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+              >
+                <ArrowUpRight
+                  className="size-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>Buka Halaman</span>
+              </Link>
+              <hr aria-hidden="true" className="my-1 border-border" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onRequestDelete(ev);
+                }}
+                className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-[var(--color-error)] hover:bg-[var(--color-error-soft)] focus-visible:bg-[var(--color-error-soft)] focus-visible:outline-none cursor-pointer"
+              >
+                <Trash2 className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>Hapus Acara</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </article>
   );
 }
 

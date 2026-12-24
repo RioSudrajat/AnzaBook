@@ -27,6 +27,7 @@ import {
   formatRupiah,
 } from "@/features/membership/presentation";
 import { ApiError } from "@/lib/api/client";
+import { isUsableAssetUrl } from "@/lib/media-url";
 
 const purchaseStatusLabel: Record<BookPurchaseOrderDto["status"], string> = {
   pending: "Menunggu Pembayaran",
@@ -185,7 +186,7 @@ function BookCheckoutStatus({
         </h1>
 
         <div className="flex items-center gap-3.5 pt-2">
-          {order.bookCoverUrl ? (
+          {isUsableAssetUrl(order.bookCoverUrl) ? (
             <img
               src={order.bookCoverUrl}
               alt={order.bookTitle}

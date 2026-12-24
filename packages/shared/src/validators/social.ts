@@ -161,6 +161,9 @@ export type ApplyAuthorInput = z.infer<typeof applyAuthorSchema>;
 export type FollowUserInput = z.infer<typeof followUserSchema>;
 
 export const quoteTemplateSchema = z.enum([
+  "photo_blur",
+  "accent_solid",
+  "clean_paper",
   "book_cover",
   "furrow_paper",
   "night_stabilo",
@@ -174,7 +177,7 @@ export const sessionTemplateSchema = z.enum([
   "literary_index",
 ]);
 
-export const cardAspectSchema = z.enum(["square", "story", "4:3"]);
+export const cardAspectSchema = z.enum(["square", "portrait", "story", "4:3"]);
 
 export const quotePostConfigSchema = z
   .object({

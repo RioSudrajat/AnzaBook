@@ -12,6 +12,7 @@ import {
 import { HttpError } from "../lib/http-error";
 import {
   getStorageService,
+  storeValidatedAudio,
   storeValidatedImage,
   storeValidatedOgPng,
 } from "../lib/storage";
@@ -21,6 +22,7 @@ import { postMediaUploadRateLimit } from "../middleware/spot-rate-limit";
 import { isCalendarManager } from "../services/events.service";
 
 const SAFE_IMAGE_FILENAME_REGEX = /^[0-9a-f-]{36}\.(jpg|png|webp)$/i;
+const SAFE_AUDIO_FILENAME_REGEX = /^[0-9a-f-]{36}\.(mp3|m4a|wav|ogg|webm)$/i;
 const SAFE_SLUG_REGEX = /^[a-z0-9][a-z0-9-]{0,120}$/;
 const SAFE_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,6 +31,14 @@ const EXT_TO_MIME: Record<string, string> = {
   jpg: "image/jpeg",
   png: "image/png",
   webp: "image/webp",
+};
+
+const AUDIO_EXT_TO_MIME: Record<string, string> = {
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  webm: "audio/webm",
 };
 
 const rawPngBody = express.raw({
@@ -50,6 +60,34 @@ mediaRouter.post(
   async (req, res) => {
     const rawBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     const stored = await storeValidatedImage(rawBuffer);
+    res.status(201).json({ data: stored });
+  },
+);
+
+mediaRouter.post(
+  "/upload-audio",
+  requireAuth,
+  requireTrustedOrigin,
+  postMediaUploadRateLimit,
+  express.raw({
+    type: [
+      "audio/mpeg",
+      "audio/mp3",
+      "audio/mp4",
+      "audio/x-m4a",
+      "audio/m4a",
+      "audio/wav",
+      "audio/x-wav",
+      "audio/ogg",
+      "audio/webm",
+      "video/webm",
+      "application/octet-stream",
+    ],
+    limit: "25mb",
+  }),
+  async (req, res) => {
+    const rawBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const stored = await storeValidatedAudio(rawBuffer);
     res.status(201).json({ data: stored });
   },
 );
@@ -358,5 +396,54 @@ mediaRouter.get("/images/:filename", async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
   res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+  res.send(buffer);
+});
+
+mediaRouter.get("/audio/:filename", async (req, res) => {
+  const filename = String(req.params.filename || "");
+  if (!SAFE_AUDIO_FILENAME_REGEX.test(filename)) {
+    throw new HttpError(404, "NOT_FOUND", "Berkas tidak ditemukan.");
+  }
+
+  const ext = filename.split(".").pop()?.toLowerCase() ?? "mp3";
+  const mime = AUDIO_EXT_TO_MIME[ext] ?? "application/octet-stream";
+  const buffer = await getStorageService().readObject(`audio/${filename}`);
+  if (!buffer) {
+    throw new HttpError(404, "NOT_FOUND", "Berkas tidak ditemukan.");
+  }
+
+  res.setHeader("Content-Type", mime);
+  res.setHeader("Accept-Ranges", "bytes");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+  res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+
+  const rangeHeader = req.headers.range;
+  if (typeof rangeHeader === "string" && rangeHeader.startsWith("bytes=")) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+    if (match) {
+      const start = match[1] ? Number.parseInt(match[1], 10) : 0;
+      const end = match[2]
+        ? Math.min(buffer.length - 1, Number.parseInt(match[2], 10))
+        : buffer.length - 1;
+      if (
+        Number.isFinite(start) &&
+        Number.isFinite(end) &&
+        start <= end &&
+        start < buffer.length
+      ) {
+        res.status(206);
+        res.setHeader(
+          "Content-Range",
+          `bytes ${start}-${end}/${buffer.length}`,
+        );
+        res.setHeader("Content-Length", String(end - start + 1));
+        res.send(buffer.subarray(start, end + 1));
+        return;
+      }
+    }
+  }
+
+  res.setHeader("Content-Length", String(buffer.length));
   res.send(buffer);
 });

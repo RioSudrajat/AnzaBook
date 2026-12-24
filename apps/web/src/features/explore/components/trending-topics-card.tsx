@@ -55,8 +55,6 @@ export function TrendingTopicsCard({
 
       <ul className="divide-y divide-[var(--color-rule)]">
         {topics.slice(0, limit).map((topic, index) => {
-          const totalPosts = topic.postCount + topic.bookCount;
-          const stats = `${totalPosts.toLocaleString("id-ID")} postingan`;
           const cleanLabel = topic.label.replace(/^#+/, "");
 
           return (
@@ -84,21 +82,16 @@ export function TrendingTopicsCard({
                     },
                   });
                 }}
-                className="flex w-full min-h-11 items-start gap-2.5 py-2.5 text-left transition-colors hover:text-[var(--color-accent-text)] focus-visible:outline-2 focus-visible:outline-ring rounded-md cursor-pointer"
+                className="flex w-full min-h-11 items-center gap-2.5 py-2.5 text-left transition-colors hover:text-[var(--color-accent-text)] focus-visible:outline-2 focus-visible:outline-ring rounded-md cursor-pointer"
               >
-                <span className="mt-0.5 font-mono text-[11px] font-semibold text-muted-foreground w-4 shrink-0">
+                <span className="font-mono text-[11px] font-semibold text-muted-foreground w-4 shrink-0">
                   {index + 1}
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-foreground">
-                    {topic.label}
-                  </span>
-                  <span className="block font-mono text-[11px] text-muted-foreground">
-                    {stats}
-                  </span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                  {topic.label}
                 </span>
                 <TrendingUp
-                  className="mt-1 size-3.5 text-muted-foreground shrink-0"
+                  className="size-3.5 text-muted-foreground shrink-0"
                   aria-hidden="true"
                 />
               </button>

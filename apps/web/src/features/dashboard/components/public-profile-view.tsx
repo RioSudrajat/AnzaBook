@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import {
   BookMarked,
   BookOpen,
-  Clock,
   MapPin,
   Quote,
   UserCheck,
@@ -15,7 +14,10 @@ import type {
   SocialProfileDto,
 } from "@starter/shared/types";
 import { EntityProfileHeader } from "@/components/profile/entity-profile-header";
-import { ProfileActivityFeed } from "@/components/profile/profile-activity-feed";
+import {
+  ProfileActivityFeed,
+  type ProfileActivityEntry,
+} from "@/components/profile/profile-activity-feed";
 import { ProfileReadingShelf } from "@/components/profile/profile-reading-shelf";
 import {
   ProfileTabs,
@@ -62,6 +64,23 @@ export function PublicProfileView({
           rating: r.rating,
         }));
 
+  const publicNoteEntries: ProfileActivityEntry[] = (
+    profile.publicNotes ?? []
+  ).map((creatorPost) => ({
+    kind: "note" as const,
+    creatorPost,
+    createdAt: creatorPost.publishedAt || creatorPost.createdAt,
+  }));
+
+  const combinedActivityEntries: ProfileActivityEntry[] = [
+    ...publicNoteEntries,
+    ...activities.map((post): ProfileActivityEntry => ({ post })),
+  ].sort((a, b) => {
+    const aTime = a.kind === "note" ? a.createdAt : a.post.createdAt;
+    const bTime = b.kind === "note" ? b.createdAt : b.post.createdAt;
+    return new Date(bTime).getTime() - new Date(aTime).getTime();
+  });
+
   const tabs: ProfileTabItem<Tab>[] = [
     {
       id: "shelf",
@@ -72,7 +91,7 @@ export function PublicProfileView({
     {
       id: "activities",
       label: "Aktivitas",
-      count: activities.length,
+      count: combinedActivityEntries.length,
       icon: <Quote className="size-4" aria-hidden="true" />,
     },
     ...(works.length > 0
@@ -205,31 +224,20 @@ export function PublicProfileView({
             </Button>
           )
         }
-        metrics={[
+        inlineStats={[
           {
-            label: "Pengikut",
+            label: "pengikut",
             value: profile.followersCount,
-            icon: <Users className="size-3.5" aria-hidden="true" />,
+            title: "Lihat daftar pengikut",
             onClick: () =>
               setRelations({ isOpen: true, initialTab: "followers" }),
           },
           {
-            label: "Mengikuti",
+            label: "mengikuti",
             value: profile.followingCount,
-            icon: <UserCheck className="size-3.5" aria-hidden="true" />,
+            title: "Lihat daftar akun yang diikuti",
             onClick: () =>
               setRelations({ isOpen: true, initialTab: "following" }),
-          },
-          {
-            label: "Buku Tamat",
-            value: profile.booksCompletedCount ?? 0,
-            icon: <BookMarked className="size-3.5" aria-hidden="true" />,
-          },
-          {
-            label: "Total Menit Baca",
-            value: profile.totalReadingMinutes ?? 0,
-            unit: "menit",
-            icon: <Clock className="size-3.5" aria-hidden="true" />,
           },
         ]}
       />
@@ -256,8 +264,9 @@ export function PublicProfileView({
         {activeTab === "activities" && (
           <div role="tabpanel" aria-labelledby="pub-user-tab-activities">
             <ProfileActivityFeed
-              entries={activities.map((post) => ({ post }))}
+              entries={combinedActivityEntries}
               isOwner={false}
+              isSignedIn={Boolean(viewerId)}
               ownerName={profile.name}
             />
           </div>

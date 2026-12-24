@@ -5,19 +5,24 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type {
+  CreatorPostDto,
   DiscussionTargetType,
   FeedPreferencesDto,
 } from "@starter/shared/types";
 import type {
+  CreateArticleHighlightInput,
   CreateCreatorPostInput,
   CreateCreatorPostReplyInput,
   CreateCreatorReportInput,
   CreateFeedRuleInput,
   HomeFeedQuery,
+  ListMyBookmarksQuery,
   ListMyCreatorPostsQuery,
+  ListStudioPostsQuery,
   PinFeedTopicInput,
   ReorderFeedPinsInput,
   StudioAnalyticsQuery,
+  UpdateArticleHighlightInput,
   UpdateCreatorPostInput,
 } from "@starter/shared/validators/creator";
 import { booksKeys } from "@/features/books/queries";
@@ -25,35 +30,43 @@ import { socialKeys } from "@/features/social/queries";
 import {
   blockUserAccountApi,
   unblockUserAccountApi,
+  createArticleHighlightApi,
   createCreatorPostApi,
   createCreatorPostReplyApi,
   createCreatorReportApi,
   createDiscussionReplyApi,
   createFeedRuleApi,
+  deleteArticleHighlightApi,
   deleteCreatorPostApi,
   deleteCreatorPostReplyApi,
   deleteDiscussionTargetApi,
   deleteFeedRuleApi,
   pinFeedTopicApi,
   reorderFeedPinsApi,
+  toggleCreatorPostBookmarkApi,
   toggleCreatorPostLikeApi,
   toggleCreatorPostReplyLikeApi,
   toggleDiscussionLikeApi,
   unpinFeedTopicApi,
+  updateArticleHighlightApi,
   updateCreatorPostApi,
 } from "./api";
 import {
+  articleHighlightsQuery,
   blockedUsersQuery,
   creatorKeys,
   creatorPostDetailQuery,
   discussionDetailQuery,
+  editableArticleQuery,
   feedPreferencesQuery,
   feedTopicsQuery,
   homeFeedInfiniteQuery,
   homeFeedQuery,
   homeRecommendationsQuery,
+  myBookmarkedPostsQuery,
   myCreatorPostsQuery,
   studioAnalyticsQuery,
+  studioCreatorPostsQuery,
   type HomeFeedInfiniteParams,
 } from "./queries";
 
@@ -254,6 +267,73 @@ export function useMyCreatorPosts(
   return useQuery({
     ...myCreatorPostsQuery(query),
     enabled,
+  });
+}
+
+export function useStudioCreatorPosts(
+  query: Partial<ListStudioPostsQuery> = {},
+  enabled = true,
+) {
+  return useQuery({
+    ...studioCreatorPostsQuery(query),
+    enabled,
+  });
+}
+
+export function useEditableArticle(id: string, enabled = true) {
+  return useQuery({
+    ...editableArticleQuery(id),
+    enabled: enabled && Boolean(id),
+  });
+}
+
+export function useMyBookmarkedPosts(
+  query: Partial<ListMyBookmarksQuery> = {},
+  enabled = true,
+) {
+  return useQuery({
+    ...myBookmarkedPostsQuery(query),
+    enabled,
+  });
+}
+
+export function useAutosaveArticle() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      input,
+    }: {
+      id: string;
+      input: UpdateCreatorPostInput;
+    }) => updateCreatorPostApi(id, input),
+    onSuccess: (updated) => {
+      // Update only the editable article cache so typing never triggers feed/studio refetch storms.
+      queryClient.setQueryData<CreatorPostDto>(
+        creatorKeys.editableArticle(updated.id),
+        updated,
+      );
+    },
+  });
+}
+
+export function useToggleCreatorPostBookmark(postId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => toggleCreatorPostBookmarkApi(postId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: [...creatorKeys.all, "bookmarks"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...creatorKeys.all, "discussion", "article", postId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: [...creatorKeys.all, "post-detail", postId],
+      });
+      void queryClient.invalidateQueries({ queryKey: creatorKeys.feeds() });
+      void queryClient.invalidateQueries({ queryKey: socialKeys.all });
+    },
   });
 }
 
@@ -482,6 +562,56 @@ export function useDeleteDiscussionTarget() {
     }) => deleteDiscussionTargetApi(targetType, id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: creatorKeys.all });
+    },
+  });
+}
+
+export function useArticleHighlights(postId: string, enabled = true) {
+  return useQuery({
+    ...articleHighlightsQuery(postId),
+    enabled: Boolean(postId) && enabled,
+  });
+}
+
+export function useCreateArticleHighlight(postId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateArticleHighlightInput) =>
+      createArticleHighlightApi(postId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: creatorKeys.articleHighlights(postId),
+      });
+    },
+  });
+}
+
+export function useUpdateArticleHighlight(postId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      highlightId,
+      input,
+    }: {
+      highlightId: string;
+      input: UpdateArticleHighlightInput;
+    }) => updateArticleHighlightApi(highlightId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: creatorKeys.articleHighlights(postId),
+      });
+    },
+  });
+}
+
+export function useDeleteArticleHighlight(postId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (highlightId: string) => deleteArticleHighlightApi(highlightId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: creatorKeys.articleHighlights(postId),
+      });
     },
   });
 }

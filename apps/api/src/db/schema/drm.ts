@@ -17,6 +17,7 @@ import type {
   DrmSuspensionStatus,
 } from "@starter/shared/validators/drm";
 import { books } from "./anzabook";
+import { creatorPosts } from "./creator";
 import { session } from "./session";
 import { user } from "./user";
 
@@ -31,9 +32,10 @@ export const drmWatermarkSessions = pgTable(
     authSessionId: text("auth_session_id").references(() => session.id, {
       onDelete: "set null",
     }),
-    bookId: uuid("book_id")
-      .notNull()
-      .references(() => books.id, { onDelete: "cascade" }),
+    bookId: uuid("book_id").references(() => books.id, { onDelete: "cascade" }),
+    articleId: uuid("article_id").references(() => creatorPosts.id, {
+      onDelete: "cascade",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -42,12 +44,19 @@ export const drmWatermarkSessions = pgTable(
       .notNull(),
   },
   (table) => [
-    uniqueIndex("drm_watermark_sessions_session_book_unique").on(
-      table.authSessionId,
-      table.bookId,
+    check(
+      "drm_watermark_sessions_target_check",
+      sql`num_nonnulls(${table.bookId}, ${table.articleId}) = 1`,
     ),
+    uniqueIndex("drm_watermark_sessions_session_book_unique")
+      .on(table.authSessionId, table.bookId)
+      .where(sql`${table.bookId} IS NOT NULL`),
+    uniqueIndex("drm_watermark_sessions_session_article_unique")
+      .on(table.authSessionId, table.articleId)
+      .where(sql`${table.articleId} IS NOT NULL`),
     index("drm_watermark_sessions_user_idx").on(table.userId),
     index("drm_watermark_sessions_book_idx").on(table.bookId),
+    index("drm_watermark_sessions_article_idx").on(table.articleId),
   ],
 );
 

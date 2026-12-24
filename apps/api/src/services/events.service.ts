@@ -26,6 +26,7 @@ import {
   type CreateEventInput,
   type ListEventsQuery,
   type RsvpEventInput,
+  type RegistrationAnswerInput,
   type UpdateCalendarInput,
   type UpdateCalendarMemberInput,
   type UpdateEventInput,
@@ -45,6 +46,8 @@ import type {
   CommunityWalletDto,
   CommunityWalletLedgerDto,
   EventCollaboratorSuggestionDto,
+  EventRegistrationAnswerDto,
+  EventRegistrationQuestionDto,
   EventRsvpDto,
   LocationSuggestionDto,
   PageMeta,
@@ -90,6 +93,134 @@ function toCalendarDto(
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PHONE_ANSWER_REGEX = /^[+\d\s().-]{7,25}$/;
+
+function isSafeHttpAnswerUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function validateAndNormalizeRegistrationAnswers(
+  questions: EventRegistrationQuestionDto[],
+  submittedAnswers?: RegistrationAnswerInput[],
+): EventRegistrationAnswerDto[] {
+  if (!questions || questions.length === 0) return [];
+
+  const answerMap = new Map<string, RegistrationAnswerInput["value"]>();
+  for (const item of submittedAnswers ?? []) {
+    answerMap.set(item.questionId, item.value);
+  }
+
+  const normalized: EventRegistrationAnswerDto[] = [];
+
+  for (const q of questions) {
+    const rawValue = answerMap.get(q.id);
+
+    if (q.type === "checkbox") {
+      const checked = rawValue === true;
+      if (q.required && !checked) {
+        throw new HttpError(
+          400,
+          "REGISTRATION_FIELD_REQUIRED",
+          `Centang "${q.label}" untuk melanjutkan pendaftaran.`,
+        );
+      }
+      normalized.push({
+        questionId: q.id,
+        label: q.label,
+        type: q.type,
+        value: checked,
+      });
+      continue;
+    }
+
+    if (q.type === "multi_select") {
+      if (rawValue !== undefined && !Array.isArray(rawValue)) {
+        throw new HttpError(
+          400,
+          "INVALID_REGISTRATION_ANSWER",
+          `Jawaban untuk "${q.label}" harus berupa daftar pilihan.`,
+        );
+      }
+      const allowed = new Set(q.options ?? []);
+      const deduped = Array.from(
+        new Set(
+          (Array.isArray(rawValue) ? rawValue : [])
+            .map((item) => item.trim())
+            .filter(Boolean),
+        ),
+      );
+      if (deduped.some((item) => !allowed.has(item))) {
+        throw new HttpError(
+          400,
+          "INVALID_REGISTRATION_ANSWER",
+          `Terdapat pilihan tidak valid pada "${q.label}".`,
+        );
+      }
+      if (q.required && deduped.length === 0) {
+        throw new HttpError(
+          400,
+          "REGISTRATION_FIELD_REQUIRED",
+          `Pilih minimal satu jawaban untuk "${q.label}".`,
+        );
+      }
+      if (deduped.length > 0) {
+        normalized.push({
+          questionId: q.id,
+          label: q.label,
+          type: q.type,
+          value: deduped,
+        });
+      }
+      continue;
+    }
+
+    const strVal = typeof rawValue === "string" ? rawValue.trim() : "";
+    if (q.required && !strVal) {
+      throw new HttpError(
+        400,
+        "REGISTRATION_FIELD_REQUIRED",
+        `Pertanyaan "${q.label}" wajib diisi.`,
+      );
+    }
+    if (!strVal) continue;
+
+    if (q.type === "phone" && !PHONE_ANSWER_REGEX.test(strVal)) {
+      throw new HttpError(
+        400,
+        "INVALID_REGISTRATION_ANSWER",
+        `Masukkan nomor telepon yang valid pada "${q.label}".`,
+      );
+    }
+    if (q.type === "url" && !isSafeHttpAnswerUrl(strVal)) {
+      throw new HttpError(
+        400,
+        "INVALID_REGISTRATION_ANSWER",
+        `Tautan pada "${q.label}" harus diawali https:// atau http://.`,
+      );
+    }
+    if (q.type === "select" && !(q.options ?? []).includes(strVal)) {
+      throw new HttpError(
+        400,
+        "INVALID_REGISTRATION_ANSWER",
+        `Pilihan tidak valid pada "${q.label}".`,
+      );
+    }
+
+    normalized.push({
+      questionId: q.id,
+      label: q.label,
+      type: q.type,
+      value: strVal,
+    });
+  }
+
+  return normalized;
+}
 
 async function isDirectCalendarManager(
   calendarId: string,
@@ -628,6 +759,7 @@ export async function createEvent(
       capacity: input.capacity || null,
       requiresApproval: input.requiresApproval,
       allowWaitlist: input.allowWaitlist,
+      registrationQuestions: input.registrationQuestions ?? [],
       status,
     })
     .returning();
@@ -1050,6 +1182,7 @@ export async function listEvents(
         capacity: event.capacity,
         requiresApproval: event.requiresApproval,
         allowWaitlist: event.allowWaitlist,
+        registrationQuestions: event.registrationQuestions ?? [],
         status: event.status,
         attendeeCount: attendeeCountMap.get(event.id) ?? 0,
         attendeesPreview: previewsMap.get(event.id) ?? [],
@@ -1120,6 +1253,7 @@ export async function getEventBySlug(
         status: eventRsvps.status,
         checkinCode: eventRsvps.checkinCode,
         checkedInAt: eventRsvps.checkedInAt,
+        registrationAnswers: eventRsvps.registrationAnswers,
         createdAt: eventRsvps.createdAt,
       })
       .from(eventRsvps)
@@ -1137,6 +1271,7 @@ export async function getEventBySlug(
         ...r,
         status: r.status as EventRsvpDto["status"],
         checkedInAt: r.checkedInAt?.toISOString() || null,
+        registrationAnswers: r.registrationAnswers ?? [],
         createdAt: r.createdAt.toISOString(),
       };
     }
@@ -1204,6 +1339,7 @@ export async function getEventBySlug(
     capacity: event.capacity,
     requiresApproval: event.requiresApproval,
     allowWaitlist: event.allowWaitlist,
+    registrationQuestions: event.registrationQuestions ?? [],
     status: event.status,
     attendeeCount: Number(attCount?.count || 0),
     attendeesPreview: previews,
@@ -1261,6 +1397,11 @@ export async function rsvpEvent(
     }
   }
 
+  const registrationAnswers = validateAndNormalizeRegistrationAnswers(
+    event.registrationQuestions ?? [],
+    input.answers,
+  );
+
   const checkinCode = `CHK-${randomBytes(3).toString("hex").toUpperCase()}`;
 
   const [row] = await db
@@ -1270,6 +1411,7 @@ export async function rsvpEvent(
       userId,
       status,
       note: input.note,
+      registrationAnswers,
       checkinCode,
     })
     .onConflictDoUpdate({
@@ -1277,6 +1419,7 @@ export async function rsvpEvent(
       set: {
         status,
         note: input.note,
+        registrationAnswers,
         updatedAt: new Date(),
       },
     })
@@ -1307,6 +1450,7 @@ export async function rsvpEvent(
     status: row.status as EventRsvpDto["status"],
     checkinCode: row.checkinCode,
     checkedInAt: row.checkedInAt?.toISOString() || null,
+    registrationAnswers: row.registrationAnswers ?? [],
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -1452,6 +1596,7 @@ export async function approveRsvp(
     status: row.status as EventRsvpDto["status"],
     checkinCode: row.checkinCode,
     checkedInAt: row.checkedInAt?.toISOString() || null,
+    registrationAnswers: row.registrationAnswers ?? [],
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -1708,6 +1853,7 @@ export async function getEventAttendees(
       status: eventRsvps.status,
       checkinCode: eventRsvps.checkinCode,
       checkedInAt: eventRsvps.checkedInAt,
+      registrationAnswers: eventRsvps.registrationAnswers,
       createdAt: eventRsvps.createdAt,
     })
     .from(eventRsvps)
@@ -1719,6 +1865,7 @@ export async function getEventAttendees(
     ...r,
     status: r.status as EventRsvpDto["status"],
     checkedInAt: r.checkedInAt?.toISOString() || null,
+    registrationAnswers: r.registrationAnswers ?? [],
     createdAt: r.createdAt.toISOString(),
   }));
 }
@@ -1778,6 +1925,7 @@ export async function rejectRsvp(
     status: row.status as EventRsvpDto["status"],
     checkinCode: row.checkinCode,
     checkedInAt: row.checkedInAt?.toISOString() || null,
+    registrationAnswers: row.registrationAnswers ?? [],
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -1966,6 +2114,8 @@ export async function updateEvent(
     patch.requiresApproval = input.requiresApproval;
   if (input.allowWaitlist !== undefined)
     patch.allowWaitlist = input.allowWaitlist;
+  if (input.registrationQuestions !== undefined)
+    patch.registrationQuestions = input.registrationQuestions;
 
   const isActingAsStaffModerator =
     canManageEventsRole(userRole) &&

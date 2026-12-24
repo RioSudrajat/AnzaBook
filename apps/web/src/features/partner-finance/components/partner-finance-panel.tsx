@@ -67,18 +67,24 @@ function formatDateTime(iso: string | null | undefined): string {
 
 function formatEntryType(entryType: string): string {
   switch (entryType) {
+    case "sale_credit":
     case "book_sale":
       return "Penjualan Buku";
+    case "nakama_settlement":
     case "nakama_royalty":
       return "Royalti Nakama";
     case "affiliate_commission":
       return "Komisi Afiliasi";
+    case "platform_fee":
+      return "Biaya Platform";
     case "escrow_release":
       return "Kliring Selesai";
     case "payout_hold":
       return "Penahanan Pencairan";
+    case "payout_settled":
     case "payout_complete":
       return "Pencairan Selesai";
+    case "payout_rejected":
     case "payout_reject_refund":
       return "Pengembalian Penarikan";
     case "refund_reversal":
@@ -97,7 +103,7 @@ function formatBucketLabel(bucket: string): string {
     case "available_balance":
       return "Siap Tarik";
     case "held_for_payout":
-      return "Antrean WD";
+      return "Diproses";
     default:
       return bucket;
   }
@@ -603,8 +609,8 @@ export function PartnerFinancePanel({
       ) : (
         <>
           {/* 3-Bucket Balance Strip */}
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="rounded-xl border border-[var(--color-accent)]/45 bg-[var(--color-accent-soft)]/50 p-5 space-y-1.5">
+          <div className="grid gap-3.5 sm:grid-cols-3">
+            <div className="flex h-full flex-col justify-between gap-3 rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)]/45 p-4 sm:p-5">
               <div className="flex items-center justify-between text-xs font-semibold text-[var(--color-ink)]">
                 <span>Saldo Siap Tarik</span>
                 <Wallet
@@ -612,56 +618,84 @@ export function PartnerFinancePanel({
                   aria-hidden="true"
                 />
               </div>
-              <p className="font-serif text-2xl font-bold tabular-nums text-[var(--color-ink)]">
-                {formatIdr(overview.wallet.availableBalanceIdr)}
-              </p>
-              <p className="text-[11px] text-[var(--color-ink-2)]">
-                Minimal penarikan {formatIdr(minPayout)} ke rekening
-                terverifikasi.
-              </p>
+              <div className="space-y-1">
+                <p className="font-serif text-2xl font-bold tabular-nums text-[var(--color-ink)]">
+                  {formatIdr(overview.wallet.availableBalanceIdr)}
+                </p>
+                <p className="text-[11px] leading-snug text-[var(--color-ink-2)]">
+                  Minimal pencairan {formatIdr(minPayout)} ke rekening
+                  terverifikasi.
+                </p>
+              </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-1.5">
+            <div className="flex h-full flex-col justify-between gap-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 sm:p-5">
               <div className="flex items-center justify-between text-xs text-[var(--color-muted)]">
-                <span>Saldo Kliring (Escrow)</span>
+                <span>Saldo Menunggu Kliring</span>
                 <Clock className="size-4" aria-hidden="true" />
               </div>
-              <p className="font-serif text-2xl font-bold tabular-nums text-[var(--color-ink)]">
-                {formatIdr(overview.wallet.pendingEscrowIdr)}
-              </p>
-              <p className="text-[11px] text-[var(--color-muted)]">
-                Otomatis masuk saldo siap tarik setelah H+
-                {overview.rates.escrowClearanceDaysBook} hari.
-              </p>
+              <div className="space-y-1">
+                <p className="font-serif text-2xl font-bold tabular-nums text-[var(--color-ink)]">
+                  {formatIdr(overview.wallet.pendingEscrowIdr)}
+                </p>
+                <p className="text-[11px] leading-snug text-[var(--color-muted)]">
+                  Otomatis siap tarik setelah H+
+                  {overview.rates.escrowClearanceDaysBook} hari.
+                </p>
+              </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-1.5">
+            <div className="flex h-full flex-col justify-between gap-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 sm:p-5">
               <div className="flex items-center justify-between text-xs text-[var(--color-muted)]">
-                <span>Sedang Diproses Pencairan</span>
+                <span>Sedang Diproses</span>
                 <ArrowDownToLine className="size-4" aria-hidden="true" />
               </div>
-              <p className="font-serif text-2xl font-bold tabular-nums text-[var(--color-ink)]">
-                {formatIdr(overview.wallet.heldForPayoutIdr)}
-              </p>
-              <p className="text-[11px] text-[var(--color-muted)]">
-                Dana yang sedang dalam antrean transfer oleh tim keuangan.
-              </p>
+              <div className="space-y-1">
+                <p className="font-serif text-2xl font-bold tabular-nums text-[var(--color-ink)]">
+                  {formatIdr(overview.wallet.heldForPayoutIdr)}
+                </p>
+                <p className="text-[11px] leading-snug text-[var(--color-muted)]">
+                  Dalam antrean transfer oleh tim keuangan.
+                </p>
+              </div>
             </div>
           </div>
 
           {!canRequestPayout && (
-            <p className="text-xs text-[var(--color-muted)]">
-              {verifiedBanks.length === 0
-                ? "Daftarkan rekening bank dan tunggu verifikasi tim keuangan untuk mengaktifkan pencairan dana."
-                : `Saldo siap tarik perlu minimal ${formatIdr(minPayout)} sebelum dapat diajukan pencairan.`}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 py-3 text-xs text-[var(--color-muted)]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <AlertCircle
+                  className="size-4 shrink-0 text-[var(--color-accent)]"
+                  aria-hidden="true"
+                />
+                <span>
+                  {verifiedBanks.length === 0
+                    ? "Tambahkan rekening bank dan tunggu verifikasi tim keuangan untuk mengaktifkan pencairan dana."
+                    : `Saldo siap tarik minimal ${formatIdr(minPayout)} untuk mengajukan pencairan.`}
+                </span>
+              </div>
+              {verifiedBanks.length === 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setBankFormError(null);
+                    setIsBankDialogOpen(true);
+                  }}
+                  className="min-h-10 px-3.5 text-xs border-[var(--color-rule)] cursor-pointer gap-1.5 shrink-0"
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  <span>Tambah Rekening</span>
+                </Button>
+              )}
+            </div>
           )}
 
           {/* Bank Accounts & Disbursement History */}
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-6 lg:grid-cols-2 items-start">
             {/* Rekening Bank */}
             <section className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex min-h-10 items-center justify-between gap-2">
                 <h3 className="font-serif text-base font-bold text-[var(--color-ink)] inline-flex items-center gap-2">
                   <Building2
                     className="size-4 text-[var(--color-accent)]"
@@ -671,24 +705,25 @@ export function PartnerFinancePanel({
                     Rekening Bank Tujuan ({overview.bankAccounts.length})
                   </span>
                 </h3>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setBankFormError(null);
-                    setIsBankDialogOpen(true);
-                  }}
-                  className="min-h-11 px-3.5 text-xs border-[var(--color-rule)] cursor-pointer gap-1.5"
-                >
-                  <Plus className="size-3.5" aria-hidden="true" />
-                  <span>Tambah Rekening</span>
-                </Button>
+                {verifiedBanks.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setBankFormError(null);
+                      setIsBankDialogOpen(true);
+                    }}
+                    className="min-h-10 px-3.5 text-xs border-[var(--color-rule)] cursor-pointer gap-1.5"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    <span>Tambah</span>
+                  </Button>
+                )}
               </div>
 
               {overview.bankAccounts.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-6 text-center text-xs text-[var(--color-muted)]">
-                  Belum ada rekening bank terdaftar. Tambahkan rekening tujuan
-                  pencairan Anda.
+                  Belum ada rekening terdaftar.
                 </div>
               ) : (
                 <ul className="divide-y divide-[var(--color-rule)] rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]">
@@ -726,13 +761,15 @@ export function PartnerFinancePanel({
 
             {/* Riwayat Pencairan */}
             <section className="space-y-3">
-              <h3 className="font-serif text-base font-bold text-[var(--color-ink)] inline-flex items-center gap-2">
-                <ArrowDownToLine
-                  className="size-4 text-[var(--color-accent)]"
-                  aria-hidden="true"
-                />
-                <span>Riwayat Pengajuan Pencairan</span>
-              </h3>
+              <div className="flex min-h-10 items-center justify-between gap-2">
+                <h3 className="font-serif text-base font-bold text-[var(--color-ink)] inline-flex items-center gap-2">
+                  <ArrowDownToLine
+                    className="size-4 text-[var(--color-accent)]"
+                    aria-hidden="true"
+                  />
+                  <span>Riwayat Pengajuan Pencairan</span>
+                </h3>
+              </div>
 
               {overview.disbursements.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-6 text-center text-xs text-[var(--color-muted)]">

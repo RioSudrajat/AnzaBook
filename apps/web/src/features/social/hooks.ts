@@ -56,6 +56,7 @@ import {
   updatePublisherMember,
   updatePublisherProfile,
   updateSocialProfile,
+  uploadMediaAudio,
   uploadMediaImage,
   withdrawManuscript,
 } from "./api";
@@ -358,6 +359,12 @@ export function useUpdatePublisherBookInventory() {
 export function useUploadMediaImage() {
   return useMutation({
     mutationFn: (file: File) => uploadMediaImage(file),
+  });
+}
+
+export function useUploadMediaAudio() {
+  return useMutation({
+    mutationFn: (file: File) => uploadMediaAudio(file),
   });
 }
 

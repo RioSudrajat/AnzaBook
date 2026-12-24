@@ -36,7 +36,8 @@ function ProtectedLayout() {
   const isReader = location.pathname.startsWith("/read");
   const isApp =
     location.pathname.startsWith("/admin") ||
-    location.pathname.startsWith("/spots");
+    location.pathname.startsWith("/spots") ||
+    location.pathname.startsWith("/studio");
   const isStandalone =
     isReader ||
     isApp ||

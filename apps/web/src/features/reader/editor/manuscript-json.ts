@@ -28,7 +28,7 @@ const RICH_CONTENT_NODE_TYPES = new Set([
   "recipeBlock",
   "audienceGated",
   "footnoteBlock",
-  "substackButton",
+  "actionButton",
 ]);
 
 /**

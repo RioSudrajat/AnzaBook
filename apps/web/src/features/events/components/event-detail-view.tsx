@@ -28,6 +28,7 @@ import {
   detectMeetingPlatform,
   getMeetingPlatformMeta,
   parseEventThemeSpec,
+  type RegistrationAnswerInput,
 } from "@starter/shared/validators/community";
 import { Button } from "@/components/ui/button";
 import { BookCover } from "@/features/books/components/book-cover";
@@ -45,6 +46,7 @@ import {
 import type { EventShareMode, EventShareTemplate } from "../event-share";
 import { AuthGateDialog } from "@/components/auth-gate-dialog";
 import { EventDescriptionRenderer } from "./event-description-renderer";
+import { EventRegistrationDialog } from "./event-registration-dialog";
 import { EventShareDialog } from "./event-share-dialog";
 import {
   EventAtmosphereBackdrop,
@@ -95,6 +97,7 @@ export function EventDetailView({
   const [reportSent, setReportSent] = React.useState(false);
   const [rsvpError, setRsvpError] = React.useState<string | null>(null);
   const [authGateOpen, setAuthGateOpen] = React.useState(false);
+  const [regFormOpen, setRegFormOpen] = React.useState(false);
 
   const rsvpMutation = useRsvpEvent(event.slug);
   const cancelRsvpMutation = useCancelRsvp(event.slug);
@@ -156,14 +159,33 @@ export function EventDetailView({
         : firstTwo.join(" dan ");
   }
 
+  const registrationQuestions = event.registrationQuestions ?? [];
+
   const handleRsvp = async () => {
     if (!session?.user) {
       setAuthGateOpen(true);
       return;
     }
     setRsvpError(null);
+    if (registrationQuestions.length > 0) {
+      setRegFormOpen(true);
+      return;
+    }
     try {
       await rsvpMutation.mutateAsync({});
+    } catch (err: unknown) {
+      const apiErr = err as { message?: string };
+      setRsvpError(apiErr?.message || "Gagal memproses pendaftaran acara.");
+    }
+  };
+
+  const handleSubmitRegistrationForm = async (
+    answers: RegistrationAnswerInput[],
+  ) => {
+    setRsvpError(null);
+    try {
+      await rsvpMutation.mutateAsync({ answers });
+      setRegFormOpen(false);
     } catch (err: unknown) {
       const apiErr = err as { message?: string };
       setRsvpError(apiErr?.message || "Gagal memproses pendaftaran acara.");
@@ -728,10 +750,9 @@ export function EventDetailView({
             >
               <div
                 style={{
-                  backgroundColor: "var(--evt-control-bg, transparent)",
                   borderColor: "var(--evt-border-subtle, var(--border))",
                 }}
-                className="flex items-center justify-between gap-2 border-b px-5 py-3.5"
+                className="flex items-start justify-between gap-3 border-b px-5 py-4"
               >
                 <div>
                   <h3 className="font-serif text-base font-bold text-foreground">
@@ -743,7 +764,12 @@ export function EventDetailView({
                       : `${attendeeCount} peserta terdaftar`}
                   </p>
                 </div>
-                <span className="rounded-lg bg-[var(--color-green-soft)] text-[var(--color-green)] border border-[var(--color-green)]/30 px-2.5 py-1 font-mono text-[11px] font-semibold">
+                <span
+                  style={{
+                    borderColor: "var(--evt-border-subtle, var(--border))",
+                  }}
+                  className="shrink-0 rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground"
+                >
                   Gratis
                 </span>
               </div>
@@ -759,16 +785,12 @@ export function EventDetailView({
                 )}
 
                 {event.userRsvpStatus ? (
-                  <div className="space-y-3.5">
+                  <div className="space-y-4">
                     <div
-                      className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-xs ${
-                        isGoing
-                          ? "bg-[var(--color-green-soft)] border-[var(--color-green)]/35 text-foreground"
-                          : isPending
-                            ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-foreground"
-                            : isRejected
-                              ? "bg-[var(--color-error-soft)] border-[var(--color-error)]/35 text-foreground"
-                              : "bg-[var(--evt-control-bg,var(--background))] border-[var(--evt-border-subtle,var(--border))] text-foreground"
+                      className={`flex items-start gap-2.5 text-xs ${
+                        isRejected
+                          ? "rounded-xl border border-[var(--color-error)]/35 bg-[var(--color-error-soft)] p-3 text-foreground"
+                          : "text-foreground"
                       }`}
                     >
                       {isRejected ? (
@@ -779,23 +801,38 @@ export function EventDetailView({
                       ) : (
                         <CheckCircle2
                           className={`size-4 shrink-0 mt-0.5 ${
-                            isGoing
-                              ? "text-[var(--color-green)]"
-                              : "text-[var(--color-accent)]"
+                            isWaitlisted
+                              ? "text-muted-foreground"
+                              : "text-[var(--color-accent-text)]"
                           }`}
                           aria-hidden="true"
                         />
                       )}
-                      <div>
-                        <div className="font-semibold">
-                          {isGoing && "Terdaftar (Akan Hadir)"}
-                          {isPending && "Menunggu Persetujuan Host"}
-                          {isWaitlisted && "Masuk Daftar Tunggu"}
-                          {isRejected && "Pendaftaran Tidak Disetujui"}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-sm text-foreground">
+                            {isGoing && "Kamu terdaftar"}
+                            {isPending && "Menunggu Persetujuan Host"}
+                            {isWaitlisted && "Masuk Daftar Tunggu"}
+                            {isRejected && "Pendaftaran Tidak Disetujui"}
+                          </span>
+                          {isGoing && (
+                            <span
+                              style={{
+                                backgroundColor:
+                                  "var(--evt-control-bg, var(--color-paper-3))",
+                                borderColor:
+                                  "var(--evt-border-subtle, var(--border))",
+                              }}
+                              className="rounded border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                            >
+                              Akan hadir
+                            </span>
+                          )}
                         </div>
-                        <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                           {isGoing &&
-                            "Tiket check-in serta akses lokasi lengkap telah aktif untuk akunmu."}
+                            "Tiket check-in serta akses ruang sudah aktif untuk akunmu."}
                           {isPending &&
                             "Penyelenggara akan meninjau permohonanmu sebelum alamat lengkap dibuka."}
                           {isWaitlisted &&
@@ -809,17 +846,15 @@ export function EventDetailView({
                     {isGoing && detail.userRsvp?.checkinCode && (
                       <div
                         style={{
-                          backgroundColor:
-                            "var(--evt-control-bg, var(--background))",
                           borderColor:
                             "var(--evt-border-subtle, var(--border))",
                         }}
-                        className="rounded-xl border border-dashed p-3.5 space-y-2"
+                        className="border-y border-dashed py-3.5 space-y-1.5"
                       >
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                             <Ticket
-                              className="size-3.5 text-[var(--color-accent)]"
+                              className="size-3.5 text-[var(--color-accent-text)]"
                               aria-hidden="true"
                             />
                             Kode Tiket Check-in
@@ -844,7 +879,7 @@ export function EventDetailView({
                                   );
                               });
                             }}
-                            className="min-h-11 inline-flex items-center gap-1 px-2 text-xs font-semibold text-[var(--color-accent)] hover:underline cursor-pointer focus-visible:outline-2 focus-visible:outline-ring rounded-sm"
+                            className="min-h-9 -mr-2 inline-flex items-center gap-1 rounded-md px-2 text-xs font-semibold text-[var(--color-accent-text)] hover:bg-[var(--evt-control-hover,var(--color-paper-3))] cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
                           >
                             {copiedTicket ? (
                               <>
@@ -862,7 +897,7 @@ export function EventDetailView({
                             )}
                           </button>
                         </div>
-                        <div className="font-mono text-lg font-bold tracking-widest text-foreground text-center py-2 bg-card rounded-lg border border-border tabular-nums">
+                        <div className="font-mono text-2xl font-bold tracking-[0.14em] text-foreground tabular-nums">
                           {detail.userRsvp.checkinCode}
                         </div>
                       </div>
@@ -892,16 +927,14 @@ export function EventDetailView({
                     {isGoing && detail.logisticsNotes && (
                       <div
                         style={{
-                          backgroundColor:
-                            "var(--evt-control-bg, var(--background))",
                           borderColor:
                             "var(--evt-border-subtle, var(--border))",
                         }}
-                        className="rounded-xl border p-3.5 space-y-1"
+                        className="border-t pt-3 space-y-1"
                       >
                         <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                           <Info
-                            className="size-3.5 text-[var(--color-accent)]"
+                            className="size-3.5 text-[var(--color-accent-text)]"
                             aria-hidden="true"
                           />
                           <span>Catatan Logistik</span>
@@ -912,42 +945,67 @@ export function EventDetailView({
                       </div>
                     )}
 
-                    {isGoing && (
+                    <div className="flex items-center gap-2">
                       <Button
                         type="button"
                         variant="outline"
                         onClick={() =>
-                          openShareStudio("attending_pass", "attending")
+                          isGoing
+                            ? openShareStudio("attending_pass", "attending")
+                            : openShareStudio()
                         }
-                        className="w-full min-h-11 rounded-xl text-xs font-semibold bg-[var(--evt-control-bg,transparent)] border-[var(--evt-border-subtle,var(--border))]"
+                        className="flex-1 min-h-11 rounded-xl text-xs font-semibold bg-[var(--evt-control-bg,transparent)] border-[var(--evt-border-subtle,var(--border))] cursor-pointer"
                       >
                         <Share2
                           className="size-3.5 text-[var(--color-accent-text)]"
                           aria-hidden="true"
                         />
-                        <span>Bagikan Kartu &quot;Saya Akan Hadir&quot;</span>
+                        <span>
+                          {isGoing ? "Bagikan Tiket Hadir" : "Bagikan Acara"}
+                        </span>
                       </Button>
-                    )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        onClick={() => void handleCopyShareLink()}
+                        aria-label={
+                          copiedLink
+                            ? "Tautan acara tersalin"
+                            : "Salin tautan acara"
+                        }
+                        title="Salin Tautan Acara"
+                        className="size-11 shrink-0 rounded-xl bg-[var(--evt-control-bg,transparent)] border-[var(--evt-border-subtle,var(--border))] cursor-pointer"
+                      >
+                        {copiedLink ? (
+                          <Check
+                            className="size-4 text-[var(--color-accent-text)]"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Copy className="size-4" aria-hidden="true" />
+                        )}
+                      </Button>
+                    </div>
 
                     {!isRejected &&
                       (!confirmCancelRsvp ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => setConfirmCancelRsvp(true)}
-                          className="w-full min-h-11 rounded-xl text-xs bg-[var(--evt-control-bg,transparent)] border-[var(--evt-border-subtle,var(--border))]"
-                        >
-                          Batalkan Pendaftaran
-                        </Button>
+                        <div className="pt-0.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCancelRsvp(true)}
+                            className="min-h-10 w-full rounded-lg text-xs font-medium text-muted-foreground hover:bg-[var(--color-error-soft)] hover:text-[var(--color-error)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            Batalkan Pendaftaran
+                          </button>
+                        </div>
                       ) : (
                         <div
                           style={{
-                            backgroundColor:
-                              "var(--evt-control-bg, var(--background))",
                             borderColor:
                               "var(--evt-border-subtle, var(--border))",
                           }}
-                          className="rounded-xl border p-3 space-y-2.5"
+                          className="border-t pt-3 space-y-2.5"
                         >
                           <p className="text-xs font-medium text-foreground">
                             Yakin ingin membatalkan keikutsertaanmu di acara
@@ -959,7 +1017,7 @@ export function EventDetailView({
                               variant="outline"
                               disabled={cancelRsvpMutation.isPending}
                               onClick={() => void handleConfirmCancelRsvp()}
-                              className="flex-1 min-h-11 text-xs text-[var(--color-error)] border-[var(--color-error)]/40"
+                              className="flex-1 min-h-11 text-xs text-[var(--color-error)] border-[var(--color-error)]/40 hover:bg-[var(--color-error-soft)] cursor-pointer"
                             >
                               {cancelRsvpMutation.isPending
                                 ? "Membatalkan..."
@@ -969,7 +1027,7 @@ export function EventDetailView({
                               type="button"
                               variant="outline"
                               onClick={() => setConfirmCancelRsvp(false)}
-                              className="min-h-11 text-xs"
+                              className="min-h-11 text-xs cursor-pointer"
                             >
                               Batal
                             </Button>
@@ -996,8 +1054,9 @@ export function EventDetailView({
                           Persetujuan Host Diperlukan
                         </div>
                         <p className="text-muted-foreground mt-0.5">
-                          Host akan meninjau pendaftaran sebelum tiket dan
-                          alamat penuh terbuka.
+                          {registrationQuestions.length > 0
+                            ? "Host meminta informasi tambahan sebelum meninjau pendaftaranmu."
+                            : "Host akan meninjau pendaftaran sebelum tiket dan alamat penuh terbuka."}
                         </p>
                       </div>
                     </div>
@@ -1071,39 +1130,41 @@ export function EventDetailView({
                   </Button>
                 )}
 
-                <div className="pt-2 border-t border-[var(--evt-border-subtle,var(--border))] flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => openShareStudio()}
-                    className="flex-1 min-h-11 rounded-xl text-xs font-semibold bg-[var(--evt-control-bg,transparent)] border-[var(--evt-border-subtle,var(--border))]"
-                  >
-                    <Share2 className="size-4" aria-hidden="true" />
-                    <span>Bagikan Acara (IG &amp; WA)</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    onClick={() => void handleCopyShareLink()}
-                    aria-label={
-                      copiedLink
-                        ? "Tautan acara tersalin"
-                        : "Salin tautan acara"
-                    }
-                    title="Salin Tautan Acara"
-                    className="size-11 shrink-0 rounded-xl bg-[var(--evt-control-bg,transparent)] border-[var(--evt-border-subtle,var(--border))]"
-                  >
-                    {copiedLink ? (
-                      <Check
-                        className="size-4 text-[var(--color-green)]"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Copy className="size-4" aria-hidden="true" />
-                    )}
-                  </Button>
-                </div>
+                {!event.userRsvpStatus && (
+                  <div className="pt-2 border-t border-[var(--evt-border-subtle,var(--border))] flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => openShareStudio()}
+                      className="flex-1 min-h-11 rounded-xl text-xs font-semibold bg-[var(--evt-control-bg,transparent)] border-[var(--evt-border-subtle,var(--border))] cursor-pointer"
+                    >
+                      <Share2 className="size-4" aria-hidden="true" />
+                      <span>Bagikan Acara</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      onClick={() => void handleCopyShareLink()}
+                      aria-label={
+                        copiedLink
+                          ? "Tautan acara tersalin"
+                          : "Salin tautan acara"
+                      }
+                      title="Salin Tautan Acara"
+                      className="size-11 shrink-0 rounded-xl bg-[var(--evt-control-bg,transparent)] border-[var(--evt-border-subtle,var(--border))] cursor-pointer"
+                    >
+                      {copiedLink ? (
+                        <Check
+                          className="size-4 text-[var(--color-accent-text)]"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Copy className="size-4" aria-hidden="true" />
+                      )}
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1185,9 +1246,14 @@ export function EventDetailView({
               </div>
 
               {reportSent ? (
-                <div className="py-6 text-center text-[var(--color-green)] space-y-1">
-                  <CheckCircle2 className="size-8 mx-auto" aria-hidden="true" />
-                  <div className="font-semibold text-sm">Laporan Terkirim</div>
+                <div className="py-6 text-center space-y-1">
+                  <CheckCircle2
+                    className="size-8 mx-auto text-[var(--color-accent-text)]"
+                    aria-hidden="true"
+                  />
+                  <div className="font-semibold text-sm text-foreground">
+                    Laporan Terkirim
+                  </div>
                   <p className="text-xs text-muted-foreground">
                     Tim kurator AnzaBook akan meninjau laporan Anda.
                   </p>
@@ -1252,6 +1318,30 @@ export function EventDetailView({
           description="Masuk atau buat akun AnzaBook agar tiket pendaftaran dan pembaruan lokasi acara tersimpan ke akunmu."
           returnTo={`/events/${event.slug}`}
         />
+
+        {session?.user && registrationQuestions.length > 0 && (
+          <EventRegistrationDialog
+            isOpen={regFormOpen}
+            onClose={() => setRegFormOpen(false)}
+            questions={registrationQuestions}
+            eventTitle={event.title}
+            submitLabel={
+              event.requiresApproval
+                ? "Minta untuk Bergabung"
+                : isFull && event.allowWaitlist
+                  ? "Daftar Tunggu"
+                  : "Daftar Acara"
+            }
+            isSubmitting={rsvpMutation.isPending}
+            serverError={rsvpError}
+            user={{
+              name: resolvedUserName || session.user.name,
+              email: session.user.email,
+              image: session.user.image,
+            }}
+            onSubmit={handleSubmitRegistrationForm}
+          />
+        )}
       </div>
     </div>
   );

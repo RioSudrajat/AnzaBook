@@ -278,6 +278,16 @@ export async function startBookCheckout(
   return data;
 }
 
+export async function listMyBookPurchases(
+  signal?: AbortSignal,
+): Promise<BookPurchaseOrderDto[]> {
+  const { data } = await apiFetch<DataResponse<BookPurchaseOrderDto[]>>(
+    "/api/books/purchases/mine",
+    { signal },
+  );
+  return data;
+}
+
 export async function getBookPurchaseOrder(
   purchaseId: string,
   signal?: AbortSignal,

@@ -19,6 +19,8 @@ import type {
   CreatorPostStatus,
   CreatorPostType,
   FeedRuleAction,
+  HighlightColor,
+  QuotePostConfig,
 } from "@starter/shared/types";
 import type { FeedTopicIconKey } from "@starter/shared/feed-topics";
 import { books } from "./anzabook";
@@ -59,7 +61,10 @@ export const creatorPosts = pgTable(
       onDelete: "set null",
     }),
     hasSpoiler: boolean("has_spoiler").notNull().default(false),
+    wordCount: integer("word_count").notNull().default(0),
+    version: integer("version").notNull().default(1),
     likeCount: integer("like_count").notNull().default(0),
+    bookmarkCount: integer("bookmark_count").notNull().default(0),
     commentCount: integer("comment_count").notNull().default(0),
     repostCount: integer("repost_count").notNull().default(0),
     requestId: uuid("request_id"),
@@ -80,6 +85,14 @@ export const creatorPosts = pgTable(
     check(
       "creator_posts_non_negative_counts_check",
       sql`${table.likeCount} >= 0 AND ${table.commentCount} >= 0 AND ${table.repostCount} >= 0`,
+    ),
+    check(
+      "creator_posts_bookmark_count_check",
+      sql`${table.bookmarkCount} >= 0`,
+    ),
+    check(
+      "creator_posts_word_count_version_check",
+      sql`${table.wordCount} >= 0 AND ${table.version} >= 1`,
     ),
     uniqueIndex("creator_posts_author_request_unique")
       .on(table.authorUserId, table.requestId)
@@ -145,6 +158,66 @@ export const creatorPostLikes = pgTable(
       table.userId,
     ),
     index("creator_post_likes_post_idx").on(table.targetType, table.postId),
+  ],
+);
+
+export const articleHighlights = pgTable(
+  "article_highlights",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => creatorPosts.id, { onDelete: "cascade" }),
+    selectedText: text("selected_text").notNull(),
+    color: varchar("color", { length: 32 })
+      .$type<HighlightColor>()
+      .notNull()
+      .default("yellow"),
+    note: text("note"),
+    postCaption: text("post_caption"),
+    postConfig: jsonb("post_config").$type<QuotePostConfig>(),
+    isPosted: boolean("is_posted").notNull().default(false),
+    postedAt: timestamp("posted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "article_highlights_color_check",
+      sql`${table.color} IN ('yellow', 'green', 'coral', 'blue')`,
+    ),
+    index("article_highlights_user_post_idx").on(table.userId, table.postId),
+    index("article_highlights_post_idx").on(table.postId),
+  ],
+);
+
+export const creatorPostBookmarks = pgTable(
+  "creator_post_bookmarks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => creatorPosts.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("creator_post_bookmarks_post_user_unique").on(
+      table.postId,
+      table.userId,
+    ),
+    index("creator_post_bookmarks_user_created_idx").on(
+      table.userId,
+      table.createdAt.desc(),
+    ),
   ],
 );
 

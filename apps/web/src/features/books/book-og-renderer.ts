@@ -23,7 +23,7 @@ export type BookOgSource = {
   coverColor?: string | null;
 };
 
-function drawFallbackBookCover(
+export function drawFallbackBookCover(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -140,7 +140,7 @@ export async function renderBookOgCanvas(
   ctx.fillText("AnzaBook", 110, 75);
 
   ctx.font = `600 23px ${OG_FONT_SERIF}`;
-  ctx.fillText("Katalog Buku", 68, 171);
+  ctx.fillText("Buku Pilihan", 68, 171);
 
   ctx.font = `600 50px ${OG_FONT_SERIF}`;
   drawClampedCanvasLines(ctx, book.title, 68, 257, 620, 58, 4);

@@ -367,8 +367,7 @@ function AccountStudioSwitcher({
       </p>
 
       <Link
-        to="/app"
-        search={{ tab: "profile", subtab: "author_studio" }}
+        to="/studio"
         role="menuitem"
         onClick={onNavigate}
         className="flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground/90 transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"

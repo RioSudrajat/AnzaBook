@@ -418,7 +418,7 @@ export function ExploreDiscoveryView({
                       Utasan, Kutipan &amp; Sesi Baca Pilihan
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                      Catatan singkat, kutipan paragraf, dan jejak baca terbaru
+                      Cerita singkat, kutipan paragraf, dan jejak baca terbaru
                       dari komunitas.
                     </p>
                   </div>
@@ -484,22 +484,30 @@ export function ExploreDiscoveryView({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 py-3.5">
                   <div className="flex items-start gap-3 min-w-0">
                     <FileText
-                      className="mt-0.5 size-4 text-muted-foreground shrink-0"
+                      className="mt-0.5 size-4 text-[var(--color-accent-text)] shrink-0"
                       aria-hidden="true"
                     />
                     <p className="text-xs sm:text-sm leading-relaxed text-muted-foreground">
-                      Ruang Esai &amp; Buletin Panjang segera dibuka. Sementara
-                      itu, ikuti penulis favoritmu atau mulai dari Utasan dan
-                      Buku.
+                      Belum ada esai panjang yang tampil di sini. Bagikan cerita
+                      atau ulasan mendalam pertamamu di AnzaBook.
                     </p>
                   </div>
-                  <Link
-                    to="/app"
-                    search={{ tab: "explore", scope: "posts" }}
-                    className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-[var(--color-paper-3)] transition-colors"
-                  >
-                    Buka Utasan
-                  </Link>
+                  {isSignedIn ? (
+                    <Link
+                      to="/studio/articles/new"
+                      className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl bg-[var(--color-accent)] px-3.5 text-xs font-semibold text-[var(--color-accent-ink)] hover:brightness-95 transition-[filter]"
+                    >
+                      Tulis Artikel
+                    </Link>
+                  ) : (
+                    <Link
+                      to="/sign-in"
+                      search={{ redirect: "/studio/articles/new" }}
+                      className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-[var(--color-paper-3)] transition-colors"
+                    >
+                      Masuk &amp; Tulis Artikel
+                    </Link>
+                  )}
                 </div>
               )}
             </section>

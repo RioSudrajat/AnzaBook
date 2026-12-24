@@ -1,4 +1,4 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { z } from "zod";
 import { discussionParamsSchema } from "@starter/shared/validators/creator";
 import { siteConfig } from "@/config/site";
@@ -12,6 +12,16 @@ const discussionSearchSchema = z.object({
 
 export const Route = createFileRoute("/discussions/$type/$id")({
   validateSearch: discussionSearchSchema,
+  beforeLoad: ({ params, search }) => {
+    if (params.type === "article") {
+      throw redirect({
+        to: "/articles/$id",
+        params: { id: params.id },
+        search: search.replyId ? { replyId: search.replyId } : {},
+        replace: true,
+      });
+    }
+  },
   loaderDeps: ({ search }) => ({ replyId: search.replyId }),
   loader: async ({ context, params, deps }) => {
     const parsed = discussionParamsSchema.safeParse({

@@ -43,6 +43,7 @@ import {
   listCategories,
   listCollections,
   listBooks,
+  listMyBookPurchases,
   purchaseDigitalBook,
   reconcileBookPurchasePayment,
   startBookCheckout,
@@ -103,6 +104,13 @@ const limitBookCheckout = createUserWindowLimiter({
   limit: 20,
   code: "CHECKOUT_RATE_LIMIT",
   message: "Terlalu banyak permintaan checkout buku. Coba lagi sebentar.",
+});
+
+// Protected: List caller's digital book purchase orders
+booksRouter.get("/purchases/mine", requireAuth, async (req, res) => {
+  const orders = await listMyBookPurchases(getAuth(req).user.id);
+  res.set("Cache-Control", "private, no-store");
+  res.json({ data: orders });
 });
 
 // Protected: Get single book Midtrans purchase order

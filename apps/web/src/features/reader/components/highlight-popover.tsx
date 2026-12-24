@@ -4,6 +4,8 @@ import type { HighlightColor } from "@starter/shared/types";
 
 type HighlightPopoverProps = {
   containerRef: React.RefObject<HTMLDivElement | null>;
+  hideNote?: boolean;
+  shareLabel?: string;
   onSaveHighlight: (data: {
     selectedText: string;
     color: HighlightColor;
@@ -16,6 +18,8 @@ type HighlightPopoverProps = {
 
 export function HighlightPopover({
   containerRef,
+  hideNote = false,
+  shareLabel = "Bagikan / Post",
   onSaveHighlight,
 }: HighlightPopoverProps) {
   const [selectedText, setSelectedText] = useState("");
@@ -97,12 +101,15 @@ export function HighlightPopover({
 
       const viewportWidth =
         typeof window !== "undefined" ? window.innerWidth : 390;
-      const safeMarginX = Math.min(124, Math.floor(viewportWidth / 2) - 12);
+      const viewportHeight =
+        typeof window !== "undefined" ? window.innerHeight : 844;
+      const safeMarginX = Math.min(136, Math.floor(viewportWidth / 2) - 12);
       const clampedX = Math.min(
         Math.max(safeMarginX, rect.left + rect.width / 2),
         Math.max(safeMarginX, viewportWidth - safeMarginX),
       );
-      const clampedY = Math.max(72, rect.top - 10);
+      const maxY = Math.max(120, viewportHeight - 88);
+      const clampedY = Math.min(maxY, Math.max(120, rect.top - 10));
 
       setSelectedText(text);
       setSelectedChapterNumber(detectedChapter);
@@ -225,19 +232,21 @@ export function HighlightPopover({
 
         <div className="flex items-center gap-1">
           {/* Note button */}
-          <button
-            type="button"
-            onClick={() => setShowNoteInput(!showNoteInput)}
-            className={`p-1.5 rounded-[6px] text-xs transition-colors cursor-pointer ${
-              showNoteInput
-                ? "bg-white/20 text-white"
-                : "text-white/60 hover:text-white hover:bg-white/10"
-            }`}
-            title="Tambah Catatan Pribadi"
-            aria-label="Tambah Catatan Pribadi"
-          >
-            <MessageSquare className="size-3.5" />
-          </button>
+          {!hideNote && (
+            <button
+              type="button"
+              onClick={() => setShowNoteInput(!showNoteInput)}
+              className={`p-1.5 rounded-[6px] text-xs transition-colors cursor-pointer ${
+                showNoteInput
+                  ? "bg-white/20 text-white"
+                  : "text-white/60 hover:text-white hover:bg-white/10"
+              }`}
+              title="Tambah Catatan Pribadi"
+              aria-label="Tambah Catatan Pribadi"
+            >
+              <MessageSquare className="size-3.5" />
+            </button>
+          )}
 
           {/* Quick Share / Post Composer */}
           <button
@@ -245,10 +254,10 @@ export function HighlightPopover({
             disabled={isSaving}
             onClick={() => void handlePickColor("yellow", true)}
             className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--color-accent)] px-2 py-1 text-[11px] font-semibold text-[var(--color-accent-ink)] transition-colors hover:brightness-95 disabled:opacity-50 cursor-pointer"
-            title="Simpan stabilo lalu buka composer kutipan"
+            title="Simpan stabilo lalu buka dialog bagikan kutipan"
           >
             <Share2 className="size-3" />
-            <span>Bagikan / Post</span>
+            <span>{shareLabel}</span>
           </button>
         </div>
       </div>
