@@ -1055,7 +1055,7 @@ export async function getSearchSuggestions(
       username: u.username,
       image: u.image,
       bio: u.bio,
-      locationCity: u.locationCity,
+      locationCity: null,
       authorStatus: u.authorStatus,
       followerCount: st?.count ?? 0,
       isFollowing: st?.isFollowing ?? false,

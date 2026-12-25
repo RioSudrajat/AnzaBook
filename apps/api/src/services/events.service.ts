@@ -2956,13 +2956,7 @@ export async function searchEventCollaborators(
       userId: u.id,
       name: u.name,
       handle: u.username ?? null,
-      subtitle: isVerifiedAuthor
-        ? u.locationCity
-          ? `Penulis · ${u.locationCity}`
-          : "Penulis"
-        : u.locationCity
-          ? `Pengguna · ${u.locationCity}`
-          : "Pengguna",
+      subtitle: isVerifiedAuthor ? "Penulis" : "Pengguna",
       avatarUrl: u.image ?? null,
     });
   }
