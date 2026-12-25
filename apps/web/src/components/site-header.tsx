@@ -16,7 +16,7 @@ export function SiteHeader({ session }: SiteHeaderProps) {
     <header className="sticky top-0 z-40 w-full border-b border-border/70 bg-[var(--color-paper)]/95 backdrop-blur-md transition-colors">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-3.5 sm:px-6 lg:px-8">
         {/* Brand */}
-        <Brand />
+        <Brand hideTaglineOnMobile />
 
         {/* Center Navigation Links (Desktop) */}
         <nav
@@ -73,9 +73,9 @@ export function SiteHeader({ session }: SiteHeaderProps) {
             <>
               <Button
                 asChild
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                className="min-h-10 px-2 sm:px-3 text-xs sm:text-sm"
+                className="min-h-10 px-3 text-xs sm:text-sm sm:border-transparent sm:bg-transparent sm:shadow-none sm:hover:bg-muted"
               >
                 <Link to="/sign-in">
                   <UserIcon className="size-3.5 sm:size-4 mr-1 sm:mr-1.5" />
@@ -85,10 +85,10 @@ export function SiteHeader({ session }: SiteHeaderProps) {
               <Button
                 asChild
                 size="sm"
-                className="min-h-10 px-2.5 sm:px-3 text-xs sm:text-sm"
+                className="hidden sm:inline-flex min-h-10 px-3 text-sm"
               >
                 <Link to="/app">
-                  <BookOpen className="size-3.5 sm:size-4 mr-1 sm:mr-1.5" />
+                  <BookOpen className="size-4 mr-1.5" />
                   <span>Buka Aplikasi</span>
                 </Link>
               </Button>

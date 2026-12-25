@@ -785,9 +785,13 @@ export function truncateArticleDocForPaywall(
   };
 }
 
+const GUEST_PREVIEW_MAX_BLOCKS = 2;
+const GUEST_PREVIEW_MAX_WORDS = 90;
+
 /**
- * Limits free articles to a readable opening preview for unauthenticated guests,
- * mirroring the book reader's guest preview gate.
+ * Limits free articles to a concise opening hook for unauthenticated guests
+ * using both block-count and word-budget caps so essays and multi-stanza poems
+ * gate naturally before giving away the bulk of the piece.
  */
 export function truncateArticleDocForGuest(
   doc: Record<string, unknown> | null | undefined,
@@ -799,25 +803,44 @@ export function truncateArticleDocForGuest(
 } {
   if (doc && Array.isArray(doc.content)) {
     const children = doc.content as ArticleDocNode[];
-    if (children.length <= 2) {
+    const totalWords = countWords(
+      bodyText || extractPlainTextFromArticleJson(doc),
+    );
+    if (children.length <= 2 && totalWords <= GUEST_PREVIEW_MAX_WORDS) {
       return {
         doc,
         text: bodyText,
         truncated: false,
       };
     }
-    const previewCount = Math.max(
+
+    const maxBlocks = Math.max(
       1,
-      Math.min(3, Math.ceil(children.length * 0.45)),
+      Math.min(GUEST_PREVIEW_MAX_BLOCKS, Math.ceil(children.length * 0.3)),
     );
+    const previewBlocks: ArticleDocNode[] = [];
+    let wordsUsed = 0;
+
+    for (let i = 0; i < Math.min(children.length, maxBlocks); i += 1) {
+      const node = children[i]!;
+      const blockWords = countWords(
+        extractPlainTextFromArticleJson({ type: "doc", content: [node] }),
+      );
+      if (i > 0 && wordsUsed + blockWords > GUEST_PREVIEW_MAX_WORDS) {
+        break;
+      }
+      previewBlocks.push(node);
+      wordsUsed += blockWords;
+    }
+
     const previewDoc: Record<string, unknown> = {
       type: "doc",
-      content: children.slice(0, previewCount),
+      content: previewBlocks,
     };
     return {
       doc: previewDoc,
       text: extractPlainTextFromArticleJson(previewDoc),
-      truncated: true,
+      truncated: previewBlocks.length < children.length,
     };
   }
 
@@ -825,20 +848,34 @@ export function truncateArticleDocForGuest(
     .split(/\n\n+/)
     .map((p) => p.trim())
     .filter(Boolean);
-  if (paragraphs.length <= 2) {
+  const totalWords = countWords(bodyText);
+  if (paragraphs.length <= 2 && totalWords <= GUEST_PREVIEW_MAX_WORDS) {
     return {
       doc: doc ?? null,
       text: bodyText,
       truncated: false,
     };
   }
-  const previewCount = Math.max(
+
+  const maxBlocks = Math.max(
     1,
-    Math.min(3, Math.ceil(paragraphs.length * 0.45)),
+    Math.min(GUEST_PREVIEW_MAX_BLOCKS, Math.ceil(paragraphs.length * 0.3)),
   );
+  const kept: string[] = [];
+  let wordsUsed = 0;
+  for (let i = 0; i < Math.min(paragraphs.length, maxBlocks); i += 1) {
+    const para = paragraphs[i]!;
+    const blockWords = countWords(para);
+    if (i > 0 && wordsUsed + blockWords > GUEST_PREVIEW_MAX_WORDS) {
+      break;
+    }
+    kept.push(para);
+    wordsUsed += blockWords;
+  }
+
   return {
     doc: null,
-    text: paragraphs.slice(0, previewCount).join("\n\n"),
-    truncated: true,
+    text: kept.join("\n\n"),
+    truncated: kept.length < paragraphs.length,
   };
 }

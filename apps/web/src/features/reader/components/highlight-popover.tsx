@@ -34,7 +34,7 @@ export function HighlightPopover({
   const [position, setPosition] = useState<{
     x: number;
     y: number;
-    placement: "above" | "below";
+    placement: "above" | "docked-bottom";
   } | null>(null);
   const [note, setNote] = useState("");
   const [showNoteInput, setShowNoteInput] = useState(false);
@@ -117,12 +117,8 @@ export function HighlightPopover({
         typeof window !== "undefined" &&
         typeof window.matchMedia === "function" &&
         window.matchMedia("(pointer: coarse)").matches;
-      const preferBelow =
-        isCoarsePointer && rect.bottom + 36 + 64 <= viewportHeight - 16;
       const maxAboveY = Math.max(120, viewportHeight - 88);
-      const clampedY = preferBelow
-        ? Math.min(viewportHeight - 76, Math.max(88, rect.bottom + 36))
-        : Math.min(maxAboveY, Math.max(120, rect.top - 10));
+      const clampedY = Math.min(maxAboveY, Math.max(120, rect.top - 10));
 
       selectedRangeRef.current = range.cloneRange();
       setSelectedText(text);
@@ -131,7 +127,7 @@ export function HighlightPopover({
       setPosition({
         x: clampedX,
         y: clampedY,
-        placement: preferBelow ? "below" : "above",
+        placement: isCoarsePointer ? "docked-bottom" : "above",
       });
     };
 
@@ -222,50 +218,57 @@ export function HighlightPopover({
     },
   ];
 
+  const isDockedBottom = position.placement === "docked-bottom";
+
   return (
     <div
       ref={popoverRef}
-      style={{
-        left: `${position.x}px`,
-        top: `${position.y}px`,
-        transform:
-          position.placement === "below"
-            ? "translate(-50%, 0)"
-            : "translate(-50%, -100%)",
-      }}
-      className="fixed z-50 bg-[#1C1917] text-[#EDE8DF] border border-white/15 rounded-[12px] p-2 shadow-2xl flex flex-col gap-2 min-w-[200px] select-none [-webkit-touch-callout:none] animate-in fade-in zoom-in-95 duration-100"
+      style={
+        isDockedBottom
+          ? undefined
+          : {
+              left: `${position.x}px`,
+              top: `${position.y}px`,
+              transform: "translate(-50%, -100%)",
+            }
+      }
+      className={
+        isDockedBottom
+          ? "fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 mx-auto max-w-sm bg-[#1C1917] text-[#EDE8DF] border border-white/15 rounded-2xl p-2.5 shadow-2xl flex flex-col-reverse gap-2 select-none [-webkit-touch-callout:none] animate-in fade-in slide-in-from-bottom-2 duration-150"
+          : "fixed z-50 bg-[#1C1917] text-[#EDE8DF] border border-white/15 rounded-[12px] p-2 shadow-2xl flex flex-col gap-2 min-w-[200px] select-none [-webkit-touch-callout:none] animate-in fade-in zoom-in-95 duration-100"
+      }
     >
       <div className="flex items-center justify-between gap-3 px-1">
         {/* Color Palette (Clicking directly highlights and saves) */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           {colors.map((c) => (
             <button
               key={c.id}
               type="button"
               disabled={isSaving}
               onClick={() => handlePickColor(c.id)}
-              className={`size-7 sm:size-6 rounded-full ${c.bg} transition-all duration-150 hover:scale-115 active:scale-95 shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-white cursor-pointer`}
+              className={`${isDockedBottom ? "size-8" : "size-6"} rounded-full ${c.bg} transition-all duration-150 hover:scale-110 active:scale-95 shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-white cursor-pointer`}
               title={`Stabilo ${c.label}`}
               aria-label={`Stabilo ${c.label}`}
             />
           ))}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           {/* Note button */}
           {!hideNote && (
             <button
               type="button"
               onClick={() => setShowNoteInput(!showNoteInput)}
-              className={`p-1.5 rounded-[6px] text-xs transition-colors cursor-pointer ${
+              className={`${isDockedBottom ? "min-h-10 min-w-10 inline-flex items-center justify-center" : "p-1.5"} rounded-lg text-xs transition-colors cursor-pointer ${
                 showNoteInput
                   ? "bg-white/20 text-white"
-                  : "text-white/60 hover:text-white hover:bg-white/10"
+                  : "text-white/70 hover:text-white hover:bg-white/10"
               }`}
               title="Tambah Catatan Pribadi"
               aria-label="Tambah Catatan Pribadi"
             >
-              <MessageSquare className="size-3.5" />
+              <MessageSquare className="size-4" />
             </button>
           )}
 
@@ -274,10 +277,10 @@ export function HighlightPopover({
             type="button"
             disabled={isSaving}
             onClick={() => void handlePickColor("yellow", true)}
-            className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--color-accent)] px-2 py-1 text-[11px] font-semibold text-[var(--color-accent-ink)] transition-colors hover:brightness-95 disabled:opacity-50 cursor-pointer"
+            className={`inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-accent)] ${isDockedBottom ? "min-h-10 px-3 text-xs" : "px-2 py-1 text-[11px]"} font-semibold text-[var(--color-accent-ink)] transition-colors hover:brightness-95 disabled:opacity-50 cursor-pointer`}
             title="Simpan stabilo lalu buka dialog bagikan kutipan"
           >
-            <Share2 className="size-3" />
+            <Share2 className="size-3.5" />
             <span>{shareLabel}</span>
           </button>
         </div>
@@ -285,13 +288,15 @@ export function HighlightPopover({
 
       {/* Note input field if toggled */}
       {showNoteInput && (
-        <div className="pt-1.5 border-t border-white/10 px-1">
+        <div
+          className={`${isDockedBottom ? "pb-2 border-b" : "pt-1.5 border-t"} border-white/10 px-1`}
+        >
           <input
             type="text"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Tulis catatan kecil..."
-            className="w-full text-xs bg-white/5 border border-white/15 rounded-[6px] px-2.5 py-1.5 text-white placeholder:text-white/40 focus:outline-none focus:border-amber-400"
+            className="w-full text-xs bg-white/5 border border-white/15 rounded-lg px-3 py-2 text-white placeholder:text-white/40 focus:outline-none focus:border-amber-400"
             autoFocus
             onKeyDown={(e) => {
               if (e.key === "Enter") {

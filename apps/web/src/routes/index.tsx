@@ -70,14 +70,8 @@ function LandingPage() {
 
       <main id="main-content">
         {/* HERO SECTION */}
-        <section className="relative pt-12 md:pt-16 pb-12 overflow-hidden border-b border-border/60">
+        <section className="relative pt-10 md:pt-16 pb-12 overflow-hidden border-b border-border/60">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col items-center text-center">
-            {/* Top Category Badge */}
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-[6px] border border-border/80 bg-background/80 text-xs font-mono mb-6 shadow-xs">
-              <span className="size-2 rounded-full bg-[var(--color-accent)]" />
-              <span>Gerakan Membaca Terjangkau Indonesia &bull; 2026</span>
-            </div>
-
             {/* Headline (Visible at 1280x800 without scrolling) */}
             <h1 className="font-serif text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight max-w-4xl leading-[1.15] text-balance">
               Aksara Tanpa Penjara Pikiran: Pustaka Digital & Edisi Cetak Rakyat

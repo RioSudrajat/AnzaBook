@@ -76,12 +76,14 @@ type BrandProps = {
   className?: string;
   asLink?: boolean;
   size?: "sm" | "default" | "lg";
+  hideTaglineOnMobile?: boolean;
 };
 
 export function Brand({
   className,
   asLink = true,
   size = "default",
+  hideTaglineOnMobile = false,
 }: BrandProps) {
   const content = (
     <>
@@ -100,6 +102,8 @@ export function Brand({
         </span>
         <span
           className={`uppercase font-mono tracking-wider text-muted-foreground mt-0.5 text-left ${
+            hideTaglineOnMobile ? "hidden sm:block " : ""
+          }${
             size === "sm"
               ? "text-[9px]"
               : size === "lg"

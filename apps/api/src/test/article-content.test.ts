@@ -458,7 +458,45 @@ describe("Shared article content utilities", () => {
     );
     expect(guestCut.truncated).toBe(true);
     expect(guestCut.text).toContain("Satu.");
+    expect(guestCut.text).toContain("Dua.");
+    expect(guestCut.text).not.toContain("Tiga.");
     expect(guestCut.text).not.toContain("Lima.");
+
+    const longEssayP1 = Array.from({ length: 60 }, () => "kata").join(" ");
+    const longEssayP2 = Array.from({ length: 60 }, () => "lanjut").join(" ");
+    const longEssayDoc = {
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: longEssayP1 }] },
+        { type: "paragraph", content: [{ type: "text", text: longEssayP2 }] },
+        { type: "paragraph", content: [{ type: "text", text: "Akhir." }] },
+      ],
+    };
+    const essayCut = truncateArticleDocForGuest(
+      longEssayDoc,
+      `${longEssayP1}\n\n${longEssayP2}\n\nAkhir.`,
+    );
+    expect(essayCut.truncated).toBe(true);
+    expect(essayCut.text).toContain("kata");
+    expect(essayCut.text).not.toContain("lanjut");
+
+    const poemDoc = {
+      type: "doc",
+      content: Array.from({ length: 10 }, (_, idx) => ({
+        type: "paragraph",
+        content: [{ type: "text", text: `Baris puisi ke-${idx + 1}` }],
+      })),
+    };
+    const poemCut = truncateArticleDocForGuest(
+      poemDoc,
+      Array.from({ length: 10 }, (_, idx) => `Baris puisi ke-${idx + 1}`).join(
+        "\n\n",
+      ),
+    );
+    expect(poemCut.truncated).toBe(true);
+    expect(poemCut.text).toContain("Baris puisi ke-1");
+    expect(poemCut.text).toContain("Baris puisi ke-2");
+    expect(poemCut.text).not.toContain("Baris puisi ke-3");
 
     const shortFreeDoc = {
       type: "doc",

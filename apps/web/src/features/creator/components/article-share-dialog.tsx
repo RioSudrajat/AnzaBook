@@ -521,6 +521,10 @@ function ArticleShareDialogContent({
 
   const [aspect, setAspect] = useState<CardAspect>("portrait");
   const [template, setTemplate] = useState<ShareTemplate>("photo_blur");
+  const [alignment, setAlignment] = useState<"left" | "center">(() => {
+    const words = quote?.text?.trim().split(/\s+/).filter(Boolean).length ?? 0;
+    return words <= 18 ? "center" : "left";
+  });
   const [isExporting, setIsExporting] = useState(false);
   const [isExportingGagasan, setIsExportingGagasan] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -565,7 +569,7 @@ function ArticleShareDialogContent({
               config: {
                 template,
                 aspect,
-                alignment: "left",
+                alignment,
                 includeNote: false,
               },
               includeQr: false,
@@ -593,6 +597,7 @@ function ArticleShareDialogContent({
       cancelled = true;
     };
   }, [
+    alignment,
     article,
     aspect,
     canvasEl,
@@ -850,6 +855,36 @@ function ArticleShareDialogContent({
                 ))}
               </div>
             </div>
+
+            {isQuoteMode && (
+              <div>
+                <span className="mb-2 block text-xs font-medium text-muted-foreground">
+                  Perataan teks
+                </span>
+                <div className="flex gap-1.5">
+                  {(
+                    [
+                      { id: "left", label: "Kiri" },
+                      { id: "center", label: "Tengah" },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={alignment === item.id}
+                      onClick={() => setAlignment(item.id)}
+                      className={`min-h-10 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                        alignment === item.id
+                          ? "border-foreground bg-foreground text-background"
+                          : "border-[var(--color-rule)] bg-[var(--color-paper-2)] text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
