@@ -130,6 +130,13 @@
   --reader-measure: 62ch;
   --reader-font: var(--font-reader);
   --radius: 10px;
+
+  /* Theme-invariant dark contrast bands (unaffected by html.dark) */
+  --surface-obsidian: oklch(13.5% 0.006 60);
+  --surface-obsidian-2: oklch(17.5% 0.008 60);
+  --surface-obsidian-ink: oklch(96% 0.011 85);
+  --surface-obsidian-muted: oklch(74% 0.012 75);
+  --surface-obsidian-rule: oklch(96% 0.011 85 / 0.14);
 }
 
 /* Furrow Manila (day), explicit on both :root and [data-theme="manila"] */
@@ -1029,6 +1036,30 @@
     transform-origin: left center;
     transform: scaleX(0);
     pointer-events: none;
+  }
+
+  /* Lightweight CSS 3D book volume helpers (applied on wrapper, never on BookCover leaf) */
+  .anza-perspective-stage {
+    perspective: 1400px;
+  }
+  .anza-preserve-3d {
+    transform-style: preserve-3d;
+  }
+  .anza-obsidian-grid {
+    background-color: var(--surface-obsidian);
+    background-image:
+      linear-gradient(
+        to right,
+        var(--surface-obsidian-rule) 1px,
+        transparent 1px
+      ),
+      linear-gradient(
+        to bottom,
+        var(--surface-obsidian-rule) 1px,
+        transparent 1px
+      );
+    background-size: 64px 64px;
+    background-position: center top;
   }
 
   @media (prefers-reduced-motion: no-preference) {

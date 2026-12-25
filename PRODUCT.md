@@ -18,7 +18,7 @@ AnzaBook memperluas akses legal terhadap buku dan tulisan panjang berbahasa Indo
 
 ## Positioning
 
-Satu ekosistem literasi Indonesia terpadu yang menghubungkan **penerbitan terkontrol (buku berbab dengan DRM 5-lapis + artikel/esai panjang & catatan)**, **kebiasaan baca sosial ("Flex Your Reading" 1080p tanpa PII)**, serta **operasi komunitas & Peta Sudut Baca Indonesia (167 lokasi terkurasi)**. Berbeda dari platform blog umum maupun toko e-book tertutup, AnzaBook memisahkan secara tegas antara buku berhak cipta ketat (Furrow Reader ber-DRM) dan esai/artikel publik yang ringan serta ramah SEO, sambil menyambungkan keduanya ke keanggotaan Nakama dan komunitas pembaca lokal.
+Satu ekosistem penerbitan digital dan literasi sosial Indonesia yang menghubungkan **percakapan singkat (Cerita)**, **esai dan artikel panjang dengan stabilo & kartu kutipan**, **buku digital resmi berbab dengan perlindungan DRM 5-lapis**, serta **operasi komunitas & Peta Sudut Baca Indonesia**. Berbeda dari platform linimasa/blog umum maupun toko e-book tertutup, AnzaBook menyatukan percakapan sosial dengan buku digital berhak cipta ketat (Furrow Reader) dan esai publik yang ramah SEO, sambil menyambungkan keduanya ke keanggotaan Nakama dan komunitas pembaca lokal.
 
 ## Operating Context
 
@@ -35,7 +35,7 @@ Satu ekosistem literasi Indonesia terpadu yang menghubungkan **penerbitan terkon
 
 ## Brand Commitments
 
-- **Nama & Tagline:** AnzaBook — _Aksara Tanpa Penjara Pikiran: Pustaka Digital & Edisi Cetak Rakyat_.
+- **Nama & Tagline:** AnzaBook — _Tempat Cerita, Esai, dan Buku Digital Bertemu_.
 - **Akar Cerita:** Terinspirasi menghidupkan kembali penerbit independen Indonesia **Penerbit Anza** oleh tim mahasiswa Teknik Informatika UIN Sunan Gunung Djati Bandung.
 - **Suara Produk:** Langsung, jujur, literer tanpa bertele-tele, membumi, menghargai penulis sekaligus ramah bagi pembaca baru.
 - **Arah Visual:** Terdokumentasi terpisah di `DESIGN.md` (fondasi _Furrow_).

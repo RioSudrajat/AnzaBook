@@ -22,7 +22,7 @@ export const Route = createFileRoute("/about")({
       {
         name: "description",
         content:
-          "Visi dan Misi AnzaBook: Aksara Tanpa Penjara Pikiran. Mendemokratisasi akses membaca dan merawat karya penulis dalam ekosistem literasi yang adil dan terhubung.",
+          "Visi dan Misi AnzaBook: menyatukan cerita singkat, artikel panjang, buku digital resmi, dan komunitas literasi dalam satu ekosistem yang adil dan terhubung.",
       },
     ],
   }),
@@ -104,13 +104,14 @@ function AboutPage() {
                 <p>
                   Kami menghadirkan jalan ketiga. Melalui kurasi{" "}
                   <strong className="text-foreground font-medium">
-                    ragam novel fiksi dan nonfiksi
+                    buku digital resmi, esai panjang, dan percakapan singkat
                   </strong>
                   , AnzaBook menghubungkan pembaca dengan karya-karya yang jujur
                   memotret realitas kehidupan sekaligus mengasah empati. Kami
-                  membuka akses digital yang lentur dan menghadirkan opsi{" "}
+                  membuka akses digital yang lentur dan melindungi hak karya
+                  penulis{" "}
                   <strong className="text-foreground font-medium">
-                    cetak rakyat yang terjangkau
+                    secara adil dan transparan
                   </strong>{" "}
                   tanpa mengorbankan martabat royalti sang pencipta karya.
                 </p>
@@ -140,9 +141,9 @@ function AboutPage() {
                 </span>
                 <h2 className="font-serif text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-foreground leading-[1.25]">
                   &ldquo;Mendemokratisasi akses membaca dan melindungi hak karya
-                  penulis dalam ekosistem literasi yang adil, inklusif, dan
-                  terhubung—dari layar digital, cetak rakyat, hingga ruang temu
-                  komunitas di seluruh penjuru negeri.&rdquo;
+                  penulis dalam ekosistem literasi digital yang adil, inklusif,
+                  dan terhubung, dari layar hingga ruang temu komunitas di
+                  seluruh penjuru negeri.&rdquo;
                 </h2>
               </div>
             </div>
@@ -170,14 +171,13 @@ function AboutPage() {
                       1. Akses Membaca Tanpa Sekat
                     </h4>
                     <p className="text-sm text-muted-foreground leading-relaxed font-sans">
-                      Menghadirkan ragam novel fiksi dan nonfiksi pilihan
-                      melalui akses digital yang fleksibel serta opsi cetak
-                      rakyat yang terjangkau bagi seluruh lapisan masyarakat,
-                      tanpa terhalang biaya mahal.
+                      Menghadirkan ragam novel fiksi, nonfiksi, esai, dan cerita
+                      singkat pilihan melalui akses digital yang fleksibel bagi
+                      seluruh lapisan masyarakat, tanpa terhalang biaya mahal.
                     </p>
                   </div>
                   <div className="pt-2 text-xs font-mono text-muted-foreground border-t border-border/40">
-                    Keterjangkauan &bull; Pilihan Format Digital & Cetak
+                    Keterjangkauan &bull; Cerita, Artikel & Buku Digital
                   </div>
                 </div>
 
@@ -313,14 +313,14 @@ function AboutPage() {
               Kejujuran adalah Fondasi Literasi Kami
             </h3>
             <p className="text-sm sm:text-base text-muted-foreground max-w-2xl mx-auto leading-relaxed">
-              Kami memegang komitmen penuh atas transparansi ekonomi perbukuan.
-              Ingin memahami bagaimana rincian produksi cetak rakyat dirancang
-              dan rantai distribusi dipangkas demi keadilan harga?
+              Kami memegang komitmen penuh atas transparansi royalti dan hak
+              karya. Pelajari bagaimana skema kemitraan penulis, penerbit, dan
+              komunitas bekerja di AnzaBook.
             </p>
             <div className="pt-2">
               <Button asChild variant="outline" size="lg">
-                <Link to="/" hash="revolusi-harga">
-                  <span>Buka Section Transparansi Industri Buku</span>
+                <Link to="/partner-program">
+                  <span>Pelajari Program Mitra AnzaBook</span>
                   <ArrowRight className="size-4 ml-2" />
                 </Link>
               </Button>

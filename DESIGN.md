@@ -2,10 +2,10 @@
 
 ## Identity & Character
 
-- **Product:** AnzaBook (Platform E-Reader, Buku Cetak Terjangkau Multi-Kertas, Komunitas Literasi & Strava-Style Reading Share).
-- **Theme Foundation:** Hallmark `Furrow` (Manila Paper, Warm Ink, Ruled Index Hairlines, Moulded Keys, Tangerine Bookmark Ribbon).
-- **Brand Icon:** `/icon.svg` (Ikon _Open-Page Arch_ terinspirasi siluet Arch dengan lipatan halaman terbuka Tangerine `#F06A24` dan tinta `#13110F` di atas ubin kertas Manila `#F6F2E9`).
-- **Dials (Exploration & Marketing Pages):** `Dial: ENERGY 2 / RHYTHM 3 / MOTION 3`
+- **Product:** AnzaBook (Platform Penerbitan Digital & Literasi Sosial: Cerita singkat, Artikel & Esai panjang, Buku Digital ber-DRM, dan Komunitas / Sudut Baca).
+- **Theme Foundation:** Furrow Editorial Contrast (Manila Paper, Warm Ink, Ruled Index Hairlines, Tangerine Bookmark Ribbon, dan bab kontras gelap Obsidian pada permukaan pemasaran).
+- **Brand Icon:** `/icon.svg` (Ikon _Open-Page Arch_ dengan lipatan halaman terbuka Tangerine `#F06A24` dan tinta `#13110F` di atas ubin kertas Manila `#F6F2E9`).
+- **Dials (Exploration & Marketing Pages):** `Dial: ENERGY 2 / RHYTHM 3 / MOTION 2`
 - **Dials (Protected Reading Canvas):** `Dial: ENERGY 1 / RHYTHM 1 / MOTION 1`
 
 ## Palette (OKLCH)
@@ -13,29 +13,30 @@
 - **Paper (Primary Surface):** `oklch(96% 0.011 85)` (`#F6F2E9`)
 - **Paper-2 (Elevated Sheet / Card):** `oklch(99.5% 0.005 85)` (`#FEFDFB`)
 - **Paper-3 (Recessed Well):** `oklch(92% 0.016 85)` (`#EAE3D5`)
-- **Ink (Primary Text & Structural Rules):** `oklch(18% 0.006 60)` (`#13110F`)
+- **Ink (Primary Text on Light & Structural Rules):** `oklch(18% 0.006 60)` (`#13110F`)
 - **Ink-2 (Secondary Text):** `oklch(28% 0.008 60)` (`#2B2825`)
 - **Muted Ink (Metadata & Captions):** `oklch(44% 0.012 60)` (`#56514B`)
 - **Rule (Hairline Dividers):** `oklch(88% 0.013 85)` (`#DDD6C7`)
-- **Accent (Furrow Tangerine Ribbon):** `oklch(70% 0.19 40)` (`#F06A24`) with dark ink foreground `oklch(18% 0.006 60)` (`#13110F`)
-- **Reading Modes:** `Manila` (default), `Sepia` (`[data-theme="sepia"]`), and `Warm Night` (`.dark` / `[data-theme="night"]`).
+- **Obsidian Band (Theme-Invariant Dark Contrast Surface):** `--surface-obsidian: oklch(13.5% 0.006 60)` (`#13110F`), `--surface-obsidian-ink: #F6F2E9`, `--surface-obsidian-muted: #B8B0A3`, dipasangkan dengan `data-theme="night"` agar tidak ikut terbalik saat `html.dark` aktif.
+- **Accent (Furrow Tangerine Ribbon):** `oklch(70% 0.19 40)` (`#F06A24`) dengan teks gelap `oklch(18% 0.006 60)` (`#13110F`); versi teks di atas kertas terang menggunakan `--color-accent-text` (`#B34009`).
+- **Reading Modes:** `Manila` (default), `Sepia` (`[data-theme="sepia"]`), dan `Warm Night` (`.dark` / `[data-theme="night"]`).
 
 ## Typography (Dual-Zone Literary System)
 
 - **Display & Reading Canvas (`--font-display` / `--font-reader`):** `Literata` (Weights: `400`, `600`).
 - **UI Chrome & Controls (`--font-body`):** `Plus Jakarta Sans` (Weights: `400`, `500`, `600`).
-- **Tabular Metrics, Prices, WPM & ISBN (`--font-outlier`):** `Red Hat Mono` (`tabular-nums`, Weights: `400`, `500`).
+- **Tabular Metrics, Indexes & Timestamps (`--font-outlier`):** `Red Hat Mono` (`tabular-nums`, Weights: `400`, `500`).
 
-## Motion & Choreography (GSAP + Lenis)
+## Motion & Choreography (GSAP + Lenis + Motion)
 
-- **Smooth Scroll:** Lenis (`lenis`) disinkronkan dengan `gsap.ticker` dan `ScrollTrigger` untuk seluruh halaman eksplorasi; dihentikan otomatis saat masuk ke _Reading Canvas_ atau saat `prefers-reduced-motion: reduce` aktif.
-- **Opening Literary Curtain Preloader:** Muncul sekali per sesi dengan animasi teks kutipan bertahap (`blur` ke tajam), ikon AnzaBook, tombol **Lewati** (`Escape`), dan efek angkat tirai kurva SVG.
-- **Hero 3D Tactile Shelf Carousel:** Rak buku perspektif 3D yang bereaksi terhadap kecepatan _scroll_ Lenis dan mengangkat buku ke depan saat di-hover/fokus untuk menampilkan harga _Edisi Rakyat_ & stok toko, dilengkapi tombol **Jeda / Putar**.
+- **Global Reduced Motion:** `<MotionConfig reducedMotion="user">` aktif secara global di `Providers`. Tidak ada preloader penghalang LCP pada route `/`.
+- **Smooth Scroll (Desktop Only):** `Lenis` (`autoRaf: false`) disinkronkan dengan `gsap.ticker` dan `ScrollTrigger` hanya pada viewport desktop pointer halus (`min-width: 1024px` dan bukan `pointer: coarse`), dimatikan otomatis pada `/read/*`, perangkat sentuh, dan `prefers-reduced-motion: reduce` melalui listener `MediaQueryList`.
+- **Hero Stage (CSS 3D Terkomposisi GPU):** Buku nyata `<BookCover />` dirender sebagai elemen daun (_leaf_) di dalam pembungkus `preserve-3d` khusus desktop (`>= 1024px`); di bawah `1024px` dirender sebagai komposisi 2D tajam tanpa blur subpiksel.
+- **Anatomy Scrollytelling (Single Signature Moment):** Pada desktop (`>= 1024px`), 4 lapisan arsitektur ekosistem dianimasikan menggunakan `gsap.matchMedia()` + `ScrollTrigger` pin (`scrub: 0.6`) dengan kontrol indeks yang tetap aksesibel lewat keyboard dan tautan lewati tur; di bawah `1024px`, tampil non-pin dengan legenda 2×2 interaktif.
 
-## Written Purpose Reasons (R-31)
+## Written Purpose Reasons
 
-- **Why Manila Paper (`#F6F2E9`):** Meniru kehangatan kertas cetak asli agar mata tidak cepat lelah saat membaca 20 hingga 60 menit.
-- **Why Tangerine Accent (`#F06A24`) with Dark Ink:** Memberi penanda fokus sejelas pita buku fisik sekaligus menjaga kontras bacaan `8.4:1`.
-- **Why Dual-Zone Typography:** Membedakan zona bacaan sastra (`Literata`) dari panel alat & metrik (`Plus Jakarta Sans` + `Red Hat Mono`).
-- **Why Tactile Ruled Index Over Floating Cards:** Menghindari tumpukan kartu generik dengan menyusun informasi layaknya daftar isi dan kartu catatan bergrid `8px`.
-- **Why GSAP + Lenis + 3D Shelf Carousel:** Menghadirkan sensasi memilih buku di rak fisik dan membuka tirai ruang baca secara halus dan terkontrol.
+- **Why Manila Paper + Obsidian Contrast:** Kehangatan kertas Manila menjaga kenyamanan baca jangka panjang, sementara bab gelap Obsidian memisahkan momen penjelasan arsitektur dan penutup tanpa memutus identitas produk.
+- **Why Tangerine Accent with Dark Ink:** Penanda fokus sejelas pita buku fisik sekaligus menjaga rasio kontras tinggi pada tombol utama.
+- **Why Dual-Zone Typography:** Membedakan zona bacaan sastra (`Literata`) dari kontrol antarmuka (`Plus Jakarta Sans`) dan angka/indeks terukur (`Red Hat Mono`).
+- **Why GPU CSS 3D & Live Prototypes Over Heavy WebGL:** Menjaga LCP cepat dan interaksi responsif pada jaringan seluler Indonesia maupun batas runtime Cloudflare Workers.
