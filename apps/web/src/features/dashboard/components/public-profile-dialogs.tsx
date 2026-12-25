@@ -1,9 +1,18 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { Link } from "@tanstack/react-router";
 import { BookOpen, CalendarDays, Check, Copy, Loader2, X } from "lucide-react";
 import type { SocialProfileDto } from "@starter/shared/types";
+import type { UserReportReason } from "@starter/shared/validators/creator";
 import { EntityAvatar } from "@/components/profile/entity-avatar";
 import { VerifiedBadge } from "@/components/profile/verified-badge";
+import { useCreateUserReport } from "@/features/creator/hooks";
 import { drawQrCodeToCanvas } from "@/features/share/qr-canvas";
 import { cn } from "@/lib/utils";
 
@@ -479,6 +488,188 @@ export function BlockUserConfirmDialog({
             <span>{isBlocked ? "Ya, Buka Blokir" : "Ya, Blokir"}</span>
           </button>
         </div>
+      </div>
+    </dialog>
+  );
+}
+
+const USER_REPORT_REASONS: ReadonlyArray<{
+  value: UserReportReason;
+  label: string;
+}> = [
+  { value: "spam", label: "Spam atau penipuan" },
+  { value: "harassment", label: "Ujaran kebencian atau pelecehan" },
+  { value: "impersonation", label: "Penyamaran identitas" },
+  { value: "inappropriate", label: "Perilaku atau profil tidak pantas" },
+];
+
+export function ReportUserDialog({
+  open,
+  targetUserId,
+  targetLabel,
+  onClose,
+  onSubmitted,
+}: {
+  open: boolean;
+  targetUserId: string;
+  targetLabel: string;
+  onClose: () => void;
+  onSubmitted: () => void;
+}) {
+  const dialogRef = useModalDialog(open);
+  const titleId = useId();
+  const reportMutation = useCreateUserReport();
+  const [reason, setReason] = useState<UserReportReason>("spam");
+  const [details, setDetails] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  if (!open) return null;
+
+  const handleClose = () => {
+    setSubmitted(false);
+    setDetails("");
+    setErrorMsg(null);
+    onClose();
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setErrorMsg(null);
+    try {
+      await reportMutation.mutateAsync({
+        userId: targetUserId,
+        input: {
+          reason,
+          details: details.trim() || null,
+        },
+      });
+      setSubmitted(true);
+      timerRef.current = setTimeout(() => {
+        setSubmitted(false);
+        setDetails("");
+        onSubmitted();
+      }, 900);
+    } catch {
+      setErrorMsg("Gagal mengirim laporan. Coba lagi.");
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault();
+        handleClose();
+      }}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) handleClose();
+      }}
+      className={DIALOG_SHELL_CLASS}
+    >
+      <div className="p-5 sm:p-6">
+        {submitted ? (
+          <div className="py-6 text-center space-y-2">
+            <Check
+              className="mx-auto size-8 text-[var(--color-green)]"
+              aria-hidden="true"
+            />
+            <p className="text-sm font-semibold">Laporan terkirim</p>
+            <p className="text-xs text-[var(--color-muted)]">
+              Tim moderasi AnzaBook akan meninjau laporan Anda.
+            </p>
+          </div>
+        ) : (
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <h2
+                id={titleId}
+                className="font-serif text-base font-bold truncate text-[var(--color-ink)]"
+              >
+                Laporkan {targetLabel}
+              </h2>
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="Tutup dialog laporan"
+                className="inline-flex size-11 -mr-2 -mt-2 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] hover:bg-[var(--color-paper-3)] hover:text-[var(--color-ink)] cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              {USER_REPORT_REASONS.map((item) => (
+                <label
+                  key={item.value}
+                  className={cn(
+                    "flex min-h-11 items-center gap-2.5 rounded-xl border px-3 py-2 text-xs cursor-pointer transition-colors",
+                    reason === item.value
+                      ? "border-[var(--color-ink)] bg-[var(--color-paper)] font-semibold"
+                      : "border-[var(--color-rule)] hover:bg-[var(--color-paper-3)]/60",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="user-report-reason"
+                    value={item.value}
+                    checked={reason === item.value}
+                    onChange={() => setReason(item.value)}
+                    className="accent-[var(--color-accent)]"
+                  />
+                  <span>{item.label}</span>
+                </label>
+              ))}
+            </div>
+
+            <textarea
+              value={details}
+              onChange={(e) => setDetails(e.target.value)}
+              rows={2}
+              maxLength={500}
+              placeholder="Catatan tambahan (opsional)…"
+              aria-label="Catatan tambahan laporan"
+              className="block w-full resize-none rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 py-2 text-xs text-[var(--color-ink)] outline-none focus-visible:border-[var(--color-ink)]/50"
+            />
+
+            {errorMsg && (
+              <p role="alert" className="text-xs text-destructive">
+                {errorMsg}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleClose}
+                className="min-h-11 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-4 text-xs font-semibold text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={reportMutation.isPending}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-destructive px-4 text-xs font-semibold text-white hover:opacity-90 cursor-pointer disabled:opacity-50"
+              >
+                {reportMutation.isPending && (
+                  <Loader2
+                    className="size-3.5 animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>Kirim laporan</span>
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </dialog>
   );

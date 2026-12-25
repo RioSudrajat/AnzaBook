@@ -13,6 +13,7 @@ import type {
   FeedTopicsDirectoryDto,
   HomeFeedResponseDto,
   HomeRecommendationsDto,
+  MutedUserItemDto,
   MyCreatorPostsResponseDto,
   PinnedTimelineDto,
   StudioAnalyticsSummaryDto,
@@ -23,6 +24,7 @@ import type {
   CreateCreatorPostReplyInput,
   CreateCreatorReportInput,
   CreateFeedRuleInput,
+  CreateUserReportInput,
   HomeFeedQuery,
   ListMyBookmarksQuery,
   ListMyCreatorPostsQuery,
@@ -326,6 +328,50 @@ export async function unblockUserAccountApi(
   const res = await apiFetch<{ data: { unblocked: boolean } }>(
     `/api/creator/users/${encodeURIComponent(userId)}/block`,
     { method: "DELETE" },
+  );
+  return res.data;
+}
+
+export async function getMutedUsersApi(
+  signal?: AbortSignal,
+): Promise<MutedUserItemDto[]> {
+  const res = await apiFetch<{ data: MutedUserItemDto[] }>(
+    "/api/creator/mutes",
+    { signal },
+  );
+  return res.data;
+}
+
+export async function muteUserAccountApi(
+  userId: string,
+): Promise<{ muted: boolean }> {
+  const res = await apiFetch<{ data: { muted: boolean } }>(
+    `/api/creator/users/${encodeURIComponent(userId)}/mute`,
+    { method: "POST" },
+  );
+  return res.data;
+}
+
+export async function unmuteUserAccountApi(
+  userId: string,
+): Promise<{ unmuted: boolean }> {
+  const res = await apiFetch<{ data: { unmuted: boolean } }>(
+    `/api/creator/users/${encodeURIComponent(userId)}/mute`,
+    { method: "DELETE" },
+  );
+  return res.data;
+}
+
+export async function createUserReportApi(
+  userId: string,
+  input: CreateUserReportInput,
+): Promise<{ id: string }> {
+  const res = await apiFetch<{ data: { id: string } }>(
+    `/api/creator/users/${encodeURIComponent(userId)}/report`,
+    {
+      method: "POST",
+      body: input,
+    },
   );
   return res.data;
 }

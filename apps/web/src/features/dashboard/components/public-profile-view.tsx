@@ -5,6 +5,7 @@ import {
   BookMarked,
   BookOpen,
   Check,
+  Flag,
   Info,
   Link2,
   QrCode,
@@ -12,6 +13,8 @@ import {
   Share2,
   UserCheck,
   UserPlus,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import type {
   ExplorePostItemDto,
@@ -38,13 +41,17 @@ import { BookCard } from "@/features/books/components/book-card";
 import {
   useBlockedUsers,
   useBlockUserAccount,
+  useMutedUsers,
+  useMuteUserAccount,
   useUnblockUserAccount,
+  useUnmuteUserAccount,
 } from "@/features/creator/hooks";
 import { SocialRelationsDialog } from "@/features/social/components/social-relations-dialog";
 import { useFollowUser, useUnfollowUser } from "@/features/social/hooks";
 import {
   AboutProfileDialog,
   BlockUserConfirmDialog,
+  ReportUserDialog,
   UserProfileQrDialog,
 } from "./public-profile-dialogs";
 
@@ -66,8 +73,13 @@ export function PublicProfileView({
   const blockedUsersQuery = useBlockedUsers(
     Boolean(viewerId && viewerId !== profile.id),
   );
+  const mutedUsersQuery = useMutedUsers(
+    Boolean(viewerId && viewerId !== profile.id),
+  );
   const blockMutation = useBlockUserAccount();
   const unblockMutation = useUnblockUserAccount();
+  const muteMutation = useMuteUserAccount();
+  const unmuteMutation = useUnmuteUserAccount();
 
   const shelves = profile.publicShelves ?? [];
   const works = profile.publishedBooks ?? [];
@@ -141,6 +153,7 @@ export function PublicProfileView({
   const [isQrOpen, setIsQrOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isBlockDialogOpen, setIsBlockDialogOpen] = useState(false);
+  const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -170,6 +183,9 @@ export function PublicProfileView({
   const busy = followMutation.isPending || unfollowMutation.isPending;
   const isBlocked = Boolean(
     blockedUsersQuery.data?.some((item) => item.userId === profile.id),
+  );
+  const isMuted = Boolean(
+    mutedUsersQuery.data?.some((item) => item.userId === profile.id),
   );
   const targetHandleLabel = username ? `@${username}` : profile.name;
 
@@ -243,6 +259,27 @@ export function PublicProfileView({
     }
   };
 
+  const handleToggleMute = async () => {
+    if (!viewerId) {
+      void navigate({
+        to: "/sign-in",
+        search: { redirect: username ? `/u/${username}` : "/app" },
+      });
+      return;
+    }
+    try {
+      if (isMuted) {
+        await unmuteMutation.mutateAsync(profile.id);
+        showFeedback(`Suara ${targetHandleLabel} diaktifkan kembali.`);
+      } else {
+        await muteMutation.mutateAsync(profile.id);
+        showFeedback(`${targetHandleLabel} dibisukan dari beranda Anda.`);
+      }
+    } catch {
+      showFeedback("Gagal memperbarui status bisukan. Coba lagi.");
+    }
+  };
+
   const menuItems: EntityProfileMenuItem[] = [
     ...(username
       ? [
@@ -298,12 +335,32 @@ export function PublicProfileView({
     ...(!isSelf
       ? [
           {
+            id: "toggle-mute",
+            label: isMuted
+              ? `Bunyikan ${targetHandleLabel}`
+              : `Bisukan ${targetHandleLabel}`,
+            dividerBefore: true,
+            icon: isMuted ? (
+              <Volume2
+                className="size-4 shrink-0 text-[var(--color-muted)]"
+                aria-hidden="true"
+              />
+            ) : (
+              <VolumeX
+                className="size-4 shrink-0 text-[var(--color-muted)]"
+                aria-hidden="true"
+              />
+            ),
+            onSelect: () => {
+              void handleToggleMute();
+            },
+          },
+          {
             id: "toggle-block",
             label: isBlocked
               ? `Buka blokir ${targetHandleLabel}`
               : `Blokir ${targetHandleLabel}`,
             tone: isBlocked ? ("default" as const) : ("destructive" as const),
-            dividerBefore: true,
             icon: isBlocked ? (
               <Check
                 className="size-4 shrink-0 text-[var(--color-muted)]"
@@ -321,6 +378,22 @@ export function PublicProfileView({
                 return;
               }
               setIsBlockDialogOpen(true);
+            },
+          },
+          {
+            id: "report-user",
+            label: `Laporkan ${targetHandleLabel}`,
+            tone: "destructive" as const,
+            icon: <Flag className="size-4 shrink-0" aria-hidden="true" />,
+            onSelect: () => {
+              if (!viewerId) {
+                void navigate({
+                  to: "/sign-in",
+                  search: { redirect: username ? `/u/${username}` : "/app" },
+                });
+                return;
+              }
+              setIsReportDialogOpen(true);
             },
           },
         ]
@@ -489,6 +562,17 @@ export function PublicProfileView({
         onCancel={() => setIsBlockDialogOpen(false)}
         onConfirm={() => {
           void handleConfirmBlockToggle();
+        }}
+      />
+
+      <ReportUserDialog
+        open={isReportDialogOpen}
+        targetUserId={profile.id}
+        targetLabel={targetHandleLabel}
+        onClose={() => setIsReportDialogOpen(false)}
+        onSubmitted={() => {
+          setIsReportDialogOpen(false);
+          showFeedback("Laporan akun terkirim.");
         }}
       />
 

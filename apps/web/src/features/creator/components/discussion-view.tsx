@@ -65,6 +65,16 @@ const TARGET_TITLES: Record<DiscussionTargetType, string> = {
   session: "Sesi Baca",
 };
 
+function formatViewCount(count: number): string {
+  if (count >= 1_000_000) {
+    return `${(count / 1_000_000).toFixed(count >= 10_000_000 ? 0 : 1).replace(".", ",")} jt tayangan`;
+  }
+  if (count >= 1_000) {
+    return `${(count / 1_000).toFixed(count >= 10_000 ? 0 : 1).replace(".", ",")} rb tayangan`;
+  }
+  return `${count.toLocaleString("id-ID")} tayangan`;
+}
+
 export function DiscussionView({
   targetType,
   targetId,
@@ -222,6 +232,7 @@ export function DiscussionView({
     socialPost,
     likeCount,
     commentCount,
+    viewCount,
     likedByMe,
     authorProfile,
     replies,
@@ -361,6 +372,13 @@ export function DiscussionView({
                   <h2 className="text-sm font-semibold text-foreground leading-tight">
                     {pageTitle}
                   </h2>
+                  {(targetType === "note" || targetType === "article") && (
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      {formatViewCount(
+                        viewCount ?? creatorPost?.viewCount ?? 0,
+                      )}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
