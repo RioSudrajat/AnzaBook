@@ -1,136 +1,74 @@
-import type { HighlightColor } from "@starter/shared/types";
+import type {
+  ArticleHighlightAnchorDto,
+  HighlightColor,
+} from "@starter/shared/types";
+import {
+  HIGHLIGHT_COLORS,
+  buildCanonicalTextIndex,
+  computeHighlightAnchorFromDomPoints,
+  findHighlightMatch,
+  normalizeHighlightText,
+  type ArticleHighlightItem,
+  type CanonicalCharUnit,
+  type CanonicalTextIndex,
+  type HighlightDomNode,
+  type HighlightMatchResult,
+  type HighlightTextRun,
+} from "./article-highlights-core";
 
-export type ArticleHighlightItem = {
-  id: string;
-  text: string;
+export {
+  buildCanonicalTextIndex,
+  computeHighlightAnchorFromDomPoints,
+  findHighlightMatch,
+  normalizeHighlightText,
+  type ArticleHighlightItem,
+  type CanonicalCharUnit,
+  type CanonicalTextIndex,
+  type HighlightDomNode,
+  type HighlightMatchResult,
+  type HighlightTextRun,
+};
+
+export type FallbackHighlightRect = {
+  highlightId: string;
   color: HighlightColor;
-  createdAt: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 };
-
-const HIGHLIGHT_COLORS: readonly HighlightColor[] = [
-  "yellow",
-  "green",
-  "coral",
-  "blue",
-];
-
-function storageKey(articleId: string): string {
-  return `anza:article-highlights:${articleId}`;
-}
-
-export function parseArticleHighlights(
-  raw: string | null,
-): ArticleHighlightItem[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is ArticleHighlightItem =>
-        Boolean(item) &&
-        typeof item === "object" &&
-        typeof (item as ArticleHighlightItem).id === "string" &&
-        typeof (item as ArticleHighlightItem).text === "string" &&
-        (item as ArticleHighlightItem).text.trim().length > 0 &&
-        HIGHLIGHT_COLORS.includes((item as ArticleHighlightItem).color),
-    );
-  } catch {
-    return [];
-  }
-}
-
-export function articleHighlightsStorageKey(articleId: string): string {
-  return storageKey(articleId);
-}
-
-export function loadArticleHighlights(
-  articleId: string,
-): ArticleHighlightItem[] {
-  if (typeof window === "undefined") return [];
-  try {
-    return parseArticleHighlights(
-      window.localStorage.getItem(storageKey(articleId)),
-    );
-  } catch {
-    return [];
-  }
-}
-
-export function saveArticleHighlights(
-  articleId: string,
-  items: ArticleHighlightItem[],
-): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(storageKey(articleId), JSON.stringify(items));
-  } catch {
-    // Ignore quota or privacy-mode storage errors.
-  }
-}
-
-export function createArticleHighlightId(): string {
-  if (
-    typeof crypto !== "undefined" &&
-    typeof crypto.randomUUID === "function"
-  ) {
-    return crypto.randomUUID();
-  }
-  return `ahl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-type TextSegment = {
-  node: Text;
-  start: number;
-  end: number;
-};
-
-function collectTextSegments(root: HTMLElement): {
-  fullText: string;
-  segments: TextSegment[];
-} {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const segments: TextSegment[] = [];
-  let fullText = "";
-  let current = walker.nextNode();
-  while (current) {
-    const textNode = current as Text;
-    if (textNode.parentElement?.closest('[data-drm-fp="true"]')) {
-      current = walker.nextNode();
-      continue;
-    }
-    const value = textNode.nodeValue ?? "";
-    if (value.length > 0) {
-      const start = fullText.length;
-      fullText += value;
-      segments.push({ node: textNode, start, end: fullText.length });
-    }
-    current = walker.nextNode();
-  }
-  return { fullText, segments };
-}
-
-function resolveBoundary(
-  segments: TextSegment[],
-  offset: number,
-  isEnd: boolean,
-): { node: Text; offset: number } | null {
-  for (const seg of segments) {
-    if (isEnd ? offset <= seg.end : offset < seg.end) {
-      return {
-        node: seg.node,
-        offset: Math.max(0, Math.min(seg.node.length, offset - seg.start)),
-      };
-    }
-  }
-  return null;
-}
 
 export type ArticleHighlightController = {
   clear: () => void;
   hitTest: (clientX: number, clientY: number) => string | null;
   scrollTo: (highlightId: string) => boolean;
+  usesFallbackOverlay: boolean;
+  measureFallbackRects: () => FallbackHighlightRect[];
 };
 
+/** Computes a W3C-style anchor from a live browser Range inside an article container. */
+export function computeArticleHighlightAnchor(
+  container: HTMLElement | null,
+  range: Range | null | undefined,
+): ArticleHighlightAnchorDto | null {
+  if (!container || !range) return null;
+  if (range.collapsed) return null;
+  if (
+    !container.contains(range.startContainer) ||
+    !container.contains(range.endContainer)
+  ) {
+    return null;
+  }
+  return computeHighlightAnchorFromDomPoints(
+    container,
+    range.startContainer,
+    range.startOffset,
+    range.endContainer,
+    range.endOffset,
+  );
+}
+
+/** Applies article highlights via CSS Custom Highlight API or measures non-mutating fallback rects. */
 export function applyArticleCssHighlights(
   container: HTMLElement | null,
   items: ArticleHighlightItem[],
@@ -149,6 +87,9 @@ export function applyArticleCssHighlights(
           }
         ).Highlight
       : undefined;
+  const supportsCssHighlights = Boolean(
+    cssWithHighlights?.highlights && HighlightCtor,
+  );
 
   const clearKeys = () => {
     if (!cssWithHighlights?.highlights) return;
@@ -157,23 +98,31 @@ export function applyArticleCssHighlights(
     }
   };
 
-  const trackedRanges: Array<{ id: string; range: Range }> = [];
+  const trackedEntries: Array<{
+    id: string;
+    color: HighlightColor;
+    ranges: Range[];
+  }> = [];
 
   const hitTest = (clientX: number, clientY: number): string | null => {
-    for (let i = trackedRanges.length - 1; i >= 0; i -= 1) {
-      const entry = trackedRanges[i];
+    for (let i = trackedEntries.length - 1; i >= 0; i -= 1) {
+      const entry = trackedEntries[i];
       if (!entry) continue;
-      const rects = entry.range.getClientRects();
-      for (let j = 0; j < rects.length; j += 1) {
-        const r = rects[j];
-        if (
-          r &&
-          clientX >= r.left - 2 &&
-          clientX <= r.right + 2 &&
-          clientY >= r.top - 2 &&
-          clientY <= r.bottom + 2
-        ) {
-          return entry.id;
+      for (const range of entry.ranges) {
+        const rects = range.getClientRects();
+        for (let j = 0; j < rects.length; j += 1) {
+          const r = rects[j];
+          if (
+            r &&
+            r.width > 0 &&
+            r.height > 0 &&
+            clientX >= r.left - 2 &&
+            clientX <= r.right + 2 &&
+            clientY >= r.top - 2 &&
+            clientY <= r.bottom + 2
+          ) {
+            return entry.id;
+          }
         }
       }
     }
@@ -181,9 +130,10 @@ export function applyArticleCssHighlights(
   };
 
   const scrollTo = (highlightId: string): boolean => {
-    const entry = trackedRanges.find((item) => item.id === highlightId);
-    if (!entry) return false;
-    const node = entry.range.startContainer;
+    const entry = trackedEntries.find((item) => item.id === highlightId);
+    const firstRange = entry?.ranges[0];
+    if (!firstRange) return false;
+    const node = firstRange.startContainer;
     const el =
       node instanceof HTMLElement
         ? node
@@ -193,14 +143,50 @@ export function applyArticleCssHighlights(
     return true;
   };
 
+  const measureFallbackRects = (): FallbackHighlightRect[] => {
+    if (!container || trackedEntries.length === 0) return [];
+    const baseRect = container.getBoundingClientRect();
+    const rects: FallbackHighlightRect[] = [];
+    for (const entry of trackedEntries) {
+      for (const range of entry.ranges) {
+        const clientRects = range.getClientRects();
+        for (let i = 0; i < clientRects.length; i += 1) {
+          const r = clientRects[i];
+          if (!r || r.width < 1 || r.height < 1) continue;
+          rects.push({
+            highlightId: entry.id,
+            color: entry.color,
+            left: r.left - baseRect.left,
+            top: r.top - baseRect.top,
+            width: r.width,
+            height: r.height,
+          });
+        }
+      }
+    }
+    return rects;
+  };
+
   clearKeys();
   if (!container || items.length === 0) {
-    return { clear: clearKeys, hitTest, scrollTo };
+    return {
+      clear: clearKeys,
+      hitTest,
+      scrollTo,
+      usesFallbackOverlay: !supportsCssHighlights,
+      measureFallbackRects,
+    };
   }
 
-  const { fullText, segments } = collectTextSegments(container);
-  if (segments.length === 0 || !fullText) {
-    return { clear: clearKeys, hitTest, scrollTo };
+  const index = buildCanonicalTextIndex(container);
+  if (!index.canonicalText) {
+    return {
+      clear: clearKeys,
+      hitTest,
+      scrollTo,
+      usesFallbackOverlay: !supportsCssHighlights,
+      measureFallbackRects,
+    };
   }
 
   const rangesByColor: Record<HighlightColor, Range[]> = {
@@ -211,40 +197,32 @@ export function applyArticleCssHighlights(
   };
 
   for (const item of items) {
-    const needle = item.text.trim();
-    if (needle.length < 2) continue;
+    const match = findHighlightMatch<Text>(index, item);
+    if (!match) continue;
 
-    let matchStart = fullText.indexOf(needle);
-    let matchLength = needle.length;
-    if (matchStart === -1) {
-      // Fallback for multi-space / newline selections normalized by getSelection().
-      const pattern = needle
-        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-        .replace(/\s+/g, "\\s+");
-      const re = new RegExp(pattern);
-      const match = re.exec(fullText);
-      if (!match) continue;
-      matchStart = match.index;
-      matchLength = match[0].length;
+    const itemRanges: Range[] = [];
+    for (const run of match.runs) {
+      try {
+        const range = new Range();
+        range.setStart(run.node, run.startOffset);
+        range.setEnd(run.node, run.endOffset);
+        itemRanges.push(range);
+        rangesByColor[item.color].push(range);
+      } catch {
+        // Ignore stale range boundaries after concurrent DOM updates.
+      }
     }
 
-    const matchEnd = matchStart + matchLength;
-    const startPt = resolveBoundary(segments, matchStart, false);
-    const endPt = resolveBoundary(segments, matchEnd, true);
-    if (!startPt || !endPt) continue;
-
-    try {
-      const range = new Range();
-      range.setStart(startPt.node, startPt.offset);
-      range.setEnd(endPt.node, endPt.offset);
-      rangesByColor[item.color].push(range);
-      trackedRanges.push({ id: item.id, range });
-    } catch {
-      // Ignore stale range boundaries.
+    if (itemRanges.length > 0) {
+      trackedEntries.push({
+        id: item.id,
+        color: item.color,
+        ranges: itemRanges,
+      });
     }
   }
 
-  if (cssWithHighlights?.highlights && HighlightCtor) {
+  if (supportsCssHighlights && cssWithHighlights?.highlights && HighlightCtor) {
     for (const color of HIGHLIGHT_COLORS) {
       const ranges = rangesByColor[color];
       if (ranges.length > 0) {
@@ -256,5 +234,11 @@ export function applyArticleCssHighlights(
     }
   }
 
-  return { clear: clearKeys, hitTest, scrollTo };
+  return {
+    clear: clearKeys,
+    hitTest,
+    scrollTo,
+    usesFallbackOverlay: !supportsCssHighlights,
+    measureFallbackRects,
+  };
 }

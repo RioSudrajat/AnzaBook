@@ -203,6 +203,19 @@
   --color-muted: oklch(44% 0.012 60);
   --color-rule: oklch(88% 0.013 85);
   --color-grid: oklch(90% 0.014 85);
+  --art-hl-yellow-bg: #fde68a;
+  --art-hl-yellow-ink: #1c1917;
+  --art-hl-green-bg: #a7f3d0;
+  --art-hl-green-ink: #064e3b;
+  --art-hl-coral-bg: #fecdd3;
+  --art-hl-coral-ink: #881337;
+  --art-hl-blue-bg: #bae6fd;
+  --art-hl-blue-ink: #0c4a6e;
+  --art-hl-yellow-overlay: rgba(253, 230, 138, 0.92);
+  --art-hl-green-overlay: rgba(167, 243, 208, 0.92);
+  --art-hl-coral-overlay: rgba(254, 205, 211, 0.92);
+  --art-hl-blue-overlay: rgba(186, 230, 253, 0.92);
+  --art-hl-overlay-blend: multiply;
 }
 
 [data-theme="sepia"] {
@@ -218,6 +231,19 @@
   --highlight-paper-yellow: oklch(87% 0.09 92);
   --highlight-paper-tangerine: oklch(86% 0.08 46);
   --highlight-paper-sage: oklch(86% 0.055 150);
+  --art-hl-yellow-bg: #f6d365;
+  --art-hl-yellow-ink: #241b0f;
+  --art-hl-green-bg: #9ae0bc;
+  --art-hl-green-ink: #073f2f;
+  --art-hl-coral-bg: #f4b6be;
+  --art-hl-coral-ink: #6e102c;
+  --art-hl-blue-bg: #9ed2f0;
+  --art-hl-blue-ink: #093d5c;
+  --art-hl-yellow-overlay: rgba(246, 211, 101, 0.92);
+  --art-hl-green-overlay: rgba(154, 224, 188, 0.92);
+  --art-hl-coral-overlay: rgba(244, 182, 190, 0.92);
+  --art-hl-blue-overlay: rgba(158, 210, 240, 0.92);
+  --art-hl-overlay-blend: multiply;
 }
 
 .dark,
@@ -248,6 +274,19 @@
   --highlight-paper-yellow: oklch(34% 0.075 90);
   --highlight-paper-tangerine: oklch(33% 0.08 42);
   --highlight-paper-sage: oklch(31% 0.055 150);
+  --art-hl-yellow-bg: #544214;
+  --art-hl-yellow-ink: #fef3c7;
+  --art-hl-green-bg: #154534;
+  --art-hl-green-ink: #d1fae5;
+  --art-hl-coral-bg: #5a2030;
+  --art-hl-coral-ink: #ffe4e6;
+  --art-hl-blue-bg: #143d59;
+  --art-hl-blue-ink: #e0f2fe;
+  --art-hl-yellow-overlay: rgba(124, 94, 20, 0.85);
+  --art-hl-green-overlay: rgba(18, 94, 68, 0.85);
+  --art-hl-coral-overlay: rgba(124, 38, 62, 0.85);
+  --art-hl-blue-overlay: rgba(20, 82, 124, 0.85);
+  --art-hl-overlay-blend: screen;
 
   --evt-surface: color-mix(in oklch, var(--color-paper-2) 86%, transparent);
   --evt-surface-elevated: color-mix(
@@ -933,20 +972,37 @@
 
   /* Article reader selection highlights via CSS Custom Highlight API */
   ::highlight(anza-art-yellow) {
-    background-color: #fde68a;
-    color: #1c1917;
+    background-color: var(--art-hl-yellow-bg, #fde68a);
+    color: var(--art-hl-yellow-ink, #1c1917);
   }
   ::highlight(anza-art-green) {
-    background-color: #a7f3d0;
-    color: #064e3b;
+    background-color: var(--art-hl-green-bg, #a7f3d0);
+    color: var(--art-hl-green-ink, #064e3b);
   }
   ::highlight(anza-art-coral) {
-    background-color: #fecdd3;
-    color: #881337;
+    background-color: var(--art-hl-coral-bg, #fecdd3);
+    color: var(--art-hl-coral-ink, #881337);
   }
   ::highlight(anza-art-blue) {
-    background-color: #bae6fd;
-    color: #0c4a6e;
+    background-color: var(--art-hl-blue-bg, #bae6fd);
+    color: var(--art-hl-blue-ink, #0c4a6e);
+  }
+
+  /* Non-mutating overlay fallback for engines without CSS.highlights */
+  .anza-art-hl-overlay {
+    mix-blend-mode: var(--art-hl-overlay-blend, multiply);
+  }
+  .anza-art-hl-fallback[data-highlight-color="yellow"] {
+    background-color: var(--art-hl-yellow-overlay, rgba(253, 230, 138, 0.92));
+  }
+  .anza-art-hl-fallback[data-highlight-color="green"] {
+    background-color: var(--art-hl-green-overlay, rgba(167, 243, 208, 0.92));
+  }
+  .anza-art-hl-fallback[data-highlight-color="coral"] {
+    background-color: var(--art-hl-coral-overlay, rgba(254, 205, 211, 0.92));
+  }
+  .anza-art-hl-fallback[data-highlight-color="blue"] {
+    background-color: var(--art-hl-blue-overlay, rgba(186, 230, 253, 0.92));
   }
 
   /* Anchored popover enhancement for Studio filters & Article typography */

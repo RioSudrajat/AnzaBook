@@ -351,6 +351,13 @@
       "when": 1798091500000,
       "tag": "0049_event_registration_questions",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798165238832,
+      "tag": "0050_article_highlight_anchor",
+      "breakpoints": true
     }
   ]
 }

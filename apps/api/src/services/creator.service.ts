@@ -23,6 +23,7 @@ import {
   extractPlainTextFromArticleJson,
   validateArticleBodyJson,
 } from "@starter/shared/article-content";
+import { stripZeroWidthCharacters } from "@starter/shared/drm-steganography";
 import { hasStaffAccess } from "@starter/shared/permissions";
 import type {
   ArticleHighlightDto,
@@ -3752,9 +3753,10 @@ function toArticleHighlightDto(
     id: row.id,
     userId: row.userId,
     postId: row.postId,
-    selectedText: row.selectedText,
+    selectedText: stripZeroWidthCharacters(row.selectedText).trim(),
     color: row.color,
     note: row.note ?? null,
+    anchor: row.anchor ?? null,
     postCaption: row.postCaption ?? null,
     postConfig: row.postConfig ?? null,
     isPosted: row.isPosted,
@@ -3819,14 +3821,25 @@ export async function createArticleHighlight(
     }
   }
 
+  const cleanSelectedText = stripZeroWidthCharacters(input.selectedText).trim();
+  const cleanAnchor = input.anchor
+    ? {
+        startOffset: input.anchor.startOffset,
+        endOffset: input.anchor.endOffset,
+        prefix: stripZeroWidthCharacters(input.anchor.prefix),
+        suffix: stripZeroWidthCharacters(input.anchor.suffix),
+      }
+    : null;
+
   const [created] = await db
     .insert(articleHighlights)
     .values({
       userId,
       postId,
-      selectedText: input.selectedText.trim(),
+      selectedText: cleanSelectedText,
       color: input.color,
       note: input.note?.trim() || null,
+      anchor: cleanAnchor,
     })
     .returning();
 

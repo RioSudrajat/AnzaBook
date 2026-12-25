@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { MessageSquare, Share2 } from "lucide-react";
+import { stripZeroWidthCharacters } from "@starter/shared/drm-steganography";
 import type { HighlightColor } from "@starter/shared/types";
 
 type HighlightPopoverProps = {
@@ -13,6 +14,7 @@ type HighlightPopoverProps = {
     chapterNumber?: number;
     paragraphIndex?: number;
     openComposer?: boolean;
+    selectionRange?: Range | null;
   }) => Promise<void>;
 };
 
@@ -37,6 +39,7 @@ export function HighlightPopover({
   const [isSaving, setIsSaving] = useState(false);
 
   const popoverRef = useRef<HTMLDivElement>(null);
+  const selectedRangeRef = useRef<Range | null>(null);
 
   useEffect(() => {
     let selectionTimer: ReturnType<typeof setTimeout> | null = null;
@@ -47,7 +50,7 @@ export function HighlightPopover({
         return;
       }
 
-      const text = selection.toString().trim();
+      const text = stripZeroWidthCharacters(selection.toString()).trim();
       if (text.length < 2) {
         return;
       }
@@ -111,6 +114,7 @@ export function HighlightPopover({
       const maxY = Math.max(120, viewportHeight - 88);
       const clampedY = Math.min(maxY, Math.max(120, rect.top - 10));
 
+      selectedRangeRef.current = range.cloneRange();
       setSelectedText(text);
       setSelectedChapterNumber(detectedChapter);
       setSelectedParagraphIndex(detectedParagraph);
@@ -132,6 +136,7 @@ export function HighlightPopover({
       if (popoverRef.current && popoverRef.current.contains(e.target as Node)) {
         return;
       }
+      selectedRangeRef.current = null;
       setPosition(null);
       setShowNoteInput(false);
       setNote("");
@@ -171,7 +176,9 @@ export function HighlightPopover({
         chapterNumber: selectedChapterNumber,
         paragraphIndex: selectedParagraphIndex,
         openComposer,
+        selectionRange: selectedRangeRef.current?.cloneRange() ?? null,
       });
+      selectedRangeRef.current = null;
       setPosition(null);
       setShowNoteInput(false);
       setNote("");

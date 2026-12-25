@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
+import { encodeZeroWidthFingerprint } from "@starter/shared/drm-steganography";
 import { createApp } from "../app";
 import { db } from "../db";
-import { memberships, user } from "../db/schema";
+import { articleHighlights, memberships, user } from "../db/schema";
 import { agent, originHeader, setRole, signUp } from "./helpers";
 
 const app = createApp();
@@ -516,17 +517,100 @@ describe("Creator Articles API, Paywall, Bookmarks, and Studio", () => {
         selectedText: "Kalimat pembuka yang akan diberi stabilo",
         color: "yellow",
         note: "Catatan pertama pembaca",
+        anchor: {
+          startOffset: 0,
+          endOffset: 40,
+          prefix: "",
+          suffix: " dan catatan pribadi pembaca.",
+        },
       });
     expect(createHl.status).toBe(201);
+    expect(createHl.body.data.anchor).toEqual({
+      startOffset: 0,
+      endOffset: 40,
+      prefix: "",
+      suffix: " dan catatan pribadi pembaca.",
+    });
     const highlightId = createHl.body.data.id as string;
 
-    // Reader sees own highlight; author does not see reader's private highlight
+    // Zero-width DRM chars stripped before 1200-char limit and DB storage
+    const zw = encodeZeroWidthFingerprint("ANZ-A1B2C3D4E5F6");
+    const pollutedRes = await reader
+      .post(`/api/creator/posts/${articleId}/highlights`)
+      .set(originHeader)
+      .send({
+        selectedText: `${"Kalimat panjang ".repeat(40)}${zw.repeat(20)}`,
+        color: "green",
+        anchor: {
+          startOffset: 0,
+          endOffset: 10,
+          prefix: `awal${zw}`,
+          suffix: `${zw}akhir`,
+        },
+      });
+    expect(pollutedRes.status).toBe(201);
+    expect(pollutedRes.body.data.selectedText).not.toContain("\u2063");
+    expect(pollutedRes.body.data.selectedText).not.toContain("\u200B");
+    expect(pollutedRes.body.data.anchor.prefix).toBe("awal");
+    expect(pollutedRes.body.data.anchor.suffix).toBe("akhir");
+    await reader
+      .delete(`/api/creator/highlights/${pollutedRes.body.data.id}`)
+      .set(originHeader);
+
+    // Zero-width-only text and inverted anchor rejected with 422
+    const zwOnlyRes = await reader
+      .post(`/api/creator/posts/${articleId}/highlights`)
+      .set(originHeader)
+      .send({ selectedText: `${zw} ${zw}`, color: "yellow" });
+    expect(zwOnlyRes.status).toBe(422);
+
+    const badAnchorRes = await reader
+      .post(`/api/creator/posts/${articleId}/highlights`)
+      .set(originHeader)
+      .send({
+        selectedText: "Kalimat pembuka",
+        color: "yellow",
+        anchor: { startOffset: 20, endOffset: 10, prefix: "", suffix: "" },
+      });
+    expect(badAnchorRes.status).toBe(422);
+
+    // Legacy polluted DB row is returned sanitized
+    const readerMe = await reader.get("/api/social/me");
+    expect(readerMe.status).toBe(200);
+    const [legacyRow] = await db
+      .insert(articleHighlights)
+      .values({
+        userId: readerMe.body.data.id as string,
+        postId: articleId,
+        selectedText: `Kalimat pembuka${zw}`,
+        color: "coral",
+      })
+      .returning({ id: articleHighlights.id });
+
+    // Reader sees own highlights sanitized; author does not see reader's private highlights
     const readerList = await reader.get(
       `/api/creator/posts/${articleId}/highlights`,
     );
     expect(readerList.status).toBe(200);
-    expect(readerList.body.data.length).toBe(1);
-    expect(readerList.body.data[0].note).toBe("Catatan pertama pembaca");
+    expect(readerList.body.data.length).toBe(2);
+    const createdItem = readerList.body.data.find(
+      (h: { id: string }) => h.id === highlightId,
+    );
+    const legacyItem = readerList.body.data.find(
+      (h: { id: string }) => h.id === legacyRow!.id,
+    );
+    expect(createdItem.note).toBe("Catatan pertama pembaca");
+    expect(createdItem.anchor).toEqual({
+      startOffset: 0,
+      endOffset: 40,
+      prefix: "",
+      suffix: " dan catatan pribadi pembaca.",
+    });
+    expect(legacyItem.selectedText).toBe("Kalimat pembuka");
+    expect(legacyItem.anchor).toBeNull();
+    await reader
+      .delete(`/api/creator/highlights/${legacyRow!.id}`)
+      .set(originHeader);
 
     const authorList = await author.get(
       `/api/creator/posts/${articleId}/highlights`,

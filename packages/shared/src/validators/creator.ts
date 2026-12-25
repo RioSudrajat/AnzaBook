@@ -3,6 +3,7 @@ import {
   ARTICLE_MAX_BODY_LENGTH,
   ARTICLE_MAX_IMAGES,
 } from "../article-content";
+import { stripZeroWidthCharacters } from "../drm-steganography";
 import {
   FEED_TOPIC_ICON_KEYS,
   MAX_PINNED_TIMELINES,
@@ -434,13 +435,38 @@ export const articleHighlightIdParamSchema = z
   })
   .strict();
 
+export const articleHighlightAnchorSchema = z
+  .object({
+    startOffset: z.number().int().min(0).max(500_000),
+    endOffset: z.number().int().min(1).max(500_000),
+    prefix: z
+      .string()
+      .transform((value) => stripZeroWidthCharacters(value))
+      .pipe(z.string().max(120))
+      .default(""),
+    suffix: z
+      .string()
+      .transform((value) => stripZeroWidthCharacters(value))
+      .pipe(z.string().max(120))
+      .default(""),
+  })
+  .strict()
+  .refine((value) => value.endOffset > value.startOffset, {
+    message: "Rentang posisi stabilo tidak valid",
+    path: ["endOffset"],
+  });
+
 export const createArticleHighlightSchema = z
   .object({
     selectedText: z
       .string()
-      .trim()
-      .min(2, "Teks yang disorot minimal 2 karakter")
-      .max(1200, "Teks yang disorot maksimal 1.200 karakter"),
+      .transform((value) => stripZeroWidthCharacters(value).trim())
+      .pipe(
+        z
+          .string()
+          .min(2, "Teks yang disorot minimal 2 karakter")
+          .max(1200, "Teks yang disorot maksimal 1.200 karakter"),
+      ),
     color: articleHighlightColorSchema.default("yellow"),
     note: z
       .string()
@@ -448,6 +474,7 @@ export const createArticleHighlightSchema = z
       .max(500, "Catatan pribadi maksimal 500 karakter")
       .optional()
       .nullable(),
+    anchor: articleHighlightAnchorSchema.optional().nullable(),
   })
   .strict();
 
@@ -458,6 +485,9 @@ export const updateArticleHighlightSchema = z
   })
   .strict();
 
+export type ArticleHighlightAnchorInput = z.infer<
+  typeof articleHighlightAnchorSchema
+>;
 export type CreateArticleHighlightInput = z.infer<
   typeof createArticleHighlightSchema
 >;

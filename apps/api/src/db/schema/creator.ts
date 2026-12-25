@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type {
   AnalyticsEntityType,
+  ArticleHighlightAnchorDto,
   CreatorPostAccessTier,
   CreatorPostStatus,
   CreatorPostType,
@@ -177,6 +178,7 @@ export const articleHighlights = pgTable(
       .notNull()
       .default("yellow"),
     note: text("note"),
+    anchor: jsonb("anchor").$type<ArticleHighlightAnchorDto>(),
     postCaption: text("post_caption"),
     postConfig: jsonb("post_config").$type<QuotePostConfig>(),
     isPosted: boolean("is_posted").notNull().default(false),

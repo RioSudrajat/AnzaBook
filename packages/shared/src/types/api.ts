@@ -556,6 +556,13 @@ export type PublicProfileReviewDto = {
   book: BookSummaryDto;
 };
 
+export type ArticleHighlightAnchorDto = {
+  startOffset: number;
+  endOffset: number;
+  prefix: string;
+  suffix: string;
+};
+
 export type ArticleHighlightDto = {
   id: string;
   userId: string;
@@ -563,6 +570,7 @@ export type ArticleHighlightDto = {
   selectedText: string;
   color: HighlightColor;
   note: string | null;
+  anchor?: ArticleHighlightAnchorDto | null;
   postCaption: string | null;
   postConfig: QuotePostConfig | null;
   isPosted: boolean;

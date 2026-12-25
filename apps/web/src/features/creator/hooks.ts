@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type {
+  ArticleHighlightDto,
   CreatorPostDto,
   DiscussionTargetType,
   FeedPreferencesDto,
@@ -578,7 +579,14 @@ export function useCreateArticleHighlight(postId: string) {
   return useMutation({
     mutationFn: (input: CreateArticleHighlightInput) =>
       createArticleHighlightApi(postId, input),
-    onSuccess: () => {
+    onSuccess: (created) => {
+      queryClient.setQueryData<ArticleHighlightDto[]>(
+        creatorKeys.articleHighlights(postId),
+        (prev) =>
+          prev
+            ? [created, ...prev.filter((item) => item.id !== created.id)]
+            : [created],
+      );
       void queryClient.invalidateQueries({
         queryKey: creatorKeys.articleHighlights(postId),
       });
@@ -608,7 +616,11 @@ export function useDeleteArticleHighlight(postId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (highlightId: string) => deleteArticleHighlightApi(highlightId),
-    onSuccess: () => {
+    onSuccess: (_, highlightId) => {
+      queryClient.setQueryData<ArticleHighlightDto[]>(
+        creatorKeys.articleHighlights(postId),
+        (prev) => prev?.filter((item) => item.id !== highlightId),
+      );
       void queryClient.invalidateQueries({
         queryKey: creatorKeys.articleHighlights(postId),
       });
