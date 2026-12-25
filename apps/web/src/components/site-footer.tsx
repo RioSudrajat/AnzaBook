@@ -199,7 +199,7 @@ export const SiteFooter = memo(function SiteFooter({
 
             <div className="lg:col-span-3 space-y-3.5">
               <h3 className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-                Jadi Bagian dari Kami
+                Kontribusi
               </h3>
               <ul className="space-y-1 text-sm font-sans text-muted-foreground">
                 <li>

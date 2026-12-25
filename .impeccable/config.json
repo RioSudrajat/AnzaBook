@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "plus jakarta sans",
+        "createdAt": "2026-12-25T19:37:37.990Z",
+        "reason": "pre-existing DESIGN.md Furrow UI body font; Literata carries display and reading typography"
+      }
+    ]
+  }
+}

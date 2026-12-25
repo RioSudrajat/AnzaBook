@@ -60,6 +60,7 @@ dist-worker/
 .claude/settings.local.json
 .codex/config.local.toml
 .superpowers/
+.impeccable/hook.cache.json
 
 # OS Generated Files
 .DS_Store

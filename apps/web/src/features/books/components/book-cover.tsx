@@ -292,11 +292,15 @@ export function BookCover({
   className,
   decorative = false,
   edition,
+  imageLoading = "lazy",
+  imageFetchPriority,
 }: {
   book: CoverBook;
   className?: string;
   decorative?: boolean;
   edition?: { paperColor: string; label: string; priceIdr?: number | null };
+  imageLoading?: "eager" | "lazy";
+  imageFetchPriority?: "high" | "low" | "auto";
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const primaryGenre = book.genres?.[0] || "";
@@ -326,6 +330,9 @@ export function BookCover({
           <img
             src={book.coverUrl!}
             alt={decorative ? "" : `Sampul ${book.title}, ${book.author}`}
+            loading={imageLoading}
+            decoding={imageLoading === "eager" ? "sync" : "async"}
+            fetchPriority={imageFetchPriority}
             onError={() => setFailedUrl(book.coverUrl ?? null)}
             className="absolute inset-0 size-full object-cover"
           />

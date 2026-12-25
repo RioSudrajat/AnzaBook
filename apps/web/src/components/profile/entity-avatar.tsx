@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { getEntityInitial } from "./entity-identity";
 
 const SIZE_CLASSES = {
+  "2xs": "size-4 text-[9px]",
   xs: "size-8 text-xs",
   sm: "size-9 text-xs",
   md: "size-10 text-sm",
