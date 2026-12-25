@@ -8,21 +8,59 @@ import type { Session } from "@/lib/session";
 
 type SiteHeaderProps = {
   session?: Session | null;
+  lang?: "id" | "en";
 };
 
-const NAV_ITEMS = [
-  { hash: "ekosistem", label: "Ekosistem" },
-  { hash: "katalog", label: "Katalog" },
-  { hash: "peran", label: "Peran & Nakama" },
-  { hash: "sudut-baca", label: "Sudut Baca" },
-] as const;
+const HEADER_COPY = {
+  id: {
+    navAria: "Navigasi Utama",
+    mobileNavAria: "Navigasi Menu Mobile",
+    navItems: [
+      { hash: "story", label: "Cerita" },
+      { hash: "katalog", label: "Katalog" },
+      { hash: "peran", label: "Peran & Nakama" },
+      { hash: "sudut-baca", label: "Sudut Baca" },
+    ],
+    readingRoom: "Ruang Baca",
+    readingRoomSuffix: " Saya",
+    readingRoomFull: "Buka Ruang Baca Saya",
+    signIn: "Masuk",
+    openApp: "Buka Aplikasi",
+    openAppFull: "Buka Aplikasi AnzaBook",
+    closeMenu: "Tutup menu",
+    openMenu: "Buka menu navigasi",
+    membership: "Keanggotaan Nakama",
+    about: "Tentang Kami",
+  },
+  en: {
+    navAria: "Primary navigation",
+    mobileNavAria: "Mobile navigation",
+    navItems: [
+      { hash: "story", label: "The Book" },
+      { hash: "katalog", label: "Catalog" },
+      { hash: "peran", label: "Roles & Nakama" },
+      { hash: "sudut-baca", label: "Reading Spots" },
+    ],
+    readingRoom: "My Space",
+    readingRoomSuffix: "",
+    readingRoomFull: "Open My Reading Space",
+    signIn: "Sign in",
+    openApp: "Launch App",
+    openAppFull: "Launch AnzaBook",
+    closeMenu: "Close menu",
+    openMenu: "Open navigation menu",
+    membership: "Nakama Membership",
+    about: "About",
+  },
+} as const;
 
-export function SiteHeader({ session }: SiteHeaderProps) {
+export function SiteHeader({ session, lang = "id" }: SiteHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { getLenis } = useSmoothScroll();
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
+  const copy = HEADER_COPY[lang];
 
   const handleAnchorClick = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -47,9 +85,9 @@ export function SiteHeader({ session }: SiteHeaderProps) {
 
         <nav
           className="hidden lg:flex items-center gap-7 text-sm font-medium text-foreground/80"
-          aria-label="Navigasi Utama"
+          aria-label={copy.navAria}
         >
-          {NAV_ITEMS.map((item) => (
+          {copy.navItems.map((item) => (
             <a
               key={item.hash}
               href={`/#${item.hash}`}
@@ -70,8 +108,12 @@ export function SiteHeader({ session }: SiteHeaderProps) {
             >
               <Link to="/app">
                 <BookOpen className="size-4 mr-1.5" aria-hidden="true" />
-                <span>Ruang Baca</span>
-                <span className="hidden sm:inline">&nbsp;Saya</span>
+                <span>{copy.readingRoom}</span>
+                {copy.readingRoomSuffix && (
+                  <span className="hidden sm:inline">
+                    {copy.readingRoomSuffix}
+                  </span>
+                )}
               </Link>
             </Button>
           ) : (
@@ -84,7 +126,7 @@ export function SiteHeader({ session }: SiteHeaderProps) {
               >
                 <Link to="/sign-in">
                   <UserIcon className="size-4 mr-1.5" aria-hidden="true" />
-                  Masuk
+                  {copy.signIn}
                 </Link>
               </Button>
               <Button
@@ -94,7 +136,7 @@ export function SiteHeader({ session }: SiteHeaderProps) {
               >
                 <Link to="/app">
                   <BookOpen className="size-4 mr-1.5" aria-hidden="true" />
-                  <span>Buka Aplikasi</span>
+                  <span>{copy.openApp}</span>
                 </Link>
               </Button>
             </>
@@ -105,7 +147,7 @@ export function SiteHeader({ session }: SiteHeaderProps) {
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-site-menu"
-            aria-label={mobileMenuOpen ? "Tutup menu" : "Buka menu navigasi"}
+            aria-label={mobileMenuOpen ? copy.closeMenu : copy.openMenu}
             className="lg:hidden inline-flex items-center justify-center size-11 rounded-[6px] text-foreground/85 hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)]"
           >
             {mobileMenuOpen ? (
@@ -120,7 +162,7 @@ export function SiteHeader({ session }: SiteHeaderProps) {
       {mobileMenuOpen && (
         <nav
           id="mobile-site-menu"
-          aria-label="Navigasi Menu Mobile"
+          aria-label={copy.mobileNavAria}
           className="lg:hidden border-t border-border/70 bg-[var(--color-paper)] px-4 py-3 space-y-1 shadow-lg"
         >
           <Link
@@ -129,9 +171,9 @@ export function SiteHeader({ session }: SiteHeaderProps) {
             className="flex items-center min-h-11 px-3 py-2 rounded-[6px] text-sm font-semibold text-[var(--color-accent-text)] hover:bg-muted/60 transition-colors"
           >
             <BookOpen className="size-4 mr-2" aria-hidden="true" />
-            {session ? "Buka Ruang Baca Saya" : "Buka Aplikasi AnzaBook"}
+            {session ? copy.readingRoomFull : copy.openAppFull}
           </Link>
-          {NAV_ITEMS.map((item) => (
+          {copy.navItems.map((item) => (
             <a
               key={item.hash}
               href={`/#${item.hash}`}
@@ -147,14 +189,14 @@ export function SiteHeader({ session }: SiteHeaderProps) {
             onClick={() => setMobileMenuOpen(false)}
             className="flex items-center min-h-11 px-3 py-2 rounded-[6px] text-sm font-medium text-foreground hover:bg-muted/60 transition-colors"
           >
-            Keanggotaan Nakama
+            {copy.membership}
           </Link>
           <Link
             to="/about"
             onClick={() => setMobileMenuOpen(false)}
             className="flex items-center min-h-11 px-3 py-2 rounded-[6px] text-sm font-medium text-foreground hover:bg-muted/60 transition-colors"
           >
-            Tentang Kami
+            {copy.about}
           </Link>
         </nav>
       )}

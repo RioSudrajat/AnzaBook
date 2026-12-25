@@ -8,16 +8,16 @@ related_targets: []
 ## Scope & Mode
 - Route: `apps/web/src/routes/index.tsx`
 - Visitor Mode: `Persuade`
-- Target: Redesign landing page AnzaBook (desktop `1440px`, tablet `768px-1023px`, mobile `320px-639px`) sebagai platform penerbitan digital dan literasi sosial terpadu.
+- Target: Global-facing landing page AnzaBook (desktop `1440px`, tablet `768px-1023px`, mobile `320px-639px`) presenting AnzaBook as a digital publishing and social literacy platform.
 
 ## Audience & Job
-- Pembaca muda Indonesia, penulis independen/penerbit mitra, dan komunitas literasi yang baru mengenal AnzaBook.
-- Keberhasilan: dalam 3 detik pengunjung memahami bahwa AnzaBook menyatukan Cerita singkat, Artikel panjang dengan stabilo/kartu kutipan, buku digital resmi, serta komunitas/Sudut Baca, lalu menekan `Buka Aplikasi` atau menjelajahi katalog.
+- Global readers, independent authors, partner publishers, and literary communities discovering AnzaBook.
+- Success: within 3 seconds visitors understand `Turn Ideas Into Public Goods.` and see real digital books, short stories, and articles gliding together on the hero shelf, then scroll through the opening hardcover book story (`Stories`, `Articles & Highlight`, `Digital Books`, `Flex Ur Literacy`) before entering the catalog or web app.
 
 ## Direction contract
-- THESIS: Ruang literasi digital terpadu yang menyatukan percakapan singkat, esai panjang, dan buku digital resmi dalam satu ekosistem, menolak narasi cetak fisik lama dan menolak pola daftar centang generik.
-- OWN-WORLD: Sistem Furrow Editorial Contrast — kertas hangat Manila (`#F6F2E9` / `#FEFDFB`) berpadu dua bab kontras Obsidian (`#13110F` via `--surface-obsidian` + `data-theme="night"` anti-inversi `.dark`), pita aksen tunggal Tangerine (`#F06A24` / `#B34009`), tipografi `Literata`, `Plus Jakarta Sans`, dan `Red Hat Mono`. Nol eyebrow/kicker di atas heading.
-- STORY: Pengunjung mengerti pembeda AnzaBook di layar pertama, mencoba langsung switcher Cerita/Artikel+Stabilo/Buku di satu bingkai aplikasi nyata, melihat anatomi 4 lapisan ekosistem di bab gelap, memindai katalog buku digital nyata, memilih jalur peran + Nakama, menemukan peta Sudut Baca lazy-loaded, lalu masuk ke aplikasi web / memasang PWA.
-- FIRST VIEWPORT: Desktop split 12 kolom (7 kiri: H1 `Literata`, kalimat inti, CTA `Buka Aplikasi` & `Jelajahi Katalog`, ringkasan teks 3 format; 5 kanan: panggung CSS 3D buku nyata `<BookCover />` sebagai leaf element + kartu Cerita & potongan Stabilo; tepi bawah menampilkan 5 sampul mengintip). Mobile tumpukan vertikal bersih: H1, subheadline, 2 tombol penuh lebar, dan komposisi 2D buku kompak.
-- FORM: 6 seksi terfokus dengan 1 signature moment pinned desktop (`ScrollTrigger` `160vh` non-pin di `< 1024px`) dan `seed: none (pinned)` — "Furrow Editorial Contrast: CSS 3D buku & lapisan isometrik + prototipe in-app nyata + kontras Manila/Obsidian".
-- FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+- THESIS: Turn Ideas Into Public Goods. One global digital publishing and social literacy ecosystem uniting short stories, essays with Highlight and Flex Ur Literacy sharing, official chaptered digital books, and real-world reading communities.
+- OWN-WORLD: Furrow Editorial Contrast — warm Manila paper (`#F6F2E9` / `#FEFDFB`) contrasted with Obsidian bands (`#13110F` via `--surface-obsidian` + `data-theme="night"`), Tangerine accent (`#F06A24` / `#B34009`), `Literata`, `Plus Jakarta Sans`, and `Red Hat Mono`. Zero eyebrows/kickers above headings, zero decorative Sparkles icons.
+- STORY: Centered Hero with continuous mixed gallery shelf resting on a beveled ledge -> scroll-driven 3D hardcover book opening from closed front cover across 4 interactive spreads (`Stories`, `Articles & Highlight` -> `Flex Ur Literacy` card, `Digital Books` reader theme preview, `Flex Ur Literacy` + Nakama + Events) and closing into the back cover -> Digital Catalog with search/filter -> Roles & Nakama + lazy Reading Spots map -> FAQ & Obsidian Close/Footer.
+- FIRST VIEWPORT: Centered H1 (`Turn Ideas Into Public Goods.`), concise supporting sentence, single pill CTA (`Launch AnzaBook` with `<AnzaLogoMark />`), and the continuous horizontal mixed shelf (real `<BookCover />` titles, Story cards, Article cards) resting on a beveled ledge with `Pause shelf` / `Play shelf`.
+- FORM: 5 focused sections anchored by one pinned desktop scroll-driven hardcover book journey (`ScrollTrigger`, `end: "+=420%"`, `scrub: 0.55`; tactile slide reader below `1024px`).
+- FINISH: unreviewed and undocumented is unfinished; this build ends with visual verification across every scroll beat (cover, spreads I–IV, mid-turn, closed back cover, catalog, roles, footer, light/dark, desktop/mobile) and direct preview delivery before updating PR #93.

@@ -228,17 +228,17 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     // Check main hero headline
     await expect(
       page.getByRole("heading", {
-        name: /Tempat Cerita, Esai, dan Buku Digital Bertemu/i,
+        name: /Turn Ideas Into Public Goods/i,
       }),
     ).toBeVisible({ timeout: 10000 });
 
-    // Check Hero Ecosystem Stage
+    // Check Hero Showcase Shelf
     await expect(
-      page.getByRole("region", { name: /Panggung Ekosistem AnzaBook/i }),
+      page.getByRole("region", { name: /AnzaBook Showcase Shelf/i }),
     ).toBeVisible();
     await expect(
       page
-        .getByRole("region", { name: /Panggung Ekosistem AnzaBook/i })
+        .getByRole("region", { name: /AnzaBook Showcase Shelf/i })
         .locator("[data-book-cover]")
         .first(),
     ).toBeVisible();

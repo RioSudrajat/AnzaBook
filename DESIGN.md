@@ -31,8 +31,8 @@
 
 - **Global Reduced Motion:** `<MotionConfig reducedMotion="user">` aktif secara global di `Providers`. Tidak ada preloader penghalang LCP pada route `/`.
 - **Smooth Scroll (Desktop Only):** `Lenis` (`autoRaf: false`) disinkronkan dengan `gsap.ticker` dan `ScrollTrigger` hanya pada viewport desktop pointer halus (`min-width: 1024px` dan bukan `pointer: coarse`), dimatikan otomatis pada `/read/*`, perangkat sentuh, dan `prefers-reduced-motion: reduce` melalui listener `MediaQueryList`.
-- **Hero Stage (CSS 3D Terkomposisi GPU):** Buku nyata `<BookCover />` dirender sebagai elemen daun (_leaf_) di dalam pembungkus `preserve-3d` khusus desktop (`>= 1024px`); di bawah `1024px` dirender sebagai komposisi 2D tajam tanpa blur subpiksel.
-- **Anatomy Scrollytelling (Single Signature Moment):** Pada desktop (`>= 1024px`), 4 lapisan arsitektur ekosistem dianimasikan menggunakan `gsap.matchMedia()` + `ScrollTrigger` pin (`scrub: 0.6`) dengan kontrol indeks yang tetap aksesibel lewat keyboard dan tautan lewati tur; di bawah `1024px`, tampil non-pin dengan legenda 2×2 interaktif.
+- **Hero Showcase Shelf (Infinite Mixed Gallery Rail):** Centered editorial headline (`Turn Ideas Into Public Goods.`) resting above a continuous horizontal shelf on a beveled ledge (`.anza-shelf-ledge`) that interleaves real `<BookCover />` titles, short Story cards, and Article cards with pause/play control and scroll-scrubbed depth lift on desktop (`>= 1024px`).
+- **Scroll-Driven Hardcover Book Journey (Single Signature Moment):** On desktop (`>= 1024px`), `BookStoryJourney` (`id="story"`) pins a 5-sheet CSS 3D hardcover book (`ScrollTrigger` `end: "+=420%"`, `scrub: 0.55`) that slides smoothly from a centered closed front cover, hinges open into spreads I–IV (`Stories`, `Articles & Highlight`, `Digital Books`, `Flex Ur Literacy`), and closes cleanly into its back cover, complete with clickable chapter jump buttons and a skip-to-catalog link. Below `1024px`, it renders as a tactile `AnimatePresence` slide page-turn reader (`Prev`/`Next`).
 
 ## Written Purpose Reasons
 

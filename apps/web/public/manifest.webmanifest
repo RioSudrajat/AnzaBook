@@ -1,14 +1,14 @@
 {
-  "name": "AnzaBook — Penerbitan Digital & Literasi Sosial",
+  "name": "AnzaBook — Digital Publishing & Social Literacy",
   "short_name": "AnzaBook",
-  "description": "Tempat cerita singkat, esai panjang, buku digital resmi, dan komunitas baca Indonesia bertemu.",
+  "description": "Turn ideas into public goods: short stories, essays with Highlight, official digital books, and reading communities in one place.",
   "start_url": "/app",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#F6F2E9",
   "theme_color": "#F6F2E9",
-  "lang": "id",
+  "lang": "en",
   "categories": ["books", "education", "social"],
   "icons": [
     {

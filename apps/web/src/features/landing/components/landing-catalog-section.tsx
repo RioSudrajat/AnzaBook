@@ -1,5 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowRight, BookOpen, Clock, Search, Star } from "lucide-react";
 import type { BookSummaryDto } from "@starter/shared/types";
 import { Button } from "@/components/ui/button";
@@ -7,6 +9,8 @@ import { BookAccessBadge } from "@/features/books/components/book-access-badge";
 import { BookCard } from "@/features/books/components/book-card";
 import { BookCover } from "@/features/books/components/book-cover";
 import { cn } from "@/lib/utils";
+
+gsap.registerPlugin(ScrollTrigger);
 
 type LandingCatalogSectionProps = {
   books: BookSummaryDto[];
@@ -19,9 +23,42 @@ export function LandingCatalogSection({
   books,
   bulletin,
 }: LandingCatalogSectionProps) {
+  const sectionRef = useRef<HTMLElement>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("Semua");
+  const [selectedCategory, setSelectedCategory] = useState("All");
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE);
+
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+
+    const mm = gsap.matchMedia();
+    mm.add(
+      "(min-width: 1024px) and (prefers-reduced-motion: no-preference)",
+      () => {
+        const targets = section.querySelectorAll("[data-reveal-block]");
+        targets.forEach((el) => {
+          gsap.fromTo(
+            el,
+            { y: 24, opacity: 0.72 },
+            {
+              y: 0,
+              opacity: 1,
+              duration: 0.65,
+              ease: "power3.out",
+              scrollTrigger: {
+                trigger: el,
+                start: "top 88%",
+                once: true,
+              },
+            },
+          );
+        });
+      },
+    );
+
+    return () => mm.revert();
+  }, []);
 
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
@@ -33,10 +70,10 @@ export function LandingCatalogSection({
       }
     }
     const topGenres = Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "id"))
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .slice(0, 7)
       .map(([name]) => name);
-    return ["Semua", ...topGenres];
+    return ["All", ...topGenres];
   }, [books]);
 
   const filteredBooks = useMemo(() => {
@@ -49,7 +86,7 @@ export function LandingCatalogSection({
         book.synopsis.toLowerCase().includes(query);
 
       const matchesCategory =
-        selectedCategory === "Semua" ||
+        selectedCategory === "All" ||
         book.genres.some(
           (genre) => genre.toLowerCase() === selectedCategory.toLowerCase(),
         );
@@ -67,12 +104,15 @@ export function LandingCatalogSection({
   return (
     <section
       id="katalog"
+      ref={sectionRef}
       className="scroll-mt-20 border-b border-[var(--color-rule)] bg-[var(--color-paper)] py-16 sm:py-20 lg:py-24"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        {/* Compact weekly featured editorial strip (digital only) */}
         {bulletin && (
-          <div className="mb-12 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 sm:p-7">
+          <div
+            data-reveal-block
+            className="mb-12 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 sm:p-7"
+          >
             <div className="grid grid-cols-1 items-center gap-6 sm:grid-cols-12">
               <div className="sm:col-span-3 md:col-span-2 flex justify-center sm:justify-start">
                 <BookCover
@@ -85,12 +125,12 @@ export function LandingCatalogSection({
               <div className="sm:col-span-9 md:col-span-10 space-y-3">
                 <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-muted-foreground">
                   <span className="font-semibold text-[var(--color-accent-text)]">
-                    Sorotan Pekan Ini
+                    Featured This Week
                   </span>
                   <BookAccessBadge book={bulletin} />
-                  <span className="inline-flex items-center gap-1 ml-auto">
+                  <span className="inline-flex items-center gap-1 ml-auto tabular-nums">
                     <Clock className="size-3.5" aria-hidden="true" />
-                    {bulletin.readingMinutes} mnt baca
+                    {bulletin.readingMinutes} min read
                   </span>
                 </div>
 
@@ -134,7 +174,7 @@ export function LandingCatalogSection({
                         search={{ chapter: 1 }}
                       >
                         <BookOpen className="size-3.5" aria-hidden="true" />
-                        <span>Baca Sampel Bab 1</span>
+                        <span>Read Chapter 1</span>
                       </Link>
                     </Button>
                     <Button
@@ -143,7 +183,7 @@ export function LandingCatalogSection({
                       className="w-full sm:w-auto min-h-11 sm:min-h-9"
                     >
                       <Link to="/books/$slug" params={{ slug: bulletin.slug }}>
-                        <span>Lihat Detail Buku</span>
+                        <span>View Book Details</span>
                         <ArrowRight className="size-3.5" aria-hidden="true" />
                       </Link>
                     </Button>
@@ -154,18 +194,20 @@ export function LandingCatalogSection({
           </div>
         )}
 
-        {/* Section Heading + Search */}
-        <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+        <div
+          data-reveal-block
+          className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between"
+        >
           <div className="max-w-xl">
             <h2
               className="font-serif font-semibold tracking-[-0.02em] leading-[1.14] text-foreground"
               style={{ fontSize: "clamp(1.75rem, 3vw, 2.75rem)" }}
             >
-              Katalog buku digital resmi dari penulis Indonesia.
+              Official digital books, published without borders.
             </h2>
             <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground sm:text-base">
-              Baca bab sampel gratis, beli satuan, atau buka akses penuh lewat
-              keanggotaan Nakama.
+              Read free chapter previews, purchase single titles, or unlock full
+              access with Nakama membership.
             </p>
           </div>
 
@@ -178,8 +220,8 @@ export function LandingCatalogSection({
               id="catalog-search-input"
               name="catalogSearch"
               type="search"
-              aria-label="Cari judul, penulis, atau tema buku"
-              placeholder="Cari judul, penulis, tema..."
+              aria-label="Search titles, authors, or topics"
+              placeholder="Search titles, authors, topics..."
               value={searchQuery}
               onChange={(event) => {
                 setSearchQuery(event.target.value);
@@ -190,11 +232,10 @@ export function LandingCatalogSection({
           </div>
         </div>
 
-        {/* Category Filter Tabs */}
         <div
           className="mt-6 flex items-center gap-2 overflow-x-auto pb-2"
           role="tablist"
-          aria-label="Filter kategori buku"
+          aria-label="Filter book categories"
         >
           {categories.map((cat) => {
             const isSelected = selectedCategory === cat;
@@ -221,14 +262,14 @@ export function LandingCatalogSection({
           })}
         </div>
 
-        {/* Catalog Grid (desktop 4 cols, tablet 3 cols, mobile horizontal row list) */}
         {displayedBooks.length === 0 ? (
           <div className="mt-8 rounded-xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] py-14 text-center px-4">
             <p className="font-serif text-lg font-medium text-foreground">
-              Tidak ada buku yang cocok dengan pencarian Anda.
+              No books match your search yet.
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Ubah kata kunci atau pilih kategori lain untuk melihat katalog.
+              Try another keyword or switch category filters to browse the
+              catalog.
             </p>
             <Button
               type="button"
@@ -237,11 +278,11 @@ export function LandingCatalogSection({
               className="mt-4"
               onClick={() => {
                 setSearchQuery("");
-                setSelectedCategory("Semua");
+                setSelectedCategory("All");
                 setVisibleCount(INITIAL_VISIBLE);
               }}
             >
-              Reset Filter
+              Reset Filters
             </Button>
           </div>
         ) : (
@@ -261,7 +302,7 @@ export function LandingCatalogSection({
                   onClick={() => setVisibleCount((prev) => prev + 12)}
                   className="w-full sm:w-auto"
                 >
-                  Lihat Lebih Banyak ({remainingCount} buku lagi)
+                  Load More ({remainingCount} more)
                 </Button>
               )}
 
@@ -272,7 +313,7 @@ export function LandingCatalogSection({
                 className="w-full sm:w-auto"
               >
                 <Link to="/app" search={{ tab: "explore" }}>
-                  <span>Jelajahi Semua di Aplikasi</span>
+                  <span>Explore All in App</span>
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
               </Button>

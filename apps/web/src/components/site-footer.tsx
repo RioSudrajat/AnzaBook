@@ -1,8 +1,6 @@
 import { memo, useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import {
-  ArrowRight,
-  BookOpen,
   Check,
   Download,
   Mail,
@@ -13,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { Brand } from "@/components/brand";
+import { LaunchAnzaBookButton } from "@/components/launch-anzabook-button";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { usePwaInstall } from "@/hooks/use-pwa-install";
@@ -22,12 +21,68 @@ type ModalType = "feedback" | "community" | "submit" | "talent" | "pwa" | null;
 
 type SiteFooterProps = {
   variant?: "default" | "obsidian";
+  lang?: "id" | "en";
 };
+
+const FOOTER_COPY = {
+  id: {
+    tagline:
+      "Platform penerbitan digital dan literasi sosial. Cerita singkat, esai panjang, buku digital resmi, dan ruang temu komunitas dalam satu tempat.",
+    installed: "Aplikasi Terpasang",
+    installPwa: "Pasang Aplikasi (PWA)",
+    ecosystemTitle: "Ekosistem",
+    catalog: "Katalog Buku Digital",
+    stories: "Linimasa Cerita",
+    events: "Agenda Komunitas",
+    membership: "Keanggotaan Nakama",
+    contribTitle: "Kontribusi",
+    about: "Tentang Kami",
+    partner: "Program Mitra",
+    feedback: "Beri Feedback",
+    community: "Gabung Komunitas",
+    submit: "Kirim Naskah",
+    collab: "Ruang Kolaborasi",
+    helpTitle: "Bantuan & Legal",
+    privacy: "Kebijakan Privasi",
+    terms: "Ketentuan Penggunaan",
+    copyright: "© 2026 AnzaBook. Seluruh hak cipta dilindungi.",
+    subTagline: "Penerbitan Digital & Literasi Sosial",
+    installedNotice: "Aplikasi sudah terpasang di perangkat ini.",
+    installingNotice: "AnzaBook sedang ditambahkan ke layar utama.",
+  },
+  en: {
+    tagline:
+      "A digital publishing and social literacy platform. Short stories, long-form essays, official digital books, and community reading spaces in one place.",
+    installed: "App Installed",
+    installPwa: "Install Web App (PWA)",
+    ecosystemTitle: "Ecosystem",
+    catalog: "Digital Book Catalog",
+    stories: "Stories Timeline",
+    events: "Community Events",
+    membership: "Nakama Membership",
+    contribTitle: "Contribute",
+    about: "About",
+    partner: "Partner Program",
+    feedback: "Send Feedback",
+    community: "Join Communities",
+    submit: "Submit Manuscript",
+    collab: "Collaborate",
+    helpTitle: "Support & Legal",
+    privacy: "Privacy Policy",
+    terms: "Terms of Use",
+    copyright: "© 2026 AnzaBook. All rights reserved.",
+    subTagline: "Turn Ideas Into Public Goods",
+    installedNotice: "AnzaBook is already installed on this device.",
+    installingNotice: "Adding AnzaBook to your home screen.",
+  },
+} as const;
 
 export const SiteFooter = memo(function SiteFooter({
   variant = "default",
+  lang = "id",
 }: SiteFooterProps) {
   const isObsidian = variant === "obsidian";
+  const copy = FOOTER_COPY[lang];
   const { canPrompt, isInstalled, install } = usePwaInstall();
 
   const [activeModal, setActiveModal] = useState<ModalType>(null);
@@ -50,7 +105,7 @@ export const SiteFooter = memo(function SiteFooter({
 
   const handleInstallClick = async () => {
     if (isInstalled) {
-      setPwaNotice("Aplikasi sudah terpasang di perangkat ini.");
+      setPwaNotice(copy.installedNotice);
       return;
     }
     if (!canPrompt) {
@@ -59,7 +114,7 @@ export const SiteFooter = memo(function SiteFooter({
     }
     const outcome = await install();
     if (outcome === "accepted") {
-      setPwaNotice("AnzaBook sedang ditambahkan ke layar utama.");
+      setPwaNotice(copy.installingNotice);
     } else if (outcome === "manual") {
       setActiveModal("pwa");
     }
@@ -107,19 +162,15 @@ export const SiteFooter = memo(function SiteFooter({
             <div className="col-span-2 sm:col-span-3 lg:col-span-4 space-y-4">
               <Brand size="default" />
               <p className="max-w-sm text-sm leading-relaxed text-muted-foreground font-sans">
-                Platform penerbitan digital dan literasi sosial Indonesia.
-                Cerita singkat, esai panjang, buku digital resmi, dan ruang temu
-                komunitas dalam satu tempat.
+                {copy.tagline}
               </p>
 
               <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
-                <Button asChild size="default" className="w-full sm:w-auto">
-                  <Link to="/app">
-                    <BookOpen className="size-4" aria-hidden="true" />
-                    <span>Buka Aplikasi Web</span>
-                    <ArrowRight className="size-4" aria-hidden="true" />
-                  </Link>
-                </Button>
+                <LaunchAnzaBookButton
+                  surface={isObsidian ? "light" : "auto"}
+                  size="sm"
+                  className="w-full justify-center sm:w-auto"
+                />
 
                 <Button
                   type="button"
@@ -127,7 +178,7 @@ export const SiteFooter = memo(function SiteFooter({
                   size="default"
                   onClick={() => void handleInstallClick()}
                   className={cn(
-                    "w-full sm:w-auto",
+                    "min-h-[48px] w-full rounded-full px-5 sm:w-auto",
                     isObsidian &&
                       "border-[var(--surface-obsidian-rule)] bg-transparent text-[var(--surface-obsidian-ink)] hover:bg-white/10 hover:text-[var(--surface-obsidian-ink)]",
                   )}
@@ -135,12 +186,12 @@ export const SiteFooter = memo(function SiteFooter({
                   {isInstalled ? (
                     <>
                       <Check className="size-4" aria-hidden="true" />
-                      <span>Aplikasi Terpasang</span>
+                      <span>{copy.installed}</span>
                     </>
                   ) : (
                     <>
                       <Download className="size-4" aria-hidden="true" />
-                      <span>Pasang Aplikasi (PWA)</span>
+                      <span>{copy.installPwa}</span>
                     </>
                   )}
                 </Button>
@@ -155,7 +206,7 @@ export const SiteFooter = memo(function SiteFooter({
 
             <div className="lg:col-span-3 space-y-3.5">
               <h3 className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-                Ekosistem
+                {copy.ecosystemTitle}
               </h3>
               <ul className="space-y-1 text-sm font-sans text-muted-foreground">
                 <li>
@@ -164,7 +215,7 @@ export const SiteFooter = memo(function SiteFooter({
                     hash="katalog"
                     className="inline-flex min-h-11 lg:min-h-9 items-center hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs"
                   >
-                    Katalog Buku Digital
+                    {copy.catalog}
                   </Link>
                 </li>
                 <li>
@@ -173,7 +224,7 @@ export const SiteFooter = memo(function SiteFooter({
                     search={{ tab: "home" }}
                     className="inline-flex min-h-11 lg:min-h-9 items-center hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs"
                   >
-                    Linimasa Cerita
+                    {copy.stories}
                   </Link>
                 </li>
                 <li>
@@ -182,7 +233,7 @@ export const SiteFooter = memo(function SiteFooter({
                     search={{ tab: "events" }}
                     className="inline-flex min-h-11 lg:min-h-9 items-center hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs"
                   >
-                    Agenda Komunitas
+                    {copy.events}
                   </Link>
                 </li>
                 <li>
@@ -191,7 +242,7 @@ export const SiteFooter = memo(function SiteFooter({
                     search={{}}
                     className="inline-flex min-h-11 lg:min-h-9 items-center hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs"
                   >
-                    Keanggotaan Nakama
+                    {copy.membership}
                   </Link>
                 </li>
               </ul>
@@ -199,7 +250,7 @@ export const SiteFooter = memo(function SiteFooter({
 
             <div className="lg:col-span-3 space-y-3.5">
               <h3 className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-                Kontribusi
+                {copy.contribTitle}
               </h3>
               <ul className="space-y-1 text-sm font-sans text-muted-foreground">
                 <li>
@@ -207,7 +258,7 @@ export const SiteFooter = memo(function SiteFooter({
                     to="/about"
                     className="inline-flex min-h-11 lg:min-h-9 items-center hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs"
                   >
-                    Tentang Kami
+                    {copy.about}
                   </Link>
                 </li>
                 <li>
@@ -215,7 +266,7 @@ export const SiteFooter = memo(function SiteFooter({
                     to="/partner-program"
                     className="inline-flex min-h-11 lg:min-h-9 items-center hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs"
                   >
-                    Program Mitra
+                    {copy.partner}
                   </Link>
                 </li>
                 <li>
@@ -224,7 +275,7 @@ export const SiteFooter = memo(function SiteFooter({
                     onClick={() => setActiveModal("feedback")}
                     className="inline-flex min-h-11 lg:min-h-9 items-center hover:text-foreground transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs text-left"
                   >
-                    Beri Feedback
+                    {copy.feedback}
                   </button>
                 </li>
                 <li>
@@ -233,7 +284,7 @@ export const SiteFooter = memo(function SiteFooter({
                     onClick={() => setActiveModal("community")}
                     className="inline-flex min-h-11 lg:min-h-9 items-center hover:text-foreground transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs text-left"
                   >
-                    Gabung Komunitas
+                    {copy.community}
                   </button>
                 </li>
                 <li>
@@ -242,7 +293,7 @@ export const SiteFooter = memo(function SiteFooter({
                     onClick={() => setActiveModal("submit")}
                     className="inline-flex min-h-11 lg:min-h-9 items-center hover:text-foreground transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs text-left"
                   >
-                    Kirim Naskah
+                    {copy.submit}
                   </button>
                 </li>
                 <li>
@@ -251,7 +302,7 @@ export const SiteFooter = memo(function SiteFooter({
                     onClick={() => setActiveModal("talent")}
                     className="inline-flex min-h-11 lg:min-h-9 items-center hover:text-foreground transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs text-left"
                   >
-                    Ruang Kolaborasi
+                    {copy.collab}
                   </button>
                 </li>
               </ul>
@@ -259,7 +310,7 @@ export const SiteFooter = memo(function SiteFooter({
 
             <div className="col-span-2 sm:col-span-1 lg:col-span-2 space-y-3.5">
               <h3 className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-                Bantuan & Legal
+                {copy.helpTitle}
               </h3>
               <ul className="space-y-1 text-sm font-sans text-muted-foreground">
                 <li>
@@ -275,7 +326,7 @@ export const SiteFooter = memo(function SiteFooter({
                     to="/privacy"
                     className="inline-flex min-h-11 lg:min-h-9 items-center hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs"
                   >
-                    Kebijakan Privasi
+                    {copy.privacy}
                   </Link>
                 </li>
                 <li>
@@ -283,7 +334,7 @@ export const SiteFooter = memo(function SiteFooter({
                     to="/terms"
                     className="inline-flex min-h-11 lg:min-h-9 items-center hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 rounded-xs"
                   >
-                    Ketentuan Penggunaan
+                    {copy.terms}
                   </Link>
                 </li>
               </ul>
@@ -291,8 +342,8 @@ export const SiteFooter = memo(function SiteFooter({
           </div>
 
           <div className="mt-10 flex flex-col items-start justify-between gap-2 border-t border-border/60 pt-5 text-xs text-muted-foreground font-sans sm:flex-row sm:items-center">
-            <span>&copy; 2026 AnzaBook. Seluruh hak cipta dilindungi.</span>
-            <span>Penerbitan Digital &amp; Literasi Sosial Indonesia</span>
+            <span>{copy.copyright}</span>
+            <span>{copy.subTagline}</span>
           </div>
         </div>
 
@@ -370,17 +421,20 @@ export const SiteFooter = memo(function SiteFooter({
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:justify-end">
+                <div className="flex flex-col items-stretch gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
                   <Button
                     type="button"
                     variant="outline"
+                    className="min-h-[48px] rounded-full px-5"
                     onClick={() => setActiveModal(null)}
                   >
                     Tutup
                   </Button>
-                  <Button asChild onClick={() => setActiveModal(null)}>
-                    <Link to="/app">Buka Aplikasi Web</Link>
-                  </Button>
+                  <LaunchAnzaBookButton
+                    size="sm"
+                    className="w-full justify-center sm:w-auto"
+                    onClick={() => setActiveModal(null)}
+                  />
                 </div>
               </div>
             )}

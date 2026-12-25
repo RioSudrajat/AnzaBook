@@ -46,7 +46,7 @@ test.describe("AnzaBook Open-Page Arch Brand Assets", () => {
 
     await expect(
       page.getByRole("heading", {
-        name: /Tempat Cerita, Esai, dan Buku Digital Bertemu/i,
+        name: /Turn Ideas Into Public Goods/i,
       }),
     ).toBeVisible();
 

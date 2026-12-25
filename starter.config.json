@@ -1,7 +1,7 @@
 {
   "id": "express-tanstack-postgres",
   "name": "AnzaBook",
-  "description": "Platform penerbitan digital dan literasi sosial Indonesia: cerita singkat, artikel panjang, buku digital resmi, dan ruang temu komunitas.",
+  "description": "Turn ideas into public goods: short stories, long-form essays with Highlight, official digital books, and community reading spaces in one place.",
   "baseVersion": "0.1.0",
   "framework": "express+tanstack-start",
   "database": "postgresql"

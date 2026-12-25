@@ -1,17 +1,24 @@
-export type EcosystemTabId = "stories" | "articles" | "books";
-
-export type SampleStory = {
+export type ShelfStoryItem = {
   id: string;
+  kind: "story";
   name: string;
   handle: string;
-  timeAgo: string;
-  body: string;
-  topic: string;
-  likes: number;
-  replies: number;
-  views: string;
+  excerpt: string;
+  meta: string;
   verified: boolean;
-  entityType: "author" | "publisher" | "community";
+  entityType: "author" | "community";
+  heightClass: string;
+};
+
+export type ShelfArticleItem = {
+  id: string;
+  kind: "article";
+  title: string;
+  author: string;
+  highlightLine: string;
+  readTime: string;
+  tone: "manila" | "obsidian" | "tangerine";
+  heightClass: string;
 };
 
 export type HighlightQuoteOption = {
@@ -24,13 +31,13 @@ export type HighlightQuoteOption = {
   readingTime: string;
 };
 
-export type AnatomyLayer = {
-  id: string;
-  step: string;
-  shortLabel: string;
-  title: string;
-  description: string;
-  detail: string;
+export type BookStoryChapter = {
+  id: "stories" | "articles" | "books" | "community";
+  roman: string;
+  tabLabel: string;
+  heading: string;
+  body: string;
+  points: string[];
 };
 
 export type WorkflowStep = {
@@ -58,225 +65,281 @@ export type LandingFaqItem = {
   answer: string;
 };
 
-export const SAMPLE_STORIES: SampleStory[] = [
+export const HERO_STORY_ITEMS: ShelfStoryItem[] = [
   {
-    id: "story-1",
+    id: "shelf-story-1",
+    kind: "story",
     name: "Nadia Prasetya",
     handle: "@nadiaprasetya",
-    timeAgo: "2 jam lalu",
-    body: "Baru selesai satu bab tentang sejarah literasi kota. Ternyata ruang diskusi sederhana sering membuat ide di buku bertahan jauh lebih lama daripada sekadar menamatkan halaman terakhir.",
-    topic: "Catatan Baca",
-    likes: 42,
-    replies: 9,
-    views: "318 tayangan",
+    excerpt:
+      "Every long essay I finished started as a single rough note shared with readers who cared enough to push back.",
+    meta: "Short story",
     verified: true,
     entityType: "author",
+    heightClass: "h-[236px] sm:h-[268px]",
   },
   {
-    id: "story-2",
-    name: "Kolektif Baca Senja",
-    handle: "@bacasenja",
-    timeAgo: "5 jam lalu",
-    body: "Akhir pekan ini kami membedah dua esai pendek soal kebiasaan membaca di layar ponsel. Siapa yang sudah menandai kalimat favoritnya minggu ini?",
-    topic: "Bedah Esai",
-    likes: 27,
-    replies: 14,
-    views: "204 tayangan",
+    id: "shelf-story-2",
+    kind: "story",
+    name: "Marginalia Club",
+    handle: "@marginaliaclub",
+    excerpt:
+      "Weekend prompt: share one sentence you highlighted this week that quietly changed how you think.",
+    meta: "Discussion",
     verified: true,
     entityType: "community",
+    heightClass: "h-[222px] sm:h-[252px]",
+  },
+];
+
+export const HERO_ARTICLE_ITEMS: ShelfArticleItem[] = [
+  {
+    id: "shelf-article-1",
+    kind: "article",
+    title: "Why Slow Reading Still Compounds in a Fast Feed",
+    author: "AnzaBook Editorial",
+    highlightLine: "Attention grows richer when ideas have room to breathe.",
+    readTime: "6 min read",
+    tone: "manila",
+    heightClass: "h-[246px] sm:h-[282px]",
+  },
+  {
+    id: "shelf-article-2",
+    kind: "article",
+    title: "From Private Notes to Open Public Goods",
+    author: "Raka Pratama",
+    highlightLine: "Publish the thought early, refine the argument together.",
+    readTime: "5 min read",
+    tone: "obsidian",
+    heightClass: "h-[232px] sm:h-[264px]",
+  },
+];
+
+export const BOOK_STORY_CHAPTERS: BookStoryChapter[] = [
+  {
+    id: "stories",
+    roman: "I",
+    tabLabel: "Stories",
+    heading: "Every public good begins as a spark.",
+    body: "Share short reflections, open questions, and reading notes directly on a calm social timeline designed for thoughtful conversation rather than noise.",
+    points: [
+      "Publish concise stories up to 500 characters in seconds",
+      "Track real conversation replies and reader views",
+      "Connect everyday observations directly to deeper works",
+    ],
+  },
+  {
+    id: "articles",
+    roman: "II",
+    tabLabel: "Articles & Highlight",
+    heading: "Shape fleeting thoughts into essays worth highlighting.",
+    body: "Write clean, search-friendly long-form articles from the same studio. Select a sentence below to watch Highlight lift straight onto the Flex Ur Literacy card.",
+    points: [
+      "Distraction-free editorial canvas for essays and reviews",
+      "One-tap Highlight saved privately per reader account",
+      "Zero personal email or private data leaked on shared cards",
+    ],
+  },
+  {
+    id: "books",
+    roman: "III",
+    tabLabel: "Digital Books",
+    heading: "Full-length books, built beside the conversation.",
+    body: "Unlike social note feeds or blogging tools, AnzaBook ships complete chaptered digital books protected by server-enforced access control and five-layer reading protection.",
+    points: [
+      "Three calm reading surfaces: Manila, Sepia, and Night",
+      "Free chapter previews, single purchases, or Nakama access",
+      "Synced reading progress across every screen you open",
+    ],
+  },
+  {
+    id: "community",
+    roman: "IV",
+    tabLabel: "Flex Ur Literacy",
+    heading: "Flex your literacy. Gather in real spaces.",
+    body: "Turn solitary reading into a visible habit. Export quote and session cards with Flex Ur Literacy, support creators through Nakama, and meet fellow readers at local spots.",
+    points: [
+      "Share reading sessions and highlights as crisp visual cards",
+      "Back independent authors directly through Nakama plans",
+      "Host book discussions with built-in RSVP and attendance",
+    ],
   },
 ];
 
 export const HIGHLIGHT_QUOTES: HighlightQuoteOption[] = [
   {
     id: "quote-1",
-    contextBefore:
-      "Kebiasaan membaca jarang lahir dari tekad besar di awal tahun. ",
+    contextBefore: "Reading habits rarely begin with a grand yearly plan. ",
     excerpt:
-      "Membaca bertahan ketika satu kalimat bagus menemukan pembaca lain untuk diajak bercakap.",
-    contextAfter:
-      " Dari catatan pinggir yang kecil, lahir rasa ingin tahu yang membawa kita ke bab berikutnya.",
-    sourceTitle: "Merawat Konsistensi Membaca di Era Layar Cepat",
-    sourceAuthor: "Redaksi AnzaBook",
-    readingTime: "4 mnt baca",
+      "Reading lasts when one sharp sentence finds another mind ready to discuss it.",
+    contextAfter: " Small marginalia quietly pull us into the next chapter.",
+    sourceTitle: "Turning Private Notes Into Public Goods",
+    sourceAuthor: "AnzaBook Editorial",
+    readingTime: "4 min read",
   },
   {
     id: "quote-2",
-    contextBefore:
-      "Di ruang digital yang penuh potongan informasi pendek, buku tetap punya tempat penting. ",
+    contextBefore: "Short posts spark curiosity in real time. ",
     excerpt:
-      "Esai memantik pertanyaan hari ini, sedangkan buku memberi ruang tenang untuk menuntaskan jawabannya.",
-    contextAfter:
-      " Keduanya saling melengkapi dalam satu perjalanan belajar yang utuh.",
-    sourceTitle: "Merawat Konsistensi Membaca di Era Layar Cepat",
-    sourceAuthor: "Redaksi AnzaBook",
-    readingTime: "4 mnt baca",
+      "An essay asks the question today; a full book gives us room to live inside the answer.",
+    contextAfter: " Together they form one continuous path of learning.",
+    sourceTitle: "Turning Private Notes Into Public Goods",
+    sourceAuthor: "AnzaBook Editorial",
+    readingTime: "4 min read",
   },
 ];
 
-export const ANATOMY_LAYERS: AnatomyLayer[] = [
+export const SAMPLE_STORY_THREAD = [
   {
-    id: "social-feed",
-    step: "01",
-    shortLabel: "Linimasa Sosial",
-    title: "Cerita Singkat & Diskusi",
-    description:
-      "Bagikan refleksi harian, tanggapi gagasan penulis, dan temukan bacaan baru lewat percakapan organik.",
-    detail: "Interaksi sosial · Pengikut · Tayangan cerita",
+    id: "thread-1",
+    name: "Nadia Prasetya",
+    handle: "@nadiaprasetya",
+    timeAgo: "2h ago",
+    body: "Just wrapped Chapter 3. One highlighted paragraph sparked a better conversation than any summary thread I read this week.",
+    likes: 42,
+    replies: 9,
+    views: "318 views",
+    verified: true,
+    entityType: "author" as const,
   },
   {
-    id: "studio",
-    step: "02",
-    shortLabel: "Studio Penerbitan",
-    title: "Satu Studio untuk Artikel & Buku",
-    description:
-      "Tulis esai panjang ramah SEO, atur akses gratis atau berbayar, hingga susun naskah buku berbab dari satu tempat.",
-    detail: "Editor artikel · Manajemen bab · Analitik",
-  },
-  {
-    id: "reader-drm",
-    step: "03",
-    shortLabel: "Reader & Proteksi",
-    title: "Furrow Reader & DRM 5-Lapis",
-    description:
-      "Tiga tema baca nyaman (Manila, Sepia, Malam) yang melindungi karya berbayar lewat kontrol akses server fail-closed.",
-    detail: "Stabilo & kartu kutipan · Watermark sesi",
-  },
-  {
-    id: "nakama-royalty",
-    step: "04",
-    shortLabel: "Nakama & Royalti",
-    title: "Dukungan Pembaca ke Kreator",
-    description:
-      "Pembelian tunggal dan keanggotaan Nakama mengalirkan pendapatan transparan langsung bagi penulis dan penerbit resmi.",
-    detail: "Paket 3, 6, 12 bulan · Hadiah keanggotaan",
+    id: "thread-2",
+    name: "Marginalia Club",
+    handle: "@marginaliaclub",
+    timeAgo: "1h ago",
+    body: "Bringing that exact excerpt into our Saturday circle. Drop your favorite line before Friday night.",
+    likes: 19,
+    replies: 5,
+    views: "146 views",
+    verified: true,
+    entityType: "community" as const,
   },
 ];
 
 export const WORKFLOW_STEPS: WorkflowStep[] = [
   {
     step: "01",
-    title: "Tulis & Terbitkan",
+    title: "Write & Publish",
     description:
-      "Mulai dari cerita singkat, kembangkan jadi esai, atau terbitkan buku berbab.",
+      "Start with a short story, expand into an essay, or release a chaptered digital book.",
   },
   {
     step: "02",
-    title: "Baca & Stabilo",
+    title: "Read & Highlight",
     description:
-      "Nikmati tampilan baca nyaman dan tandai kalimat yang paling membekas.",
+      "Read across calm paper themes and save every passage that stays with you.",
   },
   {
     step: "03",
-    title: "Diskusi & Bagikan",
+    title: "Flex Ur Literacy",
     description:
-      "Ekspor kutipan jadi kartu rapi tanpa data pribadi dan lanjutkan obrolan.",
+      "Share clean quote and session cards with no private data and keep the dialogue open.",
   },
   {
     step: "04",
-    title: "Temu Komunitas",
+    title: "Meet Offline",
     description:
-      "Ubah bacaan daring jadi bedah buku lokal di Sudut Baca terdekat.",
+      "Carry online discussions into book clubs, libraries, and reading spots anywhere.",
   },
 ];
 
 export const ROLE_PATHWAYS: RolePathway[] = [
   {
     id: "reader",
-    label: "Pembaca",
-    title: "Bangun kebiasaan baca yang hidup",
+    label: "Readers",
+    title: "Build a visible, lasting reading habit",
     description:
-      "Simpan posisi baca lintas perangkat, kumpulkan stabilo penting, dan ikuti penulis yang sejalan dengan rasa ingin tahumu.",
+      "Keep your place across devices, collect personal highlights, and follow authors whose ideas compound over time.",
     points: [
-      "Lanjutkan bab terakhir kapan saja lewat browser atau aplikasi terpasang",
-      "Ubah sorotan kalimat menjadi kartu kutipan siap bagikan tanpa data pribadi",
-      "Ikuti penulis, penerbit mitra, dan komunitas baca di satu linimasa",
+      "Resume the exact chapter from browser or installed web app",
+      "Turn any highlighted line into a clean Flex Ur Literacy card",
+      "Follow writers, publishers, and reading clubs in one feed",
     ],
-    ctaLabel: "Mulai Membaca di Aplikasi",
+    ctaLabel: "Launch App",
     ctaKind: "app",
-    previewHeading: "Ringkasan Ruang Baca",
-    previewMeta: "Contoh tampilan di aplikasi",
+    previewHeading: "Reading Workspace",
+    previewMeta: "In-app snapshot",
     previewItems: [
       {
-        title: "Progres Bab & Posisi Baca",
-        meta: "Tersimpan otomatis per akun",
-        status: "Sinkron",
+        title: "Chapter Progress & Sync",
+        meta: "Saved automatically per account",
+        status: "Synced",
       },
       {
-        title: "Koleksi Stabilo Pribadi",
-        meta: "Siap dibagikan ke linimasa atau gambar",
-        status: "Tersimpan",
+        title: "Saved Highlights",
+        meta: "Ready to post or export as a card",
+        status: "Private / Share",
       },
       {
-        title: "Artikel & Penulis Diikuti",
-        meta: "Pembaruan langsung di Beranda",
-        status: "Terhubung",
+        title: "Followed Writers & Feeds",
+        meta: "Stories, essays, and new books unified",
+        status: "Connected",
       },
     ],
   },
   {
     id: "creator",
-    label: "Penulis & Penerbit",
-    title: "Terbitkan tulisan dengan kendali penuh",
+    label: "Authors & Publishers",
+    title: "Publish openly with full rights control",
     description:
-      "Satukan audiens esai panjang dan pembaca buku resmi dalam satu studio tanpa membagi perhatian di banyak platform.",
+      "Bring your short-form audience, newsletter essays, and protected digital books together in one studio.",
     points: [
-      "Pilih akses per karya: gratis, pembelian tunggal, atau khusus anggota Nakama",
-      "Perlindungan konten buku berbayar lewat validasi hak akses di server",
-      "Pantau pembacaan artikel, tayangan cerita, dan laporan royalti secara jelas",
+      "Choose access per work: free, single purchase, or Nakama",
+      "Server-verified access control and five-layer book protection",
+      "Track essay reads, story views, and transparent royalty shares",
     ],
-    ctaLabel: "Pelajari Program Mitra",
+    ctaLabel: "Explore Partner Program",
     ctaKind: "partner",
-    previewHeading: "Studio Penulis & Penerbit",
-    previewMeta: "Alur kerja terpadu",
+    previewHeading: "Publishing Studio",
+    previewMeta: "Unified workflow",
     previewItems: [
       {
-        title: "Cerita & Artikel Publik",
-        meta: "Tersedia untuk membangun audiens awal",
-        status: "Gratis",
+        title: "Public Stories & Essays",
+        meta: "Discoverable and built for reader reach",
+        status: "Open",
       },
       {
-        title: "Artikel & Buku Premium",
-        meta: "Terkunci otomatis untuk akses resmi",
-        status: "Terlindungi",
+        title: "Protected Digital Books",
+        meta: "Fail-closed access gating on the server",
+        status: "Protected",
       },
       {
-        title: "Ringkasan Performa & Royalti",
-        meta: "Berbasis menit baca anggota aktif",
-        status: "Transparan",
+        title: "Performance & Royalty View",
+        meta: "Calculated from real active reading time",
+        status: "Transparent",
       },
     ],
   },
   {
     id: "community",
-    label: "Komunitas Literasi",
-    title: "Kelola bedah buku tanpa formulir terpisah",
+    label: "Communities",
+    title: "Host reading circles without scattered forms",
     description:
-      "Jadikan diskusi online berlanjut ke pertemuan tatap muka di kafe buku, perpustakaan, atau Taman Bacaan Masyarakat.",
+      "Turn online book threads into in-person discussions at cafes, libraries, and neighborhood reading rooms.",
     points: [
-      "Buat agenda temu baca lengkap dengan kuota RSVP dan daftar hadir",
-      "Tampilkan profil komunitas terverifikasi di direktori Jelajahi",
-      "Terhubung dengan peta Sudut Baca di berbagai kota Indonesia",
+      "Publish book club events with capped RSVP registration",
+      "List a verified community profile in Explore",
+      "Connect gatherings directly with curated reading spots",
     ],
-    ctaLabel: "Lihat Agenda Komunitas",
+    ctaLabel: "Browse Community Events",
     ctaKind: "events",
-    previewHeading: "Operasi Komunitas",
-    previewMeta: "Siap pakai untuk klub buku",
+    previewHeading: "Community Operations",
+    previewMeta: "Built for reading clubs",
     previewItems: [
       {
-        title: "Pendaftaran RSVP Berkuota",
-        meta: "Terhubung langsung dengan akun peserta",
-        status: "Terjadwal",
+        title: "Capped Event RSVPs",
+        meta: "Tied directly to attendee accounts",
+        status: "Scheduled",
       },
       {
-        title: "Pencatatan Kehadiran Acara",
-        meta: "Check-in ringkas saat hari pelaksanaan",
-        status: "Aktif",
+        title: "Check-in & Attendance",
+        meta: "Streamlined host flow on event day",
+        status: "Ready",
       },
       {
-        title: "Direktori Sudut Baca",
-        meta: "Kafe buku, TBM, dan perpustakaan lokal",
-        status: "Terkurasi",
+        title: "Reading Spots Directory",
+        meta: "Book cafes, libraries, and quiet spaces",
+        status: "Curated",
       },
     ],
   },
@@ -286,34 +349,32 @@ export const LANDING_FAQS: LandingFaqItem[] = [
   {
     id: "faq-difference",
     question:
-      "Apa bedanya AnzaBook dengan platform artikel sosial atau toko e-book biasa?",
+      "How is AnzaBook different from social feeds, essay platforms, or e-book stores?",
     answer:
-      "Platform linimasa dan blog umumnya berhenti pada tulisan pendek atau esai tanpa produk buku utuh, sedangkan toko e-book hanya menawarkan berkas bacaan statis. AnzaBook menyatukan cerita singkat, artikel panjang dengan stabilo sosial, buku digital resmi berbab, serta agenda komunitas dalam satu ekosistem.",
+      "Social feeds and blogging apps stop at short notes or essays without full-length books, while e-book stores sell static files with no living conversation. AnzaBook brings short stories, long-form essays with Highlight and Flex Ur Literacy sharing, official chaptered books, and local reading communities into one place.",
   },
   {
     id: "faq-drm",
-    question:
-      "Bagaimana perlindungan hak cipta untuk buku dan artikel penulis?",
+    question: "How are authors' books and paid essays protected?",
     answer:
-      "Hak akses buku dan artikel berbayar diverifikasi langsung di server sebelum isi naskah dikirimkan. Di sisi pembaca, buku ber-DRM dilindungi lapis watermark sesi dan pencegahan penyalinan massal, sementara esai publik tetap ringan dan mudah dibagikan.",
+      "Access to paid chapters and essays is verified on the server before content is delivered. Protected books add session watermarking and copy deterrence inside the reader, while free essays remain fast, lightweight, and easy to share.",
   },
   {
     id: "faq-write",
-    question: "Apakah saya bisa langsung menulis cerita atau artikel gratis?",
+    question: "Can anyone start writing short stories and free essays?",
     answer:
-      "Ya. Setiap pengguna yang masuk dapat langsung membagikan cerita singkat dan menerbitkan artikel gratis melalui Studio Penulis. Untuk menerbitkan buku berbab atau artikel berbayar, akun dapat mengajukan verifikasi Penulis Resmi atau Penerbit Mitra.",
+      "Yes. Once signed in, anyone can post short stories and publish free essays from the Studio. Publishing chaptered digital books or paid works opens through verified Author or Partner Publisher status.",
   },
   {
     id: "faq-nakama",
-    question: "Apa saja yang didapat dari keanggotaan Nakama?",
+    question: "What is included in Nakama membership?",
     answer:
-      "Keanggotaan Nakama tersedia dalam pilihan 3, 6, atau 12 bulan untuk membuka akses penuh ke buku dan artikel Premium. Paket juga dapat dibeli sebagai hadiah untuk pembaca lain, dengan rincian harga resmi ditampilkan di halaman Keanggotaan.",
+      "Nakama unlocks full access to premium books and essays on 3-, 6-, or 12-month plans, and can also be gifted to another reader. Official pricing is always maintained on the Membership page.",
   },
   {
-    id: "faq-community",
-    question:
-      "Bagaimana cara memasang aplikasi dan menemukan Sudut Baca terdekat?",
+    id: "faq-pwa",
+    question: "Do I need an app store to install AnzaBook?",
     answer:
-      "AnzaBook berjalan sebagai aplikasi web modern yang dapat dipasang langsung ke layar utama ponsel (PWA) dari menu browser tanpa perlu toko aplikasi. Anda juga dapat menelusuri agenda bedah buku dan direktori Sudut Baca langsung melalui menu Agenda serta Peta Sudut Baca.",
+      "No. AnzaBook is built as a fast web app you can install directly onto your phone or desktop home screen (PWA) from your browser menu, with no store download required.",
   },
 ];
