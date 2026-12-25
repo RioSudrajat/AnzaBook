@@ -122,8 +122,14 @@ export async function ensureCanvasFontsReady(): Promise<void> {
   if (typeof document === "undefined" || !("fonts" in document)) return;
   try {
     await Promise.race([
-      document.fonts.ready,
-      new Promise<void>((resolve) => setTimeout(resolve, 1200)),
+      Promise.allSettled([
+        document.fonts.load(`400 32px ${FONT_SERIF}`),
+        document.fonts.load(`500 48px ${FONT_SERIF}`),
+        document.fonts.load(`700 64px ${FONT_SERIF}`),
+        document.fonts.load(`700 28px ${FONT_SANS}`),
+        document.fonts.load(`600 20px ${FONT_MONO}`),
+      ]).then(() => document.fonts.ready),
+      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
     ]);
   } catch {
     // Continue with system fallback fonts if font loading fails.
@@ -421,12 +427,12 @@ function drawBlurredCoverBackdrop(
     ctx.save();
     try {
       ctx.filter = subtle
-        ? "blur(8px) saturate(1.08) brightness(0.92)"
-        : "blur(36px) saturate(1.12) brightness(0.76)";
+        ? "blur(36px) saturate(1.18) brightness(0.60)"
+        : "blur(42px) saturate(1.16) brightness(0.62)";
     } catch {
-      ctx.globalAlpha = subtle ? 0.85 : 0.6;
+      ctx.globalAlpha = subtle ? 0.62 : 0.56;
     }
-    const bleed = subtle ? 28 : 80;
+    const bleed = subtle ? 88 : 96;
     drawImageCover(
       ctx,
       coverImg,
@@ -440,24 +446,39 @@ function drawBlurredCoverBackdrop(
     const palette = deriveAdaptiveCoverPalette(coverColor);
     ctx.fillStyle = palette.background;
     ctx.fillRect(0, 0, width, height);
-    ctx.fillStyle = "rgba(19, 17, 15, 0.45)";
+    ctx.fillStyle = "rgba(19, 17, 15, 0.5)";
     ctx.fillRect(0, 0, width, height);
   }
 
   const scrim = ctx.createLinearGradient(0, 0, 0, height);
   if (subtle) {
-    // Keep the center photo clearly recognizable while preserving readable top quote and bottom metadata.
-    scrim.addColorStop(0, "rgba(19, 17, 15, 0.56)");
-    scrim.addColorStop(0.38, "rgba(19, 17, 15, 0.22)");
-    scrim.addColorStop(0.68, "rgba(19, 17, 15, 0.34)");
-    scrim.addColorStop(1, "rgba(19, 17, 15, 0.86)");
+    // Rich atmospheric gradient so cover hues stay warm while quote typography remains effortlessly crisp.
+    scrim.addColorStop(0, "rgba(14, 12, 10, 0.58)");
+    scrim.addColorStop(0.42, "rgba(14, 12, 10, 0.44)");
+    scrim.addColorStop(0.75, "rgba(14, 12, 10, 0.68)");
+    scrim.addColorStop(1, "rgba(14, 12, 10, 0.90)");
   } else {
-    scrim.addColorStop(0, "rgba(19, 17, 15, 0.54)");
-    scrim.addColorStop(0.5, "rgba(19, 17, 15, 0.68)");
-    scrim.addColorStop(1, "rgba(19, 17, 15, 0.88)");
+    scrim.addColorStop(0, "rgba(14, 12, 10, 0.56)");
+    scrim.addColorStop(0.5, "rgba(14, 12, 10, 0.66)");
+    scrim.addColorStop(1, "rgba(14, 12, 10, 0.90)");
   }
   ctx.fillStyle = scrim;
   ctx.fillRect(0, 0, width, height);
+
+  if (subtle) {
+    const glow = ctx.createRadialGradient(
+      width * 0.5,
+      height * 0.44,
+      60,
+      width * 0.5,
+      height * 0.44,
+      Math.max(width, height) * 0.62,
+    );
+    glow.addColorStop(0, "rgba(240, 106, 36, 0.12)");
+    glow.addColorStop(1, "rgba(14, 12, 10, 0.22)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, width, height);
+  }
 }
 
 function drawBrandFooter(
@@ -511,6 +532,113 @@ function drawBrandFooter(
   if (qrSize > 0 && qrUrl) {
     drawQrCodeToCanvas(ctx, qrUrl, x + width - qrSize, y - 46, qrSize);
   }
+}
+
+type StyledQuoteLine = {
+  text: string;
+  gapBefore: number;
+};
+
+function wrapQuoteParagraphs(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  paragraphGap: number,
+): StyledQuoteLine[] {
+  const rawParagraphs = text.replace(/\r\n/g, "\n").split(/\n+/);
+  const result: StyledQuoteLine[] = [];
+
+  for (const para of rawParagraphs) {
+    const trimmed = para.trim();
+    if (!trimmed) continue;
+    const wrapped = wrapTextLines(ctx, trimmed, maxWidth);
+    wrapped.forEach((line, idx) => {
+      result.push({
+        text: line,
+        gapBefore: idx === 0 && result.length > 0 ? paragraphGap : 0,
+      });
+    });
+  }
+
+  return result;
+}
+
+function measureStyledLinesHeight(
+  lines: StyledQuoteLine[],
+  lineHeight: number,
+): number {
+  let total = 0;
+  for (const line of lines) {
+    total += line.gapBefore + lineHeight;
+  }
+  return total;
+}
+
+function fitEditorialQuote(
+  ctx: CanvasRenderingContext2D,
+  quote: string,
+  maxWidth: number,
+  maxHeight: number,
+  aspect: CardAspect,
+): {
+  fontSize: number;
+  lineHeight: number;
+  paragraphGap: number;
+  lines: StyledQuoteLine[];
+} {
+  const cleanQuote = quote.trim().replace(/^[“”"]+|[“”"]+$/g, "");
+  const wordCount = cleanQuote.split(/\s+/).filter(Boolean).length;
+  const maxFont =
+    aspect === "story"
+      ? wordCount <= 10
+        ? 82
+        : wordCount <= 28
+          ? 66
+          : 50
+      : aspect === "portrait"
+        ? wordCount <= 10
+          ? 70
+          : wordCount <= 28
+            ? 56
+            : 44
+        : wordCount <= 10
+          ? 60
+          : wordCount <= 28
+            ? 48
+            : 38;
+  const minFont = aspect === "story" ? 30 : 26;
+
+  for (let size = maxFont; size >= minFont; size -= 2) {
+    ctx.font = `500 ${size}px ${FONT_SERIF}`;
+    const lineRatio = size >= 64 ? 1.28 : size >= 48 ? 1.38 : 1.46;
+    const lineHeight = Math.round(size * lineRatio);
+    const paragraphGap = Math.round(size * 0.56);
+    const lines = wrapQuoteParagraphs(ctx, cleanQuote, maxWidth, paragraphGap);
+    if (measureStyledLinesHeight(lines, lineHeight) <= maxHeight) {
+      return { fontSize: size, lineHeight, paragraphGap, lines };
+    }
+  }
+
+  ctx.font = `500 ${minFont}px ${FONT_SERIF}`;
+  const lineHeight = Math.round(minFont * 1.42);
+  const paragraphGap = Math.round(minFont * 0.5);
+  const allLines = wrapQuoteParagraphs(ctx, cleanQuote, maxWidth, paragraphGap);
+  const kept: StyledQuoteLine[] = [];
+  let used = 0;
+  for (const line of allLines) {
+    const cost = line.gapBefore + lineHeight;
+    if (kept.length >= 2 && used + cost > maxHeight) break;
+    kept.push(line);
+    used += cost;
+  }
+  if (kept.length < allLines.length && kept.length > 0) {
+    const last = kept[kept.length - 1]!;
+    kept[kept.length - 1] = {
+      ...last,
+      text: `${last.text.replace(/[.,;:!?…]+$/, "").slice(0, Math.max(1, last.text.length - 1))}…`,
+    };
+  }
+  return { fontSize: minFont, lineHeight, paragraphGap, lines: kept };
 }
 
 function fitQuoteTypography(
@@ -670,98 +798,118 @@ export async function renderQuoteCardToCanvas(
         ? "rgba(19, 17, 15, 0.22)"
         : FURROW.rule;
 
-    const innerPadX = isStory ? 92 : isPortrait ? 86 : 80;
+    const innerPadX = isStory ? 96 : isPortrait ? 88 : 80;
     const innerW = width - innerPadX * 2;
-    const headerY = isStory ? 116 : isPortrait ? 78 : 66;
-    const bottomFooterY = height - (isStory ? 104 : 74);
-    const metaBlockY = bottomFooterY - 122;
+    const frameInset = isStory ? 44 : 36;
+    const headerY = isStory ? 124 : isPortrait ? 88 : 74;
+    const bottomFooterY = height - (isStory ? 108 : 78);
+    const metaBlockY = bottomFooterY - 126;
 
-    // Top editorial bar for signature AnzaBook orange & paper templates.
-    const kickerText = (locationLabel || "KUTIPAN PILIHAN").toUpperCase();
-    if (!isPhoto) {
-      ctx.font = `700 22px ${FONT_MONO}`;
-      ctx.fillStyle = isAccent ? "#13110F" : "#B34009";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ctx.fillText(kickerText, innerPadX, headerY);
-
-      ctx.fillStyle = isAccent ? "rgba(19, 17, 15, 0.28)" : FURROW.ink;
-      ctx.fillRect(innerPadX, headerY + 28, innerW, isAccent ? 2 : 1.5);
-    }
-
-    const topY = isPhoto
-      ? isStory
-        ? 180
-        : isPortrait
-          ? 124
-          : 96
-      : isStory
-        ? 234
-        : isPortrait
-          ? 186
-          : 156;
-    const noteReserve = noteText ? 116 : 0;
-    const quoteMaxH = Math.max(240, metaBlockY - topY - 46 - noteReserve);
-    const maxQuoteSize = isStory ? 62 : isPortrait ? 56 : 48;
-
-    const cleanQuote = input.quote.trim().replace(/^[“”"]+|[“”"]+$/g, "");
-    const fitted = fitQuoteTypography(
+    // Subtle editorial plate border across all 3 templates for poster polish.
+    ctx.save();
+    drawRoundedRectPath(
       ctx,
-      cleanQuote,
-      innerW,
-      quoteMaxH,
-      maxQuoteSize,
+      frameInset,
+      frameInset,
+      width - frameInset * 2,
+      height - frameInset * 2,
       28,
     );
-    const textX = align === "center" ? innerPadX + innerW / 2 : innerPadX;
-    const quoteBlockH = fitted.lines.length * fitted.lineHeight;
-    const opticalOffset = isPhoto
-      ? 0
-      : Math.max(0, (quoteMaxH - quoteBlockH) * 0.5);
+    ctx.strokeStyle = isPhoto
+      ? "rgba(255, 255, 255, 0.16)"
+      : isAccent
+        ? "rgba(19, 17, 15, 0.14)"
+        : "rgba(19, 17, 15, 0.10)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
 
-    if (!isPhoto) {
-      ctx.fillStyle = isAccent
-        ? "rgba(19, 17, 15, 0.22)"
-        : "rgba(240, 106, 36, 0.28)";
-      ctx.font = `700 ${isStory ? 112 : 92}px ${FONT_SERIF}`;
-      ctx.textAlign = align;
-      ctx.textBaseline = "top";
-      ctx.fillText("“", textX, topY + opticalOffset - 44);
-    }
+    // Cohesive editorial kicker header across all templates.
+    const kickerText = (locationLabel || "KUTIPAN PILIHAN").toUpperCase();
+    ctx.save();
+    ctx.font = `700 20px ${FONT_MONO}`;
+    ctx.fillStyle = isPhoto
+      ? "rgba(255, 255, 255, 0.86)"
+      : isAccent
+        ? "#13110F"
+        : "#B34009";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(kickerText, innerPadX, headerY);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = isPhoto
+      ? "rgba(255, 255, 255, 0.56)"
+      : isAccent
+        ? "rgba(19, 17, 15, 0.62)"
+        : "#766F63";
+    ctx.font = `600 18px ${FONT_MONO}`;
+    ctx.fillText("ANZABOOK", innerPadX + innerW, headerY);
+
+    ctx.fillStyle = isPhoto
+      ? "rgba(255, 255, 255, 0.22)"
+      : isAccent
+        ? "rgba(19, 17, 15, 0.24)"
+        : FURROW.ink;
+    ctx.fillRect(innerPadX, headerY + 28, innerW, isAccent ? 2 : 1.5);
+    ctx.restore();
+
+    const quoteAreaTop = headerY + (isStory ? 84 : 62);
+    const noteReserve = noteText ? 110 : 0;
+    const quoteGlyphH = isStory ? 64 : 52;
+    const quoteAreaBottom = metaBlockY - 58 - noteReserve;
+    const quoteMaxH = Math.max(
+      240,
+      quoteAreaBottom - quoteAreaTop - quoteGlyphH,
+    );
+
+    const fitted = fitEditorialQuote(
+      ctx,
+      input.quote,
+      innerW,
+      quoteMaxH,
+      input.config.aspect,
+    );
+    const isCentered = align === "center";
+    const textX = isCentered ? innerPadX + innerW / 2 : innerPadX;
+    const quoteBlockH = measureStyledLinesHeight(
+      fitted.lines,
+      fitted.lineHeight,
+    );
+    const totalVisualH = quoteGlyphH + quoteBlockH;
+    const availH = Math.max(totalVisualH, quoteAreaBottom - quoteAreaTop);
+    const opticalStartY =
+      quoteAreaTop + Math.max(0, (availH - totalVisualH) * 0.46);
+
+    ctx.save();
+    ctx.fillStyle = isPhoto
+      ? "rgba(240, 106, 36, 0.85)"
+      : isAccent
+        ? "rgba(19, 17, 15, 0.28)"
+        : "rgba(240, 106, 36, 0.42)";
+    ctx.font = `italic 700 ${isStory ? 128 : 104}px ${FONT_SERIF}`;
+    ctx.textAlign = align;
+    ctx.textBaseline = "top";
+    ctx.fillText("“", textX, opticalStartY - (isStory ? 34 : 26));
+    ctx.restore();
 
     ctx.save();
     if (isPhoto) {
-      ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
-      ctx.shadowBlur = 16;
+      ctx.shadowColor = "rgba(0, 0, 0, 0.5)";
+      ctx.shadowBlur = 18;
       ctx.shadowOffsetY = 2;
     }
     ctx.font = `500 ${fitted.fontSize}px ${FONT_SERIF}`;
     ctx.fillStyle = fgColor;
+    ctx.textAlign = align;
     ctx.textBaseline = "top";
-    const quoteStartY = isPhoto ? topY : topY + opticalOffset + 28;
-    const afterQuoteY = drawLines(
-      ctx,
-      fitted.lines.map((line, i) => {
-        if (isPhoto) {
-          let formatted = line;
-          if (i === 0) formatted = `“${formatted.replace(/^"/, "")}`;
-          if (i === fitted.lines.length - 1) {
-            formatted = `${formatted.replace(/"$/, "")}”`;
-          }
-          return formatted;
-        }
-        let formatted = line;
-        if (i === 0) formatted = formatted.replace(/^"/, "");
-        if (i === fitted.lines.length - 1) {
-          formatted = formatted.replace(/"$/, "");
-        }
-        return formatted;
-      }),
-      textX,
-      quoteStartY,
-      fitted.lineHeight,
-      align,
-    );
+    let cursorY = opticalStartY + quoteGlyphH;
+    for (const line of fitted.lines) {
+      cursorY += line.gapBefore;
+      ctx.fillText(line.text, textX, cursorY);
+      cursorY += fitted.lineHeight;
+    }
+    const afterQuoteY = cursorY;
     ctx.restore();
 
     if (noteText) {
@@ -772,7 +920,7 @@ export async function renderQuoteCardToCanvas(
         ctx,
         noteLines,
         textX,
-        Math.min(metaBlockY - 82, afterQuoteY + 26),
+        Math.min(metaBlockY - 76, afterQuoteY + 28),
         34,
         align,
       );
@@ -787,23 +935,31 @@ export async function renderQuoteCardToCanvas(
     const showDistinctWorkTitle =
       workTitle.toLowerCase() !== authorLine.toLowerCase();
 
+    // Crisp editorial accent dash separating the quote from its attribution.
+    ctx.fillStyle = isPhoto
+      ? FURROW.accent
+      : isAccent
+        ? "#13110F"
+        : FURROW.accent;
+    ctx.fillRect(innerPadX, metaBlockY - 22, 48, 4);
+
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     ctx.fillStyle = fgColor;
-    ctx.font = `700 28px ${FONT_SANS}`;
+    ctx.font = `700 29px ${FONT_SANS}`;
     ctx.fillText(
       wrapTextLines(ctx, authorLine, innerW)[0] ?? authorLine,
       innerPadX,
-      showDistinctWorkTitle ? metaBlockY : metaBlockY + 24,
+      showDistinctWorkTitle ? metaBlockY : metaBlockY + 20,
     );
 
     if (showDistinctWorkTitle) {
-      ctx.font = `400 25px ${FONT_SANS}`;
+      ctx.font = `italic 400 26px ${FONT_SERIF}`;
       ctx.fillStyle = subColor;
       ctx.fillText(
         wrapTextLines(ctx, workTitle, innerW)[0] ?? workTitle,
         innerPadX,
-        metaBlockY + 40,
+        metaBlockY + 42,
       );
     }
 
@@ -821,7 +977,7 @@ export async function renderQuoteCardToCanvas(
       markAccent,
     );
 
-    ctx.font = `700 21px ${FONT_SANS}`;
+    ctx.font = `700 22px ${FONT_SANS}`;
     ctx.fillStyle = fgColor;
     ctx.textBaseline = "middle";
     ctx.fillText("AnzaBook", innerPadX + 44, bottomFooterY + 12);
@@ -839,7 +995,7 @@ export async function renderQuoteCardToCanvas(
         68,
       );
     } else {
-      ctx.fillText("ANZABOOK.ID", innerPadX + innerW, bottomFooterY + 12);
+      ctx.fillText("anzabook.id", innerPadX + innerW, bottomFooterY + 12);
     }
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
