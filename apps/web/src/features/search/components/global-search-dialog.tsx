@@ -463,7 +463,18 @@ export function GlobalSearchDialog({
     >
       <div className="flex flex-col max-h-[82dvh]">
         {/* Search Input Header */}
-        <div className="flex items-center gap-2 border-b border-[var(--color-rule)] px-3.5 py-2.5 bg-[var(--color-paper)]">
+        <form
+          action=""
+          role="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (trimmedQuery.length > 0) {
+              inputRef.current?.blur();
+              submitSearchQuery(trimmedQuery);
+            }
+          }}
+          className="flex items-center gap-2 border-b border-[var(--color-rule)] px-3.5 py-2.5 bg-[var(--color-paper)]"
+        >
           <Search
             className="size-4 text-muted-foreground shrink-0"
             aria-hidden="true"
@@ -471,6 +482,7 @@ export function GlobalSearchDialog({
           <input
             ref={inputRef}
             type="search"
+            enterKeyHint="search"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -482,7 +494,7 @@ export function GlobalSearchDialog({
             aria-activedescendant={activeDescendantId}
             autoComplete="off"
             spellCheck={false}
-            className="flex-1 min-w-0 min-h-11 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+            className="flex-1 min-w-0 min-h-11 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
           />
           {fetchingSuggestions && isTypingMode ? (
             <Loader2
@@ -499,7 +511,7 @@ export function GlobalSearchDialog({
                 inputRef.current?.focus();
               }}
               aria-label="Bersihkan kata kunci"
-              className="inline-flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-[var(--color-paper-3)] hover:text-foreground transition-colors cursor-pointer"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-[var(--color-paper-3)] hover:text-foreground transition-colors cursor-pointer"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
@@ -508,11 +520,11 @@ export function GlobalSearchDialog({
             type="button"
             onClick={closeDialog}
             aria-label="Tutup pencarian"
-            className="inline-flex size-10 items-center justify-center rounded-full border border-[var(--color-rule)] text-muted-foreground hover:bg-[var(--color-paper-3)] hover:text-foreground transition-colors cursor-pointer shrink-0"
+            className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl px-2.5 text-xs font-medium text-muted-foreground hover:bg-[var(--color-paper-3)] hover:text-foreground transition-colors cursor-pointer"
           >
-            <X className="size-4" aria-hidden="true" />
+            Batal
           </button>
-        </div>
+        </form>
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto overscroll-contain divide-y divide-[var(--color-rule)]">
@@ -587,8 +599,6 @@ export function GlobalSearchDialog({
                       const optionId = `topic-${topic.kind}-${topic.slug}`;
                       const idx = getIndexById(optionId);
                       const isActive = idx === activeIndex;
-                      const totalPosts = topic.postCount + topic.bookCount;
-                      const metaLabel = `${totalPosts.toLocaleString("id-ID")} postingan`;
 
                       return (
                         <li key={optionId}>
@@ -597,23 +607,18 @@ export function GlobalSearchDialog({
                             type="button"
                             onClick={() => selectTopic(topic)}
                             onMouseEnter={() => setActiveIndex(idx)}
-                            className={`flex w-full min-h-11 items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                            className={`flex w-full min-h-11 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer ${
                               isActive
                                 ? "bg-[var(--color-paper-3)]"
                                 : "hover:bg-[var(--color-paper-3)]/70"
                             }`}
                           >
-                            <span className="flex items-center gap-2.5 min-w-0">
-                              <TrendingUp
-                                className="size-4 text-[var(--color-accent-text)] shrink-0"
-                                aria-hidden="true"
-                              />
-                              <span className="truncate text-sm font-medium text-foreground">
-                                {topic.label}
-                              </span>
-                            </span>
-                            <span className="font-mono text-[11px] text-muted-foreground shrink-0">
-                              {metaLabel}
+                            <TrendingUp
+                              className="size-4 text-[var(--color-accent-text)] shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate text-sm font-medium text-foreground">
+                              {topic.label}
                             </span>
                           </button>
                         </li>

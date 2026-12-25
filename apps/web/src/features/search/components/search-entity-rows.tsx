@@ -66,9 +66,6 @@ export function UserSearchRow({
             {(user.booksReadCount ?? 0) > 0 ? (
               <span>{user.booksReadCount} tamat</span>
             ) : null}
-            {(user.bookCount ?? 0) > 0 ? (
-              <span>{user.bookCount} buku terbit</span>
-            ) : null}
           </div>
         </div>
       </Link>
@@ -78,16 +75,16 @@ export function UserSearchRow({
           <span className="inline-flex min-h-9 items-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-[11px] font-mono text-muted-foreground">
             Akun Anda
           </span>
-        ) : (
+        ) : !entity.isFollowing ? (
           <EntityFollowButton
             kind="user"
             id={entity.id}
             handle={entity.handle}
-            isFollowing={entity.isFollowing}
+            isFollowing={false}
             isSignedIn={isSignedIn}
             redirectTo={redirectTo}
           />
-        )}
+        ) : null}
       </div>
     </div>
   );

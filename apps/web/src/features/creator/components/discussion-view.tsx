@@ -361,10 +361,6 @@ export function DiscussionView({
                   <h2 className="text-sm font-semibold text-foreground leading-tight">
                     {pageTitle}
                   </h2>
-                  <p className="text-[11px] text-muted-foreground">
-                    {visibleReplyCount} balasan ·{" "}
-                    {focusedReply ? focusedReply.likeCount : likeCount} suka
-                  </p>
                 </div>
               </div>
             </div>
@@ -727,51 +723,6 @@ export function DiscussionView({
                   onRequireSignIn={requireSignIn}
                 />
               )}
-            </div>
-
-            <div className="xl:hidden flex items-center justify-between gap-3 border-b border-[var(--color-rule)] bg-[var(--color-paper)]/60 px-4 py-3 sm:px-5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <EntityAvatar
-                  name={authorProfile.name}
-                  src={authorProfile.image}
-                  size="sm"
-                  shape="circle"
-                />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1 min-w-0">
-                    <p className="text-sm font-semibold text-foreground truncate">
-                      {authorProfile.name}
-                    </p>
-                    {authorProfile.authorStatus === "verified" && (
-                      <VerifiedBadge entityType="author" size="xs" />
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {authorProfile.followersCount} pengikut
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {!isOwnSidebarAuthor && (
-                  <EntityFollowButton
-                    kind="user"
-                    id={authorProfile.id}
-                    handle={authorProfile.username ?? authorProfile.id}
-                    isFollowing={authorProfile.isFollowing}
-                    isSignedIn={Boolean(viewerUser)}
-                    redirectTo={baseSharePath}
-                  />
-                )}
-                {authorProfile.username && (
-                  <Link
-                    to="/u/$username"
-                    params={{ username: authorProfile.username }}
-                    className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-semibold text-foreground hover:bg-muted transition-colors"
-                  >
-                    Profil
-                  </Link>
-                )}
-              </div>
             </div>
 
             <DiscussionThreadSection
