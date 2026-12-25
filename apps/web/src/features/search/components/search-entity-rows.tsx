@@ -53,7 +53,6 @@ export function UserSearchRow({
 
           <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-muted-foreground truncate">
             <span>@{user.username || "pembaca"}</span>
-            {user.locationCity ? <span>· {user.locationCity}</span> : null}
           </div>
 
           {user.bio ? (

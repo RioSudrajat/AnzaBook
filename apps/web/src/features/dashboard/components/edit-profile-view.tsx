@@ -7,7 +7,6 @@ import {
   Check,
   CheckCircle,
   Globe,
-  MapPin,
   Trash2,
   X,
 } from "lucide-react";
@@ -97,7 +96,6 @@ function EditProfileForm({
   const [headerImage, setHeaderImage] = useState(
     profile?.headerImage || profile?.socialLinks?.headerImage || "",
   );
-  const [locationCity, setLocationCity] = useState(profile?.locationCity || "");
 
   // Social Links
   const [instagram, setInstagram] = useState(
@@ -245,14 +243,12 @@ function EditProfileForm({
       // 1. Update Social Profile via API (empty strings/null explicitly clear saved values)
       const trimmedImage = image.trim();
       const trimmedHeaderImage = headerImage.trim();
-      const trimmedCity = locationCity.trim();
       const updated = await updateProfileMutation.mutateAsync({
         name: trimmedName,
         username: username.trim() || undefined,
         bio: bio.trim(),
         image: trimmedImage ? trimmedImage : null,
         headerImage: trimmedHeaderImage ? trimmedHeaderImage : null,
-        locationCity: trimmedCity ? trimmedCity : null,
         socialLinks: {
           instagram: instagram.trim(),
           twitter: twitter.trim(),
@@ -571,42 +567,7 @@ function EditProfileForm({
         </section>
 
         {/* ================================================================= */}
-        {/* 3. PENCITRAAN MEREK & IDENTITAS KEPENULISAN                        */}
-        {/* ================================================================= */}
-        <section className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-xs">
-          <div className="border-b border-border pb-3">
-            <h3 className="font-serif text-base font-bold text-foreground">
-              Domisili
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Kota yang tampil di profil publik Anda.
-            </p>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="space-y-1.5">
-              <Label
-                htmlFor="edit-city"
-                className="text-xs font-semibold text-foreground"
-              >
-                Kota Domisili (Opsional)
-              </Label>
-              <div className="relative">
-                <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                <Input
-                  id="edit-city"
-                  value={locationCity}
-                  onChange={(e) => setLocationCity(e.target.value)}
-                  placeholder="Contoh: Jakarta, Bandung, Yogyakarta"
-                  className="pl-9 text-xs h-10 rounded-lg"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ================================================================= */}
-        {/* 4. SOCIAL MEDIA & TAUTAN EKSTERNAL                                */}
+        {/* 3. SOCIAL MEDIA & TAUTAN EKSTERNAL                                */}
         {/* ================================================================= */}
         <section className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-xs">
           <div className="border-b border-border pb-3">

@@ -11,6 +11,7 @@ import { isUsableAssetUrl } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 import {
   ProfileSocialLinks,
+  type ProfileIconLinkItem,
   type ProfileSocialLinksData,
 } from "./social-icons";
 
@@ -49,6 +50,8 @@ export type EntityProfileMenuItem = {
   id: string;
   label: string;
   icon?: ReactNode;
+  tone?: "default" | "destructive";
+  dividerBefore?: boolean;
   onSelect: () => void;
 };
 
@@ -69,6 +72,7 @@ export type EntityProfileHeaderProps = {
   bio?: string | null;
   topics?: string[];
   socialLinks?: ProfileSocialLinksData | null;
+  iconLinks?: ProfileIconLinkItem[];
   affiliations?: ReactNode;
   actions?: ReactNode;
   modeSwitcher?: ReactNode;
@@ -146,6 +150,7 @@ export function EntityProfileHeader({
   bio,
   topics = [],
   socialLinks,
+  iconLinks = [],
   affiliations,
   actions,
   modeSwitcher,
@@ -368,19 +373,31 @@ export function EntityProfileHeader({
                       className="absolute right-0 top-full z-40 mt-1.5 w-48 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-1 text-[var(--color-ink)] shadow-lg"
                     >
                       {menuItems.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setIsMenuOpen(false);
-                            item.onSelect();
-                          }}
-                          className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] focus-visible:bg-[var(--color-paper-3)] focus-visible:outline-none cursor-pointer"
-                        >
-                          {item.icon}
-                          <span>{item.label}</span>
-                        </button>
+                        <div key={item.id}>
+                          {item.dividerBefore && (
+                            <hr
+                              aria-hidden="true"
+                              className="my-1 border-[var(--color-rule)]"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setIsMenuOpen(false);
+                              item.onSelect();
+                            }}
+                            className={cn(
+                              "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium focus-visible:outline-none cursor-pointer",
+                              item.tone === "destructive"
+                                ? "text-destructive hover:bg-destructive/10 focus-visible:bg-destructive/10"
+                                : "text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] focus-visible:bg-[var(--color-paper-3)]",
+                            )}
+                          >
+                            {item.icon}
+                            <span className="truncate">{item.label}</span>
+                          </button>
+                        </div>
                       ))}
                       {shareConfig && (
                         <>
@@ -563,7 +580,7 @@ export function EntityProfileHeader({
             </ul>
           )}
 
-          <ProfileSocialLinks links={socialLinks} />
+          <ProfileSocialLinks links={socialLinks} extraItems={iconLinks} />
           {affiliations}
         </div>
 

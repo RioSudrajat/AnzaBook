@@ -6,7 +6,6 @@ import {
   BookOpen,
   Clock,
   Edit3,
-  MapPin,
   Plus,
   Quote,
   Settings,
@@ -417,16 +416,6 @@ function DashboardProfileContent({
                 sharePath: `/u/${rawUsername}`,
               }
             : undefined
-        }
-        metaItems={
-          profile?.locationCity
-            ? [
-                {
-                  icon: <MapPin className="size-3.5" aria-hidden="true" />,
-                  label: profile.locationCity,
-                },
-              ]
-            : []
         }
         bio={bio}
         socialLinks={profile?.socialLinks}
