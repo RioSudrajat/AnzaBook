@@ -6,6 +6,7 @@ import {
   createCreatorPostSchema,
   createCreatorReportSchema,
   createFeedRuleSchema,
+  createUserReportSchema,
   creatorPostIdParamSchema,
   discussionParamsSchema,
   feedPinSlugParamSchema,
@@ -32,6 +33,10 @@ import {
   blockUserAccount,
   listBlockedUsers,
   unblockUserAccount,
+  listMutedUsers,
+  muteUserAccount,
+  unmuteUserAccount,
+  createUserAccountReport,
   createArticleHighlight,
   createCreatorContentReport,
   createCreatorPost,
@@ -351,6 +356,51 @@ creatorRouter.delete(
   },
 );
 
+creatorRouter.get("/mutes", requireAuth, async (req, res) => {
+  const muterUserId = getAuth(req).user.id;
+  const rows = await listMutedUsers(muterUserId);
+  res.json({ data: rows });
+});
+
+creatorRouter.post(
+  "/users/:userId/mute",
+  requireAuth,
+  requireTrustedOrigin,
+  async (req, res) => {
+    const muterUserId = getAuth(req).user.id;
+    const { userId } = targetUserIdParamSchema.parse(req.params);
+    const result = await muteUserAccount(muterUserId, userId);
+    res.status(201).json({ data: result });
+  },
+);
+
+creatorRouter.delete(
+  "/users/:userId/mute",
+  requireAuth,
+  requireTrustedOrigin,
+  async (req, res) => {
+    const muterUserId = getAuth(req).user.id;
+    const { userId } = targetUserIdParamSchema.parse(req.params);
+    const result = await unmuteUserAccount(muterUserId, userId);
+    res.json({ data: result });
+  },
+);
+
+creatorRouter.post(
+  "/users/:userId/report",
+  requireAuth,
+  requireTrustedOrigin,
+  jsonBody,
+  async (req, res) => {
+    const reporterUserId = getAuth(req).user.id;
+    enforceCreatorWriteLimit(reporterUserId);
+    const { userId } = targetUserIdParamSchema.parse(req.params);
+    const input = createUserReportSchema.parse(req.body);
+    const result = await createUserAccountReport(reporterUserId, userId, input);
+    res.status(201).json({ data: result });
+  },
+);
+
 creatorRouter.post(
   "/reports",
   requireAuth,
@@ -439,6 +489,9 @@ creatorRouter.get(
         authSessionId: req.auth?.session.id ?? null,
         userRole: req.auth?.user.role ?? null,
         ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
+      },
+      {
+        trackView: req.query.trackView !== "false",
       },
     );
     if (detail.watermark) {

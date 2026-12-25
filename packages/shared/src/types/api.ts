@@ -1513,6 +1513,7 @@ export type CreatorPostDto = {
   bookmarkedByMe?: boolean;
   commentCount: number;
   repostCount: number;
+  viewCount: number;
   publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -1584,6 +1585,7 @@ export type DiscussionDetailDto = {
   likeCount: number;
   commentCount: number;
   repostCount: number;
+  viewCount?: number;
   likedByMe: boolean;
   authorProfile: CreatorPostAuthorSidebarDto;
   replies: CreatorPostReplyDto[];
@@ -1686,6 +1688,14 @@ export type BlockedUserItemDto = {
   username: string | null;
   image: string | null;
   blockedAt: string;
+};
+
+export type MutedUserItemDto = {
+  userId: string;
+  name: string;
+  username: string | null;
+  image: string | null;
+  mutedAt: string;
 };
 
 export type HomeRecommendationItemDto = {

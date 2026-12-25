@@ -68,6 +68,7 @@ export const creatorPosts = pgTable(
     bookmarkCount: integer("bookmark_count").notNull().default(0),
     commentCount: integer("comment_count").notNull().default(0),
     repostCount: integer("repost_count").notNull().default(0),
+    viewCount: integer("view_count").notNull().default(0),
     requestId: uuid("request_id"),
     moderatedAt: timestamp("moderated_at", { withTimezone: true }),
     moderatedByUserId: text("moderated_by_user_id").references(() => user.id, {
@@ -91,6 +92,7 @@ export const creatorPosts = pgTable(
       "creator_posts_bookmark_count_check",
       sql`${table.bookmarkCount} >= 0`,
     ),
+    check("creator_posts_view_count_check", sql`${table.viewCount} >= 0`),
     check(
       "creator_posts_word_count_version_check",
       sql`${table.wordCount} >= 0 AND ${table.version} >= 1`,
@@ -305,6 +307,76 @@ export const userBlocks = pgTable(
       table.blockedUserId,
     ),
     index("user_blocks_blocked_idx").on(table.blockedUserId),
+  ],
+);
+
+export const userMutes = pgTable(
+  "user_mutes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    muterUserId: text("muter_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    mutedUserId: text("muted_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "user_mutes_no_self_check",
+      sql`${table.muterUserId} <> ${table.mutedUserId}`,
+    ),
+    uniqueIndex("user_mutes_muter_muted_unique").on(
+      table.muterUserId,
+      table.mutedUserId,
+    ),
+    index("user_mutes_muted_idx").on(table.mutedUserId),
+  ],
+);
+
+export const userReports = pgTable(
+  "user_reports",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    reporterUserId: text("reporter_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    reportedUserId: text("reported_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    reason: varchar("reason", { length: 40 }).notNull(),
+    details: text("details"),
+    status: varchar("status", { length: 24 }).notNull().default("open"),
+    resolvedByUserId: text("resolved_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    resolutionNote: text("resolution_note"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "user_reports_no_self_check",
+      sql`${table.reporterUserId} <> ${table.reportedUserId}`,
+    ),
+    check(
+      "user_reports_status_check",
+      sql`${table.status} IN ('open', 'resolved', 'dismissed')`,
+    ),
+    uniqueIndex("user_reports_open_reporter_reported_unique")
+      .on(table.reporterUserId, table.reportedUserId)
+      .where(sql`${table.status} = 'open'`),
+    index("user_reports_status_created_idx").on(
+      table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("user_reports_reported_idx").on(table.reportedUserId),
   ],
 );
 

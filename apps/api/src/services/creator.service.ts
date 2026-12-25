@@ -98,6 +98,8 @@ import {
   user,
   userBlocks,
   userFollows,
+  userMutes,
+  userReports,
   walletAccounts,
   walletLedgerEntries,
 } from "../db/schema";
@@ -121,6 +123,7 @@ import {
 import {
   CREATOR_POST_SUMMARY_SELECT,
   getBlockedUserIds,
+  getMutedUserIds,
   hydrateCreatorPosts,
   viewerHasPaidCreatorAccess,
   type CreatorPostHydrationRow,
@@ -130,7 +133,7 @@ import {
   listPublicFeedSocialPosts,
 } from "./social.service";
 
-export { getBlockedUserIds };
+export { getBlockedUserIds, getMutedUserIds };
 
 async function canUsePaidCreatorTier(userId: string): Promise<boolean> {
   const [account] = await db
@@ -757,6 +760,9 @@ export async function getDiscussionDetail(
     userRole?: string | null;
     ipAddress?: string | null;
   },
+  options?: {
+    trackView?: boolean;
+  },
 ): Promise<DiscussionDetailDto> {
   let creatorPost: CreatorPostDto | null = null;
   let socialPost: ExplorePostItemDto | null = null;
@@ -764,6 +770,7 @@ export async function getDiscussionDetail(
   let baseLikeCount = 0;
   let baseCommentCount = 0;
   let repostCount = 0;
+  let viewCount = 0;
   let articleWatermark: string | undefined;
 
   const blockedUserIds = await getBlockedUserIds(viewerUserId);
@@ -811,12 +818,28 @@ export async function getDiscussionDetail(
     if (targetType === "article" && viewerUserId && !isOwner) {
       await assertReaderNotSuspended(viewerUserId, drmContext?.userRole);
     }
+    const shouldIncrementView =
+      row.status === "published" &&
+      !focusedReplyId &&
+      (!pagination?.replyOffset || pagination.replyOffset === 0) &&
+      (options?.trackView ?? true);
+    let postRow = row;
+    if (shouldIncrementView) {
+      const [bumped] = await db
+        .update(creatorPosts)
+        .set({ viewCount: sql`${creatorPosts.viewCount} + 1` })
+        .where(eq(creatorPosts.id, row.id))
+        .returning({ viewCount: creatorPosts.viewCount });
+      if (bumped) {
+        postRow = { ...row, viewCount: bumped.viewCount };
+      }
+    }
     const hasPaidAccess =
-      row.accessTier === "paid" && !isOwner
+      postRow.accessTier === "paid" && !isOwner
         ? await viewerHasPaidCreatorAccess(viewerUserId)
         : false;
     const [[hydrated], watermark] = await Promise.all([
-      hydrateCreatorPosts([row], {
+      hydrateCreatorPosts([postRow], {
         viewerUserId,
         viewerHasPaidAccess: hasPaidAccess,
         includeFullBody: true,
@@ -825,20 +848,21 @@ export async function getDiscussionDetail(
         ? viewerUserId
           ? issueOrGetDrmWatermarkSession({
               userId: viewerUserId,
-              articleId: row.id,
+              articleId: postRow.id,
               authSessionId: drmContext?.authSessionId,
             })
           : Promise.resolve(
-              createGuestDrmWatermark(row.id, drmContext?.ipAddress),
+              createGuestDrmWatermark(postRow.id, drmContext?.ipAddress),
             )
         : Promise.resolve(undefined),
     ]);
     creatorPost = hydrated!;
     articleWatermark = watermark;
-    rootAuthorUserId = row.authorUserId;
-    baseLikeCount = row.likeCount;
-    baseCommentCount = row.commentCount;
-    repostCount = row.repostCount;
+    rootAuthorUserId = postRow.authorUserId;
+    baseLikeCount = postRow.likeCount;
+    baseCommentCount = postRow.commentCount;
+    repostCount = postRow.repostCount;
+    viewCount = postRow.viewCount;
   } else {
     socialPost = await getPublicSocialPost(targetType, targetId);
     if (blockedUserIds.has(socialPost.author.id)) {
@@ -1045,6 +1069,7 @@ export async function getDiscussionDetail(
     likeCount,
     commentCount,
     repostCount,
+    ...(targetType === "note" || targetType === "article" ? { viewCount } : {}),
     likedByMe: Boolean(likeCheck[0]),
     authorProfile: {
       ...authorInfo,
@@ -1850,6 +1875,128 @@ export async function blockUserAccount(
   return { blocked: true };
 }
 
+export async function listMutedUsers(muterUserId: string): Promise<
+  Array<{
+    userId: string;
+    name: string;
+    username: string | null;
+    image: string | null;
+    mutedAt: string;
+  }>
+> {
+  const rows = await db
+    .select({
+      userId: user.id,
+      name: user.name,
+      username: user.username,
+      image: user.image,
+      mutedAt: userMutes.createdAt,
+    })
+    .from(userMutes)
+    .innerJoin(user, eq(user.id, userMutes.mutedUserId))
+    .where(eq(userMutes.muterUserId, muterUserId))
+    .orderBy(desc(userMutes.createdAt));
+
+  return rows.map((row) => ({
+    userId: row.userId,
+    name: row.name,
+    username: row.username ?? null,
+    image: row.image ?? null,
+    mutedAt: row.mutedAt.toISOString(),
+  }));
+}
+
+export async function muteUserAccount(
+  muterUserId: string,
+  mutedUserId: string,
+): Promise<{ muted: boolean }> {
+  if (muterUserId === mutedUserId) {
+    throw new HttpError(
+      400,
+      "CANNOT_MUTE_SELF",
+      "Tidak dapat membisukan akun sendiri.",
+    );
+  }
+  const [target] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.id, mutedUserId))
+    .limit(1);
+  if (!target) {
+    throw new HttpError(404, "USER_NOT_FOUND", "Akun tidak ditemukan.");
+  }
+  await db
+    .insert(userMutes)
+    .values({ muterUserId, mutedUserId })
+    .onConflictDoNothing();
+  return { muted: true };
+}
+
+export async function unmuteUserAccount(
+  muterUserId: string,
+  mutedUserId: string,
+): Promise<{ unmuted: boolean }> {
+  await db
+    .delete(userMutes)
+    .where(
+      and(
+        eq(userMutes.muterUserId, muterUserId),
+        eq(userMutes.mutedUserId, mutedUserId),
+      ),
+    );
+  return { unmuted: true };
+}
+
+export async function createUserAccountReport(
+  reporterUserId: string,
+  reportedUserId: string,
+  input: {
+    reason: "spam" | "harassment" | "impersonation" | "inappropriate";
+    details?: string | null;
+  },
+): Promise<{ id: string }> {
+  if (reporterUserId === reportedUserId) {
+    throw new HttpError(
+      400,
+      "CANNOT_REPORT_SELF",
+      "Tidak dapat melaporkan akun sendiri.",
+    );
+  }
+  const [target] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.id, reportedUserId))
+    .limit(1);
+  if (!target) {
+    throw new HttpError(404, "USER_NOT_FOUND", "Akun tidak ditemukan.");
+  }
+  const [created] = await db
+    .insert(userReports)
+    .values({
+      reporterUserId,
+      reportedUserId,
+      reason: input.reason,
+      details: input.details?.trim() || null,
+    })
+    .onConflictDoNothing()
+    .returning({ id: userReports.id });
+
+  if (created) return { id: created.id };
+
+  const [existing] = await db
+    .select({ id: userReports.id })
+    .from(userReports)
+    .where(
+      and(
+        eq(userReports.reporterUserId, reporterUserId),
+        eq(userReports.reportedUserId, reportedUserId),
+        eq(userReports.status, "open"),
+      ),
+    )
+    .limit(1);
+  return { id: existing!.id };
+}
+
 export async function createCreatorContentReport(
   reporterUserId: string,
   input: CreateCreatorReportInput,
@@ -2463,12 +2610,14 @@ export async function getHomeFeed(
         getBlockedUserIds(viewerUserId),
         viewerHasPaidCreatorAccess(viewerUserId),
       ]);
+    const mutedUserIds = await getMutedUserIds(viewerUserId);
+    const hiddenUserIds = new Set([...blockedUserIds, ...mutedUserIds]);
 
-    const blockedArr = [...blockedUserIds];
+    const blockedArr = [...hiddenUserIds];
     const allowedAuthorIds = [
       viewerUserId,
       ...followedUsers.map((r) => r.id),
-    ].filter((id) => !blockedUserIds.has(id));
+    ].filter((id) => !hiddenUserIds.has(id));
     const followedPubIds = followedPubs.map((r) => r.id);
 
     const followedPubBookIds =
@@ -2537,7 +2686,7 @@ export async function getHomeFeed(
       listPublicFeedSocialPosts({
         limit: fetchWindow,
         cursorDate: decodedCursor?.ts ?? null,
-        excludeUserIds: blockedUserIds,
+        excludeUserIds: hiddenUserIds,
         includeAuthorIds: allowedAuthorIds,
         includePublisherIds: followedPubIds,
       }),
@@ -2597,12 +2746,14 @@ export async function getHomeFeed(
     };
   }
 
-  // Resolve viewer blocks and paid access before querying so blocked rows never consume SQL LIMIT slots.
-  const [blockedUserIds, hasPaidAccess] = await Promise.all([
+  // Resolve viewer blocks, mutes, and paid access before querying so hidden rows never consume SQL LIMIT slots.
+  const [blockedUserIds, mutedUserIds, hasPaidAccess] = await Promise.all([
     getBlockedUserIds(viewerUserId),
+    getMutedUserIds(viewerUserId),
     viewerHasPaidCreatorAccess(viewerUserId),
   ]);
-  const blockedArr = [...blockedUserIds];
+  const hiddenUserIds = new Set([...blockedUserIds, ...mutedUserIds]);
+  const blockedArr = [...hiddenUserIds];
 
   if (mode === "topic" && activeTopic) {
     const topicSlug = normalizeFeedTopicSlug(activeTopic);
@@ -2672,7 +2823,7 @@ export async function getHomeFeed(
         listPublicFeedSocialPosts({
           limit: TOPIC_SOCIAL_CANDIDATE_LIMIT,
           cursorDate: asOfDate,
-          excludeUserIds: blockedUserIds,
+          excludeUserIds: hiddenUserIds,
         }),
       ]);
 
@@ -2784,7 +2935,7 @@ export async function getHomeFeed(
     listPublicFeedSocialPosts({
       limit: FOR_YOU_SOCIAL_CANDIDATE_LIMIT,
       cursorDate: asOfDate,
-      excludeUserIds: blockedUserIds,
+      excludeUserIds: hiddenUserIds,
     }),
     viewerUserId
       ? db
