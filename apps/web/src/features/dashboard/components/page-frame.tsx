@@ -22,11 +22,12 @@ type PageFrameProps = {
   backFallback?: string;
   showBack?: boolean;
   wide?: boolean;
+  hideMobileChrome?: boolean;
   children: ReactNode;
 };
 
 /**
- * Signed-in visitors stay inside the app shell (sidebar, header, bottom nav);
+ * Signed-in visitors stay inside the app shell (desktop sidebar/header);
  * anonymous visitors get the lightweight public header so shared links still work.
  */
 export function PageFrame({
@@ -37,11 +38,18 @@ export function PageFrame({
   backFallback = "/app",
   showBack = true,
   wide = true,
+  hideMobileChrome = true,
   children,
 }: PageFrameProps) {
   if (user) {
     return (
-      <AppShell user={user} activeTab={activeTab} title={title} wide={wide}>
+      <AppShell
+        user={user}
+        activeTab={activeTab}
+        title={title}
+        wide={wide}
+        hideMobileChrome={hideMobileChrome}
+      >
         {showBack && (
           <SmartBackButton
             fallbackTo={backFallback}

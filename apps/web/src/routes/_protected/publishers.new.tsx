@@ -326,7 +326,12 @@ function NewPublicationPage() {
   };
 
   return (
-    <AppShell user={sessionUser} activeTab="profile" title="Daftarkan Penerbit">
+    <AppShell
+      user={sessionUser}
+      activeTab="profile"
+      title="Daftarkan Penerbit"
+      hideMobileChrome
+    >
       <div className="flex items-center justify-between gap-3 mb-6">
         <SmartBackButton fallbackTo="/partner-program" className="-ml-2" />
         <Button

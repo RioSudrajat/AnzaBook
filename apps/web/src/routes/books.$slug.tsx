@@ -389,7 +389,7 @@ function BookDetailPage() {
           className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/15 via-transparent to-black/50"
         />
 
-        <div className="relative z-10 w-full px-5 sm:px-8 lg:px-10 pt-4 pb-4 flex flex-col gap-3 sm:gap-5">
+        <div className="relative z-10 w-full px-5 sm:px-8 lg:px-10 pt-[max(1rem,env(safe-area-inset-top,0px))] md:pt-4 pb-4 flex flex-col gap-3 sm:gap-5">
           {/* Top Bar Inside Stage */}
           <div className="flex items-center justify-between gap-3">
             <SmartBackButton
@@ -1175,8 +1175,9 @@ function BookDetailPage() {
         activeTab="explore"
         title="Detail Buku"
         fluid
+        hideMobileChrome
       >
-        <div className="-mx-4 sm:-mx-6 lg:-mx-8 -mt-6">{body}</div>
+        <div className="-mx-4 sm:-mx-6 lg:-mx-8 -mt-4 md:-mt-6">{body}</div>
       </AppShell>
     );
   }

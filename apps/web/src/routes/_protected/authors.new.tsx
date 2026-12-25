@@ -193,6 +193,7 @@ function NewAuthorPage() {
         user={sessionUser}
         activeTab="profile"
         title="Pendaftaran Penulis"
+        hideMobileChrome
       >
         <div className="max-w-2xl mx-auto py-14 text-center space-y-6">
           <div className="size-16 rounded-full bg-muted border border-border text-foreground flex items-center justify-center mx-auto">
@@ -229,6 +230,7 @@ function NewAuthorPage() {
       user={sessionUser}
       activeTab="profile"
       title="Pendaftaran Penulis"
+      hideMobileChrome
     >
       <SmartBackButton fallbackTo="/partner-program" className="-ml-2" />
 

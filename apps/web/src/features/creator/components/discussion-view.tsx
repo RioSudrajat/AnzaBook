@@ -154,7 +154,13 @@ export function DiscussionView({
     const isNotFound =
       detailQuery.error instanceof ApiError && detailQuery.error.status === 404;
     return (
-      <AppShell user={viewerUser} activeTab="home" title={pageTitle} fluid>
+      <AppShell
+        user={viewerUser}
+        activeTab="home"
+        title={pageTitle}
+        fluid
+        hideMobileChrome
+      >
         <div
           role="alert"
           className="mx-auto my-12 max-w-md rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-6 text-center space-y-4"
@@ -193,7 +199,13 @@ export function DiscussionView({
 
   if (detailQuery.isLoading || !detail) {
     return (
-      <AppShell user={viewerUser} activeTab="home" title={pageTitle} fluid>
+      <AppShell
+        user={viewerUser}
+        activeTab="home"
+        title={pageTitle}
+        fluid
+        hideMobileChrome
+      >
         <div className="flex min-h-[40vh] items-center justify-center text-sm text-muted-foreground">
           <Loader2
             className="mr-2 size-4 animate-spin motion-reduce:animate-none"
@@ -328,7 +340,13 @@ export function DiscussionView({
   };
 
   return (
-    <AppShell user={viewerUser} activeTab="home" title={pageTitle} fluid>
+    <AppShell
+      user={viewerUser}
+      activeTab="home"
+      title={pageTitle}
+      fluid
+      hideMobileChrome
+    >
       <div className="flex flex-col xl:flex-row gap-6 xl:gap-8 items-start">
         <div className="flex-1 min-w-0 w-full max-w-3xl">
           <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]">
