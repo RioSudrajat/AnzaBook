@@ -31,8 +31,15 @@ import {
   extractImageUrlsFromArticleJson,
   type ArticleDocNode,
 } from "@starter/shared/article-content";
-import { encodeZeroWidthFingerprint } from "@starter/shared/drm-steganography";
-import type { BookHighlightDto, HighlightColor } from "@starter/shared/types";
+import {
+  encodeZeroWidthFingerprint,
+  stripZeroWidthCharacters,
+} from "@starter/shared/drm-steganography";
+import type {
+  ArticleHighlightDto,
+  BookHighlightDto,
+  HighlightColor,
+} from "@starter/shared/types";
 import { resolveReaderDrmPolicy } from "@starter/shared/validators/drm";
 import { NOTE_MAX_LENGTH } from "@starter/shared/validators/creator";
 import { EntityAvatar } from "@/components/profile/entity-avatar";
@@ -75,6 +82,7 @@ import { ApiError } from "@/lib/api/client";
 import { isUsableAssetUrl } from "@/lib/media-url";
 import {
   applyArticleCssHighlights,
+  computeArticleHighlightAnchor,
   type ArticleHighlightController,
 } from "../article-highlights";
 import { ArticleShareDialog } from "./article-share-dialog";
@@ -231,6 +239,7 @@ export function ArticleReaderView({
 
   const replyInputRef = useRef<HTMLTextAreaElement>(null);
   const articleBodyRef = useRef<HTMLDivElement>(null);
+  const fallbackOverlayRef = useRef<HTMLDivElement>(null);
   const highlightControllerRef = useRef<ArticleHighlightController | null>(
     null,
   );
@@ -250,10 +259,18 @@ export function ArticleReaderView({
     () => parseReaderPrefs(rawReaderPrefs),
     [rawReaderPrefs],
   );
-  const highlights = useMemo(
-    () => articleHighlightsQuery.data ?? [],
-    [articleHighlightsQuery.data],
-  );
+  const [pendingHighlights, setPendingHighlights] = useState<
+    ArticleHighlightDto[]
+  >([]);
+  const highlights = useMemo(() => {
+    const serverItems = articleHighlightsQuery.data ?? [];
+    if (pendingHighlights.length === 0) return serverItems;
+    const serverIds = new Set(serverItems.map((h) => h.id));
+    return [
+      ...pendingHighlights.filter((h) => !serverIds.has(h.id)),
+      ...serverItems,
+    ];
+  }, [articleHighlightsQuery.data, pendingHighlights]);
   const highlightRenderItems = useMemo(
     () =>
       highlights.map((h) => ({
@@ -261,6 +278,7 @@ export function ArticleReaderView({
         text: h.selectedText,
         color: h.color,
         createdAt: h.createdAt,
+        anchor: h.anchor ?? null,
       })),
     [highlights],
   );
@@ -438,24 +456,78 @@ export function ArticleReaderView({
     post && !post.isPaywalled && post.hasSpoiler && !spoilerRevealed,
   );
 
+  const hasRenderablePost = Boolean(post);
+  const postIdForHl = post?.id ?? null;
+  const postBodyJsonForHl = post?.bodyJson ?? null;
+  const postBodyTextForHl = post?.bodyText ?? null;
+
   useEffect(() => {
-    if (!post || isPaywalledPost || isSpoilerHiddenForEffect) {
+    const overlayEl = fallbackOverlayRef.current;
+    const renderFallbackRects = (controller: ArticleHighlightController) => {
+      if (!overlayEl) return;
+      const rects = controller.measureFallbackRects();
+      const fragment = document.createDocumentFragment();
+      for (const rect of rects) {
+        const span = document.createElement("span");
+        span.dataset.highlightColor = rect.color;
+        span.className = "anza-art-hl-fallback absolute rounded-[2px]";
+        span.style.left = `${rect.left}px`;
+        span.style.top = `${rect.top}px`;
+        span.style.width = `${rect.width}px`;
+        span.style.height = `${rect.height}px`;
+        fragment.appendChild(span);
+      }
+      overlayEl.replaceChildren(fragment);
+    };
+
+    if (
+      !hasRenderablePost ||
+      isPaywalledPost ||
+      isSpoilerHiddenForEffect ||
+      isReaderSuspended
+    ) {
       const controller = applyArticleCssHighlights(null, []);
       highlightControllerRef.current = controller;
+      overlayEl?.replaceChildren();
       return () => controller.clear();
     }
-    const controller = applyArticleCssHighlights(
-      articleBodyRef.current,
-      highlightRenderItems,
-    );
+    const bodyEl = articleBodyRef.current;
+    const controller = applyArticleCssHighlights(bodyEl, highlightRenderItems);
     highlightControllerRef.current = controller;
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (controller.usesFallbackOverlay && bodyEl) {
+      const syncFallbackRects = () => renderFallbackRects(controller);
+      syncFallbackRects();
+      if (typeof ResizeObserver !== "undefined") {
+        resizeObserver = new ResizeObserver(syncFallbackRects);
+        resizeObserver.observe(bodyEl);
+      }
+    } else {
+      overlayEl?.replaceChildren();
+    }
+
     return () => {
+      resizeObserver?.disconnect();
+      overlayEl?.replaceChildren();
       controller.clear();
       if (highlightControllerRef.current === controller) {
         highlightControllerRef.current = null;
       }
     };
-  }, [highlightRenderItems, isPaywalledPost, isSpoilerHiddenForEffect, post]);
+  }, [
+    hasRenderablePost,
+    highlightRenderItems,
+    isPaywalledPost,
+    isReaderSuspended,
+    isSpoilerHiddenForEffect,
+    postBodyJsonForHl,
+    postBodyTextForHl,
+    postIdForHl,
+    readerPrefs.fontFamily,
+    readerPrefs.fontSize,
+    readerPrefs.theme,
+  ]);
 
   if (isReaderSuspended) {
     return (
@@ -654,19 +726,41 @@ export function ArticleReaderView({
     color: HighlightColor;
     note?: string;
     openComposer?: boolean;
+    selectionRange?: Range | null;
   }) => {
-    const trimmed = data.selectedText.trim();
-    if (!trimmed) return;
+    const trimmed = stripZeroWidthCharacters(data.selectedText).trim();
+    if (trimmed.length < 2) return;
     if (!viewerUser) {
       requireSignIn();
       return;
     }
+    const anchor = computeArticleHighlightAnchor(
+      articleBodyRef.current,
+      data.selectionRange,
+    );
+    const tempId = `temp-${crypto.randomUUID()}`;
+    const optimisticItem: ArticleHighlightDto = {
+      id: tempId,
+      userId: viewerUser.id,
+      postId: articleId,
+      selectedText: trimmed,
+      color: data.color,
+      note: data.note?.trim() || null,
+      anchor,
+      postCaption: null,
+      postConfig: null,
+      isPosted: false,
+      postedAt: null,
+      createdAt: new Date().toISOString(),
+    };
     setActionError(null);
+    setPendingHighlights((prev) => [optimisticItem, ...prev]);
     try {
       await createHighlightMutation.mutateAsync({
         selectedText: trimmed,
         color: data.color,
         note: data.note?.trim() || null,
+        anchor,
       });
       if (data.openComposer) {
         setShareModal({
@@ -680,10 +774,13 @@ export function ArticleReaderView({
           ? err.message
           : "Gagal menyimpan stabilo ke akun Anda.",
       );
+    } finally {
+      setPendingHighlights((prev) => prev.filter((item) => item.id !== tempId));
     }
   };
 
   const handleDeleteHighlight = (highlightId: string) => {
+    if (highlightId.startsWith("temp-")) return;
     if (!viewerUser) {
       requireSignIn();
       return;
@@ -1230,51 +1327,59 @@ export function ArticleReaderView({
               </div>
             ) : (
               <div className="mt-7 sm:mt-9">
-                <div
-                  ref={articleBodyRef}
-                  style={{ fontSize: `${readerPrefs.fontSize}px` }}
-                  data-preview-fade={
-                    post.previewTruncated && (post.isPaywalled || !viewerUser)
-                      ? "true"
-                      : undefined
-                  }
-                  onMouseMove={(event) => {
-                    if (post.isPaywalled) return;
-                    const sel = window.getSelection();
-                    if (sel && !sel.isCollapsed) {
-                      event.currentTarget.style.cursor = "";
-                      return;
-                    }
-                    const hit = highlightControllerRef.current?.hitTest(
-                      event.clientX,
-                      event.clientY,
-                    );
-                    event.currentTarget.style.cursor = hit ? "pointer" : "";
-                  }}
-                  onClick={(event) => {
-                    if (post.isPaywalled) return;
-                    const sel = window.getSelection();
-                    if (sel && !sel.isCollapsed) return;
-                    const hitId = highlightControllerRef.current?.hitTest(
-                      event.clientX,
-                      event.clientY,
-                    );
-                    if (!hitId) return;
-                    if (!viewerUser) {
-                      requireSignIn();
-                      return;
-                    }
-                    setFocusedHighlightId(hitId);
-                    setHighlightsOpen(true);
-                  }}
-                >
-                  <ArticleBodyRenderer
-                    bodyJson={post.bodyJson}
-                    bodyText={post.bodyText}
-                    skipCoverUrl={hasHeroCover ? post.coverUrl : null}
-                    hiddenFingerprint={hiddenFingerprint}
-                    className={proseFontClass}
+                <div className="relative">
+                  <div
+                    ref={fallbackOverlayRef}
+                    aria-hidden="true"
+                    data-highlight-fallback="true"
+                    className="anza-art-hl-overlay pointer-events-none absolute inset-0 z-10 overflow-hidden"
                   />
+                  <div
+                    ref={articleBodyRef}
+                    style={{ fontSize: `${readerPrefs.fontSize}px` }}
+                    data-preview-fade={
+                      post.previewTruncated && (post.isPaywalled || !viewerUser)
+                        ? "true"
+                        : undefined
+                    }
+                    onMouseMove={(event) => {
+                      if (post.isPaywalled) return;
+                      const sel = window.getSelection();
+                      if (sel && !sel.isCollapsed) {
+                        event.currentTarget.style.cursor = "";
+                        return;
+                      }
+                      const hit = highlightControllerRef.current?.hitTest(
+                        event.clientX,
+                        event.clientY,
+                      );
+                      event.currentTarget.style.cursor = hit ? "pointer" : "";
+                    }}
+                    onClick={(event) => {
+                      if (post.isPaywalled) return;
+                      const sel = window.getSelection();
+                      if (sel && !sel.isCollapsed) return;
+                      const hitId = highlightControllerRef.current?.hitTest(
+                        event.clientX,
+                        event.clientY,
+                      );
+                      if (!hitId || hitId.startsWith("temp-")) return;
+                      if (!viewerUser) {
+                        requireSignIn();
+                        return;
+                      }
+                      setFocusedHighlightId(hitId);
+                      setHighlightsOpen(true);
+                    }}
+                  >
+                    <ArticleBodyRenderer
+                      bodyJson={post.bodyJson}
+                      bodyText={post.bodyText}
+                      skipCoverUrl={hasHeroCover ? post.coverUrl : null}
+                      hiddenFingerprint={hiddenFingerprint}
+                      className={proseFontClass}
+                    />
+                  </div>
                 </div>
 
                 {!post.isPaywalled && !isGuestPreviewLimited && (
@@ -1731,26 +1836,7 @@ export function ArticleReaderView({
           onSelectHighlight={(h) => {
             setFocusedHighlightId(h.id);
             setHighlightsOpen(false);
-            if (highlightControllerRef.current?.scrollTo(h.id)) {
-              return;
-            }
-            const container = articleBodyRef.current;
-            if (!container) return;
-            const walker = document.createTreeWalker(
-              container,
-              NodeFilter.SHOW_TEXT,
-            );
-            let node = walker.nextNode();
-            while (node) {
-              if (node.nodeValue?.includes(h.selectedText.slice(0, 20))) {
-                (node.parentElement ?? container).scrollIntoView({
-                  behavior: "smooth",
-                  block: "center",
-                });
-                break;
-              }
-              node = walker.nextNode();
-            }
+            highlightControllerRef.current?.scrollTo(h.id);
           }}
           onFlexHighlight={(h) => {
             setHighlightsOpen(false);

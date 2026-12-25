@@ -192,7 +192,7 @@ export function HighlightsSidebar({
                         : ""
                     }`}
                   >
-                    <p className="font-serif text-xs sm:text-[13px] leading-relaxed">
+                    <p className="font-serif text-xs sm:text-[13px] leading-relaxed whitespace-pre-line">
                       &ldquo;{h.selectedText}&rdquo;
                     </p>
 
