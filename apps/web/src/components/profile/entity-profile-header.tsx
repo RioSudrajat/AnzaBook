@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { MoreHorizontal, Share2 } from "lucide-react";
+import { MoreVertical, Share2 } from "lucide-react";
 import { AnzaLogoMark } from "@/components/brand";
 import {
   ProfileShareDialog,
@@ -261,7 +261,7 @@ export function EntityProfileHeader({
       className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] text-[var(--color-ink)]"
     >
       {/* 3:1 Editorial Banner */}
-      <div className="relative h-28 sm:h-44 w-full overflow-hidden rounded-t-[15px] border-b border-[var(--color-rule)] bg-[var(--color-paper-3)]">
+      <div className="relative z-0 h-28 sm:h-44 w-full overflow-hidden rounded-t-[15px] border-b border-[var(--color-rule)] bg-[var(--color-paper-3)]">
         {showBanner ? (
           <img
             src={bannerUrl!}
@@ -295,10 +295,10 @@ export function EntityProfileHeader({
       {/* Main Content Body */}
       <div className="px-4 pb-5 sm:px-8 sm:pb-6">
         {/* Top Overlap Row: Avatar/Logo + Mode Switcher & Actions */}
-        <div className="-mt-10 sm:-mt-14 mb-3 flex flex-wrap items-end justify-between gap-2 sm:gap-4">
+        <div className="relative z-10 mb-3 flex flex-wrap items-start justify-between gap-2 sm:gap-4">
           <div
             className={cn(
-              "relative flex size-20 sm:size-28 shrink-0 items-center justify-center overflow-hidden border-4 border-[var(--color-paper-2)] bg-[var(--color-paper)] font-serif text-2xl sm:text-3xl font-bold text-[var(--color-ink)] shadow-sm",
+              "relative -mt-10 sm:-mt-14 flex size-20 sm:size-28 shrink-0 items-center justify-center overflow-hidden border-4 border-[var(--color-paper-2)] bg-[var(--color-paper)] font-serif text-2xl sm:text-3xl font-bold text-[var(--color-ink)] shadow-sm",
               isCircular ? "rounded-full" : "rounded-2xl",
             )}
           >
@@ -320,7 +320,7 @@ export function EntityProfileHeader({
           </div>
 
           {(modeSwitcher || actions || shareConfig || hasDropdownMenu) && (
-            <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 pt-2.5 sm:pt-3">
               {modeSwitcher}
               {actions}
               {(hasDropdownMenu || shareConfig) && (
@@ -356,7 +356,7 @@ export function EntityProfileHeader({
                     }}
                     className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)]"
                   >
-                    <MoreHorizontal className="size-4" aria-hidden="true" />
+                    <MoreVertical className="size-4" aria-hidden="true" />
                   </button>
 
                   {hasDropdownMenu && isMenuOpen && (
