@@ -10,6 +10,10 @@ import type { DrmClientOs, DrmEventType } from "@starter/shared/validators/drm";
 import { Brand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { IS_DRM_TOGGLE_ENABLED } from "@/lib/env";
+import {
+  isTouchContextMenuEvent,
+  shouldActivateDragShield,
+} from "../drm-shield-core";
 import type { ReaderTheme } from "./reader-toolbar";
 
 export type DrmShieldTriggerEvent = {
@@ -250,8 +254,32 @@ export function DrmShield({
   useEffect(() => {
     if (!enabled) return;
 
+    const clientOs = detectClientOs();
+    const isCoarsePointer =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches;
+
     const handleContextMenu = (e: MouseEvent) => {
       if (isEditableTarget(e.target)) return;
+      const pointerType =
+        "pointerType" in e && typeof e.pointerType === "string"
+          ? e.pointerType
+          : undefined;
+      const sourceCapabilities = (
+        e as MouseEvent & {
+          sourceCapabilities?: { firesTouchEvents?: boolean };
+        }
+      ).sourceCapabilities;
+      if (
+        isTouchContextMenuEvent({
+          pointerType,
+          firesTouchEvents: sourceCapabilities?.firesTouchEvents,
+          clientOs,
+          isCoarsePointer,
+        })
+      ) {
+        return;
+      }
       e.preventDefault();
       activateShield(
         "context_menu",
@@ -273,14 +301,13 @@ export function DrmShield({
     const handleDragStart = (e: DragEvent) => {
       if (isEditableTarget(e.target)) return;
       e.preventDefault();
+      if (!shouldActivateDragShield(clientOs, isCoarsePointer)) return;
       activateShield(
         "drag_attempt",
         "Penyeretan teks atau konten naskah dinonaktifkan.",
         "Percobaan menyeret konten (dragstart)",
       );
     };
-
-    const clientOs = detectClientOs();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const hasPrimaryMod = e.ctrlKey || e.metaKey;
