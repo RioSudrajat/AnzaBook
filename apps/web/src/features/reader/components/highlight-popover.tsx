@@ -31,9 +31,11 @@ export function HighlightPopover({
   const [selectedParagraphIndex, setSelectedParagraphIndex] = useState<
     number | undefined
   >(undefined);
-  const [position, setPosition] = useState<{ x: number; y: number } | null>(
-    null,
-  );
+  const [position, setPosition] = useState<{
+    x: number;
+    y: number;
+    placement: "above" | "below";
+  } | null>(null);
   const [note, setNote] = useState("");
   const [showNoteInput, setShowNoteInput] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -111,8 +113,16 @@ export function HighlightPopover({
         Math.max(safeMarginX, rect.left + rect.width / 2),
         Math.max(safeMarginX, viewportWidth - safeMarginX),
       );
-      const maxY = Math.max(120, viewportHeight - 88);
-      const clampedY = Math.min(maxY, Math.max(120, rect.top - 10));
+      const isCoarsePointer =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(pointer: coarse)").matches;
+      const preferBelow =
+        isCoarsePointer && rect.bottom + 36 + 64 <= viewportHeight - 16;
+      const maxAboveY = Math.max(120, viewportHeight - 88);
+      const clampedY = preferBelow
+        ? Math.min(viewportHeight - 76, Math.max(88, rect.bottom + 36))
+        : Math.min(maxAboveY, Math.max(120, rect.top - 10));
 
       selectedRangeRef.current = range.cloneRange();
       setSelectedText(text);
@@ -121,6 +131,7 @@ export function HighlightPopover({
       setPosition({
         x: clampedX,
         y: clampedY,
+        placement: preferBelow ? "below" : "above",
       });
     };
 
@@ -217,9 +228,12 @@ export function HighlightPopover({
       style={{
         left: `${position.x}px`,
         top: `${position.y}px`,
-        transform: "translate(-50%, -100%)",
+        transform:
+          position.placement === "below"
+            ? "translate(-50%, 0)"
+            : "translate(-50%, -100%)",
       }}
-      className="fixed z-50 bg-[#1C1917] text-[#EDE8DF] border border-white/15 rounded-[12px] p-2 shadow-2xl flex flex-col gap-2 min-w-[200px] animate-in fade-in zoom-in-95 duration-100"
+      className="fixed z-50 bg-[#1C1917] text-[#EDE8DF] border border-white/15 rounded-[12px] p-2 shadow-2xl flex flex-col gap-2 min-w-[200px] select-none [-webkit-touch-callout:none] animate-in fade-in zoom-in-95 duration-100"
     >
       <div className="flex items-center justify-between gap-3 px-1">
         {/* Color Palette (Clicking directly highlights and saves) */}
@@ -230,7 +244,7 @@ export function HighlightPopover({
               type="button"
               disabled={isSaving}
               onClick={() => handlePickColor(c.id)}
-              className={`size-6 rounded-full ${c.bg} transition-all duration-150 hover:scale-115 active:scale-95 shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-white cursor-pointer`}
+              className={`size-7 sm:size-6 rounded-full ${c.bg} transition-all duration-150 hover:scale-115 active:scale-95 shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-white cursor-pointer`}
               title={`Stabilo ${c.label}`}
               aria-label={`Stabilo ${c.label}`}
             />
