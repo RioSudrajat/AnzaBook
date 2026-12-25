@@ -2308,14 +2308,25 @@ export async function listCategoryShelves(filters?: {
         name: publishers.name,
         logoUrl: publishers.logoUrl,
       },
+      authorUserImage: user.image,
+      authorUsername: user.username,
     })
     .from(books)
     .leftJoin(publishers, eq(books.publisherId, publishers.id))
+    .leftJoin(user, eq(books.authorUserId, user.id))
     .where(inArray(books.id, uniqueBookIds));
 
   const bookMap = new Map<string, BookSummaryDto>();
   for (const row of bookRows) {
-    bookMap.set(row.book.id, toBookSummary(row.book, row.publisher));
+    bookMap.set(
+      row.book.id,
+      toBookSummary(
+        row.book,
+        row.publisher,
+        row.authorUserImage,
+        row.authorUsername,
+      ),
+    );
   }
 
   const shelvesMap = new Map<string, CategoryShelfDto>();

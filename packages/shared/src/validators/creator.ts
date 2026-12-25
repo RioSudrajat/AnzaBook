@@ -416,6 +416,20 @@ export const createCreatorReportSchema = z
   })
   .strict();
 
+export const userReportReasonSchema = z.enum([
+  "spam",
+  "harassment",
+  "impersonation",
+  "inappropriate",
+]);
+
+export const createUserReportSchema = z
+  .object({
+    reason: userReportReasonSchema,
+    details: z.string().trim().max(500).optional().nullable(),
+  })
+  .strict();
+
 export const targetUserIdParamSchema = z
   .object({
     userId: z.string().trim().min(1).max(120),
@@ -503,6 +517,8 @@ export type CreateCreatorReportInput = z.infer<
   typeof createCreatorReportSchema
 >;
 export type CreatorReportReason = z.infer<typeof creatorReportReasonSchema>;
+export type UserReportReason = z.infer<typeof userReportReasonSchema>;
+export type CreateUserReportInput = z.infer<typeof createUserReportSchema>;
 export type UpdateCreatorPostInput = z.infer<typeof updateCreatorPostSchema>;
 export type ListMyCreatorPostsQuery = z.infer<
   typeof listMyCreatorPostsQuerySchema

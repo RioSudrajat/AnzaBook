@@ -11,6 +11,7 @@ import {
   bookClaimCodes,
   readingProgress,
   readingSessions,
+  publishers,
 } from "../db/schema";
 import { HttpError } from "../lib/http-error";
 import {
@@ -34,14 +35,25 @@ export async function upsertShelf(
   userId: string,
   input: UpsertShelfInput,
 ): Promise<ShelfItemDto> {
-  const [book] = await db
-    .select()
+  const [row] = await db
+    .select({
+      book: books,
+      publisher: {
+        name: publishers.name,
+        slug: publishers.slug,
+        logoUrl: publishers.logoUrl,
+      },
+      authorUserImage: user.image,
+      authorUsername: user.username,
+    })
     .from(books)
+    .leftJoin(publishers, eq(books.publisherId, publishers.id))
+    .leftJoin(user, eq(books.authorUserId, user.id))
     .where(and(eq(books.id, input.bookId), eq(books.isArchived, false)))
     .limit(1);
 
-  if (!book)
-    throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
+  if (!row) throw new HttpError(404, "BOOK_NOT_FOUND", "Buku tidak ditemukan.");
+  const { book, publisher, authorUserImage, authorUsername } = row;
 
   const progressPercent = input.shelfStatus === "finished" ? 100 : 0;
   const [shelfRow] = await db
@@ -69,7 +81,7 @@ export async function upsertShelf(
   return {
     id: shelfRow.id,
     bookId: shelfRow.bookId,
-    book: toBookSummary(book),
+    book: toBookSummary(book, publisher, authorUserImage, authorUsername),
     shelfStatus: shelfRow.shelfStatus as ShelfStatus,
     favorite: shelfRow.favorite,
     progressPercent: shelfRow.progressPercent,
@@ -133,10 +145,19 @@ export async function getUserShelves(userId: string): Promise<ShelfItemDto[]> {
     .select({
       shelf: userShelves,
       book: books,
+      publisher: {
+        name: publishers.name,
+        slug: publishers.slug,
+        logoUrl: publishers.logoUrl,
+      },
+      authorUserImage: user.image,
+      authorUsername: user.username,
       previewProgressPercent,
     })
     .from(userShelves)
     .innerJoin(books, eq(userShelves.bookId, books.id))
+    .leftJoin(publishers, eq(books.publisherId, publishers.id))
+    .leftJoin(user, eq(books.authorUserId, user.id))
     .where(eq(userShelves.userId, userId))
     .orderBy(desc(activity), userShelves.id);
 
@@ -187,28 +208,37 @@ export async function getUserShelves(userId: string): Promise<ShelfItemDto[]> {
     }
   }
 
-  return rows.map(({ shelf, book, previewProgressPercent }) => {
-    const previewBookPercent =
-      previewProgressPercent == null
-        ? null
-        : Math.round(
-            Math.min(100, Math.max(0, previewProgressPercent)) *
-              (previewWordRatioByBook.get(shelf.bookId) ?? 1) *
-              10,
-          ) / 10;
-
-    return {
-      id: shelf.id,
-      bookId: shelf.bookId,
-      book: toBookSummary(book),
-      shelfStatus: shelf.shelfStatus as ShelfStatus,
-      favorite: shelf.favorite,
-      progressPercent: shelf.progressPercent,
+  return rows.map(
+    ({
+      shelf,
+      book,
+      publisher,
+      authorUserImage,
+      authorUsername,
       previewProgressPercent,
-      previewBookPercent,
-      updatedAt: shelf.updatedAt.toISOString(),
-    };
-  });
+    }) => {
+      const previewBookPercent =
+        previewProgressPercent == null
+          ? null
+          : Math.round(
+              Math.min(100, Math.max(0, previewProgressPercent)) *
+                (previewWordRatioByBook.get(shelf.bookId) ?? 1) *
+                10,
+            ) / 10;
+
+      return {
+        id: shelf.id,
+        bookId: shelf.bookId,
+        book: toBookSummary(book, publisher, authorUserImage, authorUsername),
+        shelfStatus: shelf.shelfStatus as ShelfStatus,
+        favorite: shelf.favorite,
+        progressPercent: shelf.progressPercent,
+        previewProgressPercent,
+        previewBookPercent,
+        updatedAt: shelf.updatedAt.toISOString(),
+      };
+    },
+  );
 }
 
 type BookRatingExecutor = Pick<typeof db, "select" | "update">;

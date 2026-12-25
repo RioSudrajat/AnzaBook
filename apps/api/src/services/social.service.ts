@@ -435,9 +435,21 @@ export async function getSocialProfile(
       )
       .where(eq(communityCalendarMembers.userId, targetUser.id)),
     db
-      .select({ shelf: userShelves, book: books })
+      .select({
+        shelf: userShelves,
+        book: books,
+        publisher: {
+          name: publishers.name,
+          slug: publishers.slug,
+          logoUrl: publishers.logoUrl,
+        },
+        authorUserImage: user.image,
+        authorUsername: user.username,
+      })
       .from(userShelves)
       .innerJoin(books, eq(userShelves.bookId, books.id))
+      .leftJoin(publishers, eq(books.publisherId, publishers.id))
+      .leftJoin(user, eq(books.authorUserId, user.id))
       .where(
         and(
           eq(userShelves.userId, targetUser.id),
@@ -451,9 +463,21 @@ export async function getSocialProfile(
       .orderBy(desc(userShelves.updatedAt))
       .limit(60),
     db
-      .select({ review: bookReviews, book: books })
+      .select({
+        review: bookReviews,
+        book: books,
+        publisher: {
+          name: publishers.name,
+          slug: publishers.slug,
+          logoUrl: publishers.logoUrl,
+        },
+        authorUserImage: user.image,
+        authorUsername: user.username,
+      })
       .from(bookReviews)
       .innerJoin(books, eq(bookReviews.bookId, books.id))
+      .leftJoin(publishers, eq(books.publisherId, publishers.id))
+      .leftJoin(user, eq(books.authorUserId, user.id))
       .where(
         and(eq(bookReviews.userId, targetUser.id), eq(books.isArchived, false)),
       )
@@ -599,27 +623,29 @@ export async function getSocialProfile(
       )
       .orderBy(desc(books.publishedYear));
     publishedBooks = bookRows.map(({ book, publisher }) =>
-      toBookSummary(book, publisher),
+      toBookSummary(book, publisher, targetUser.image, targetUser.username),
     );
   }
 
-  const publicShelves: ShelfItemDto[] = shelfRows.map(({ shelf, book }) => ({
-    id: shelf.id,
-    bookId: shelf.bookId,
-    book: toBookSummary(book),
-    shelfStatus: shelf.shelfStatus as ShelfItemDto["shelfStatus"],
-    favorite: shelf.favorite,
-    progressPercent: shelf.progressPercent,
-    updatedAt: shelf.updatedAt.toISOString(),
-  }));
+  const publicShelves: ShelfItemDto[] = shelfRows.map(
+    ({ shelf, book, publisher, authorUserImage, authorUsername }) => ({
+      id: shelf.id,
+      bookId: shelf.bookId,
+      book: toBookSummary(book, publisher, authorUserImage, authorUsername),
+      shelfStatus: shelf.shelfStatus as ShelfItemDto["shelfStatus"],
+      favorite: shelf.favorite,
+      progressPercent: shelf.progressPercent,
+      updatedAt: shelf.updatedAt.toISOString(),
+    }),
+  );
 
   const publicReviews: PublicProfileReviewDto[] = reviewRows.map(
-    ({ review, book }) => ({
+    ({ review, book, publisher, authorUserImage, authorUsername }) => ({
       id: review.id,
       rating: review.ratingHalfSteps / 2,
       content: review.content,
       createdAt: review.createdAt.toISOString(),
-      book: toBookSummary(book),
+      book: toBookSummary(book, publisher, authorUserImage, authorUsername),
     }),
   );
 
@@ -742,7 +768,7 @@ export async function getSocialProfile(
     image: targetUser.image,
     headerImage: targetUser.socialLinks?.headerImage ?? null,
     bio: targetUser.bio ?? "",
-    locationCity: targetUser.locationCity,
+    locationCity: isSelf ? targetUser.locationCity : null,
     socialLinks: targetUser.socialLinks ?? null,
     authorStatus: targetUser.authorStatus,
     followersCount: Number(followerCountRow?.count || 0),
@@ -1222,7 +1248,7 @@ export async function exploreAuthors(
     username: a.username,
     image: a.image,
     bio: a.bio,
-    locationCity: a.locationCity,
+    locationCity: null,
     authorStatus: a.authorStatus,
     bookCount: bookCountMap.get(a.id) ?? 0,
     followerCount: followerCountMap.get(a.id) ?? 0,
@@ -1288,7 +1314,7 @@ export async function exploreReaders(
     username: u.username,
     image: u.image,
     bio: u.bio,
-    locationCity: u.locationCity,
+    locationCity: null,
     booksReadCount: finishedCountMap.get(u.id) ?? 0,
     streakDays: calculateStreak(sessionsByUser.get(u.id) ?? []),
     followerCount: followerCountMap.get(u.id) ?? 0,
@@ -1868,9 +1894,12 @@ export async function unifiedExplore(
               slug: publishers.slug,
               logoUrl: publishers.logoUrl,
             },
+            authorUserImage: user.image,
+            authorUsername: user.username,
           })
           .from(books)
           .leftJoin(publishers, eq(books.publisherId, publishers.id))
+          .leftJoin(user, eq(books.authorUserId, user.id))
           .where(and(...bookConditions))
           .orderBy(
             params.sort === "latest"
@@ -2120,7 +2149,7 @@ export async function unifiedExplore(
     username: u.username,
     image: u.image,
     bio: u.bio,
-    locationCity: u.locationCity,
+    locationCity: null,
     authorStatus: u.authorStatus,
     followerCount: userStats.followerCountMap.get(u.id) ?? 0,
     bookCount: userStats.bookCountMap.get(u.id) ?? 0,
@@ -2129,8 +2158,9 @@ export async function unifiedExplore(
     isFollowing: currentUserId ? userStats.followedSet.has(u.id) : false,
   }));
 
-  const booksList = bookRows.map(({ book, publisher }) =>
-    toBookSummary(book, publisher),
+  const booksList = bookRows.map(
+    ({ book, publisher, authorUserImage, authorUsername }) =>
+      toBookSummary(book, publisher, authorUserImage, authorUsername),
   );
 
   const commStatsMap = new Map(

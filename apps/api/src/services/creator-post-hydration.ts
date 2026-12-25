@@ -16,6 +16,7 @@ import {
   readingSpots,
   user,
   userBlocks,
+  userMutes,
 } from "../db/schema";
 
 /**
@@ -45,6 +46,7 @@ export const CREATOR_POST_SUMMARY_SELECT = {
   bookmarkCount: creatorPosts.bookmarkCount,
   commentCount: creatorPosts.commentCount,
   repostCount: creatorPosts.repostCount,
+  viewCount: creatorPosts.viewCount,
   requestId: creatorPosts.requestId,
   moderatedAt: creatorPosts.moderatedAt,
   moderatedByUserId: creatorPosts.moderatedByUserId,
@@ -82,6 +84,17 @@ export async function getBlockedUserIds(
     if (row.blockedUserId !== viewerUserId) blocked.add(row.blockedUserId);
   }
   return blocked;
+}
+
+export async function getMutedUserIds(
+  viewerUserId: string | null | undefined,
+): Promise<Set<string>> {
+  if (!viewerUserId) return new Set();
+  const rows = await db
+    .select({ mutedUserId: userMutes.mutedUserId })
+    .from(userMutes)
+    .where(eq(userMutes.muterUserId, viewerUserId));
+  return new Set(rows.map((r) => r.mutedUserId));
 }
 
 export async function viewerHasPaidCreatorAccess(
@@ -351,6 +364,7 @@ export function buildCreatorPostDto(params: {
     bookmarkedByMe,
     commentCount: row.commentCount,
     repostCount: row.repostCount,
+    viewCount: row.viewCount,
     publishedAt: row.publishedAt ? row.publishedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

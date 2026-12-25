@@ -478,7 +478,22 @@ export function SearchResultsView({
           </button>
         ) : null}
 
-        <div className="relative flex-1 flex items-center">
+        <form
+          action=""
+          role="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const trimmed = searchInput.trim();
+            if (trimmed) {
+              addSearch(trimmed);
+              setDebouncedQuery(trimmed);
+              updateSearchParams({ q: trimmed }, { replace: true });
+            }
+            const active = document.activeElement;
+            if (active instanceof HTMLInputElement) active.blur();
+          }}
+          className="relative flex-1 flex items-center"
+        >
           <Search
             className="absolute left-4 size-4 text-muted-foreground pointer-events-none"
             aria-hidden="true"
@@ -487,6 +502,7 @@ export function SearchResultsView({
             id="explore-search-input"
             name="exploreSearch"
             type="search"
+            enterKeyHint="search"
             value={searchInput}
             onChange={(event) => {
               const value = event.target.value;
@@ -498,7 +514,7 @@ export function SearchResultsView({
             }}
             onKeyDown={handleInputKeyDown}
             placeholder="Cari buku, utasan, artikel, penulis, penerbit, komunitas, atau topik..."
-            className="w-full h-11 pl-11 pr-10 rounded-full bg-[var(--color-paper-2)] border border-[var(--color-rule)] text-sm focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+            className="w-full h-11 pl-11 pr-10 rounded-full bg-[var(--color-paper-2)] border border-[var(--color-rule)] text-sm focus-visible:ring-2 focus-visible:ring-ring transition-colors [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
             aria-label="Cari di AnzaBook"
           />
           {searchInput ? (
@@ -516,7 +532,7 @@ export function SearchResultsView({
               <X className="size-4" aria-hidden="true" />
             </button>
           ) : null}
-        </div>
+        </form>
       </div>
 
       {/* Active Topic / Category Chips */}

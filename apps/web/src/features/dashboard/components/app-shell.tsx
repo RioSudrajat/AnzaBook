@@ -80,6 +80,8 @@ type AppShellProps = {
   fluid?: boolean;
   /** Disables container padding and footer for fullscreen workspace views like /spots. */
   fullBleed?: boolean;
+  /** Hides mobile top header, bottom nav, and floating composer on detail/form sub-pages that render their own back button. */
+  hideMobileChrome?: boolean;
   /** Temporarily collapses the left nav rail on wide screens (e.g., /spots) without persisting to localStorage. */
   autoCollapseSidebar?: boolean;
 };
@@ -102,7 +104,9 @@ export function AppShell({
   wide = false,
   fluid = false,
   fullBleed = false,
+  hideMobileChrome = false,
 }: AppShellProps) {
+  const suppressMobileChrome = fullBleed || hideMobileChrome;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const currentLocation = useRouterState({
@@ -271,7 +275,11 @@ export function AppShell({
         <div
           className={`flex-1 flex flex-col min-w-0 ${fullBleed ? "min-h-0" : ""}`}
         >
-          <header className="sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md px-4 sm:px-6 py-3.5 flex items-center justify-between gap-2 select-none shrink-0">
+          <header
+            className={`${
+              suppressMobileChrome ? "hidden md:flex" : "flex"
+            } sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md px-4 sm:px-6 py-3.5 items-center justify-between gap-2 select-none shrink-0`}
+          >
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 min-h-11">
               <Link
                 to="/"
@@ -397,7 +405,7 @@ export function AppShell({
             <main
               id="main-content"
               data-full-bleed="true"
-              className="flex-1 min-h-0 w-full flex flex-col pb-[84px] md:pb-0"
+              className="flex-1 min-h-0 w-full flex flex-col pb-0"
             >
               {children}
             </main>
@@ -410,66 +418,74 @@ export function AppShell({
                 id="main-content"
                 className={
                   fluid
-                    ? "flex-1 min-h-[calc(100dvh-4.5rem)] w-full px-4 sm:px-6 lg:px-8 pt-6 pb-28 md:pb-8"
-                    : `flex-1 min-h-[calc(100dvh-4.5rem)] w-full mx-auto px-4 sm:px-8 pt-6 pb-28 md:pb-8 ${
-                        wide ? "max-w-6xl" : "max-w-5xl"
+                    ? `flex-1 min-h-[calc(100dvh-4.5rem)] w-full px-4 sm:px-6 lg:px-8 ${
+                        hideMobileChrome
+                          ? "pt-4 md:pt-6 pb-10 md:pb-8"
+                          : "pt-6 pb-28 md:pb-8"
                       }`
+                    : `flex-1 min-h-[calc(100dvh-4.5rem)] w-full mx-auto px-4 sm:px-8 ${
+                        hideMobileChrome
+                          ? "pt-4 md:pt-6 pb-10 md:pb-8"
+                          : "pt-6 pb-28 md:pb-8"
+                      } ${wide ? "max-w-6xl" : "max-w-5xl"}`
                 }
               >
                 {children}
               </main>
 
-              <div className="pb-24 md:pb-0">
+              <div className={hideMobileChrome ? "pb-0" : "pb-24 md:pb-0"}>
                 <SiteFooter />
               </div>
             </MobilePullToRefresh>
           )}
         </div>
 
-        <nav
-          aria-label="Navigasi Bawah Mobile"
-          className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 z-40 mx-auto max-w-md flex items-center justify-between gap-0.5 rounded-2xl border border-[var(--color-rule)]/90 bg-[var(--color-paper-2)]/80 p-1.5 backdrop-blur-xl shadow-[0_10px_30px_rgba(19,17,15,0.12)] dark:bg-[var(--color-paper-2)]/75 dark:shadow-[0_12px_32px_rgba(0,0,0,0.48)]"
-        >
-          {MOBILE_TABS.map(({ tab, label, icon: Icon }) => {
-            if (!user && tab === "profile") {
+        {!suppressMobileChrome && (
+          <nav
+            aria-label="Navigasi Bawah Mobile"
+            className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 z-40 mx-auto max-w-md flex items-center justify-between gap-0.5 rounded-2xl border border-[var(--color-rule)]/90 bg-[var(--color-paper-2)]/80 p-1.5 backdrop-blur-xl shadow-[0_10px_30px_rgba(19,17,15,0.12)] dark:bg-[var(--color-paper-2)]/75 dark:shadow-[0_12px_32px_rgba(0,0,0,0.48)]"
+          >
+            {MOBILE_TABS.map(({ tab, label, icon: Icon }) => {
+              if (!user && tab === "profile") {
+                return (
+                  <Link
+                    key="guest-login"
+                    to="/sign-in"
+                    search={{ redirect: redirectTarget }}
+                    className="flex flex-1 flex-col items-center justify-center gap-0.5 min-h-12 min-w-0 px-1.5 py-1.5 text-[10px] font-sans font-semibold leading-tight rounded-xl text-[var(--color-accent-text)] hover:bg-[var(--color-ink)]/5 transition-colors focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <LogIn className="size-[19px]" strokeWidth={2} />
+                    <span>Masuk</span>
+                  </Link>
+                );
+              }
+              const isActive = activeTab === tab;
               return (
-                <Link
-                  key="guest-login"
-                  to="/sign-in"
-                  search={{ redirect: redirectTarget }}
-                  className="flex flex-1 flex-col items-center justify-center gap-0.5 min-h-12 min-w-0 px-1.5 py-1.5 text-[10px] font-sans font-semibold leading-tight rounded-xl text-[var(--color-accent-text)] hover:bg-[var(--color-ink)]/5 transition-colors focus-visible:outline-2 focus-visible:outline-ring"
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => handleTabChange(tab)}
+                  onMouseEnter={() => handleTabPrefetch(tab)}
+                  onFocus={() => handleTabPrefetch(tab)}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`flex flex-1 flex-col items-center justify-center gap-0.5 min-h-12 min-w-0 px-1.5 py-1.5 text-[10px] font-sans leading-tight cursor-pointer rounded-xl transition-[background-color,color,transform] duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-ring ${
+                    isActive
+                      ? "bg-[var(--color-ink)] text-[var(--color-paper)] font-semibold shadow-xs"
+                      : "text-[var(--color-muted)] hover:text-[var(--color-ink)] hover:bg-[var(--color-ink)]/5 font-medium"
+                  }`}
                 >
-                  <LogIn className="size-[19px]" strokeWidth={2} />
-                  <span>Masuk</span>
-                </Link>
+                  <Icon
+                    className="size-[19px]"
+                    strokeWidth={isActive ? 2.2 : 1.75}
+                  />
+                  <span className="truncate">{label}</span>
+                </button>
               );
-            }
-            const isActive = activeTab === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => handleTabChange(tab)}
-                onMouseEnter={() => handleTabPrefetch(tab)}
-                onFocus={() => handleTabPrefetch(tab)}
-                aria-current={isActive ? "page" : undefined}
-                className={`flex flex-1 flex-col items-center justify-center gap-0.5 min-h-12 min-w-0 px-1.5 py-1.5 text-[10px] font-sans leading-tight cursor-pointer rounded-xl transition-[background-color,color,transform] duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-ring ${
-                  isActive
-                    ? "bg-[var(--color-ink)] text-[var(--color-paper)] font-semibold shadow-xs"
-                    : "text-[var(--color-muted)] hover:text-[var(--color-ink)] hover:bg-[var(--color-ink)]/5 font-medium"
-                }`}
-              >
-                <Icon
-                  className="size-[19px]"
-                  strokeWidth={isActive ? 2.2 : 1.75}
-                />
-                <span className="truncate">{label}</span>
-              </button>
-            );
-          })}
-        </nav>
+            })}
+          </nav>
+        )}
 
-        {!fullBleed && (
+        {!suppressMobileChrome && (
           <FloatingComposerButton
             isSignedIn={isSignedIn}
             userRole={user?.role}

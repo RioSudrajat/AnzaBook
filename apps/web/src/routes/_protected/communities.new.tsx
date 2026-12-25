@@ -224,6 +224,7 @@ function NewCommunityPage() {
         user={sessionUser}
         activeTab="events"
         title="Daftarkan Komunitas"
+        hideMobileChrome
       >
         <div className="max-w-2xl mx-auto py-14 text-center space-y-6">
           <div className="size-16 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
@@ -266,7 +267,12 @@ function NewCommunityPage() {
   }
 
   return (
-    <AppShell user={sessionUser} activeTab="events" title="Daftarkan Komunitas">
+    <AppShell
+      user={sessionUser}
+      activeTab="events"
+      title="Daftarkan Komunitas"
+      hideMobileChrome
+    >
       <SmartBackButton fallbackTo="/partner-program" className="-ml-2 mb-4" />
 
       {/* Main 2-Column Editorial Form Layout */}

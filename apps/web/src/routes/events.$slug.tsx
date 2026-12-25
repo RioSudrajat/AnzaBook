@@ -87,6 +87,7 @@ function EventPage() {
         activeTab="events"
         title="Detail Agenda"
         wide
+        hideMobileChrome
       >
         <div className="mb-4">
           <SmartBackButton fallbackTo="/app" />

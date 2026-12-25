@@ -60,6 +60,17 @@ describe("Social Profile, 4D Explore, Community Membership & Manuscript Studio A
     expect(userRes.body.data.id).toBe(dbUser.id);
     expect(userRes.body.data.name).toBe("Raka N.");
     expect(userRes.body.data.locationCity).toBe("Yogyakarta");
+
+    // Other viewers and anonymous visitors must never receive locationCity
+    const otherViewer = agent();
+    await signUp(otherViewer, "Pengunjung Lain");
+    const otherRes = await otherViewer.get(`/api/social/users/${usernameOrId}`);
+    expect(otherRes.status).toBe(200);
+    expect(otherRes.body.data.locationCity).toBeNull();
+
+    const anonRes = await agent().get(`/api/social/users/${usernameOrId}`);
+    expect(anonRes.status).toBe(200);
+    expect(anonRes.body.data.locationCity).toBeNull();
   });
 
   it("handles follow and unfollow between users and blocks self-follow", async () => {

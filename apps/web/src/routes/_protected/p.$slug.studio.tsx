@@ -91,7 +91,13 @@ function PublisherStudioPage() {
   const title = publisher ? `Studio · ${publisher.name}` : "Studio Penerbit";
 
   return (
-    <AppShell user={user} activeTab="profile" title={title} wide>
+    <AppShell
+      user={user}
+      activeTab="profile"
+      title={title}
+      wide
+      hideMobileChrome
+    >
       {isLoading ? (
         <StudioSkeleton label="Memuat studio penerbit…" rows={4} />
       ) : isError || !publisher ? (

@@ -65,6 +65,16 @@ const TARGET_TITLES: Record<DiscussionTargetType, string> = {
   session: "Sesi Baca",
 };
 
+function formatViewCount(count: number): string {
+  if (count >= 1_000_000) {
+    return `${(count / 1_000_000).toFixed(count >= 10_000_000 ? 0 : 1).replace(".", ",")} jt tayangan`;
+  }
+  if (count >= 1_000) {
+    return `${(count / 1_000).toFixed(count >= 10_000 ? 0 : 1).replace(".", ",")} rb tayangan`;
+  }
+  return `${count.toLocaleString("id-ID")} tayangan`;
+}
+
 export function DiscussionView({
   targetType,
   targetId,
@@ -154,7 +164,13 @@ export function DiscussionView({
     const isNotFound =
       detailQuery.error instanceof ApiError && detailQuery.error.status === 404;
     return (
-      <AppShell user={viewerUser} activeTab="home" title={pageTitle} fluid>
+      <AppShell
+        user={viewerUser}
+        activeTab="home"
+        title={pageTitle}
+        fluid
+        hideMobileChrome
+      >
         <div
           role="alert"
           className="mx-auto my-12 max-w-md rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-6 text-center space-y-4"
@@ -193,7 +209,13 @@ export function DiscussionView({
 
   if (detailQuery.isLoading || !detail) {
     return (
-      <AppShell user={viewerUser} activeTab="home" title={pageTitle} fluid>
+      <AppShell
+        user={viewerUser}
+        activeTab="home"
+        title={pageTitle}
+        fluid
+        hideMobileChrome
+      >
         <div className="flex min-h-[40vh] items-center justify-center text-sm text-muted-foreground">
           <Loader2
             className="mr-2 size-4 animate-spin motion-reduce:animate-none"
@@ -210,6 +232,7 @@ export function DiscussionView({
     socialPost,
     likeCount,
     commentCount,
+    viewCount,
     likedByMe,
     authorProfile,
     replies,
@@ -328,7 +351,13 @@ export function DiscussionView({
   };
 
   return (
-    <AppShell user={viewerUser} activeTab="home" title={pageTitle} fluid>
+    <AppShell
+      user={viewerUser}
+      activeTab="home"
+      title={pageTitle}
+      fluid
+      hideMobileChrome
+    >
       <div className="flex flex-col xl:flex-row gap-6 xl:gap-8 items-start">
         <div className="flex-1 min-w-0 w-full max-w-3xl">
           <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]">
@@ -343,10 +372,13 @@ export function DiscussionView({
                   <h2 className="text-sm font-semibold text-foreground leading-tight">
                     {pageTitle}
                   </h2>
-                  <p className="text-[11px] text-muted-foreground">
-                    {visibleReplyCount} balasan ·{" "}
-                    {focusedReply ? focusedReply.likeCount : likeCount} suka
-                  </p>
+                  {(targetType === "note" || targetType === "article") && (
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      {formatViewCount(
+                        viewCount ?? creatorPost?.viewCount ?? 0,
+                      )}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -709,51 +741,6 @@ export function DiscussionView({
                   onRequireSignIn={requireSignIn}
                 />
               )}
-            </div>
-
-            <div className="xl:hidden flex items-center justify-between gap-3 border-b border-[var(--color-rule)] bg-[var(--color-paper)]/60 px-4 py-3 sm:px-5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <EntityAvatar
-                  name={authorProfile.name}
-                  src={authorProfile.image}
-                  size="sm"
-                  shape="circle"
-                />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1 min-w-0">
-                    <p className="text-sm font-semibold text-foreground truncate">
-                      {authorProfile.name}
-                    </p>
-                    {authorProfile.authorStatus === "verified" && (
-                      <VerifiedBadge entityType="author" size="xs" />
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {authorProfile.followersCount} pengikut
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {!isOwnSidebarAuthor && (
-                  <EntityFollowButton
-                    kind="user"
-                    id={authorProfile.id}
-                    handle={authorProfile.username ?? authorProfile.id}
-                    isFollowing={authorProfile.isFollowing}
-                    isSignedIn={Boolean(viewerUser)}
-                    redirectTo={baseSharePath}
-                  />
-                )}
-                {authorProfile.username && (
-                  <Link
-                    to="/u/$username"
-                    params={{ username: authorProfile.username }}
-                    className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-semibold text-foreground hover:bg-muted transition-colors"
-                  >
-                    Profil
-                  </Link>
-                )}
-              </div>
             </div>
 
             <DiscussionThreadSection

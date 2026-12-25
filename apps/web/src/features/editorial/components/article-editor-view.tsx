@@ -781,6 +781,7 @@ export function ArticleEditorView({ initialArticle }: ArticleEditorViewProps) {
       bookmarkedByMe: false,
       commentCount: initialArticle?.commentCount ?? 0,
       repostCount: 0,
+      viewCount: initialArticle?.viewCount ?? 0,
       publishedAt: initialArticle?.publishedAt ?? nowIso,
       createdAt: initialArticle?.createdAt ?? nowIso,
       updatedAt: nowIso,

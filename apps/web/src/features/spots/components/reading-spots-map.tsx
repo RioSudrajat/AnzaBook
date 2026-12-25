@@ -1800,7 +1800,7 @@ export function ReadingSpotsMap({
 
       {isLocating && (
         <div
-          className={`pointer-events-none absolute top-32 lg:top-4 right-4 z-10 rounded-md px-2.5 py-1 text-[11px] font-mono ${floatingChromeClass}`}
+          className={`pointer-events-none absolute top-[calc(env(safe-area-inset-top,0px)+8.75rem)] lg:top-4 right-4 z-10 rounded-md px-2.5 py-1 text-[11px] font-mono ${floatingChromeClass}`}
         >
           <Crosshair className="inline size-3 mr-1" aria-hidden="true" />
           Mendeteksi GPS...

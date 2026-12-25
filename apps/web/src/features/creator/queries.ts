@@ -20,6 +20,7 @@ import {
   getFeedTopicsApi,
   getHomeFeedApi,
   getHomeRecommendationsApi,
+  getMutedUsersApi,
   getStudioAnalyticsApi,
   listArticleHighlightsApi,
   listMyBookmarkedPostsApi,
@@ -98,12 +99,20 @@ export const creatorKeys = {
   analytics: (query: Partial<StudioAnalyticsQuery>) =>
     [...creatorKeys.all, "analytics", query] as const,
   blocks: () => [...creatorKeys.all, "blocks"] as const,
+  mutes: () => [...creatorKeys.all, "mutes"] as const,
 };
 
 export const blockedUsersQuery = () =>
   queryOptions({
     queryKey: creatorKeys.blocks(),
     queryFn: ({ signal }) => getBlockedUsersApi(signal),
+    staleTime: 30_000,
+  });
+
+export const mutedUsersQuery = () =>
+  queryOptions({
+    queryKey: creatorKeys.mutes(),
+    queryFn: ({ signal }) => getMutedUsersApi(signal),
     staleTime: 30_000,
   });
 

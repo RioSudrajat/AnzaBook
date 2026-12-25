@@ -16,6 +16,7 @@ import type {
   CreateCreatorPostReplyInput,
   CreateCreatorReportInput,
   CreateFeedRuleInput,
+  CreateUserReportInput,
   HomeFeedQuery,
   ListMyBookmarksQuery,
   ListMyCreatorPostsQuery,
@@ -31,6 +32,9 @@ import { socialKeys } from "@/features/social/queries";
 import {
   blockUserAccountApi,
   unblockUserAccountApi,
+  muteUserAccountApi,
+  unmuteUserAccountApi,
+  createUserReportApi,
   createArticleHighlightApi,
   createCreatorPostApi,
   createCreatorPostReplyApi,
@@ -56,6 +60,7 @@ import {
   articleHighlightsQuery,
   blockedUsersQuery,
   creatorKeys,
+  mutedUsersQuery,
   creatorPostDetailQuery,
   discussionDetailQuery,
   editableArticleQuery,
@@ -475,6 +480,45 @@ export function useCreateCreatorReport() {
   return useMutation({
     mutationFn: (input: CreateCreatorReportInput) =>
       createCreatorReportApi(input),
+  });
+}
+
+export function useMutedUsers(enabled = true) {
+  return useQuery({
+    ...mutedUsersQuery(),
+    enabled,
+  });
+}
+
+export function useMuteUserAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => muteUserAccountApi(userId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: creatorKeys.all });
+    },
+  });
+}
+
+export function useUnmuteUserAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => unmuteUserAccountApi(userId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: creatorKeys.all });
+    },
+  });
+}
+
+export function useCreateUserReport() {
+  return useMutation({
+    mutationFn: ({
+      userId,
+      input,
+    }: {
+      userId: string;
+      input: CreateUserReportInput;
+    }) => createUserReportApi(userId, input),
   });
 }
 

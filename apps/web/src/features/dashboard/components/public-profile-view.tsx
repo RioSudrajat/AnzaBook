@@ -1,19 +1,32 @@
-import { useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  Ban,
   BookMarked,
   BookOpen,
-  MapPin,
+  Check,
+  Flag,
+  Info,
+  Link2,
+  QrCode,
   Quote,
+  Share2,
   UserCheck,
   UserPlus,
-  Users,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import type {
   ExplorePostItemDto,
   SocialProfileDto,
 } from "@starter/shared/types";
-import { EntityProfileHeader } from "@/components/profile/entity-profile-header";
+import { EntityAvatar } from "@/components/profile/entity-avatar";
+import {
+  EntityProfileHeader,
+  type EntityProfileMenuItem,
+} from "@/components/profile/entity-profile-header";
+import { ProfileShareDialog } from "@/components/profile/profile-share-dialog";
+import type { ProfileIconLinkItem } from "@/components/profile/social-icons";
 import {
   ProfileActivityFeed,
   type ProfileActivityEntry,
@@ -25,8 +38,22 @@ import {
 } from "@/components/profile/profile-tabs";
 import { Button } from "@/components/ui/button";
 import { BookCard } from "@/features/books/components/book-card";
+import {
+  useBlockedUsers,
+  useBlockUserAccount,
+  useMutedUsers,
+  useMuteUserAccount,
+  useUnblockUserAccount,
+  useUnmuteUserAccount,
+} from "@/features/creator/hooks";
 import { SocialRelationsDialog } from "@/features/social/components/social-relations-dialog";
 import { useFollowUser, useUnfollowUser } from "@/features/social/hooks";
+import {
+  AboutProfileDialog,
+  BlockUserConfirmDialog,
+  ReportUserDialog,
+  UserProfileQrDialog,
+} from "./public-profile-dialogs";
 
 type PublicProfileViewProps = {
   profile: SocialProfileDto;
@@ -40,8 +67,19 @@ export function PublicProfileView({
   profile,
   viewerId,
 }: PublicProfileViewProps) {
+  const navigate = useNavigate();
   const followMutation = useFollowUser();
   const unfollowMutation = useUnfollowUser();
+  const blockedUsersQuery = useBlockedUsers(
+    Boolean(viewerId && viewerId !== profile.id),
+  );
+  const mutedUsersQuery = useMutedUsers(
+    Boolean(viewerId && viewerId !== profile.id),
+  );
+  const blockMutation = useBlockUserAccount();
+  const unblockMutation = useUnblockUserAccount();
+  const muteMutation = useMuteUserAccount();
+  const unmuteMutation = useUnmuteUserAccount();
 
   const shelves = profile.publicShelves ?? [];
   const works = profile.publishedBooks ?? [];
@@ -111,12 +149,256 @@ export function PublicProfileView({
     isOpen: boolean;
     initialTab: "followers" | "following";
   }>({ isOpen: false, initialTab: "followers" });
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isQrOpen, setIsQrOpen] = useState(false);
+  const [isAboutOpen, setIsAboutOpen] = useState(false);
+  const [isBlockDialogOpen, setIsBlockDialogOpen] = useState(false);
+  const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    };
+  }, []);
+
+  const showFeedback = (message: string) => {
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    setFeedbackMsg(message);
+    feedbackTimerRef.current = setTimeout(() => setFeedbackMsg(null), 2400);
+  };
 
   const username = profile.username ?? "";
   const isVerifiedAuthor = profile.authorStatus === "verified";
-  const communities = profile.managedCommunities ?? [];
-  const publishers = profile.managedPublishers ?? [];
+  const isSelf = viewerId === profile.id;
+  const communities = useMemo(
+    () => profile.managedCommunities ?? [],
+    [profile.managedCommunities],
+  );
+  const publishers = useMemo(
+    () => profile.managedPublishers ?? [],
+    [profile.managedPublishers],
+  );
   const busy = followMutation.isPending || unfollowMutation.isPending;
+  const isBlocked = Boolean(
+    blockedUsersQuery.data?.some((item) => item.userId === profile.id),
+  );
+  const isMuted = Boolean(
+    mutedUsersQuery.data?.some((item) => item.userId === profile.id),
+  );
+  const targetHandleLabel = username ? `@${username}` : profile.name;
+
+  const affiliationIconLinks: ProfileIconLinkItem[] = useMemo(
+    () => [
+      ...publishers.map((p) => ({
+        id: `publisher-${p.id}`,
+        label: `Penerbit: ${p.name}`,
+        href: `/p/${p.slug}`,
+        icon: (
+          <EntityAvatar
+            src={p.logoUrl}
+            name={p.name}
+            size="xs"
+            shape="rounded"
+            fit="contain"
+            className="size-7 rounded-lg border-0"
+          />
+        ),
+      })),
+      ...communities.map((c) => ({
+        id: `community-${c.id}`,
+        label: `Komunitas: ${c.name}`,
+        href: `/c/${c.slug}`,
+        icon: (
+          <EntityAvatar
+            src={c.avatarUrl}
+            name={c.name}
+            size="xs"
+            shape="rounded"
+            className="size-7 rounded-lg border-0"
+          />
+        ),
+      })),
+    ],
+    [communities, publishers],
+  );
+
+  const handleCopyProfileLink = async () => {
+    const path = username ? `/u/${encodeURIComponent(username)}` : "";
+    if (!path || typeof window === "undefined") return;
+    try {
+      const fullUrl = new URL(path, window.location.origin).toString();
+      await navigator.clipboard.writeText(fullUrl);
+      showFeedback("Tautan profil disalin.");
+    } catch {
+      showFeedback("Gagal menyalin tautan profil.");
+    }
+  };
+
+  const handleConfirmBlockToggle = async () => {
+    if (!viewerId) {
+      setIsBlockDialogOpen(false);
+      void navigate({
+        to: "/sign-in",
+        search: { redirect: username ? `/u/${username}` : "/app" },
+      });
+      return;
+    }
+    try {
+      if (isBlocked) {
+        await unblockMutation.mutateAsync(profile.id);
+        showFeedback(`Blokir ${targetHandleLabel} dibuka.`);
+      } else {
+        await blockMutation.mutateAsync(profile.id);
+        showFeedback(`${targetHandleLabel} diblokir.`);
+      }
+      setIsBlockDialogOpen(false);
+    } catch {
+      showFeedback("Gagal memperbarui status blokir. Coba lagi.");
+    }
+  };
+
+  const handleToggleMute = async () => {
+    if (!viewerId) {
+      void navigate({
+        to: "/sign-in",
+        search: { redirect: username ? `/u/${username}` : "/app" },
+      });
+      return;
+    }
+    try {
+      if (isMuted) {
+        await unmuteMutation.mutateAsync(profile.id);
+        showFeedback(`Suara ${targetHandleLabel} diaktifkan kembali.`);
+      } else {
+        await muteMutation.mutateAsync(profile.id);
+        showFeedback(`${targetHandleLabel} dibisukan dari beranda Anda.`);
+      }
+    } catch {
+      showFeedback("Gagal memperbarui status bisukan. Coba lagi.");
+    }
+  };
+
+  const menuItems: EntityProfileMenuItem[] = [
+    ...(username
+      ? [
+          {
+            id: "copy-link",
+            label: "Salin tautan profil",
+            icon: (
+              <Link2
+                className="size-4 shrink-0 text-[var(--color-muted)]"
+                aria-hidden="true"
+              />
+            ),
+            onSelect: () => {
+              void handleCopyProfileLink();
+            },
+          },
+          {
+            id: "qr-code",
+            label: "Kode QR profil",
+            icon: (
+              <QrCode
+                className="size-4 shrink-0 text-[var(--color-muted)]"
+                aria-hidden="true"
+              />
+            ),
+            onSelect: () => setIsQrOpen(true),
+          },
+          {
+            id: "share-profile",
+            label: "Bagikan profil",
+            icon: (
+              <Share2
+                className="size-4 shrink-0 text-[var(--color-muted)]"
+                aria-hidden="true"
+              />
+            ),
+            onSelect: () => setIsShareOpen(true),
+          },
+        ]
+      : []),
+    {
+      id: "about-profile",
+      label: "Tentang profil ini",
+      dividerBefore: Boolean(username),
+      icon: (
+        <Info
+          className="size-4 shrink-0 text-[var(--color-muted)]"
+          aria-hidden="true"
+        />
+      ),
+      onSelect: () => setIsAboutOpen(true),
+    },
+    ...(!isSelf
+      ? [
+          {
+            id: "toggle-mute",
+            label: isMuted
+              ? `Bunyikan ${targetHandleLabel}`
+              : `Bisukan ${targetHandleLabel}`,
+            dividerBefore: true,
+            icon: isMuted ? (
+              <Volume2
+                className="size-4 shrink-0 text-[var(--color-muted)]"
+                aria-hidden="true"
+              />
+            ) : (
+              <VolumeX
+                className="size-4 shrink-0 text-[var(--color-muted)]"
+                aria-hidden="true"
+              />
+            ),
+            onSelect: () => {
+              void handleToggleMute();
+            },
+          },
+          {
+            id: "toggle-block",
+            label: isBlocked
+              ? `Buka blokir ${targetHandleLabel}`
+              : `Blokir ${targetHandleLabel}`,
+            tone: isBlocked ? ("default" as const) : ("destructive" as const),
+            icon: isBlocked ? (
+              <Check
+                className="size-4 shrink-0 text-[var(--color-muted)]"
+                aria-hidden="true"
+              />
+            ) : (
+              <Ban className="size-4 shrink-0" aria-hidden="true" />
+            ),
+            onSelect: () => {
+              if (!viewerId) {
+                void navigate({
+                  to: "/sign-in",
+                  search: { redirect: username ? `/u/${username}` : "/app" },
+                });
+                return;
+              }
+              setIsBlockDialogOpen(true);
+            },
+          },
+          {
+            id: "report-user",
+            label: `Laporkan ${targetHandleLabel}`,
+            tone: "destructive" as const,
+            icon: <Flag className="size-4 shrink-0" aria-hidden="true" />,
+            onSelect: () => {
+              if (!viewerId) {
+                void navigate({
+                  to: "/sign-in",
+                  search: { redirect: username ? `/u/${username}` : "/app" },
+                });
+                return;
+              }
+              setIsReportDialogOpen(true);
+            },
+          },
+        ]
+      : []),
+  ];
 
   const toggleFollow = async () => {
     if (profile.isFollowing) {
@@ -141,61 +423,12 @@ export function PublicProfileView({
         bannerUrl={profile.headerImage || profile.socialLinks?.headerImage}
         isVerified={isVerifiedAuthor}
         verifiedEntityType="author"
-        shareConfig={
-          username
-            ? {
-                entityType: isVerifiedAuthor ? "author" : "user",
-                name: profile.name,
-                handle: username,
-                avatarUrl: profile.image,
-                sharePath: `/u/${username}`,
-              }
-            : undefined
-        }
-        metaItems={
-          profile.locationCity
-            ? [
-                {
-                  icon: <MapPin className="size-3.5" aria-hidden="true" />,
-                  label: profile.locationCity,
-                },
-              ]
-            : []
-        }
         bio={profile.bio}
         socialLinks={profile.socialLinks}
-        affiliations={
-          communities.length > 0 || publishers.length > 0 ? (
-            <ul className="flex flex-wrap gap-2 pt-1" aria-label="Afiliasi">
-              {publishers.map((p) => (
-                <li key={p.id}>
-                  <Link
-                    to="/p/$slug"
-                    params={{ slug: p.slug }}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-[var(--color-ink-2)] hover:border-[var(--color-ink)] hover:text-[var(--color-ink)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]"
-                  >
-                    <BookOpen className="size-3.5" aria-hidden="true" />
-                    Penerbit: {p.name}
-                  </Link>
-                </li>
-              ))}
-              {communities.map((c) => (
-                <li key={c.id}>
-                  <Link
-                    to="/c/$slug"
-                    params={{ slug: c.slug }}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-[var(--color-ink-2)] hover:border-[var(--color-ink)] hover:text-[var(--color-ink)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--color-focus)]"
-                  >
-                    <Users className="size-3.5" aria-hidden="true" />
-                    Komunitas: {c.name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : undefined
-        }
+        iconLinks={affiliationIconLinks}
+        menuItems={menuItems}
         actions={
-          viewerId === profile.id ? undefined : viewerId ? (
+          isSelf ? undefined : viewerId ? (
             <Button
               type="button"
               onClick={toggleFollow}
@@ -292,6 +525,66 @@ export function PublicProfileView({
         initialTab={relations.initialTab}
         currentUserId={viewerId}
       />
+
+      {username && (
+        <>
+          <ProfileShareDialog
+            open={isShareOpen}
+            onClose={() => setIsShareOpen(false)}
+            entityType={isVerifiedAuthor ? "author" : "user"}
+            name={profile.name}
+            handle={username}
+            avatarUrl={profile.image}
+            sharePath={`/u/${username}`}
+          />
+
+          <UserProfileQrDialog
+            open={isQrOpen}
+            onClose={() => setIsQrOpen(false)}
+            name={profile.name}
+            username={username}
+            avatarUrl={profile.image}
+          />
+        </>
+      )}
+
+      <AboutProfileDialog
+        open={isAboutOpen}
+        onClose={() => setIsAboutOpen(false)}
+        profile={profile}
+      />
+
+      <BlockUserConfirmDialog
+        open={isBlockDialogOpen}
+        isBlocked={isBlocked}
+        targetLabel={targetHandleLabel}
+        isPending={blockMutation.isPending || unblockMutation.isPending}
+        onCancel={() => setIsBlockDialogOpen(false)}
+        onConfirm={() => {
+          void handleConfirmBlockToggle();
+        }}
+      />
+
+      <ReportUserDialog
+        open={isReportDialogOpen}
+        targetUserId={profile.id}
+        targetLabel={targetHandleLabel}
+        onClose={() => setIsReportDialogOpen(false)}
+        onSubmitted={() => {
+          setIsReportDialogOpen(false);
+          showFeedback("Laporan akun terkirim.");
+        }}
+      />
+
+      {feedbackMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-ink)] px-4 py-2.5 text-xs font-medium text-[var(--color-paper)] shadow-lg"
+        >
+          {feedbackMsg}
+        </div>
+      )}
     </div>
   );
 }
