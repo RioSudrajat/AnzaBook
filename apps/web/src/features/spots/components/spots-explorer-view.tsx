@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { findCountryByCode } from "@starter/shared/geo/countries";
 import { AuthGateDialog } from "@/components/auth-gate-dialog";
+import { SmartBackButton } from "@/components/smart-back-button";
 import { Button } from "@/components/ui/button";
 import { getCityBoundary } from "../api";
 import { getCountryBoundaryFeature } from "../country-boundaries";
@@ -790,7 +791,7 @@ export function SpotsExplorerView({
       ? "translate-y-0"
       : sheetState === "half"
         ? "translate-y-[38dvh]"
-        : "translate-y-[calc(78dvh-72px)]";
+        : "translate-y-[calc(78dvh-72px-env(safe-area-inset-bottom,0px))]";
 
   return (
     <div
@@ -1167,9 +1168,15 @@ export function SpotsExplorerView({
         )}
 
         {/* Mobile Compact Search + Filter Trigger + Category Strip */}
-        <div className="lg:hidden absolute top-3 inset-x-3 z-20 flex flex-col gap-2 pointer-events-none">
+        <div className="lg:hidden absolute top-[max(0.75rem,env(safe-area-inset-top,0px))] inset-x-3 z-20 flex flex-col gap-2 pointer-events-none">
           <div className="pointer-events-auto rounded-2xl border border-foreground/15 dark:border-white/15 bg-card/95 p-2 shadow-lg backdrop-blur-md space-y-2">
             <div className="flex items-center gap-1.5">
+              <SmartBackButton
+                fallbackTo="/app?tab=home"
+                label="Kembali ke beranda"
+                iconOnly
+                className="md:hidden size-11 min-h-11 min-w-11 shrink-0 rounded-xl border border-border bg-background text-foreground hover:bg-muted"
+              />
               <form
                 onSubmit={handleSearchSubmit}
                 role="search"
@@ -1201,7 +1208,9 @@ export function SpotsExplorerView({
                         ? `Cari di ${activeCountryName}...`
                         : "Cari tempat atau kota..."
                   }
-                  className="w-full min-h-11 rounded-xl border border-border bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                  className={`w-full min-h-11 rounded-xl border border-border bg-background pl-9 ${
+                    searchDraft ? "pr-9" : "pr-3"
+                  } text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring`}
                 />
                 {searchDraft && (
                   <button
@@ -1222,12 +1231,12 @@ export function SpotsExplorerView({
                 type="button"
                 onClick={() => setIsMobileFilterOpen(true)}
                 aria-label="Buka filter wilayah & fasilitas"
-                className="relative inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
+                className="relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-0 sm:px-3 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <SlidersHorizontal className="size-4" aria-hidden="true" />
-                <span>Filter</span>
+                <span className="hidden sm:inline">Filter</span>
                 {activeFilterCount > 0 && (
-                  <span className="inline-flex size-4 items-center justify-center rounded-full bg-[var(--color-accent)] font-mono text-[10px] font-bold text-[var(--color-accent-ink)]">
+                  <span className="absolute -top-1 -right-1 sm:static inline-flex size-4 items-center justify-center rounded-full bg-[var(--color-accent)] font-mono text-[10px] font-bold text-[var(--color-accent-ink)] ring-2 ring-card sm:ring-0">
                     {activeFilterCount}
                   </span>
                 )}
@@ -1331,7 +1340,7 @@ export function SpotsExplorerView({
           initialBounds={initialCountryBounds}
           boundsPadding={(w) =>
             w < 1024
-              ? { top: 122, right: 14, bottom: 88, left: 14 }
+              ? { top: 132, right: 14, bottom: 88, left: 14 }
               : { top: 44, right: 36, bottom: 44, left: 36 }
           }
           cameraRequest={cameraRequest}
@@ -1346,7 +1355,7 @@ export function SpotsExplorerView({
           isFetching={isFetching}
           bottomControlsOffsetClass={
             sheetState === "collapsed"
-              ? "bottom-24 lg:bottom-4"
+              ? "bottom-[calc(84px+env(safe-area-inset-bottom,0px))] lg:bottom-4"
               : "bottom-[42dvh] lg:bottom-4"
           }
         />
@@ -1359,7 +1368,7 @@ export function SpotsExplorerView({
               ? { transform: `translateY(${sheetDragDeltaY}px)` }
               : undefined
           }
-          className={`lg:hidden absolute inset-x-0 bottom-0 z-30 h-[78dvh] flex flex-col rounded-t-2xl border-t border-border bg-background shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.22)] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] transition-transform duration-200 ease-out motion-reduce:transition-none ${sheetTranslateClass}`}
+          className={`lg:hidden absolute inset-x-0 bottom-0 z-30 h-[78dvh] flex flex-col rounded-t-2xl border-t border-border bg-background shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.22)] transition-transform duration-200 ease-out motion-reduce:transition-none ${sheetTranslateClass}`}
         >
           <div
             onPointerDown={handleSheetPointerDown}
@@ -1369,7 +1378,9 @@ export function SpotsExplorerView({
               sheetDragStartYRef.current = null;
               setSheetDragDeltaY(0);
             }}
-            className="h-[72px] shrink-0 px-4 flex items-center justify-between gap-2 border-b border-border touch-none select-none"
+            className={`h-[72px] shrink-0 px-4 flex items-center justify-between gap-2 touch-none select-none ${
+              sheetState !== "collapsed" ? "border-b border-border" : ""
+            }`}
           >
             <button
               type="button"
@@ -1421,7 +1432,9 @@ export function SpotsExplorerView({
 
           <div
             inert={sheetState === "collapsed"}
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y"
+            className={`flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y pb-[max(1rem,env(safe-area-inset-bottom,0px))] ${
+              sheetState === "collapsed" ? "invisible" : ""
+            }`}
           >
             {selectedSlug ? (
               <div className="px-4 py-3">
