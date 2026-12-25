@@ -934,9 +934,12 @@ export async function getSearchSuggestions(
             slug: publishers.slug,
             logoUrl: publishers.logoUrl,
           },
+          authorUserImage: user.image,
+          authorUsername: user.username,
         })
         .from(books)
         .leftJoin(publishers, eq(books.publisherId, publishers.id))
+        .leftJoin(user, eq(books.authorUserId, user.id))
         .where(
           and(
             eq(books.isArchived, false),
@@ -1127,8 +1130,9 @@ export async function getSearchSuggestions(
     people,
     publishers: publishersList,
     communities,
-    books: bookRows.map(({ book, publisher }) =>
-      toBookSummary(book, publisher),
+    books: bookRows.map(
+      ({ book, publisher, authorUserImage, authorUsername }) =>
+        toBookSummary(book, publisher, authorUserImage, authorUsername),
     ),
   };
 }
@@ -1171,9 +1175,12 @@ export async function getExploreOverview(
             name: publishers.name,
             logoUrl: publishers.logoUrl,
           },
+          authorUserImage: user.image,
+          authorUsername: user.username,
         })
         .from(books)
         .leftJoin(publishers, eq(books.publisherId, publishers.id))
+        .leftJoin(user, eq(books.authorUserId, user.id))
         .where(and(...topBookConditions))
         .orderBy(
           desc(books.readCount),
@@ -1183,8 +1190,9 @@ export async function getExploreOverview(
         .limit(5),
     ]);
 
-  const topBooks = topBookRows.map(({ book, publisher }) =>
-    toBookSummary(book, publisher),
+  const topBooks = topBookRows.map(
+    ({ book, publisher, authorUserImage, authorUsername }) =>
+      toBookSummary(book, publisher, authorUserImage, authorUsername),
   );
 
   // Wave 2 (max 4 parallel tasks):

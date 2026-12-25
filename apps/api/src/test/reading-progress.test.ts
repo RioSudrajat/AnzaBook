@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db";
-import { readingSessions } from "../db/schema";
+import { books, publishers, readingSessions, user } from "../db/schema";
 import { agent, originHeader, signUp } from "./helpers";
 
 const freeSlug = "kecerdasan-sosial-homo-sapiens";
@@ -331,6 +331,83 @@ describe("reading checkpoints and history", () => {
     // Check sessions history is preserved
     const sessions = await reader.get(`/api/reading/sessions/${id}`);
     expect(sessions.body.data).toHaveLength(1);
+  });
+
+  it("hydrates authorAvatar, authorUsername, and publisherLogoUrl from author user and publisher on shelves", async () => {
+    const reader = agent();
+    const author = agent();
+    await signUp(reader, "Pembaca Cek Avatar");
+    await signUp(author, "Penulis Cek Avatar");
+
+    const authorMe = await author.get("/api/social/me");
+    expect(authorMe.status).toBe(200);
+    const authorId = authorMe.body.data.id as string;
+    const authorUsername = authorMe.body.data.username as string;
+    const authorImage =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+    await db
+      .update(user)
+      .set({ image: authorImage })
+      .where(eq(user.id, authorId));
+
+    const id = await bookId(reader, freeSlug);
+    const [original] = await db
+      .select({
+        authorAvatar: books.authorAvatar,
+        authorUserId: books.authorUserId,
+        publisherId: books.publisherId,
+      })
+      .from(books)
+      .where(eq(books.id, id))
+      .limit(1);
+
+    let expectedPublisherLogo: string | null = null;
+    if (original?.publisherId) {
+      const [pub] = await db
+        .select({ logoUrl: publishers.logoUrl })
+        .from(publishers)
+        .where(eq(publishers.id, original.publisherId))
+        .limit(1);
+      expectedPublisherLogo = pub?.logoUrl ?? null;
+    }
+
+    try {
+      await db
+        .update(books)
+        .set({ authorAvatar: null, authorUserId: authorId })
+        .where(eq(books.id, id));
+
+      const upsertRes = await reader
+        .post("/api/shelves")
+        .set(originHeader)
+        .send({ bookId: id, shelfStatus: "reading" });
+      expect(upsertRes.status).toBe(200);
+      expect(upsertRes.body.data.book.authorAvatar).toBe(authorImage);
+      expect(upsertRes.body.data.book.authorUsername).toBe(authorUsername);
+      expect(upsertRes.body.data.book.publisherLogoUrl).toBe(
+        expectedPublisherLogo,
+      );
+
+      const listRes = await reader.get("/api/shelves");
+      expect(listRes.status).toBe(200);
+      const item = listRes.body.data.find(
+        (entry: { bookId: string }) => entry.bookId === id,
+      );
+      expect(item).toBeDefined();
+      expect(item.book.authorAvatar).toBe(authorImage);
+      expect(item.book.authorUsername).toBe(authorUsername);
+      expect(item.book.publisherLogoUrl).toBe(expectedPublisherLogo);
+    } finally {
+      if (original) {
+        await db
+          .update(books)
+          .set({
+            authorAvatar: original.authorAvatar,
+            authorUserId: original.authorUserId,
+          })
+          .where(eq(books.id, id));
+      }
+    }
   });
 });
 
