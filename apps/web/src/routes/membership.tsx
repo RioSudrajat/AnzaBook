@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Gift, QrCode } from "lucide-react";
+import { ArrowLeft, ArrowRight, QrCode } from "lucide-react";
 import { z } from "zod";
 import { bookSlugSchema } from "@starter/shared/validators/books";
 import {
@@ -8,11 +8,12 @@ import {
   membershipUsernameSchema,
   type MembershipPlanDto,
 } from "@starter/shared/validators/membership";
-import { Brand } from "@/components/brand";
+import { AnzaLogoMark, Brand } from "@/components/brand";
 import { SiteFooter } from "@/components/site-footer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NakamaPassCard } from "@/features/membership/components/nakama-pass-card";
 import {
   useCheckMembershipRecipient,
   useMembershipPlans,
@@ -21,7 +22,6 @@ import {
 } from "@/features/membership/hooks";
 import { membershipPlansQuery } from "@/features/membership/queries";
 import {
-  formatRupiah,
   isMidtransCheckoutUrl,
   MembershipPriceBreakdown,
 } from "@/features/membership/presentation";
@@ -61,150 +61,93 @@ function MembershipPage() {
     );
 
   return (
-    <div className="min-h-svh bg-background text-foreground flex flex-col">
-      <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-8 w-full">
+    <div
+      data-theme="night"
+      className="min-h-svh bg-[var(--surface-obsidian)] text-[var(--surface-obsidian-ink)] flex flex-col overflow-x-clip"
+    >
+      <header className="relative z-20 mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-8 w-full">
         <Brand />
-        <Button asChild variant="ghost" className="min-h-11">
+        <Button
+          asChild
+          variant="ghost"
+          className="min-h-11 text-[var(--surface-obsidian-ink)] hover:bg-white/10 hover:text-[var(--surface-obsidian-ink)]"
+        >
           {back}
         </Button>
       </header>
 
       <main
         id="main-content"
-        className="flex-1 mx-auto max-w-6xl px-4 pb-16 pt-10 sm:px-8 md:pt-16 w-full"
+        className="relative flex-1 flex flex-col justify-center w-full"
       >
-        <header className="max-w-2xl space-y-4">
-          <p className="font-mono text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-            Keanggotaan AnzaBook
-          </p>
-          <h1 className="font-serif text-4xl font-bold tracking-tight md:text-5xl">
-            Jadi Nakama
-          </h1>
-          <p className="text-base leading-7 text-muted-foreground md:text-lg">
-            Baca naskah Premium selama masa keanggotaanmu. Pilih durasi untuk
-            akunmu atau berikan keanggotaan kepada teman.
-          </p>
-          {membership.data?.status === "expired" && (
-            <p className="border-l-2 border-primary pl-3 text-sm">
-              Masa aktif Nakama kamu berakhir. Pilih paket untuk membuka kembali
-              buku Premium.
-            </p>
-          )}
-        </header>
-
-        <section
-          aria-label="Paket Nakama"
-          className="mt-9 grid gap-3 sm:grid-cols-3"
+        {/* Matching oversized tilted hardcover relief on left edge */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-24 top-48 hidden h-[440px] w-[300px] -rotate-12 items-center justify-center rounded-r-3xl border border-white/10 bg-[#1B1815] shadow-[0_32px_70px_-24px_rgba(0,0,0,0.85)] lg:flex"
         >
-          {plans.map((item) => (
-            <article
-              key={item.id}
-              className={`flex flex-col gap-5 rounded-lg border bg-card px-5 py-5 text-card-foreground sm:px-4 lg:px-6 ${item.id === plan ? "border-primary" : "border-border"}`}
-            >
-              <div>
-                <h2 className="font-serif text-xl font-semibold">
-                  {item.months} bulan
-                </h2>
-                <p className="mt-2 font-mono text-2xl font-bold tracking-tight">
-                  {formatRupiah(item.tax?.subtotalIdr ?? item.priceIdr)}
-                </p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {formatRupiah(
-                    Math.round(
-                      (item.tax?.subtotalIdr ?? item.priceIdr) / item.months,
-                    ),
-                  )}{" "}
-                  per bulan
-                  {(item.tax?.taxIdr ?? 0) > 0 && " sebelum pajak"}
-                </p>
-                {(item.tax?.taxIdr ?? 0) > 0 && (
-                  <p className="mt-1 text-sm font-medium">
-                    {formatRupiah(item.priceIdr)} setelah pajak
-                  </p>
-                )}
-              </div>
-              <div className="grid gap-2 border-t border-border pt-4">
-                <PlanLink
-                  signedIn={!!session}
-                  book={book}
-                  plan={item.id}
-                  selected={item.id === plan && !gift}
-                />
-                <PlanLink
-                  signedIn={!!session}
-                  book={book}
-                  plan={item.id}
-                  gift
-                  selected={item.id === plan && !!gift}
-                />
-              </div>
-            </article>
-          ))}
-        </section>
-
-        <p className="mt-4 text-sm text-muted-foreground">
-          Pembayaran satu kali dengan QRIS. Perpanjangan dilakukan secara
-          manual.
-        </p>
-
-        {selected && session && (
-          <CheckoutReview
-            key={`${selected.id}:${!!gift}:${book ?? ""}`}
-            plan={selected}
-            gift={!!gift}
-            book={book}
-            available={membership.data?.checkoutAvailable === true}
-            statusPending={membership.isPending}
-            statusError={membership.isError}
-            retryStatus={() => void membership.refetch()}
+          <div
+            aria-hidden="true"
+            className="absolute inset-y-0 left-0 w-8 bg-linear-to-r from-black/70 via-white/10 to-transparent"
           />
-        )}
-      </main>
-      <SiteFooter />
-    </div>
-  );
-}
+          <AnzaLogoMark className="size-24 text-[#F6F2E9]/30" />
+        </div>
 
-function PlanLink({
-  signedIn,
-  book,
-  plan,
-  gift,
-  selected,
-}: {
-  signedIn: boolean;
-  book?: string;
-  plan: MembershipPlanDto["id"];
-  gift?: true;
-  selected: boolean;
-}) {
-  const params = new URLSearchParams({ plan });
-  if (book) params.set("book", book);
-  if (gift) params.set("gift", "true");
-  const label = gift ? "Beli sebagai hadiah" : "Pilih paket";
-  return (
-    <Button
-      asChild
-      variant={gift ? "outline" : "default"}
-      className="min-h-11 whitespace-normal"
-    >
-      {signedIn ? (
-        <Link
-          to="/membership"
-          search={{ book, plan, gift }}
-          hash="ringkasan"
-          aria-current={selected ? "true" : undefined}
-        >
-          {gift && <Gift aria-hidden="true" />}
-          {label}
-        </Link>
-      ) : (
-        <Link to="/sign-in" search={{ redirect: `/membership?${params}` }}>
-          {gift && <Gift aria-hidden="true" />}
-          {label}
-        </Link>
-      )}
-    </Button>
+        <div className="relative z-10 mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-8 md:pt-12 w-full">
+          <header className="max-w-2xl space-y-3 lg:ml-16">
+            <h1 className="font-serif text-4xl font-semibold tracking-tight md:text-5xl text-[var(--surface-obsidian-ink)]">
+              Jadi Nakama
+            </h1>
+            <p className="text-base leading-7 text-[var(--surface-obsidian-muted)] md:text-lg">
+              Baca naskah Premium selama masa keanggotaanmu. Pilih durasi untuk
+              akunmu atau berikan keanggotaan kepada teman.
+            </p>
+            {membership.data?.status === "expired" && (
+              <p className="rounded-lg border border-[var(--color-accent)]/40 bg-[#1B1815] px-4 py-3 text-sm text-[var(--surface-obsidian-ink)]">
+                Masa aktif Nakama kamu berakhir. Pilih paket untuk membuka
+                kembali buku Premium.
+              </p>
+            )}
+          </header>
+
+          <section
+            aria-label="Paket Nakama"
+            className="mt-11 grid gap-6 sm:grid-cols-3 lg:ml-16"
+          >
+            {plans.map((item) => (
+              <NakamaPassCard
+                key={item.id}
+                plan={item}
+                lang="id"
+                signedIn={!!session}
+                book={book}
+                selected={item.id === plan}
+              />
+            ))}
+          </section>
+
+          <p className="mt-7 text-sm text-[var(--surface-obsidian-muted)] lg:ml-16">
+            Pembayaran satu kali dengan QRIS. Perpanjangan dilakukan secara
+            manual.
+          </p>
+
+          {selected && session && (
+            <div className="lg:ml-16">
+              <CheckoutReview
+                key={`${selected.id}:${!!gift}:${book ?? ""}`}
+                plan={selected}
+                gift={!!gift}
+                book={book}
+                available={membership.data?.checkoutAvailable === true}
+                statusPending={membership.isPending}
+                statusError={membership.isError}
+                retryStatus={() => void membership.refetch()}
+              />
+            </div>
+          )}
+        </div>
+      </main>
+      <SiteFooter variant="obsidian" />
+    </div>
   );
 }
 
@@ -301,27 +244,35 @@ function CheckoutReview({
     <section
       id="ringkasan"
       aria-labelledby="ringkasan-title"
-      className="mt-12 max-w-lg space-y-5 border-t border-border pt-6"
+      className="mt-12 max-w-lg space-y-5 rounded-2xl border border-white/12 bg-[#1B1815] p-6 sm:p-7"
     >
       <div>
-        <h2 id="ringkasan-title" className="font-serif text-2xl font-bold">
+        <h2
+          id="ringkasan-title"
+          className="font-serif text-2xl font-semibold text-[#F6F2E9]"
+        >
           Ringkasan pembayaran
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Nakama {plan.months} bulan · {gift ? "Hadiah" : "Untuk akunmu"}
+        <p className="mt-1 text-sm text-[var(--surface-obsidian-muted)]">
+          Nakama {plan.months} bulan &middot; {gift ? "Hadiah" : "Untuk akunmu"}
         </p>
       </div>
 
       {gift && (
         <form onSubmit={checkRecipient} className="space-y-2">
-          <Label htmlFor="recipient-username">Username penerima</Label>
-          <p id="recipient-hint" className="text-sm text-muted-foreground">
+          <Label htmlFor="recipient-username" className="text-[#F6F2E9]">
+            Username penerima
+          </Label>
+          <p
+            id="recipient-hint"
+            className="text-sm text-[var(--surface-obsidian-muted)]"
+          >
             Masukkan username AnzaBook yang diberikan penerima.
           </p>
           <div className="flex flex-wrap gap-2 sm:flex-nowrap">
             <Input
               id="recipient-username"
-              className="h-11"
+              className="h-11 border-white/20 bg-[#13110F] text-[#F6F2E9]"
               value={username}
               onChange={(event) => {
                 setUsername(event.target.value);
@@ -338,14 +289,14 @@ function CheckoutReview({
             <Button
               type="submit"
               variant="outline"
-              className="min-h-11"
+              className="min-h-11 border-white/20 bg-transparent text-[#F6F2E9] hover:bg-white/10 hover:text-[#F6F2E9]"
               disabled={recipient.isPending || checkout.isPending}
             >
               {recipient.isPending ? "Mengecek…" : "Cek penerima"}
             </Button>
           </div>
           {(recipientError || recipient.error) && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-rose-400">
               {recipientError ??
                 (recipient.error instanceof ApiError
                   ? recipient.error.message
@@ -353,7 +304,7 @@ function CheckoutReview({
             </p>
           )}
           {confirmed && (
-            <p role="status" className="text-sm">
+            <p role="status" className="text-sm text-[#F6F2E9]">
               Hadiah dikirim ke{" "}
               <strong>
                 {confirmed.displayName} (@{confirmed.username})
@@ -366,7 +317,7 @@ function CheckoutReview({
 
       <MembershipPriceBreakdown total={plan.priceIdr} tax={plan.tax} />
       {!available && (
-        <div className="text-sm text-muted-foreground">
+        <div className="text-sm text-[var(--surface-obsidian-muted)]">
           <p role="status">
             {statusPending
               ? "Memeriksa ketersediaan pembayaran…"
@@ -382,27 +333,33 @@ function CheckoutReview({
         </div>
       )}
       {paymentError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-rose-400">
           {paymentError}
         </p>
       )}
-      <Button
-        type="button"
-        className="min-h-11"
-        disabled={!available || checkout.isPending || (gift && !confirmed)}
-        onClick={() => void pay()}
-      >
-        <QrCode aria-hidden="true" />
-        {checkout.isPending ? "Membuka QRIS…" : "Bayar dengan QRIS"}
-        <ArrowRight aria-hidden="true" />
-      </Button>
-      {book && (
-        <Button variant="ghost" asChild className="ml-2 min-h-11">
-          <Link to="/read/$slug" params={{ slug: book }} search={{}}>
-            <ArrowLeft aria-hidden="true" /> Lanjut baca
-          </Link>
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <Button
+          type="button"
+          className="min-h-11 rounded-full"
+          disabled={!available || checkout.isPending || (gift && !confirmed)}
+          onClick={() => void pay()}
+        >
+          <QrCode aria-hidden="true" />
+          {checkout.isPending ? "Membuka QRIS…" : "Bayar dengan QRIS"}
+          <ArrowRight aria-hidden="true" />
         </Button>
-      )}
+        {book && (
+          <Button
+            variant="ghost"
+            asChild
+            className="min-h-11 text-[#E4DDD0] hover:bg-white/10 hover:text-[#F6F2E9]"
+          >
+            <Link to="/read/$slug" params={{ slug: book }} search={{}}>
+              <ArrowLeft aria-hidden="true" /> Lanjut baca
+            </Link>
+          </Button>
+        )}
+      </div>
     </section>
   );
 }

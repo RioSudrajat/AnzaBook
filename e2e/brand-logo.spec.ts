@@ -44,21 +44,10 @@ test.describe("AnzaBook Open-Page Arch Brand Assets", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
 
-    const preloader = page.getByRole("dialog", {
-      name: "Prapemuat Literasi AnzaBook",
-    });
-    if (await preloader.isVisible()) {
-      const preloaderMark = preloader.locator('[data-brand-mark="anza-arch"]');
-      await expect(preloaderMark).toBeVisible();
-      await page
-        .getByTestId("skip-preloader")
-        .click({ timeout: 3000 })
-        .catch(() => undefined);
-      await expect(preloader).toHaveCount(0);
-    }
-
     await expect(
-      page.getByRole("heading", { name: /Aksara Tanpa Penjara Pikiran/i }),
+      page.getByRole("heading", {
+        name: /Turn Ideas Into Public Goods/i,
+      }),
     ).toBeVisible();
 
     const headerLogo = page

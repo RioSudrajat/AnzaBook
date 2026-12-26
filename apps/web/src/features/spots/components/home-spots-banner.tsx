@@ -27,7 +27,12 @@ const HOME_SPOTS_BOUNDS_PADDING = (w: number): MapBoundsPadding =>
  * omits any persistent footer or mobile city pills, and reveals a floating pin
  * preview only when a marker is actively selected.
  */
-export const HomeSpotsBanner = memo(function HomeSpotsBanner() {
+export const HomeSpotsBanner = memo(function HomeSpotsBanner({
+  headingAs = "h2",
+}: {
+  headingAs?: "h2" | "h3" | "p";
+} = {}) {
+  const HeadingTag = headingAs;
   const { data: viewerRegion } = useViewerRegion();
   const [selectedSlug, setSelectedSlug] = useState("");
 
@@ -111,12 +116,12 @@ export const HomeSpotsBanner = memo(function HomeSpotsBanner() {
         <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-10 flex items-center justify-between gap-2 sm:inset-x-4 sm:top-4">
           <div className="pointer-events-auto min-w-0 max-w-[66%] sm:max-w-sm rounded-lg sm:rounded-xl border border-foreground/10 bg-card/90 px-2 py-1.5 sm:px-3 sm:py-2 shadow-md backdrop-blur-md">
             <div className="flex flex-wrap items-center gap-1 sm:gap-2">
-              <h2
+              <HeadingTag
                 id="home-spots-heading"
                 className="font-serif text-xs sm:text-lg font-bold leading-tight tracking-tight text-foreground"
               >
                 Peta Sudut Baca
-              </h2>
+              </HeadingTag>
               <span className="inline-flex items-center gap-0.5 sm:gap-1 rounded-full border border-border bg-background/80 px-1.5 py-0.5 sm:px-2 font-mono text-[9px] sm:text-[11px] text-muted-foreground">
                 <Globe2
                   className="size-2.5 sm:size-3 shrink-0"

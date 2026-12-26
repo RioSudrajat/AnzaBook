@@ -16,3 +16,5 @@ playwright-report
 test-results
 *.tsbuildinfo
 .env*
+.impeccable
+apps/web/.impeccable

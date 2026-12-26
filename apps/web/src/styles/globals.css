@@ -130,6 +130,13 @@
   --reader-measure: 62ch;
   --reader-font: var(--font-reader);
   --radius: 10px;
+
+  /* Theme-invariant dark contrast bands (unaffected by html.dark) */
+  --surface-obsidian: oklch(13.5% 0.006 60);
+  --surface-obsidian-2: oklch(17.5% 0.008 60);
+  --surface-obsidian-ink: oklch(96% 0.011 85);
+  --surface-obsidian-muted: oklch(74% 0.012 75);
+  --surface-obsidian-rule: oklch(96% 0.011 85 / 0.14);
 }
 
 /* Furrow Manila (day), explicit on both :root and [data-theme="manila"] */
@@ -1029,6 +1036,102 @@
     transform-origin: left center;
     transform: scaleX(0);
     pointer-events: none;
+  }
+
+  /* Lightweight CSS 3D book volume helpers (applied on wrapper, never on BookCover leaf) */
+  .anza-perspective-stage {
+    perspective: 2400px;
+  }
+  .anza-preserve-3d {
+    transform-style: preserve-3d;
+  }
+  .anza-backface-hidden {
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+  .anza-obsidian-grid {
+    background-color: var(--surface-obsidian);
+    background-image:
+      linear-gradient(
+        to right,
+        var(--surface-obsidian-rule) 1px,
+        transparent 1px
+      ),
+      linear-gradient(
+        to bottom,
+        var(--surface-obsidian-rule) 1px,
+        transparent 1px
+      );
+    background-size: 64px 64px;
+    background-position: center top;
+  }
+
+  /* Continuous hero shelf marquee (GPU transform-only, pauses on hover/focus/toggle) */
+  @keyframes anza-shelf-marquee {
+    from {
+      transform: translate3d(0, 0, 0);
+    }
+    to {
+      transform: translate3d(-50%, 0, 0);
+    }
+  }
+  .anza-shelf-track {
+    display: flex;
+    width: max-content;
+    will-change: transform;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .anza-shelf-track[data-running="true"] {
+      animation: anza-shelf-marquee 42s linear infinite;
+    }
+    .anza-shelf-viewport:hover .anza-shelf-track[data-running="true"],
+    .anza-shelf-viewport:focus-within .anza-shelf-track[data-running="true"] {
+      animation-play-state: paused;
+    }
+  }
+
+  /* Sculptural beveled shelf ledge matching a gallery book rail */
+  .anza-shelf-ledge {
+    height: 18px;
+    background: linear-gradient(
+      to bottom,
+      #ffffff 0%,
+      #f3eee4 62%,
+      #ddd5c7 100%
+    );
+    box-shadow:
+      0 1px 0 rgba(19, 17, 15, 0.08) inset,
+      0 14px 26px -14px rgba(19, 17, 15, 0.34);
+  }
+  .dark .anza-shelf-ledge,
+  [data-theme="night"] .anza-shelf-ledge {
+    background: linear-gradient(
+      to bottom,
+      #2d2925 0%,
+      #211e1a 64%,
+      #141210 100%
+    );
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.08) inset,
+      0 18px 34px -14px rgba(0, 0, 0, 0.78);
+  }
+
+  /* Authentic book spine gutter shading inside landing book spreads */
+  .anza-book-page-left {
+    background-image: linear-gradient(
+      to left,
+      rgba(19, 17, 15, 0.14) 0%,
+      rgba(19, 17, 15, 0.04) 6%,
+      transparent 22%
+    );
+  }
+  .anza-book-page-right {
+    background-image: linear-gradient(
+      to right,
+      rgba(19, 17, 15, 0.14) 0%,
+      rgba(19, 17, 15, 0.04) 6%,
+      transparent 22%
+    );
   }
 
   @media (prefers-reduced-motion: no-preference) {

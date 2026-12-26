@@ -11,7 +11,7 @@ import {
   BOOK_READ_COUNT_THRESHOLD,
   formatCompactMetric,
 } from "@/features/books/book-metrics";
-import { isUsableAssetUrl } from "@/lib/media-url";
+import { EntityAvatar } from "@/components/profile/entity-avatar";
 import { cn } from "@/lib/utils";
 import { BookAccessBadge } from "./book-access-badge";
 import { BookCover } from "./book-cover";
@@ -35,6 +35,8 @@ export type BookCardProps = {
   showCompletedBadge?: boolean;
   /** Heading level for accessible document outline. Defaults to "h3". */
   headingLevel?: "h3" | "h4";
+  /** Optional horizontal list-row layout below 640px for fast mobile scanning. */
+  mobileLayout?: "grid" | "row";
   className?: string;
 };
 
@@ -49,6 +51,7 @@ export function BookCard({
   showPrice = variant === "catalog",
   showCompletedBadge = false,
   headingLevel = "h3",
+  mobileLayout = "grid",
   className,
 }: BookCardProps) {
   const accessMeta = resolveBookAccessMeta(book);
@@ -68,34 +71,55 @@ export function BookCard({
   const showReadCount =
     variant === "catalog" && (book.readCount ?? 0) >= BOOK_READ_COUNT_THRESHOLD;
 
-  const hasAvatar = isUsableAssetUrl(book.authorAvatar);
-  const authorInitial = (book.author?.trim() || "A").slice(0, 1).toUpperCase();
   const Heading = headingLevel;
+  const isMobileRow = mobileLayout === "row";
 
   const titleActionClass =
-    "anza-book-card-link text-left text-[var(--color-ink)] transition-colors group-hover:text-[var(--color-accent)] focus-visible:outline-none cursor-pointer";
+    "anza-book-card-link text-left text-[var(--color-ink)] transition-colors group-hover:text-[var(--color-accent-text)] focus-visible:outline-none cursor-pointer";
 
   return (
     <article
       className={cn(
-        "anza-book-card group relative flex h-full w-full flex-col",
+        "anza-book-card group relative flex h-full w-full",
+        isMobileRow
+          ? "flex-row items-center gap-3.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-3 sm:flex-col sm:items-stretch sm:gap-0 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0"
+          : "flex-col",
         className,
       )}
     >
       {/* Top Book Stage Wrapper */}
-      <div className="anza-book-card-stage relative flex flex-col gap-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-3 sm:p-3.5 transition-colors group-hover:border-[var(--color-ink)]/30">
-        <div className="flex min-h-5 items-center justify-between gap-2">
+      <div
+        className={cn(
+          "anza-book-card-stage relative flex flex-col transition-colors",
+          isMobileRow
+            ? "w-[74px] shrink-0 gap-0 rounded-none border-0 bg-transparent p-0 sm:w-auto sm:gap-3 sm:rounded-xl sm:border sm:border-[var(--color-rule)] sm:bg-[var(--color-paper-2)] sm:p-3.5 sm:group-hover:border-[var(--color-ink)]/30"
+            : "gap-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-3 sm:p-3.5 group-hover:border-[var(--color-ink)]/30",
+        )}
+      >
+        <div
+          className={cn(
+            "min-h-5 items-center justify-between gap-2",
+            isMobileRow ? "hidden sm:flex" : "flex",
+          )}
+        >
           <span className="min-w-0 truncate font-sans text-[11px] font-medium text-[var(--color-muted)]">
             {primaryCategory}
           </span>
           <BookAccessBadge book={book} />
         </div>
 
-        <div className="relative mx-auto w-[60%] max-w-[148px] aspect-[2/3] py-1 sm:py-1.5">
+        <div
+          className={cn(
+            "relative aspect-[7/10]",
+            isMobileRow
+              ? "w-full py-0 sm:mx-auto sm:w-[60%] sm:max-w-[148px] sm:py-1.5"
+              : "mx-auto w-[60%] max-w-[148px] py-1 sm:py-1.5",
+          )}
+        >
           <BookCover
             book={book}
             decorative
-            className="size-full shadow-[0_10px_22px_-8px_rgba(19,17,15,0.35)] transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-[1.02] motion-reduce:transform-none"
+            className="size-full shadow-[0_10px_22px_-8px_rgba(19,17,15,0.32)] transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-[1.02] motion-reduce:transform-none"
           />
         </div>
 
@@ -106,8 +130,23 @@ export function BookCard({
         )}
       </div>
 
-      {/* Open Metadata Stack Directly Below Stage */}
-      <div className="mt-2.5 flex flex-1 flex-col">
+      {/* Open Metadata Stack Directly Below Stage (or beside cover on mobile row) */}
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 flex-col",
+          isMobileRow
+            ? "mt-0 justify-center sm:mt-2.5 sm:justify-start"
+            : "mt-2.5",
+        )}
+      >
+        {isMobileRow && (
+          <div className="mb-1 flex items-center justify-between gap-2 sm:hidden">
+            <span className="min-w-0 truncate font-mono text-[11px] text-[var(--color-muted)]">
+              {primaryCategory}
+            </span>
+            <BookAccessBadge book={book} />
+          </div>
+        )}
         {progressMeta && (
           <div className="mb-2 flex items-center gap-2">
             <progress
@@ -151,21 +190,11 @@ export function BookCard({
         </Heading>
 
         <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
-          {hasAvatar && book.authorAvatar ? (
-            <img
-              src={book.authorAvatar}
-              alt=""
-              aria-hidden="true"
-              className="size-4 shrink-0 rounded-full border border-[var(--color-rule)] object-cover"
-            />
-          ) : (
-            <span
-              aria-hidden="true"
-              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-[var(--color-rule)] bg-[var(--color-paper-3)] font-mono text-[9px] font-bold text-[var(--color-ink-2)]"
-            >
-              {authorInitial}
-            </span>
-          )}
+          <EntityAvatar
+            src={book.authorAvatar}
+            name={book.author || "AnzaBook"}
+            size="2xs"
+          />
           <span className="truncate font-sans text-xs text-[var(--color-muted)]">
             {book.author}
           </span>

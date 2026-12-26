@@ -6,7 +6,7 @@ test("shows the same membership plans on landing and the membership page", async
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/");
-  await page.getByRole("link", { name: "Lihat paket Nakama" }).click();
+  await page.getByRole("link", { name: "View Nakama plans" }).click();
   await expect(
     page.getByRole("heading", { name: "Jadi Nakama" }),
   ).toBeVisible();

@@ -76,14 +76,12 @@ type BrandProps = {
   className?: string;
   asLink?: boolean;
   size?: "sm" | "default" | "lg";
-  hideTaglineOnMobile?: boolean;
 };
 
 export function Brand({
   className,
   asLink = true,
   size = "default",
-  hideTaglineOnMobile = false,
 }: BrandProps) {
   const content = (
     <>
@@ -92,27 +90,12 @@ export function Brand({
           size === "sm" ? "size-5" : size === "lg" ? "size-8" : "size-6"
         } shrink-0 text-foreground`}
       />
-      <span className="flex flex-col items-start text-left leading-none">
-        <span
-          className={`font-serif font-semibold tracking-tight text-foreground text-left ${
-            size === "sm" ? "text-base" : size === "lg" ? "text-xl" : "text-lg"
-          }`}
-        >
-          {siteConfig.name}
-        </span>
-        <span
-          className={`uppercase font-mono tracking-wider text-muted-foreground mt-0.5 text-left ${
-            hideTaglineOnMobile ? "hidden sm:block " : ""
-          }${
-            size === "sm"
-              ? "text-[9px]"
-              : size === "lg"
-                ? "text-[11px]"
-                : "text-[10px]"
-          }`}
-        >
-          Pustaka & Cetak Rakyat
-        </span>
+      <span
+        className={`font-serif font-semibold tracking-tight text-foreground text-left leading-none ${
+          size === "sm" ? "text-base" : size === "lg" ? "text-xl" : "text-lg"
+        }`}
+      >
+        {siteConfig.name}
       </span>
     </>
   );
