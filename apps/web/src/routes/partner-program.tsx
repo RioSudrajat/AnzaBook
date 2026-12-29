@@ -62,11 +62,14 @@ function PartnerProgramPage() {
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col justify-between selection:bg-amber-500/20 selection:text-foreground">
       {/* Top Header */}
-      <SiteHeader session={session} />
+      <SiteHeader session={session} defaultSurface="dark" />
 
       <main className="flex-1">
         {/* 1. HERO SECTION */}
-        <section className="relative bg-[#111111] text-zinc-100 overflow-hidden border-b border-zinc-800">
+        <section
+          data-header-surface="dark"
+          className="relative bg-[var(--surface-obsidian)] text-zinc-100 overflow-hidden border-b border-zinc-800"
+        >
           <div className="max-w-6xl mx-auto px-4 sm:px-8 py-16 sm:py-24 lg:py-28 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
             {/* Left Column: Headlines & CTA */}
             <div className="lg:col-span-7 space-y-6 z-10">

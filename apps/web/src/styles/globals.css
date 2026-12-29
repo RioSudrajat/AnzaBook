@@ -1040,7 +1040,7 @@
 
   /* Lightweight CSS 3D book volume helpers (applied on wrapper, never on BookCover leaf) */
   .anza-perspective-stage {
-    perspective: 2400px;
+    perspective: 4000px;
   }
   .anza-preserve-3d {
     transform-style: preserve-3d;

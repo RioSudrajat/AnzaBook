@@ -88,10 +88,10 @@ export function Brand({
       <AnzaLogoMark
         className={`${
           size === "sm" ? "size-5" : size === "lg" ? "size-8" : "size-6"
-        } shrink-0 text-foreground`}
+        } shrink-0 text-foreground transition-colors duration-200 motion-reduce:transition-none`}
       />
       <span
-        className={`font-serif font-semibold tracking-tight text-foreground text-left leading-none ${
+        className={`font-serif font-semibold tracking-tight text-foreground transition-colors duration-200 motion-reduce:transition-none text-left leading-none ${
           size === "sm" ? "text-base" : size === "lg" ? "text-xl" : "text-lg"
         }`}
       >

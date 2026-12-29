@@ -38,15 +38,6 @@ type BookStoryJourneyProps = {
 type CardThemeId = "obsidian" | "tangerine" | "manila";
 type ReaderPreviewTheme = "manila" | "sepia" | "night";
 
-const BEAT_LABELS = [
-  { beat: 0, label: "Cover", progress: 0.01 },
-  { beat: 1, label: "I · Stories", progress: 0.235 },
-  { beat: 2, label: "II · Essays", progress: 0.425 },
-  { beat: 3, label: "III · Books", progress: 0.615 },
-  { beat: 4, label: "IV · Flex", progress: 0.805 },
-  { beat: 5, label: "Close", progress: 0.985 },
-] as const;
-
 const MOBILE_LEAF_WINDOWS: readonly [number, number][] = [
   [0.05, 0.2], // Front cover opens left -> Chapter I
   [0.25, 0.4], // Chapter I opens left -> Chapter II
@@ -55,15 +46,6 @@ const MOBILE_LEAF_WINDOWS: readonly [number, number][] = [
 ];
 
 const MOBILE_CLOSE_WINDOW: readonly [number, number] = [0.84, 0.96];
-
-const MOBILE_BEAT_LABELS = [
-  { beat: 0, label: "Cover", progress: 0.01 },
-  { beat: 1, label: "I", progress: 0.225 },
-  { beat: 2, label: "II", progress: 0.425 },
-  { beat: 3, label: "III", progress: 0.625 },
-  { beat: 4, label: "IV", progress: 0.82 },
-  { beat: 5, label: "Close", progress: 0.985 },
-] as const;
 
 function computeMobileBeat(p: number): number {
   if (p < 0.14) return 0;
@@ -270,8 +252,6 @@ export function BookStoryJourney({ featuredBook }: BookStoryJourneyProps) {
   const mobileSheetRefs = useRef<(HTMLDivElement | null)[]>([]);
   const mobileShadeRefs = useRef<(HTMLDivElement | null)[]>([]);
   const mobileCloseRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<ScrollTrigger | null>(null);
-  const mobileTriggerRef = useRef<ScrollTrigger | null>(null);
   const { getLenis } = useSmoothScroll();
 
   const [activeBeat, setActiveBeat] = useState(0);
@@ -344,7 +324,7 @@ export function BookStoryJourney({ featuredBook }: BookStoryJourneyProps) {
       "(min-width: 1024px) and (prefers-reduced-motion: no-preference)",
       () => {
         applyProgress(0);
-        const st = ScrollTrigger.create({
+        ScrollTrigger.create({
           trigger: section,
           start: "top top",
           end: "+=420%",
@@ -353,17 +333,12 @@ export function BookStoryJourney({ featuredBook }: BookStoryJourneyProps) {
           anticipatePin: 1,
           onUpdate: (self) => applyProgress(self.progress),
         });
-        triggerRef.current = st;
 
         void document.fonts?.ready.then(() => {
           if (!cancelled) {
             ScrollTrigger.refresh();
           }
         });
-
-        return () => {
-          triggerRef.current = null;
-        };
       },
     );
 
@@ -402,7 +377,7 @@ export function BookStoryJourney({ featuredBook }: BookStoryJourneyProps) {
       "(max-width: 1023px) and (prefers-reduced-motion: no-preference)",
       () => {
         applyMobileProgress(0);
-        const st = ScrollTrigger.create({
+        ScrollTrigger.create({
           trigger: section,
           start: "top 64px",
           end: "+=340%",
@@ -411,17 +386,12 @@ export function BookStoryJourney({ featuredBook }: BookStoryJourneyProps) {
           anticipatePin: 1,
           onUpdate: (self) => applyMobileProgress(self.progress),
         });
-        mobileTriggerRef.current = st;
 
         void document.fonts?.ready.then(() => {
           if (!cancelled) {
             ScrollTrigger.refresh();
           }
         });
-
-        return () => {
-          mobileTriggerRef.current = null;
-        };
       },
     );
 
@@ -430,55 +400,6 @@ export function BookStoryJourney({ featuredBook }: BookStoryJourneyProps) {
       mm.revert();
     };
   }, []);
-
-  const jumpToBeat = (beatIndex: number) => {
-    const target = BEAT_LABELS[beatIndex];
-    if (!target) return;
-    const st = triggerRef.current;
-    if (st) {
-      const y = st.start + target.progress * (st.end - st.start);
-      const lenis = getLenis();
-      if (lenis) {
-        lenis.scrollTo(y);
-      } else {
-        window.scrollTo({ top: y, behavior: "smooth" });
-      }
-      return;
-    }
-    // Fallback for reduced motion on desktop: snap sheets directly
-    const bookWrap = bookWrapRef.current;
-    if (bookWrap) {
-      const openFactor = beatIndex === 0 ? 0 : 1;
-      const closeFactor = beatIndex === 5 ? 1 : 0;
-      const shiftX = -25 + openFactor * 25 + closeFactor * 25;
-      bookWrap.style.transform = `translate3d(${shiftX}%, 0, 0)`;
-    }
-    if (rightBoardRef.current) {
-      rightBoardRef.current.style.opacity = beatIndex === 5 ? "0" : "1";
-    }
-    if (leftBoardRef.current) {
-      leftBoardRef.current.style.opacity = beatIndex === 0 ? "0" : "1";
-    }
-    sheetRefs.current.forEach((sheet, idx) => {
-      if (!sheet) return;
-      const turned = idx < beatIndex;
-      sheet.style.transform = `rotateY(${turned ? -180 : 0}deg)`;
-      sheet.style.zIndex = String(turned ? (idx + 1) * 10 : (5 - idx) * 10);
-    });
-    setActiveBeat(beatIndex);
-  };
-
-  const jumpToMobileBeat = (beatIndex: number) => {
-    const target = MOBILE_BEAT_LABELS[beatIndex];
-    if (!target) return;
-    const st = mobileTriggerRef.current;
-    if (st) {
-      const y = st.start + target.progress * (st.end - st.start);
-      window.scrollTo({ top: y, behavior: "smooth" });
-      return;
-    }
-    setMobileBeat(beatIndex);
-  };
 
   const renderStoriesVisual = () => (
     <div className="space-y-2.5 sm:space-y-3.5">
@@ -804,7 +725,7 @@ export function BookStoryJourney({ featuredBook }: BookStoryJourneyProps) {
       data-theme="night"
       className="anza-obsidian-grid scroll-mt-16 relative overflow-x-clip border-b border-[var(--surface-obsidian-rule)] text-[var(--surface-obsidian-ink)]"
     >
-      <div className="mx-auto flex min-h-[calc(100svh-4rem)] max-w-7xl flex-col justify-center px-4 py-6 sm:px-6 sm:py-10 lg:min-h-[100svh] lg:px-8 lg:pt-20 lg:pb-10">
+      <div className="mx-auto flex min-h-[calc(100svh-4rem)] max-w-7xl flex-col justify-center px-4 py-6 sm:px-6 sm:py-10 lg:min-h-[100svh] lg:px-8 lg:pt-20 lg:pb-6">
         {/* Compact Header Row */}
         <div className="relative z-30 flex items-end justify-between gap-3">
           <div>
@@ -831,11 +752,11 @@ export function BookStoryJourney({ featuredBook }: BookStoryJourneyProps) {
         </div>
 
         {/* DESKTOP (>= 1024px): Scroll-Scrubbed Physical 3D Hardcover Book */}
-        <div className="mt-8 hidden flex-col items-center lg:flex">
-          <div className="anza-perspective-stage relative flex h-[488px] w-full max-w-[1000px] items-center justify-center">
+        <div className="mt-11 hidden flex-col items-center lg:flex">
+          <div className="anza-perspective-stage relative flex h-[min(576px,calc(100svh-13rem))] w-full max-w-[1160px] items-center justify-center">
             <div
               ref={bookWrapRef}
-              className="anza-preserve-3d relative h-[472px] w-full max-w-[960px]"
+              className="anza-preserve-3d relative h-[min(560px,calc(100svh-14rem))] w-full max-w-[1120px]"
               style={{
                 transform: "translate3d(-25%, 0, 0) scale(0.96)",
                 willChange: "transform",
@@ -1058,37 +979,11 @@ export function BookStoryJourney({ featuredBook }: BookStoryJourneyProps) {
               </div>
             </div>
           </div>
-
-          {/* Clickable Chapter Jump Rail */}
-          <nav
-            aria-label="Book story chapters"
-            className="mt-8 flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.03] p-1.5"
-          >
-            {BEAT_LABELS.map((item) => {
-              const active = activeBeat === item.beat;
-              return (
-                <button
-                  key={item.beat}
-                  type="button"
-                  onClick={() => jumpToBeat(item.beat)}
-                  aria-current={active ? "step" : undefined}
-                  className={cn(
-                    "min-h-9 cursor-pointer rounded-lg px-3 font-mono text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)]",
-                    active
-                      ? "bg-[var(--color-accent)] font-semibold text-[#13110F]"
-                      : "text-[var(--surface-obsidian-muted)] hover:bg-white/10 hover:text-[var(--surface-obsidian-ink)]",
-                  )}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
         </div>
 
         {/* TABLET & MOBILE (< 1024px): Scroll-Driven Stacked Hardcover Folio */}
         <div className="mt-5 flex flex-col items-center lg:hidden">
-          <div className="anza-perspective-stage relative mx-auto h-[480px] w-full max-w-[364px] sm:h-[516px] sm:max-w-[430px]">
+          <div className="anza-perspective-stage relative mx-auto h-[min(548px,calc(100svh-10.5rem))] w-full max-w-[384px] sm:h-[min(600px,calc(100svh-11rem))] sm:max-w-[464px]">
             {/* Folio Spine Shadow */}
             <div
               aria-hidden="true"
@@ -1364,32 +1259,6 @@ export function BookStoryJourney({ featuredBook }: BookStoryJourneyProps) {
               <CoverBoardFace variant="back" spineSide="left" />
             </div>
           </div>
-
-          {/* Compact Scroll-Driven Chapter Indicator Strip (tappable jump targets) */}
-          <nav
-            aria-label="Book story chapters"
-            className="mt-5 flex flex-wrap items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/[0.04] p-1"
-          >
-            {MOBILE_BEAT_LABELS.map((item) => {
-              const active = mobileBeat === item.beat;
-              return (
-                <button
-                  key={item.beat}
-                  type="button"
-                  onClick={() => jumpToMobileBeat(item.beat)}
-                  aria-current={active ? "step" : undefined}
-                  className={cn(
-                    "min-h-10 min-w-[44px] cursor-pointer rounded-lg px-2.5 font-mono text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)]",
-                    active
-                      ? "bg-[var(--color-accent)] font-semibold text-[#13110F]"
-                      : "text-[var(--surface-obsidian-muted)] hover:bg-white/10 hover:text-[var(--surface-obsidian-ink)]",
-                  )}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
         </div>
       </div>
     </section>
