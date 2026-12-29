@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link } from "@tanstack/react-router";
-import { FileText, MessageCircle, Pause, Play } from "lucide-react";
+import { FileText, MessageCircle } from "lucide-react";
 import type { BookSummaryDto } from "@starter/shared/types";
 import { AnzaLogoMark } from "@/components/brand";
 import { EntityAvatar } from "@/components/profile/entity-avatar";
@@ -20,12 +20,79 @@ type ShelfEntry =
   | ShelfArticleItem;
 
 const BOOK_HEIGHTS = [
-  "w-[160px] sm:w-[186px]",
-  "w-[148px] sm:w-[172px]",
-  "w-[170px] sm:w-[196px]",
-  "w-[154px] sm:w-[178px]",
-  "w-[164px] sm:w-[190px]",
+  "w-[168px] sm:w-[186px]",
+  "w-[156px] sm:w-[172px]",
+  "w-[176px] sm:w-[196px]",
+  "w-[162px] sm:w-[178px]",
+  "w-[172px] sm:w-[190px]",
 ];
+
+function ShelfBracket({ side }: { side: "left" | "right" }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        "anza-shelf-bracket pointer-events-none absolute top-full -mt-px",
+        side === "left"
+          ? "left-[17%] sm:left-[20%] lg:left-[22%]"
+          : "right-[17%] sm:right-[20%] lg:right-[22%]",
+      )}
+    >
+      <svg
+        width="44"
+        height="34"
+        viewBox="0 0 44 34"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="h-[28px] w-[36px] sm:h-[34px] sm:w-[44px]"
+      >
+        {/* Subtle cast wall shadow falling down-right from bracket */}
+        <path
+          d="M3 0H41V4.5H27L26.5 31H17.5L17 4.5H3V0Z"
+          fill="#000000"
+          opacity="0.16"
+          transform="translate(2, 2)"
+        />
+        {/* Clean flat steel mounting strap tucked under the shelf */}
+        <rect
+          x="2"
+          y="0"
+          width="40"
+          height="4.5"
+          rx="0.75"
+          fill="currentColor"
+        />
+        {/* Center forged flat-bar vertical wall arm */}
+        <rect
+          x="16"
+          y="3.5"
+          width="12"
+          height="28.5"
+          rx="1.5"
+          fill="currentColor"
+        />
+        {/* Subtle brushed highlight along the top bevel */}
+        <rect x="2" y="0" width="40" height="1" fill="#FFFFFF" opacity="0.22" />
+        {/* Twin angled gusset shoulders */}
+        <path
+          d="M5 4.5L16.5 19V11.5L10.5 4.5H5Z"
+          fill="currentColor"
+          opacity="0.9"
+        />
+        <path
+          d="M39 4.5L27.5 19V11.5L33.5 4.5H39Z"
+          fill="currentColor"
+          opacity="0.9"
+        />
+        {/* Recessed matte screw heads */}
+        <circle cx="22" cy="11.5" r="1.4" fill="#000000" opacity="0.38" />
+        <circle cx="22" cy="24.5" r="1.4" fill="#000000" opacity="0.38" />
+        <circle cx="21.7" cy="11.2" r="0.6" fill="#FFFFFF" opacity="0.22" />
+        <circle cx="21.7" cy="24.2" r="0.6" fill="#FFFFFF" opacity="0.22" />
+      </svg>
+    </div>
+  );
+}
 
 type HeroMixedShelfProps = {
   books: BookSummaryDto[];
@@ -153,8 +220,6 @@ function ArticleShelfCard({ item }: { item: ShelfArticleItem }) {
 }
 
 export function HeroMixedShelf({ books }: HeroMixedShelfProps) {
-  const [isPaused, setIsPaused] = useState(false);
-
   // Interleave real books, short stories, and article posts into one cohesive gallery rail
   const entries = useMemo<ShelfEntry[]>(() => {
     const pickedBooks = books.slice(0, 6);
@@ -220,9 +285,10 @@ export function HeroMixedShelf({ books }: HeroMixedShelfProps) {
     <div
       role="region"
       aria-label="AnzaBook Showcase Shelf"
-      className="relative w-full pt-4"
+      className="relative w-full pb-11 pt-2 sm:pb-14 sm:pt-3"
     >
-      <div className="anza-shelf-viewport relative overflow-x-clip">
+      {/* Items rest directly onto the top perspective surface of the shelf */}
+      <div className="anza-shelf-viewport relative z-10 -mb-[10px] overflow-x-clip sm:-mb-[13px]">
         {/* Soft horizontal edge fades so entering/exiting works glide naturally */}
         <div
           aria-hidden="true"
@@ -233,10 +299,7 @@ export function HeroMixedShelf({ books }: HeroMixedShelfProps) {
           className="pointer-events-none absolute inset-y-0 right-0 z-20 w-8 bg-linear-to-l from-[var(--color-paper)] to-transparent sm:w-20"
         />
 
-        <div
-          className="anza-shelf-track items-end gap-4 px-2 pb-0.5 sm:gap-6"
-          data-running={!isPaused ? "true" : "false"}
-        >
+        <div className="anza-shelf-track items-end gap-4 px-2 pb-0 sm:gap-6">
           <div className="flex items-end gap-4 sm:gap-6">
             {entries.map((entry) => renderItem(entry, "a"))}
           </div>
@@ -246,33 +309,16 @@ export function HeroMixedShelf({ books }: HeroMixedShelfProps) {
         </div>
       </div>
 
-      {/* Physical beveled shelf ledge */}
-      <div className="mx-auto max-w-[1440px] px-3 sm:px-6 lg:px-8">
-        <div className="anza-shelf-ledge w-full rounded-[2px]" />
-      </div>
-
-      <div className="mx-auto mt-3 flex max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <span className="font-mono text-[11px] tracking-wide text-muted-foreground">
-          Books &middot; Short Stories &middot; Articles
-        </span>
-        <button
-          type="button"
-          onClick={() => setIsPaused((prev) => !prev)}
-          aria-label={isPaused ? "Resume shelf motion" : "Pause shelf motion"}
-          className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3 font-mono text-[11px] text-foreground/85 transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus)]"
-        >
-          {isPaused ? (
-            <>
-              <Play className="size-3" aria-hidden="true" />
-              <span>Play shelf</span>
-            </>
-          ) : (
-            <>
-              <Pause className="size-3" aria-hidden="true" />
-              <span>Pause shelf</span>
-            </>
-          )}
-        </button>
+      {/* 3D Architectural floating shelf (receding top plane + crisp front fascia + 2 steel brackets) */}
+      <div
+        aria-hidden="true"
+        className="relative z-0 mx-auto max-w-[1440px] px-3 sm:px-6 lg:px-8"
+      >
+        <div className="anza-shelf-surface w-full" />
+        <div className="anza-shelf-front relative w-full rounded-b-[2px]">
+          <ShelfBracket side="left" />
+          <ShelfBracket side="right" />
+        </div>
       </div>
     </div>
   );

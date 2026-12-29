@@ -63,7 +63,7 @@ export function LandingHero({ books }: LandingHeroProps) {
     <section
       id="hero"
       ref={heroRef}
-      className="relative flex min-h-[calc(100svh-4rem)] flex-col justify-between overflow-x-clip border-b border-[var(--color-rule)] bg-[var(--color-paper)] pt-12 pb-8 sm:pt-16 lg:pt-20"
+      className="relative flex min-h-[calc(100svh-4rem)] flex-col justify-center gap-6 overflow-x-clip border-b border-[var(--color-rule)] bg-[var(--color-paper)] py-8 sm:gap-9 sm:py-12 lg:gap-11 lg:py-12"
     >
       <div
         ref={copyRef}
@@ -81,18 +81,18 @@ export function LandingHero({ books }: LandingHeroProps) {
             Turn Ideas Into Public Goods.
           </h1>
 
-          <p className="mx-auto mt-5 max-w-[54ch] text-base leading-relaxed text-muted-foreground text-balance sm:text-lg lg:text-xl">
+          <p className="mx-auto mt-4 max-w-[54ch] text-base leading-relaxed text-muted-foreground text-balance sm:mt-5 sm:text-lg lg:text-xl">
             Write short stories, publish long-form essays, and read official
             digital books in one connected literacy ecosystem.
           </p>
 
-          <div className="mt-8 flex justify-center">
+          <div className="mt-6 flex justify-center sm:mt-7">
             <LaunchAnzaBookButton />
           </div>
         </motion.div>
       </div>
 
-      <div ref={shelfRef} className="mt-10 w-full sm:mt-14">
+      <div ref={shelfRef} className="w-full">
         <HeroMixedShelf books={books} />
       </div>
     </section>

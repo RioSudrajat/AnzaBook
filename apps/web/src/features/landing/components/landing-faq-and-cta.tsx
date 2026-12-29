@@ -115,7 +115,7 @@ export function LandingFaqAndCta() {
               asChild
               variant="outline"
               size="lg"
-              className="min-h-[60px] w-full rounded-full border-[var(--surface-obsidian-rule)] bg-transparent px-7 text-[var(--surface-obsidian-ink)] hover:bg-white/10 hover:text-[var(--surface-obsidian-ink)] sm:w-auto"
+              className="min-h-[48px] w-full rounded-full border-[var(--surface-obsidian-rule)] bg-transparent px-6 text-[var(--surface-obsidian-ink)] hover:bg-white/10 hover:text-[var(--surface-obsidian-ink)] sm:w-auto"
             >
               <Link to="/sign-up">
                 <span>Create Free Account</span>

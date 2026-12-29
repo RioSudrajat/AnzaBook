@@ -178,7 +178,7 @@ export const SiteFooter = memo(function SiteFooter({
                   size="default"
                   onClick={() => void handleInstallClick()}
                   className={cn(
-                    "min-h-[48px] w-full rounded-full px-5 sm:w-auto",
+                    "min-h-[44px] w-full rounded-full px-5 sm:w-auto",
                     isObsidian &&
                       "border-[var(--surface-obsidian-rule)] bg-transparent text-[var(--surface-obsidian-ink)] hover:bg-white/10 hover:text-[var(--surface-obsidian-ink)]",
                   )}
@@ -425,7 +425,7 @@ export const SiteFooter = memo(function SiteFooter({
                   <Button
                     type="button"
                     variant="outline"
-                    className="min-h-[48px] rounded-full px-5"
+                    className="min-h-[44px] rounded-full px-5"
                     onClick={() => setActiveModal(null)}
                   >
                     Tutup
