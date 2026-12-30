@@ -97,6 +97,7 @@ function StudioIndexPage() {
         sort: next.sort === "updated_desc" ? undefined : next.sort,
       },
       replace: true,
+      resetScroll: false,
     });
   };
 

@@ -45,7 +45,7 @@ export const Route = createFileRoute("/_protected/admin/users/")({
     offset: search.offset ?? 0,
     range: search.range ?? "30d",
   }),
-  loader: async ({ context, deps }) => {
+  loader: ({ context, deps }) => {
     const work = Promise.allSettled([
       context.queryClient.ensureQueryData(
         adminUsersQuery({
@@ -60,8 +60,7 @@ export const Route = createFileRoute("/_protected/admin/users/")({
       context.queryClient.ensureQueryData(adminUsersSummaryQuery(deps.range)),
     ]);
     if (typeof window === "undefined") {
-      await work;
-      return;
+      return work;
     }
     void work;
   },

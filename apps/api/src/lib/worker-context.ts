@@ -20,6 +20,7 @@ export interface R2BucketLike {
 export type WorkerRequestContext = {
   hyperdriveFreshUrl?: string;
   hyperdriveCachedUrl?: string;
+  hasHyperdriveCached?: boolean;
   mediaBucket?: R2BucketLike;
   waitUntil?: (promise: Promise<unknown>) => void;
 };

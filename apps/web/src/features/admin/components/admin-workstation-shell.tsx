@@ -3,9 +3,10 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type ReactNode,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
   useNavigate,
@@ -13,10 +14,13 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import {
+  ArrowLeft,
   ArrowUpRight,
   BookOpen,
   Calendar,
+  Check,
   ChevronRight,
+  ChevronsUpDown,
   CreditCard,
   Flag,
   Handshake,
@@ -25,6 +29,8 @@ import {
   MapPin,
   Menu,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Percent,
   Search,
   Shield,
@@ -47,6 +53,7 @@ import {
   useAdminUserDossier,
   useAdminUsers,
 } from "@/features/admin/hooks";
+import { adminKeys } from "@/features/admin/queries";
 import { useMySocialProfile } from "@/features/social/hooks";
 import { performSignOut } from "@/lib/sign-out";
 import { useLocalStorageFlag } from "@/lib/use-local-storage-flag";
@@ -195,6 +202,16 @@ const getShortcutLabelClient = () =>
     : "Ctrl K";
 const getShortcutLabelServer = () => "Ctrl K";
 
+function hidePopoverById(id: string) {
+  const el = document.getElementById(id) as
+    (HTMLElement & { hidePopover?: () => void }) | null;
+  try {
+    el?.hidePopover?.();
+  } catch {
+    // Ignore when popover is already closed or unsupported
+  }
+}
+
 export function AdminWorkstationShell({
   user,
   children,
@@ -207,6 +224,10 @@ export function AdminWorkstationShell({
   });
 
   const [isDark, setIsDark] = useLocalStorageFlag("anzabook-theme", "dark");
+  const [railCollapsed, setRailCollapsed] = useLocalStorageFlag(
+    "anzabook-admin-rail-collapsed",
+    "1",
+  );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
@@ -255,12 +276,46 @@ export function AdminWorkstationShell({
     activeLink?.scrollIntoView({ block: "nearest" });
   }, [pathname]);
 
+  // Cross-tab live sync: broadcast successful mutations so other open admin tabs update immediately
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof BroadcastChannel === "undefined"
+    )
+      return;
+    const channel = new BroadcastChannel("anzabook-admin-live");
+    channel.onmessage = (event) => {
+      if (event.data?.type === "admin:mutated") {
+        void queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      }
+    };
+    const unsubscribe = queryClient.getMutationCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.mutation.state.status === "success"
+      ) {
+        channel.postMessage({ type: "admin:mutated" });
+      }
+    });
+    return () => {
+      unsubscribe();
+      channel.close();
+    };
+  }, [queryClient]);
+
+  const isLiveSyncing = useIsFetching({ queryKey: adminKeys.all }) > 0;
+
   const canManageTeam = roleHasPermission(user.role, { team: ["read"] });
   const canReadCatalog = roleHasPermission(user.role, { catalog: ["read"] });
   const canReadOrders = roleHasPermission(user.role, {
     finance: ["read-orders"],
   });
   const canReadAudit = roleHasPermission(user.role, { audit: ["read"] });
+  const canReadUsers = roleHasPermission(user.role, { users: ["read"] });
+  const canTraceDrm = roleHasPermission(user.role, { drm: ["trace"] });
+  const canReadDashboard = roleHasPermission(user.role, {
+    dashboard: ["read"],
+  });
 
   const visibleGroups = ADMIN_NAV_GROUPS.map((group) => ({
     ...group,
@@ -291,6 +346,7 @@ export function AdminWorkstationShell({
         : pathname.startsWith(item.to),
     ) ?? flatItems[0];
 
+  const isDashboardHome = pathname === "/admin" || pathname === "/admin/";
   const isNestedUserDossier =
     pathname.startsWith("/admin/users/") && pathname !== "/admin/users/";
   const nestedUserId = isNestedUserDossier
@@ -299,14 +355,11 @@ export function AdminWorkstationShell({
       )
     : "";
   const formattedRole = formatStaffRolesSummary(user.role);
-  const canReadUsers = roleHasPermission(user.role, { users: ["read"] });
-  const canTraceDrm = roleHasPermission(user.role, { drm: ["trace"] });
-  const canReadDashboard = roleHasPermission(user.role, {
-    dashboard: ["read"],
-  });
+
   const slaDashboardQuery = useAdminDashboard("30d", canReadDashboard);
+  const dashboardSnap = slaDashboardQuery.data;
   const slaQueues = canReadDashboard
-    ? (slaDashboardQuery.data?.slaQueues ?? []).filter((queue) =>
+    ? (dashboardSnap?.slaQueues ?? []).filter((queue) =>
         canViewSlaQueueKey(user.role, queue.key),
       )
     : [];
@@ -341,6 +394,16 @@ export function AdminWorkstationShell({
         (badgeCountByNavId.payouts ?? 0) + queue.pendingCount;
     }
   }
+
+  const serviceHealthItems = dashboardSnap?.serviceHealth ?? [];
+  const totalServicesCount = serviceHealthItems.length;
+  const healthyServicesCount = serviceHealthItems.filter(
+    (svc) => svc.status === "healthy",
+  ).length;
+  const hasDegradedService = serviceHealthItems.some(
+    (svc) => svc.status === "degraded",
+  );
+
   const canAccessEditorialStudioShortcut =
     Boolean(managedPublisher) ||
     roleHasPermission(user.role, { catalog: ["read"] }) ||
@@ -349,6 +412,7 @@ export function AdminWorkstationShell({
   const studioShortcutLabel = managedPublisher
     ? `Studio · ${managedPublisher.name}`
     : "Studio Redaksi";
+
   const nestedDossierQuery = useAdminUserDossier(
     isNestedUserDossier && canReadUsers ? nestedUserId : "",
   );
@@ -376,25 +440,26 @@ export function AdminWorkstationShell({
     onSelect?: () => void,
     navRef?: React.RefObject<HTMLElement | null>,
     isMobileDrawer = false,
+    isCollapsed = false,
   ) => (
     <nav
       ref={navRef}
       aria-label="Navigasi Konsol Admin"
       className={`flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
-        isMobileDrawer ? "px-3 py-3 space-y-3" : "px-3 py-2.5 space-y-2.5"
+        isMobileDrawer
+          ? "px-3 py-3 space-y-3.5"
+          : isCollapsed
+            ? "px-2 py-2.5 space-y-2.5"
+            : "px-3 py-2.5 space-y-3"
       }`}
     >
       {visibleGroups.map((group) => (
-        <div key={group.label} className="space-y-0.5">
-          <p
-            className={`px-2.5 font-semibold text-muted-foreground/80 ${
-              isMobileDrawer
-                ? "pb-1 text-[11px]"
-                : "pb-0.5 text-[11px] tracking-normal"
-            }`}
-          >
-            {group.label}
-          </p>
+        <div key={group.label} className="space-y-1">
+          {!isCollapsed && (
+            <p className="px-2.5 pb-0.5 text-[11px] font-medium text-[var(--admin-rail-muted)] truncate">
+              {group.label}
+            </p>
+          )}
           <ul className="space-y-0.5">
             {group.items.map((item) => {
               const Icon = item.icon;
@@ -408,39 +473,57 @@ export function AdminWorkstationShell({
                   <Link
                     to={item.to as "/admin"}
                     onClick={onSelect}
+                    title={isCollapsed ? item.label : undefined}
+                    aria-label={isCollapsed ? item.label : undefined}
                     aria-current={isActive ? "page" : undefined}
-                    className={`flex items-center justify-between gap-2 rounded-lg px-2.5 font-medium transition-colors ${
+                    className={`relative flex items-center rounded-lg font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[var(--admin-chart-tangerine)] ${
                       isMobileDrawer
-                        ? "min-h-11 py-2 text-xs rounded-xl"
-                        : "h-8 text-[12.5px]"
+                        ? "min-h-11 justify-between gap-2.5 px-3 py-2 text-xs rounded-xl"
+                        : isCollapsed
+                          ? "h-10 justify-center px-0"
+                          : "h-9 justify-between gap-2 px-2.5 text-[12.5px]"
                     } ${
                       isActive
-                        ? "bg-foreground text-background font-semibold shadow-2xs"
-                        : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                        ? "bg-[var(--admin-rail-active)] text-[var(--admin-rail-ink)] font-semibold"
+                        : "text-[var(--admin-rail-muted)] hover:bg-[var(--admin-rail-surface)] hover:text-[var(--admin-rail-ink)]"
                     }`}
                   >
-                    <span className="flex items-center gap-2.5 min-w-0">
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--admin-chart-tangerine)]"
+                      />
+                    )}
+                    <span
+                      className={`flex items-center min-w-0 ${
+                        isCollapsed ? "justify-center" : "gap-2.5"
+                      }`}
+                    >
                       <Icon
-                        className={
-                          isMobileDrawer
-                            ? "size-4 shrink-0"
-                            : "size-3.5 shrink-0"
-                        }
+                        className={`shrink-0 ${
+                          isMobileDrawer ? "size-4" : "size-4"
+                        } ${
+                          isActive
+                            ? "text-[var(--admin-chart-tangerine)]"
+                            : "text-[var(--admin-rail-muted)]"
+                        }`}
                         aria-hidden="true"
                       />
-                      <span className="truncate">{item.label}</span>
+                      {!isCollapsed && (
+                        <span className="truncate">{item.label}</span>
+                      )}
                     </span>
-                    {queueBadge > 0 && (
-                      <span
-                        className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums leading-none shrink-0 ${
-                          isActive
-                            ? "bg-background/20 text-background"
-                            : "bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]"
-                        }`}
-                      >
-                        {queueBadge > 99 ? "99+" : queueBadge}
-                      </span>
-                    )}
+                    {queueBadge > 0 &&
+                      (isCollapsed ? (
+                        <span
+                          aria-label={`${queueBadge} antrean`}
+                          className="absolute top-1.5 right-1.5 size-2 rounded-full bg-[var(--admin-chart-tangerine)]"
+                        />
+                      ) : (
+                        <span className="inline-flex min-w-5 items-center justify-center rounded-md bg-[var(--admin-chart-tangerine)] px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums leading-none text-[#151311] shrink-0">
+                          {queueBadge > 99 ? "99+" : queueBadge}
+                        </span>
+                      ))}
                   </Link>
                 </li>
               );
@@ -454,247 +537,499 @@ export function AdminWorkstationShell({
   const renderSidebarFooter = (
     onSelect?: () => void,
     isMobileDrawer = false,
+    isCollapsed = false,
   ) => {
+    const popoverId = isMobileDrawer
+      ? "admin-workspace-switcher-mobile"
+      : "admin-workspace-switcher-desktop";
+    const anchorName = isMobileDrawer
+      ? "--admin-ws-mobile"
+      : "--admin-ws-desktop";
+    const closeAll = () => {
+      hidePopoverById(popoverId);
+      onSelect?.();
+    };
+
     return (
       <div
-        className={`border-t border-[var(--color-rule)] shrink-0 ${
-          isMobileDrawer ? "p-3 space-y-2" : "px-3 py-2.5"
+        className={`mt-auto border-t border-[var(--admin-rail-rule)] bg-[var(--admin-rail-bg)] shrink-0 ${
+          isCollapsed ? "p-2" : "p-3"
         }`}
       >
-        <div
-          className={`flex items-center justify-between gap-2 px-1 ${
-            isMobileDrawer ? "" : "xl:hidden pb-1.5"
+        <button
+          type="button"
+          popoverTarget={popoverId}
+          style={{ anchorName } as CSSProperties}
+          title={isCollapsed ? "Ganti ruang kerja" : undefined}
+          aria-label="Ganti ruang kerja AnzaBook"
+          className={`flex w-full items-center rounded-xl border border-[var(--admin-rail-rule)] bg-[var(--admin-rail-surface)] text-left hover:border-[var(--admin-rail-muted)]/50 transition-colors cursor-pointer ${
+            isCollapsed
+              ? "h-11 justify-center p-1"
+              : "justify-between gap-2.5 px-2.5 py-2"
           }`}
         >
-          {canAccessEditorialStudioShortcut ? (
+          <span className="flex items-center gap-2.5 min-w-0">
+            <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--admin-chart-tangerine)] text-[#151311]">
+              <LayoutDashboard className="size-4" aria-hidden="true" />
+            </span>
+            {!isCollapsed && (
+              <span className="min-w-0 leading-tight">
+                <span className="block text-xs font-semibold text-[var(--admin-rail-ink)] truncate">
+                  Konsol Admin
+                </span>
+                <span className="block text-[10.5px] text-[var(--admin-rail-muted)] truncate">
+                  Operasional · Studio · App
+                </span>
+              </span>
+            )}
+          </span>
+          {!isCollapsed && (
+            <ChevronsUpDown
+              className="size-3.5 shrink-0 text-[var(--admin-rail-muted)]"
+              aria-hidden="true"
+            />
+          )}
+        </button>
+
+        <div
+          id={popoverId}
+          popover="auto"
+          style={{ positionAnchor: anchorName } as CSSProperties}
+          className="admin-workspace-popover admin-obsidian-rail w-60 rounded-xl border border-[var(--admin-rail-rule)] bg-[var(--admin-rail-surface)] p-1.5 shadow-2xl"
+        >
+          <p className="px-2.5 py-1.5 text-[10.5px] font-semibold text-[var(--admin-rail-muted)]">
+            Ruang Kerja
+          </p>
+          <Link
+            to="/admin"
+            onClick={closeAll}
+            className="flex min-h-10 items-center justify-between gap-2 rounded-lg bg-[var(--admin-rail-active)] px-2.5 py-1.5 text-xs font-semibold text-[var(--admin-rail-ink)]"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <LayoutDashboard
+                className="size-3.5 text-[var(--admin-chart-tangerine)] shrink-0"
+                aria-hidden="true"
+              />
+              <span className="truncate">Konsol Admin</span>
+            </span>
+            <Check
+              className="size-3.5 text-[var(--admin-chart-tangerine)] shrink-0"
+              aria-hidden="true"
+            />
+          </Link>
+          {canAccessEditorialStudioShortcut && (
             <Link
               to="/p/$slug/studio"
               params={{ slug: studioShortcutSlug }}
-              onClick={onSelect}
-              className={`inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline truncate ${
-                isMobileDrawer ? "min-h-11" : "min-h-9"
-              }`}
+              onClick={closeAll}
+              className="mt-0.5 flex min-h-10 items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--admin-rail-muted)] hover:bg-[var(--admin-rail-active)] hover:text-[var(--admin-rail-ink)]"
             >
-              <span>{studioShortcutLabel}</span>
-              <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="flex items-center gap-2 min-w-0">
+                <BookOpen className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{studioShortcutLabel}</span>
+              </span>
+              <ArrowUpRight className="size-3 shrink-0" aria-hidden="true" />
             </Link>
-          ) : (
-            <span className="text-[11px] text-muted-foreground/70">
-              Konsol Internal
-            </span>
           )}
           <Link
             to="/app"
             search={{ tab: "home" }}
-            onClick={onSelect}
-            className={`inline-flex items-center text-xs font-medium text-muted-foreground hover:text-foreground hover:underline shrink-0 ${
-              isMobileDrawer ? "min-h-11" : "min-h-9 lg:hidden"
-            }`}
+            onClick={closeAll}
+            className="mt-0.5 flex min-h-10 items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--admin-rail-muted)] hover:bg-[var(--admin-rail-active)] hover:text-[var(--admin-rail-ink)]"
           >
-            Kembali ke App
+            <span className="flex items-center gap-2 min-w-0">
+              <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Kembali ke App</span>
+            </span>
           </Link>
-        </div>
-
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-1.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <EntityAvatar
-              name={user.name || "Admin"}
-              src={user.image}
-              size="sm"
-            />
-            <div className="min-w-0 leading-tight">
-              <p className="text-xs font-semibold text-foreground truncate">
-                {user.name}
-              </p>
-              <p className="text-[10.5px] text-muted-foreground truncate">
-                {formattedRole}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              onSelect?.();
-              void handleSignOut();
-            }}
-            disabled={isSigningOut}
-            aria-label="Keluar dari akun staf"
-            title="Keluar"
-            className={`inline-flex shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer disabled:opacity-50 ${
-              isMobileDrawer ? "size-11" : "size-8"
-            }`}
-          >
-            <LogOut className="size-3.5" aria-hidden="true" />
-          </button>
         </div>
       </div>
     );
   };
 
+  const renderLivePulse = (compact = false) => {
+    if (!canReadDashboard) {
+      return (
+        <span className="text-xs text-muted-foreground truncate">
+          {formattedRole}
+        </span>
+      );
+    }
+    const guests = dashboardSnap?.appTraffic?.guestVisitorsInPeriod ?? 0;
+    const activeUsers = dashboardSnap?.appTraffic?.signedInActiveInPeriod ?? 0;
+    return (
+      <div
+        className={`flex items-center flex-wrap gap-x-2.5 gap-y-0.5 text-muted-foreground ${
+          compact ? "text-[11.5px]" : "text-xs"
+        }`}
+      >
+        <span
+          title="Pembaruan otomatis aktif saat tab terbuka"
+          className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold text-foreground"
+        >
+          <span
+            aria-hidden="true"
+            className={`size-2 rounded-full bg-[var(--admin-chart-tangerine)] ${
+              isLiveSyncing ? "animate-pulse motion-reduce:animate-none" : ""
+            }`}
+          />
+          {!compact && <span>Live</span>}
+        </span>
+        <span aria-hidden="true" className="text-[var(--color-rule)]">
+          ·
+        </span>
+        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+          <strong className="font-sans font-bold tabular-nums text-foreground">
+            {dashboardSnap ? guests.toLocaleString("id-ID") : "…"}
+          </strong>
+          <span>{compact ? "tamu" : "tamu app"}</span>
+        </span>
+        <span aria-hidden="true" className="text-[var(--color-rule)]">
+          ·
+        </span>
+        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+          <strong className="font-sans font-bold tabular-nums text-foreground">
+            {dashboardSnap ? activeUsers.toLocaleString("id-ID") : "…"}
+          </strong>
+          <span>{compact ? "akun" : "akun aktif"}</span>
+        </span>
+        <span aria-hidden="true" className="text-[var(--color-rule)]">
+          ·
+        </span>
+        <Link
+          to="/admin"
+          className="inline-flex items-center gap-1 whitespace-nowrap hover:text-foreground transition-colors"
+        >
+          <strong
+            className={`font-sans font-bold tabular-nums ${
+              totalSlaPending > 0
+                ? "text-[var(--color-accent-text)]"
+                : "text-foreground"
+            }`}
+          >
+            {dashboardSnap ? totalSlaPending.toLocaleString("id-ID") : "…"}
+          </strong>
+          <span>{compact ? "SLA" : "antrean SLA"}</span>
+        </Link>
+        {totalServicesCount > 0 && (
+          <>
+            <span aria-hidden="true" className="text-[var(--color-rule)]">
+              ·
+            </span>
+            <Link
+              to="/admin"
+              className="inline-flex items-center gap-1 whitespace-nowrap hover:text-foreground transition-colors"
+            >
+              <strong
+                className={`font-sans font-bold tabular-nums ${
+                  hasDegradedService
+                    ? "text-[var(--color-accent-text)]"
+                    : "text-foreground"
+                }`}
+              >
+                {healthyServicesCount}/{totalServicesCount}
+              </strong>
+              <span>{compact ? "sehat" : "layanan sehat"}</span>
+            </Link>
+          </>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div className="min-h-screen bg-[var(--color-paper)] text-[var(--color-ink)] flex flex-col md:grid md:grid-cols-[248px_minmax(0,1fr)] overflow-x-clip">
-      <aside className="hidden md:flex sticky top-0 h-dvh flex-col border-r border-[var(--color-rule)] bg-[var(--color-paper-2)] select-none overscroll-contain">
-        <div className="flex h-14 items-center justify-between gap-2 border-b border-[var(--color-rule)] px-4 shrink-0">
-          <Link to="/admin" className="flex items-center gap-2.5 min-w-0">
-            <AnzaLogoMark className="size-6 text-foreground shrink-0" />
-            <div className="min-w-0 leading-tight">
-              <p className="font-serif text-sm font-bold text-foreground truncate">
-                AnzaBook Admin
-              </p>
-              <p className="text-[10.5px] text-muted-foreground truncate">
-                Konsol Operasional
-              </p>
-            </div>
+    <div className="min-h-screen bg-[var(--admin-rail-bg)] text-[var(--color-ink)] flex flex-col md:flex-row">
+      {/* Desktop Obsidian Left Rail */}
+      <aside
+        className={`admin-obsidian-rail hidden md:flex sticky top-0 h-dvh flex-col shrink-0 select-none overscroll-contain ${
+          railCollapsed ? "w-[72px]" : "w-[248px]"
+        }`}
+      >
+        <div
+          className={`flex h-14 items-center shrink-0 ${
+            railCollapsed ? "justify-center px-2" : "justify-between gap-2 px-4"
+          }`}
+        >
+          {!railCollapsed && (
+            <Link to="/admin" className="flex items-center gap-2.5 min-w-0">
+              <AnzaLogoMark className="size-6 shrink-0" />
+              <span className="font-serif text-[15px] font-bold tracking-tight text-[var(--admin-rail-ink)] truncate">
+                AnzaBook
+              </span>
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={() => setRailCollapsed((prev) => !prev)}
+            aria-label={
+              railCollapsed ? "Perluas sidebar admin" : "Lipat sidebar admin"
+            }
+            aria-expanded={!railCollapsed}
+            title={railCollapsed ? "Perluas sidebar" : "Lipat sidebar"}
+            className="inline-flex size-8 items-center justify-center rounded-lg border border-[var(--admin-rail-rule)] bg-[var(--admin-rail-surface)] text-[var(--admin-rail-muted)] hover:text-[var(--admin-rail-ink)] cursor-pointer shrink-0"
+          >
+            {railCollapsed ? (
+              <PanelLeftOpen className="size-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="size-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        {renderSidebarNav(undefined, desktopNavRef, false, railCollapsed)}
+        {renderSidebarFooter(undefined, false, railCollapsed)}
+      </aside>
+
+      {/* Mobile Obsidian Top Bar */}
+      <header className="admin-obsidian-rail sticky top-0 z-30 flex h-14 items-center justify-between gap-2 px-3 md:hidden shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            aria-label="Buka menu navigasi admin"
+            className="inline-flex size-10 items-center justify-center rounded-xl border border-[var(--admin-rail-rule)] bg-[var(--admin-rail-surface)] text-[var(--admin-rail-ink)] cursor-pointer shrink-0"
+          >
+            <Menu className="size-5" aria-hidden="true" />
+          </button>
+          <Link to="/admin" className="flex items-center gap-2 min-w-0">
+            <AnzaLogoMark className="size-5 shrink-0" />
+            <span className="font-serif text-[15px] font-bold text-[var(--admin-rail-ink)] truncate">
+              {isNestedUserDossier
+                ? dossierHeaderTitle
+                : isDashboardHome
+                  ? "AnzaBook Admin"
+                  : (activeItem?.label ?? "AnzaBook Admin")}
+            </span>
           </Link>
         </div>
 
-        {renderSidebarNav(undefined, desktopNavRef, false)}
-        {renderSidebarFooter(undefined, false)}
-      </aside>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCommandOpen(true)}
+            aria-label="Cari modul admin"
+            className="inline-flex size-10 items-center justify-center rounded-full border border-[var(--admin-rail-rule)] bg-[var(--admin-rail-surface)] text-[var(--admin-rail-muted)] hover:text-[var(--admin-rail-ink)] cursor-pointer"
+          >
+            <Search className="size-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            popoverTarget="admin-account-popover"
+            aria-label="Buka menu akun staf"
+            className="inline-flex size-10 items-center justify-center rounded-full bg-[var(--admin-chart-tangerine)] text-[#151311] font-sans text-xs font-bold cursor-pointer overflow-hidden"
+          >
+            {user.image ? (
+              <EntityAvatar
+                name={user.name || "Admin"}
+                src={user.image}
+                size="sm"
+              />
+            ) : (
+              <span>{(user.name || "A").trim().charAt(0).toUpperCase()}</span>
+            )}
+          </button>
+        </div>
+      </header>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[var(--color-rule)] bg-[var(--color-paper-2)]/95 backdrop-blur-md px-4 sm:px-6 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen(true)}
-              aria-label="Buka menu navigasi admin"
-              className="inline-flex size-11 items-center justify-center rounded-xl border border-[var(--color-rule)] text-foreground md:hidden cursor-pointer shrink-0"
-            >
-              <Menu className="size-5" aria-hidden="true" />
-            </button>
-            <div className="flex items-center gap-2 min-w-0">
-              <nav
-                aria-label="Breadcrumb"
-                className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground shrink-0"
-              >
-                <Link
-                  to="/admin"
-                  className="hover:text-foreground transition-colors"
-                >
-                  Admin
-                </Link>
-                {activeItem && (
-                  <>
-                    <ChevronRight
-                      className="size-3.5 text-muted-foreground/60 shrink-0"
-                      aria-hidden="true"
-                    />
-                    {isNestedUserDossier && (
+      {/* Inset Warm Manila Content Sheet */}
+      <div className="flex min-w-0 flex-1 flex-col md:p-2.5 md:pl-0">
+        <div className="flex min-w-0 flex-1 flex-col rounded-t-2xl md:rounded-2xl bg-[var(--color-paper)] text-[var(--color-ink)] md:border md:border-[var(--admin-rail-rule)] overflow-x-clip">
+          {/* Mobile Slim Operational Pulse Strip */}
+          {canReadDashboard && (
+            <div className="flex items-center justify-between gap-2 rounded-t-2xl border-b border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 py-2.5 md:hidden">
+              {renderLivePulse(true)}
+            </div>
+          )}
+
+          {/* Desktop Slim Top Utility Bar */}
+          <header className="hidden md:flex sticky top-0 z-20 h-[52px] items-center justify-between gap-4 border-b border-[var(--color-rule)] bg-[var(--color-paper-2)]/95 backdrop-blur-md px-6 md:rounded-t-2xl shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              {!isDashboardHome && (
+                <>
+                  <nav
+                    aria-label="Breadcrumb"
+                    className="flex items-center gap-1.5 text-xs text-muted-foreground shrink-0"
+                  >
+                    <Link
+                      to="/admin"
+                      className="hover:text-foreground transition-colors"
+                    >
+                      Admin
+                    </Link>
+                    {activeItem && (
                       <>
-                        <Link
-                          to="/admin/users"
-                          className="hover:text-foreground transition-colors truncate"
-                        >
-                          {activeItem.label}
-                        </Link>
                         <ChevronRight
                           className="size-3.5 text-muted-foreground/60 shrink-0"
                           aria-hidden="true"
                         />
+                        {isNestedUserDossier ? (
+                          <>
+                            <Link
+                              to="/admin/users"
+                              className="hover:text-foreground transition-colors"
+                            >
+                              {activeItem.label}
+                            </Link>
+                            <ChevronRight
+                              className="size-3.5 text-muted-foreground/60 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="font-semibold text-foreground truncate max-w-44">
+                              {dossierBreadcrumbLabel}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="font-semibold text-foreground truncate max-w-52">
+                            {activeItem.label}
+                          </span>
+                        )}
                       </>
                     )}
-                  </>
-                )}
-              </nav>
-              <h1 className="font-serif text-base sm:text-[17px] font-bold text-foreground truncate leading-none">
-                {isNestedUserDossier
-                  ? dossierHeaderTitle
-                  : (activeItem?.label ?? "Dashboard")}
-              </h1>
-              {isNestedUserDossier && dossierBreadcrumbLabel && (
-                <span className="hidden lg:inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 font-mono text-[11px] text-muted-foreground truncate max-w-40">
-                  {dossierBreadcrumbLabel}
-                </span>
+                  </nav>
+                  <span
+                    aria-hidden="true"
+                    className="h-3.5 w-px bg-[var(--color-rule)] shrink-0"
+                  />
+                </>
               )}
+              <div className="min-w-0 overflow-hidden">{renderLivePulse()}</div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCommandOpen(true)}
+                aria-label="Cari atau lompat ke modul admin"
+                className="inline-flex h-8.5 w-48 items-center justify-between gap-2 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 text-xs text-muted-foreground hover:text-foreground hover:border-foreground/30 transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <Search className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Cari…</span>
+                </span>
+                <kbd className="inline-flex items-center rounded border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+                  {shortcutLabel}
+                </kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsDark((prev) => !prev)}
+                aria-label={
+                  isDark ? "Ganti ke Mode Terang" : "Ganti ke Mode Gelap"
+                }
+                title={isDark ? "Mode Terang" : "Mode Gelap"}
+                className="inline-flex size-8.5 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] text-muted-foreground hover:text-foreground hover:border-foreground/30 transition-colors cursor-pointer"
+              >
+                {isDark ? (
+                  <Sun className="size-4" aria-hidden="true" />
+                ) : (
+                  <Moon className="size-4" aria-hidden="true" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                popoverTarget="admin-account-popover"
+                aria-label={`Menu akun ${user.name}`}
+                title={`${user.name} · ${formattedRole}`}
+                className="inline-flex size-8.5 items-center justify-center rounded-full bg-foreground text-background font-sans text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer overflow-hidden"
+              >
+                {user.image ? (
+                  <EntityAvatar
+                    name={user.name || "Admin"}
+                    src={user.image}
+                    size="sm"
+                  />
+                ) : (
+                  <span>
+                    {(user.name || "A").trim().charAt(0).toUpperCase()}
+                  </span>
+                )}
+              </button>
+            </div>
+          </header>
+
+          {/* Shared Admin Account Popover (Desktop + Mobile) */}
+          <div
+            id="admin-account-popover"
+            popover="auto"
+            className="admin-account-popover w-64 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-2 text-foreground shadow-xl"
+          >
+            <div className="flex items-center gap-2.5 border-b border-[var(--color-rule)] px-2 pb-2.5 pt-1">
+              <EntityAvatar
+                name={user.name || "Admin"}
+                src={user.image}
+                size="sm"
+              />
+              <div className="min-w-0 leading-tight">
+                <p className="text-xs font-semibold text-foreground truncate">
+                  {user.name}
+                </p>
+                <p className="text-[11px] text-muted-foreground truncate">
+                  {formattedRole}
+                </p>
+                <p className="text-[10.5px] text-muted-foreground/80 truncate">
+                  {user.email}
+                </p>
+              </div>
+            </div>
+            <div className="mt-1.5 space-y-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDark((prev) => !prev);
+                  hidePopoverById("admin-account-popover");
+                }}
+                className="flex w-full min-h-10 items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-foreground hover:bg-[var(--color-paper-3)] cursor-pointer md:hidden"
+              >
+                {isDark ? (
+                  <Sun className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <Moon className="size-3.5" aria-hidden="true" />
+                )}
+                <span>{isDark ? "Mode Terang" : "Mode Gelap"}</span>
+              </button>
+              <Link
+                to="/app"
+                search={{ tab: "home" }}
+                onClick={() => hidePopoverById("admin-account-popover")}
+                className="flex w-full min-h-10 items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-foreground hover:bg-[var(--color-paper-3)]"
+              >
+                <ArrowLeft className="size-3.5" aria-hidden="true" />
+                <span>Kembali ke App</span>
+              </Link>
+              <button
+                type="button"
+                disabled={isSigningOut}
+                onClick={() => {
+                  hidePopoverById("admin-account-popover");
+                  void handleSignOut();
+                }}
+                className="flex w-full min-h-10 items-center gap-2 rounded-lg px-2.5 text-left text-xs font-semibold text-[var(--admin-chart-danger)] hover:bg-[var(--color-paper-3)] cursor-pointer disabled:opacity-50"
+              >
+                <LogOut className="size-3.5" aria-hidden="true" />
+                <span>{isSigningOut ? "Keluar…" : "Keluar"}</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {canReadDashboard && totalSlaPending > 0 && (
-              <Link
-                to="/admin"
-                title={`${totalSlaPending} antrean menunggu tindakan`}
-                className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)] px-2.5 text-xs font-semibold text-[var(--color-accent-text)] hover:opacity-90 transition-opacity"
-              >
-                <span className="font-mono tabular-nums">
-                  {totalSlaPending > 99 ? "99+" : totalSlaPending}
-                </span>
-                <span className="hidden xl:inline">Antrean</span>
-              </Link>
+          <main
+            id="main-content"
+            className="flex-1 w-full px-4 sm:px-6 lg:px-7 py-5 sm:py-6 overflow-x-clip"
+          >
+            {!isDashboardHome && !isNestedUserDossier && (
+              <header className="mb-3 flex flex-wrap items-center gap-2">
+                <h1 className="font-serif text-2xl sm:text-[26px] font-bold tracking-tight text-foreground truncate">
+                  {activeItem?.label ?? "Konsol Admin"}
+                </h1>
+              </header>
             )}
-
-            {canAccessEditorialStudioShortcut && (
-              <Link
-                to="/p/$slug/studio"
-                params={{ slug: studioShortcutSlug }}
-                className="hidden xl:inline-flex h-9 items-center gap-1 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-[var(--color-paper-3)] transition-colors"
-              >
-                <span className="truncate max-w-36">{studioShortcutLabel}</span>
-                <ArrowUpRight
-                  className="size-3.5 shrink-0"
-                  aria-hidden="true"
-                />
-              </Link>
-            )}
-
-            <Link
-              to="/app"
-              search={{ tab: "home" }}
-              className="hidden lg:inline-flex h-9 items-center rounded-lg px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
-            >
-              Kembali ke App
-            </Link>
-
-            <span
-              aria-hidden="true"
-              className="hidden lg:block h-4 w-px bg-[var(--color-rule)]"
-            />
-
-            <button
-              type="button"
-              onClick={() => setCommandOpen(true)}
-              aria-label="Cari atau lompat ke modul admin"
-              className="inline-flex h-11 md:h-9 min-w-11 md:min-w-0 items-center justify-center sm:justify-between gap-3 rounded-xl md:rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs text-muted-foreground hover:text-foreground hover:border-foreground/25 transition-colors cursor-pointer sm:w-52"
-            >
-              <span className="inline-flex items-center gap-2 truncate">
-                <Search
-                  className="size-4 sm:size-3.5 shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="hidden sm:inline truncate">Cari modul…</span>
-              </span>
-              <kbd className="hidden sm:inline-flex items-center rounded border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-1.5 py-0.5 font-mono text-[10px] leading-none">
-                {shortcutLabel}
-              </kbd>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsDark((prev) => !prev)}
-              aria-label={
-                isDark ? "Ganti ke Mode Terang" : "Ganti ke Mode Gelap"
-              }
-              title={isDark ? "Mode Terang" : "Mode Gelap"}
-              className="inline-flex size-11 md:size-9 items-center justify-center rounded-xl md:rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] text-muted-foreground hover:text-foreground hover:border-foreground/25 transition-colors cursor-pointer"
-            >
-              {isDark ? (
-                <Sun className="size-4" aria-hidden="true" />
-              ) : (
-                <Moon className="size-4" aria-hidden="true" />
-              )}
-            </button>
-          </div>
-        </header>
-
-        <main
-          id="main-content"
-          className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-5"
-        >
-          {children}
-        </main>
+            {children}
+          </main>
+        </div>
       </div>
 
+      {/* Mobile Obsidian Drawer */}
       <dialog
         ref={mobileDialogRef}
         aria-label="Menu navigasi konsol admin"
@@ -707,13 +1042,13 @@ export function AdminWorkstationShell({
             setMobileNavOpen(false);
           }
         }}
-        className="md:hidden m-0 h-dvh max-h-dvh w-72 max-w-[85vw] border-r border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-2xl overscroll-contain backdrop:bg-black/55"
+        className="admin-obsidian-rail md:hidden m-0 h-dvh max-h-dvh w-72 max-w-[85vw] border-r border-[var(--admin-rail-rule)] p-0 shadow-2xl overscroll-contain backdrop:bg-black/65"
       >
         <div className="flex h-full flex-col">
-          <div className="flex h-14 items-center justify-between border-b border-[var(--color-rule)] px-4 shrink-0">
+          <div className="flex h-14 items-center justify-between border-b border-[var(--admin-rail-rule)] px-4 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <AnzaLogoMark className="size-6 text-foreground shrink-0" />
-              <span className="font-serif text-sm font-bold truncate">
+              <AnzaLogoMark className="size-6 shrink-0" />
+              <span className="font-serif text-sm font-bold text-[var(--admin-rail-ink)] truncate">
                 AnzaBook Admin
               </span>
             </div>
@@ -721,13 +1056,18 @@ export function AdminWorkstationShell({
               type="button"
               onClick={() => setMobileNavOpen(false)}
               aria-label="Tutup menu navigasi"
-              className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-muted cursor-pointer"
+              className="inline-flex size-11 items-center justify-center rounded-lg text-[var(--admin-rail-muted)] hover:bg-[var(--admin-rail-surface)] hover:text-[var(--admin-rail-ink)] cursor-pointer"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
           </div>
-          {renderSidebarNav(() => setMobileNavOpen(false), undefined, true)}
-          {renderSidebarFooter(() => setMobileNavOpen(false), true)}
+          {renderSidebarNav(
+            () => setMobileNavOpen(false),
+            undefined,
+            true,
+            false,
+          )}
+          {renderSidebarFooter(() => setMobileNavOpen(false), true, false)}
         </div>
       </dialog>
 
@@ -939,7 +1279,7 @@ function AdminCommandDialog({
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}
-      className="m-auto w-[min(92vw,32rem)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-2xl overscroll-contain backdrop:bg-black/55"
+      className="m-auto w-[min(92vw,32rem)] rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0 text-foreground shadow-2xl overscroll-contain backdrop:bg-black/60"
     >
       <h2 id="admin-command-dialog-title" className="sr-only">
         Pencarian cepat konsol admin
@@ -994,7 +1334,7 @@ function AdminCommandDialog({
                   className={`flex w-full min-h-11 items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-sm cursor-pointer transition-colors ${
                     isSelected
                       ? "bg-foreground text-background"
-                      : "hover:bg-muted/70 text-foreground"
+                      : "hover:bg-[var(--color-paper-3)] text-foreground"
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">

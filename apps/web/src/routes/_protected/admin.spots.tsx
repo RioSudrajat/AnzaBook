@@ -40,8 +40,8 @@ export const Route = createFileRoute("/_protected/admin/spots")({
     q: search.q,
     offset: search.offset ?? 0,
   }),
-  loader: async ({ context, deps }) => {
-    await context.queryClient
+  loader: ({ context, deps }) => {
+    const work = context.queryClient
       .ensureQueryData(
         adminSpotsQuery({
           ...(deps.filter === "open_reports"
@@ -56,6 +56,11 @@ export const Route = createFileRoute("/_protected/admin/spots")({
         }),
       )
       .catch(() => undefined);
+
+    if (typeof window === "undefined") {
+      return work;
+    }
+    void work;
   },
   head: () => ({
     meta: [{ title: `Sudut Baca Global | ${siteConfig.name}` }],
@@ -75,6 +80,7 @@ function AdminSpotsRoute() {
         ...patch,
       }),
       replace: true,
+      resetScroll: false,
     });
   };
 

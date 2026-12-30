@@ -20,6 +20,7 @@
     "./validators/spots": "./src/validators/spots.ts",
     "./validators/creator": "./src/validators/creator.ts",
     "./validators/discovery": "./src/validators/discovery.ts",
+    "./validators/telemetry": "./src/validators/telemetry.ts",
     "./recent-searches": "./src/recent-searches.ts",
     "./article-content": "./src/article-content.ts",
     "./feed-topics": "./src/feed-topics.ts",

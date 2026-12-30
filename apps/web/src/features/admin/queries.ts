@@ -15,6 +15,7 @@ import type {
   AdminPartnerPublishersQuery,
   AdminPartnersQuery,
   AdminPayoutsQuery,
+  AdminRetentionQuery,
   AdminTransactionsQuery,
   AdminTransactionsSummaryQuery,
   AdminUsersListQuery,
@@ -64,6 +65,7 @@ import {
   getAdminPayoutDisbursements,
   getAdminPublisherMembers,
   getAdminPublishers,
+  getAdminRetention,
   getAdminRoyaltyPreview,
   getAdminSpotReviews,
   getAdminSpots,
@@ -85,6 +87,8 @@ export const adminKeys = {
   overview: () => [...adminKeys.all, "overview"] as const,
   dashboard: (period: AdminDashboardPeriod = "30d") =>
     [...adminKeys.all, "dashboard", period] as const,
+  retention: (params?: Partial<AdminRetentionQuery>) =>
+    [...adminKeys.all, "retention", params ?? {}] as const,
   team: () => [...adminKeys.all, "team"] as const,
   teamCandidates: (q: string) =>
     [...adminKeys.all, "team-candidates", q] as const,
@@ -177,10 +181,25 @@ export const adminKeys = {
     [...adminKeys.all, "spots", params ?? {}] as const,
 };
 
+const ADMIN_LIVE_SYNC_FAST = {
+  refetchInterval: 15_000,
+  refetchIntervalInBackground: false,
+  refetchOnWindowFocus: true,
+  refetchOnReconnect: true,
+} as const;
+
+const ADMIN_LIVE_SYNC_SUMMARY = {
+  refetchInterval: 20_000,
+  refetchIntervalInBackground: false,
+  refetchOnWindowFocus: true,
+  refetchOnReconnect: true,
+} as const;
+
 export function adminOverviewQuery() {
   return queryOptions({
     queryKey: adminKeys.overview(),
     queryFn: ({ signal }) => getAdminOverview(signal),
+    ...ADMIN_LIVE_SYNC_SUMMARY,
   });
 }
 
@@ -188,7 +207,17 @@ export function adminDashboardQuery(period: AdminDashboardPeriod = "30d") {
   return queryOptions({
     queryKey: adminKeys.dashboard(period),
     queryFn: ({ signal }) => getAdminDashboard(period, signal),
-    staleTime: 30_000,
+    staleTime: 15_000,
+    ...ADMIN_LIVE_SYNC_SUMMARY,
+  });
+}
+
+export function adminRetentionQuery(params?: Partial<AdminRetentionQuery>) {
+  return queryOptions({
+    queryKey: adminKeys.retention(params),
+    queryFn: ({ signal }) => getAdminRetention(params, signal),
+    staleTime: 20_000,
+    ...ADMIN_LIVE_SYNC_SUMMARY,
   });
 }
 
@@ -196,7 +225,8 @@ export function adminStaffQuery() {
   return queryOptions({
     queryKey: adminKeys.team(),
     queryFn: ({ signal }) => getAdminStaff(signal),
-    staleTime: 30_000,
+    staleTime: 15_000,
+    ...ADMIN_LIVE_SYNC_SUMMARY,
   });
 }
 
@@ -212,7 +242,8 @@ export function adminAuditLogsQuery(params?: Partial<AdminAuditLogQuery>) {
   return queryOptions({
     queryKey: adminKeys.auditLogs(params),
     queryFn: ({ signal }) => getAdminAuditLogs(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -220,7 +251,8 @@ export function adminUsersQuery(params?: Partial<AdminUsersListQuery>) {
   return queryOptions({
     queryKey: adminKeys.users(params),
     queryFn: ({ signal }) => getAdminUsers(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -228,7 +260,8 @@ export function adminUsersSummaryQuery(range: "14d" | "30d" = "30d") {
   return queryOptions({
     queryKey: adminKeys.usersSummary(range),
     queryFn: ({ signal }) => getAdminUsersSummary({ range }, signal),
-    staleTime: 30_000,
+    staleTime: 15_000,
+    ...ADMIN_LIVE_SYNC_SUMMARY,
   });
 }
 
@@ -237,7 +270,8 @@ export function adminUserDossierQuery(userId: string) {
     queryKey: adminKeys.userDossier(userId),
     queryFn: ({ signal }) => getAdminUserDossier(userId, signal),
     enabled: Boolean(userId),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -245,7 +279,8 @@ export function adminEconomicConfigQuery() {
   return queryOptions({
     queryKey: adminKeys.economicConfig(),
     queryFn: ({ signal }) => getAdminEconomicConfig(signal),
-    staleTime: 30_000,
+    staleTime: 15_000,
+    ...ADMIN_LIVE_SYNC_SUMMARY,
   });
 }
 
@@ -255,7 +290,8 @@ export function adminAffiliateCampaignsQuery(
   return queryOptions({
     queryKey: adminKeys.affiliateCampaigns(params),
     queryFn: ({ signal }) => getAdminAffiliateCampaigns(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -265,7 +301,8 @@ export function adminTransactionsSummaryQuery(
   return queryOptions({
     queryKey: adminKeys.transactionsSummary(params),
     queryFn: ({ signal }) => getAdminTransactionsSummary(params, signal),
-    staleTime: 30_000,
+    staleTime: 15_000,
+    ...ADMIN_LIVE_SYNC_SUMMARY,
   });
 }
 
@@ -277,7 +314,8 @@ export function adminTransactionDetailQuery(
     queryKey: adminKeys.transactionDetail(kind, orderId),
     queryFn: ({ signal }) => getAdminTransactionDetail(kind, orderId, signal),
     enabled: Boolean(orderId),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -287,7 +325,8 @@ export function adminMembershipOrdersQuery(
   return queryOptions({
     queryKey: adminKeys.membershipOrders(params),
     queryFn: ({ signal }) => getAdminMembershipOrders(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -297,7 +336,8 @@ export function adminBookPurchasesQuery(
   return queryOptions({
     queryKey: adminKeys.bookPurchases(params),
     queryFn: ({ signal }) => getAdminBookPurchases(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -305,7 +345,8 @@ export function adminCashReconciliationQuery() {
   return queryOptions({
     queryKey: adminKeys.cashReconciliation(),
     queryFn: ({ signal }) => getAdminCashReconciliation(signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_SUMMARY,
   });
 }
 
@@ -314,6 +355,7 @@ export function adminRoyaltyPreviewQuery(periodMonth?: string) {
     queryKey: adminKeys.royaltyPreview(periodMonth),
     queryFn: ({ signal }) => getAdminRoyaltyPreview(periodMonth, signal),
     staleTime: 15_000,
+    ...ADMIN_LIVE_SYNC_SUMMARY,
   });
 }
 
@@ -323,7 +365,8 @@ export function adminWalletAccountsQuery(
   return queryOptions({
     queryKey: adminKeys.walletAccounts(params),
     queryFn: ({ signal }) => getAdminWalletAccounts(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -335,7 +378,8 @@ export function adminWalletEntriesQuery(
     queryKey: adminKeys.walletEntries(walletId, params),
     queryFn: ({ signal }) => getAdminWalletEntries(walletId, params, signal),
     enabled: Boolean(walletId),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -345,7 +389,8 @@ export function adminPayoutBanksQuery(
   return queryOptions({
     queryKey: adminKeys.payoutBanks(params),
     queryFn: ({ signal }) => getAdminPayoutBankAccounts(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -355,7 +400,8 @@ export function adminPayoutDisbursementsQuery(
   return queryOptions({
     queryKey: adminKeys.payoutDisbursements(params),
     queryFn: ({ signal }) => getAdminPayoutDisbursements(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -363,7 +409,8 @@ export function adminCatalogSummaryQuery() {
   return queryOptions({
     queryKey: adminKeys.catalogSummary(),
     queryFn: ({ signal }) => getAdminCatalogSummary(signal),
-    staleTime: 30_000,
+    staleTime: 15_000,
+    ...ADMIN_LIVE_SYNC_SUMMARY,
   });
 }
 
@@ -371,7 +418,8 @@ export function adminCatalogBooksQuery(params?: Partial<AdminCatalogQuery>) {
   return queryOptions({
     queryKey: adminKeys.catalogBooks(params),
     queryFn: ({ signal }) => getAdminCatalogBooks(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -380,7 +428,8 @@ export function adminCatalogBookDetailQuery(bookId: string) {
     queryKey: adminKeys.catalogBookDetail(bookId),
     queryFn: ({ signal }) => getAdminCatalogBookDetail(bookId, signal),
     enabled: Boolean(bookId),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -388,7 +437,8 @@ export function adminPartnersSummaryQuery() {
   return queryOptions({
     queryKey: adminKeys.partnersSummary(),
     queryFn: ({ signal }) => getAdminPartnersSummary(signal),
-    staleTime: 30_000,
+    staleTime: 15_000,
+    ...ADMIN_LIVE_SYNC_SUMMARY,
   });
 }
 
@@ -398,7 +448,8 @@ export function adminPartnerPublishersQuery(
   return queryOptions({
     queryKey: adminKeys.partnerPublishers(params),
     queryFn: ({ signal }) => getAdminPartnerPublishers(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -408,7 +459,8 @@ export function adminPartnerPublisherDossierQuery(publisherId: string) {
     queryFn: ({ signal }) =>
       getAdminPartnerPublisherDossier(publisherId, signal),
     enabled: Boolean(publisherId),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -417,7 +469,8 @@ export function adminPublisherMembersQuery(publisherId: string) {
     queryKey: adminKeys.publisherMembers(publisherId),
     queryFn: ({ signal }) => getAdminPublisherMembers(publisherId, signal),
     enabled: Boolean(publisherId),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -427,7 +480,8 @@ export function adminPartnerAuthorsQuery(
   return queryOptions({
     queryKey: adminKeys.partnerAuthors(params),
     queryFn: ({ signal }) => getAdminPartnerAuthors(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -437,7 +491,8 @@ export function adminPartnerAuthorDossierQuery(applicationId: string) {
     queryFn: ({ signal }) =>
       getAdminPartnerAuthorDossier(applicationId, signal),
     enabled: Boolean(applicationId),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -447,7 +502,8 @@ export function adminPartnerCommunitiesQuery(
   return queryOptions({
     queryKey: adminKeys.partnerCommunities(params),
     queryFn: ({ signal }) => getAdminPartnerCommunities(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -457,7 +513,8 @@ export function adminPartnerCommunityDossierQuery(calendarId: string) {
     queryFn: ({ signal }) =>
       getAdminPartnerCommunityDossier(calendarId, signal),
     enabled: Boolean(calendarId),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -466,7 +523,8 @@ export function adminCommunityMembersQuery(calendarId: string) {
     queryKey: adminKeys.communityMembers(calendarId),
     queryFn: ({ signal }) => getAdminCommunityMembers(calendarId, signal),
     enabled: Boolean(calendarId),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -474,7 +532,8 @@ export function adminEventsQuery(params?: Partial<AdminEventsQuery>) {
   return queryOptions({
     queryKey: adminKeys.events(params),
     queryFn: ({ signal }) => getAdminEvents(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -484,7 +543,8 @@ export function adminEventReportsQuery(
   return queryOptions({
     queryKey: adminKeys.eventReports(params),
     queryFn: ({ signal }) => getAdminEventReports(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -493,6 +553,7 @@ export function adminModerationSummaryQuery() {
     queryKey: adminKeys.moderationSummary(),
     queryFn: ({ signal }) => getAdminModerationSummary(signal),
     staleTime: 15_000,
+    ...ADMIN_LIVE_SYNC_SUMMARY,
   });
 }
 
@@ -502,7 +563,8 @@ export function adminModerationReportsQuery(
   return queryOptions({
     queryKey: adminKeys.moderationReports(params),
     queryFn: ({ signal }) => getAdminModerationReports(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -512,7 +574,8 @@ export function adminModerationReviewsQuery(
   return queryOptions({
     queryKey: adminKeys.moderationReviews(params),
     queryFn: ({ signal }) => getAdminModerationReviews(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -522,7 +585,8 @@ export function adminModerationCommentsQuery(
   return queryOptions({
     queryKey: adminKeys.moderationComments(params),
     queryFn: ({ signal }) => getAdminModerationComments(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -532,7 +596,8 @@ export function adminModerationPostsQuery(
   return queryOptions({
     queryKey: adminKeys.moderationPosts(params),
     queryFn: ({ signal }) => getAdminModerationPosts(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -540,6 +605,7 @@ export function adminCalendarsQuery(params?: AdminListQueryInput) {
   return queryOptions({
     queryKey: adminKeys.calendars(params),
     queryFn: ({ signal }) => getAdminCalendars(params, signal),
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -547,6 +613,7 @@ export function adminAuthorApplicationsQuery(params?: AdminListQueryInput) {
   return queryOptions({
     queryKey: adminKeys.authorApplications(params),
     queryFn: ({ signal }) => getAdminAuthorApplications(params, signal),
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -554,6 +621,7 @@ export function adminPublishersQuery(params?: AdminListQueryInput) {
   return queryOptions({
     queryKey: adminKeys.publishers(params),
     queryFn: ({ signal }) => getAdminPublishers(params, signal),
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -569,6 +637,8 @@ export function adminDrmEventsQuery(params?: AdminDrmEventsQueryInput) {
   return queryOptions({
     queryKey: adminKeys.drmEvents(params),
     queryFn: ({ signal }) => getAdminDrmEvents(params, signal),
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -587,6 +657,8 @@ export function adminDrmSuspensionsQuery(
   return queryOptions({
     queryKey: adminKeys.drmSuspensions(params),
     queryFn: ({ signal }) => getAdminDrmSuspensions(params, signal),
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -594,7 +666,8 @@ export function adminSpotsQuery(params?: ListAdminSpotsQueryInput) {
   return queryOptions({
     queryKey: adminKeys.spots(params),
     queryFn: ({ signal }) => getAdminSpots(params, signal),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }
 
@@ -606,6 +679,7 @@ export function adminSpotReviewsQuery(
     queryKey: adminKeys.spotReviews(spotId, params),
     queryFn: ({ signal }) => getAdminSpotReviews(spotId, params, signal),
     enabled: Boolean(spotId),
-    staleTime: 15_000,
+    staleTime: 10_000,
+    ...ADMIN_LIVE_SYNC_FAST,
   });
 }

@@ -69,7 +69,7 @@ export const Route = createFileRoute("/_protected/admin/payouts")({
     q: search.q,
     offset: search.offset ?? 0,
   }),
-  loader: async ({ context, deps }) => {
+  loader: ({ context, deps }) => {
     const tasks: Array<Promise<unknown>> = [
       context.queryClient
         .ensureQueryData(adminCashReconciliationQuery())
@@ -135,7 +135,11 @@ export const Route = createFileRoute("/_protected/admin/payouts")({
       );
     }
 
-    await Promise.all(tasks);
+    const work = Promise.all(tasks);
+    if (typeof window === "undefined") {
+      return work;
+    }
+    void work;
   },
   head: () => ({
     meta: [{ title: `Escrow, Royalti & Pencairan WD | ${siteConfig.name}` }],

@@ -821,7 +821,7 @@ function SpotManageDrawerBody({
                     key={item.key}
                     className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 text-xs font-medium cursor-pointer ${
                       facilities[item.key]
-                        ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50 text-foreground"
+                        ? "border-foreground bg-[var(--color-paper-3)] text-foreground"
                         : "border-[var(--color-rule)] bg-[var(--color-paper)] text-muted-foreground"
                     } ${!canManage ? "opacity-65 cursor-not-allowed" : ""}`}
                   >

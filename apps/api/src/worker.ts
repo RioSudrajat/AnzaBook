@@ -49,6 +49,7 @@ export default {
         hyperdriveCachedUrl:
           env.HYPERDRIVE_CACHED?.connectionString ??
           env.HYPERDRIVE_FRESH?.connectionString,
+        hasHyperdriveCached: Boolean(env.HYPERDRIVE_CACHED?.connectionString),
         mediaBucket: env.MEDIA_BUCKET,
         waitUntil: (promise) => ctx.waitUntil(promise),
       },

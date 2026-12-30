@@ -42,7 +42,7 @@ export const Route = createFileRoute("/_protected/spots")({
     facility: search.facility,
     q: search.q,
   }),
-  loader: async ({ context, deps }) => {
+  loader: ({ context, deps }) => {
     const prefetches: Promise<unknown>[] = [
       context.queryClient.ensureQueryData(spotCitiesQuery(deps.countryCode)),
       context.queryClient.ensureQueryData(
@@ -64,11 +64,11 @@ export const Route = createFileRoute("/_protected/spots")({
         context.queryClient.ensureQueryData(spotDetailQuery(deps.spot)),
       );
     }
+    const work = Promise.all(prefetches);
     if (typeof window === "undefined") {
-      await Promise.all(prefetches);
-    } else {
-      void Promise.all(prefetches);
+      return work;
     }
+    void work;
   },
   head: () => ({
     meta: [{ title: `Peta Sudut Baca | ${siteConfig.name}` }],
@@ -91,6 +91,7 @@ function SpotsPage() {
         ...patch,
       }),
       replace: options?.replace ?? false,
+      resetScroll: false,
     });
   };
 

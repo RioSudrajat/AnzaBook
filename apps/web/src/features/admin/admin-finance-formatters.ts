@@ -4,17 +4,17 @@ export type AdminBadgeTone =
 export function adminBadgeToneClass(tone: AdminBadgeTone): string {
   switch (tone) {
     case "verified":
-      return "border-[var(--color-verified)]/45 bg-[var(--color-verified-soft)] text-[var(--color-ink)]";
+      return "border-[var(--admin-badge-verified)] bg-[var(--admin-badge-verified)] text-white";
     case "success":
-      return "border-[var(--color-green)]/45 bg-[var(--color-green-soft)] text-[var(--color-ink)]";
+      return "border-foreground bg-foreground text-background";
     case "warning":
-      return "border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)] text-[var(--color-ink)]";
+      return "border-[var(--admin-chart-tangerine)] bg-[var(--admin-chart-tangerine)] text-[#151311]";
     case "danger":
-      return "border-[var(--color-error)]/45 bg-[var(--color-error-soft)] text-[var(--color-ink)]";
+      return "border-[var(--admin-chart-danger)] bg-[var(--admin-chart-danger)] text-white";
     case "info":
-      return "border-[var(--color-water)]/45 bg-[var(--color-paper-3)] text-[var(--color-ink)]";
+      return "border-[var(--admin-chart-charcoal)] bg-[var(--admin-chart-charcoal)] text-[#faf7f0]";
     default:
-      return "border-[var(--color-rule)] bg-[var(--color-paper-3)] text-[var(--color-muted)]";
+      return "border-[var(--color-rule)] bg-[var(--color-paper-3)] text-foreground";
   }
 }
 

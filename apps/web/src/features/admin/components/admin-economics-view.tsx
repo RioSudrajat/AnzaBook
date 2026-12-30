@@ -77,22 +77,22 @@ const PAGE_LIMIT = 20;
 const SPLIT_CHART_CONFIG = {
   platformPct: {
     label: "Platform AnzaBook (%)",
-    color: "var(--color-accent)",
+    color: "var(--admin-chart-tangerine)",
   },
   partnerPct: {
     label: "Mitra / Creator Pool (%)",
-    color: "var(--color-green)",
+    color: "var(--admin-chart-ink)",
   },
 } satisfies ChartConfig;
 
 const QUOTA_CHART_CONFIG = {
   claimed: {
     label: "Terpakai",
-    color: "var(--color-accent)",
+    color: "var(--admin-chart-tangerine)",
   },
   remaining: {
     label: "Sisa Kuota",
-    color: "var(--color-water)",
+    color: "var(--admin-chart-sand)",
   },
 } satisfies ChartConfig;
 
@@ -786,20 +786,6 @@ export function AdminEconomicsView({
           ambang batas persetujuan 2 staf, dan kampanye afiliasi terkuota.
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              void configQuery.refetch();
-              if (activeTab === "affiliates") void affiliatesQuery.refetch();
-            }}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-medium hover:bg-[var(--color-paper-3)] cursor-pointer"
-          >
-            <RefreshCw
-              className={`size-3.5 ${configQuery.isFetching || affiliatesQuery.isFetching ? "animate-spin" : ""}`}
-              aria-hidden="true"
-            />
-            <span>Muat Ulang</span>
-          </button>
           {activeTab === "affiliates" && canManageAffiliates && (
             <button
               type="button"
@@ -864,10 +850,10 @@ export function AdminEconomicsView({
       {feedback && (
         <div
           role={feedback.type === "error" ? "alert" : "status"}
-          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+          className={`flex items-center justify-between gap-3 rounded-xl border border-[var(--color-rule)] border-l-[3px] bg-[var(--color-paper-2)] px-4 py-3 text-xs text-foreground ${
             feedback.type === "error"
-              ? "border-[var(--color-error)]/40 bg-[var(--color-error-soft)] text-foreground"
-              : "border-[var(--color-green)]/40 bg-[var(--color-green-soft)] text-foreground"
+              ? "border-l-[var(--admin-chart-danger)]"
+              : "border-l-foreground"
           }`}
         >
           <span>{feedback.text}</span>
@@ -915,7 +901,7 @@ export function AdminEconomicsView({
             !parsedPayload ? (
             <div
               role="alert"
-              className="rounded-2xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-6 text-center space-y-3"
+              className="rounded-2xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-6 text-center space-y-3"
             >
               <AlertCircle
                 className="mx-auto size-6 text-[var(--color-error)]"
@@ -964,7 +950,7 @@ export function AdminEconomicsView({
                 {configValidationError && (
                   <div
                     role="alert"
-                    className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3 text-xs text-foreground"
+                    className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper)] p-3 text-xs text-foreground"
                   >
                     {configValidationError}
                   </div>
@@ -1365,11 +1351,11 @@ export function AdminEconomicsView({
 
                 <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground border-t border-[var(--color-rule)] pt-3">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="size-2.5 rounded-sm bg-[var(--color-green)]" />
+                    <span className="size-2.5 rounded-sm bg-[var(--admin-chart-ink)]" />
                     Mitra / Creator Pool
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="size-2.5 rounded-sm bg-[var(--color-accent)]" />
+                    <span className="size-2.5 rounded-sm bg-[var(--admin-chart-tangerine)]" />
                     Biaya Platform AnzaBook
                   </span>
                 </div>
@@ -1631,7 +1617,7 @@ export function AdminEconomicsView({
           {saveError && (
             <div
               role="alert"
-              className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3 text-xs"
+              className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-3 text-xs"
             >
               {saveError}
             </div>
@@ -1719,7 +1705,7 @@ export function AdminEconomicsView({
           {campError && (
             <div
               role="alert"
-              className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3 text-xs"
+              className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-3 text-xs"
             >
               {campError}
             </div>

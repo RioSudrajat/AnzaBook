@@ -98,11 +98,11 @@ const STATUS_TABS: ReadonlyArray<{ value: CatalogStatusTab; label: string }> = [
 const catalogChartConfig = {
   activeCount: {
     label: "Tayang",
-    color: "var(--color-accent)",
+    color: "var(--admin-chart-tangerine)",
   },
   archivedCount: {
     label: "Terarsip",
-    color: "var(--color-muted)",
+    color: "var(--admin-chart-stone)",
   },
 } satisfies ChartConfig;
 
@@ -799,7 +799,7 @@ function CatalogBookInspectorBody({
                       className="w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-3 text-xs disabled:opacity-65"
                     />
                   </div>
-                  <div className="flex items-start gap-3 rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)]/50 p-3">
+                  <div className="flex items-start gap-3 rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-tangerine)] bg-[var(--color-paper-2)] p-3">
                     <BookCover
                       book={{
                         title: title || detail.title,
@@ -1462,74 +1462,41 @@ export function AdminCatalogView({
       label: "Total Buku",
       value: summary?.totalBooks,
       sub: `${(summary?.totalReads ?? 0).toLocaleString("id-ID")} dibaca`,
-      active: statusTab === "all" && policy === "all" && orphanFilter === "all",
-      onClick: resetFilters,
     },
     {
       label: "Tayang",
       value: summary?.activeBooksCount,
       sub: "Aktif di katalog",
-      active: statusTab === "active",
-      onClick: () =>
-        onSearchChange({ status: "active", orphan: "all", offset: 0 }),
     },
     {
       label: "Gratis Terbuka",
       value: summary?.freeOpenCount,
       sub: "Akses terbuka",
-      active: policy === "free_open",
-      onClick: () =>
-        onSearchChange({
-          policy: policy === "free_open" ? "all" : "free_open",
-          offset: 0,
-        }),
     },
     {
       label: "Langganan Nakama",
       value: summary?.nakamaCount,
       sub: "Creator Pool",
-      active: policy === "nakama_subscription",
-      onClick: () =>
-        onSearchChange({
-          policy:
-            policy === "nakama_subscription" ? "all" : "nakama_subscription",
-          offset: 0,
-        }),
     },
     {
       label: "Beli Putus",
       value: summary?.singlePurchaseCount,
       sub: "Satuan digital",
-      active: policy === "single_purchase",
-      onClick: () =>
-        onSearchChange({
-          policy: policy === "single_purchase" ? "all" : "single_purchase",
-          offset: 0,
-        }),
     },
     {
       label: "Buletin Mingguan",
       value: summary?.weeklyBulletinCount,
       sub: "Sorotan beranda",
-      active: statusTab === "bulletin",
-      onClick: () =>
-        onSearchChange({ status: "bulletin", orphan: "all", offset: 0 }),
     },
     {
       label: "Terarsip",
       value: summary?.archivedCount,
       sub: "Takedown / arsip",
-      active: statusTab === "archived",
-      onClick: () =>
-        onSearchChange({ status: "archived", orphan: "all", offset: 0 }),
     },
     {
       label: "Buku Yatim",
       value: summary?.orphanCount,
       sub: `${summary?.orphanPublisherCount ?? 0} pub · ${summary?.orphanAuthorCount ?? 0} penulis`,
-      active: statusTab === "orphan" || orphanFilter !== "all",
-      onClick: () =>
-        onSearchChange({ status: "orphan", orphan: "any", offset: 0 }),
     },
   ];
 
@@ -1551,20 +1518,6 @@ export function AdminCatalogView({
             <Users className="size-4" aria-hidden="true" />
             Pengurus Redaksi
           </Link>
-          <button
-            type="button"
-            onClick={() => {
-              void summaryQuery.refetch();
-              void booksQuery.refetch();
-            }}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <RefreshCw
-              className={`size-3.5 ${booksQuery.isFetching || summaryQuery.isFetching ? "animate-spin" : ""}`}
-              aria-hidden="true"
-            />
-            Muat Ulang
-          </button>
         </div>
       </div>
 
@@ -1610,22 +1563,16 @@ export function AdminCatalogView({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-rule)]">
         {kpiCards.map((card) => (
-          <button
+          <div
             key={card.label}
-            type="button"
-            onClick={card.onClick}
-            className={`min-h-[84px] rounded-2xl border p-3.5 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-              card.active
-                ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/45"
-                : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)]"
-            }`}
+            className="bg-[var(--color-paper-2)] p-3.5 sm:p-4"
           >
-            <p className="text-xs font-medium text-muted-foreground">
+            <p className="text-xs font-medium text-muted-foreground truncate">
               {card.label}
             </p>
-            <p className="mt-1 font-mono text-xl font-bold tabular-nums text-foreground">
+            <p className="mt-1 font-sans text-xl font-bold tabular-nums tracking-tight text-foreground">
               {card.value !== undefined
                 ? card.value.toLocaleString("id-ID")
                 : "-"}
@@ -1633,7 +1580,7 @@ export function AdminCatalogView({
             <p className="mt-0.5 text-[11px] text-muted-foreground truncate">
               {card.sub}
             </p>
-          </button>
+          </div>
         ))}
       </div>
 
@@ -1742,7 +1689,7 @@ export function AdminCatalogView({
                             }
                             className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
                               isSelected
-                                ? "bg-[var(--color-accent-soft)]/50 text-foreground"
+                                ? "bg-[var(--color-paper-3)] border-l-[3px] border-l-[var(--admin-chart-tangerine)] text-foreground"
                                 : "hover:bg-[var(--color-paper-2)]"
                             }`}
                           >
@@ -1824,7 +1771,7 @@ export function AdminCatalogView({
         </div>
 
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="relative flex-1 min-w-[220px] sm:max-w-sm">
+          <div className="relative flex-1 min-w-[260px] sm:max-w-md">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground"
               aria-hidden="true"
@@ -1835,7 +1782,7 @@ export function AdminCatalogView({
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Cari judul, penulis, slug, atau ISBN..."
               aria-label="Cari buku di katalog"
-              className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] pl-9 pr-10 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              className={`min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] pl-9 ${searchInput ? "pr-10" : "pr-3.5"} text-xs text-foreground focus-visible:outline-2 focus-visible:outline-ring`}
             />
             {searchInput && (
               <button

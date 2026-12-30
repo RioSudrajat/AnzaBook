@@ -20,7 +20,7 @@ export const Route = createFileRoute("/_protected/admin/users/$userId")({
       throw notFound();
     }
   },
-  loader: async ({ context, params }) => {
+  loader: ({ context, params }) => {
     const work = context.queryClient
       .ensureQueryData(adminUserDossierQuery(params.userId))
       .catch((err) => {
@@ -30,8 +30,7 @@ export const Route = createFileRoute("/_protected/admin/users/$userId")({
         return undefined;
       });
     if (typeof window === "undefined") {
-      await work;
-      return;
+      return work;
     }
     void work;
   },

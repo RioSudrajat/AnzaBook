@@ -137,6 +137,35 @@
   --surface-obsidian-ink: oklch(96% 0.011 85);
   --surface-obsidian-muted: oklch(74% 0.012 75);
   --surface-obsidian-rule: oklch(96% 0.011 85 / 0.14);
+
+  /* Admin console solid editorial tokens */
+  --admin-rail-bg: #13110f;
+  --admin-rail-surface: #1d1a17;
+  --admin-rail-active: #26221e;
+  --admin-rail-ink: #faf7f0;
+  --admin-rail-muted: #a69c8e;
+  --admin-rail-rule: #2c2722;
+
+  --admin-chart-ink: #151311;
+  --admin-chart-tangerine: #f06a24;
+  --admin-chart-burnt: #b34009;
+  --admin-chart-charcoal: #595249;
+  --admin-chart-stone: #8a8074;
+  --admin-chart-sand: #ddd4c5;
+  --admin-chart-prev: #b8aea0;
+  --admin-chart-danger: #b83227;
+  --admin-badge-verified: #0e74b8;
+
+  --admin-heat-5-bg: #151311;
+  --admin-heat-5-ink: #faf7f0;
+  --admin-heat-4-bg: #9e3706;
+  --admin-heat-4-ink: #ffffff;
+  --admin-heat-3-bg: #f06a24;
+  --admin-heat-3-ink: #151311;
+  --admin-heat-2-bg: #ddd4c5;
+  --admin-heat-2-ink: #151311;
+  --admin-heat-1-bg: #efeae0;
+  --admin-heat-1-ink: #3f3a34;
 }
 
 /* Furrow Manila (day), explicit on both :root and [data-theme="manila"] */
@@ -278,6 +307,29 @@
   --color-error-soft: oklch(28% 0.06 25);
   --color-verified: #38a8f5;
   --color-verified-soft: color-mix(in oklch, #38a8f5 20%, var(--color-paper-2));
+  --admin-rail-bg: #0c0b09;
+  --admin-rail-surface: #171512;
+  --admin-rail-active: #24201c;
+  --admin-rail-rule: #282420;
+  --admin-chart-ink: #f3ede2;
+  --admin-chart-tangerine: #f06a24;
+  --admin-chart-burnt: #e38246;
+  --admin-chart-charcoal: #b5aba0;
+  --admin-chart-stone: #8f867b;
+  --admin-chart-sand: #4f4841;
+  --admin-chart-prev: #6d655c;
+  --admin-chart-danger: #d94c41;
+  --admin-badge-verified: #0e74b8;
+  --admin-heat-5-bg: #faf7f0;
+  --admin-heat-5-ink: #13110f;
+  --admin-heat-4-bg: #f06a24;
+  --admin-heat-4-ink: #13110f;
+  --admin-heat-3-bg: #b34009;
+  --admin-heat-3-ink: #ffffff;
+  --admin-heat-2-bg: #3b352f;
+  --admin-heat-2-ink: #f3ede2;
+  --admin-heat-1-bg: #2a2622;
+  --admin-heat-1-ink: #c7bfb3;
   --highlight-paper-yellow: oklch(34% 0.075 90);
   --highlight-paper-tangerine: oklch(33% 0.08 42);
   --highlight-paper-sage: oklch(31% 0.055 150);
@@ -1351,15 +1403,112 @@ dialog::backdrop {
       flip-inline,
       flip-block flip-inline;
   }
+
+  .admin-workspace-popover[popover] {
+    inset: auto;
+    margin: 0 0 0.5rem 0;
+    position-area: block-start span-inline-end;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+
+  .admin-account-popover[popover] {
+    inset: auto;
+    margin: 0.5rem 0 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
 }
 
 @supports not (position-area: block-start) {
   .sidebar-profile-popover[popover],
   .header-profile-popover[popover],
-  .timeline-switcher-popover[popover] {
+  .timeline-switcher-popover[popover],
+  .admin-account-popover[popover] {
     position: fixed;
     inset: auto;
     margin: 0;
+  }
+
+  .admin-workspace-popover[popover] {
+    position: fixed;
+    inset: auto auto 4.5rem 0.75rem;
+    margin: 0;
+  }
+}
+
+.admin-obsidian-rail {
+  color-scheme: only dark;
+  background-color: var(--admin-rail-bg);
+  color: var(--admin-rail-ink);
+}
+
+/* MWG Tabs: forced-colors safe underline + progressive CSS Anchor Positioning transition */
+.admin-tablist {
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.admin-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+.admin-tablist [role="tab"] {
+  position: relative;
+  flex: none;
+}
+
+.admin-tablist [role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--color-accent);
+}
+
+@supports (position-anchor: --admin-active-tab) and
+  (anchor-scope: --admin-active-tab) {
+  .admin-tablist {
+    anchor-scope: --admin-active-tab;
+  }
+
+  .admin-tablist [role="tab"][aria-selected="true"] {
+    anchor-name: --admin-active-tab;
+  }
+
+  .admin-tablist [role="tab"][aria-selected="true"]::after {
+    content: none;
+  }
+
+  .admin-tablist::before {
+    content: "";
+    position: absolute;
+    position-anchor: --admin-active-tab;
+    inset-block-end: 0;
+    inset-inline-start: anchor(self-start);
+    inset-inline-end: anchor(self-end);
+    block-size: 3px;
+    background: var(--color-accent);
+    pointer-events: none;
+  }
+
+  @media (forced-colors: active) {
+    .admin-tablist::before {
+      background: CanvasText;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .admin-tablist::before {
+      transition: inset 180ms var(--ease-out);
+    }
   }
 }
 

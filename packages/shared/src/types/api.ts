@@ -1934,7 +1934,15 @@ export type AdminSlaQueueItemDto = {
 };
 
 export type AdminServiceHealthItemDto = {
-  key: "database" | "payment" | "email" | "storage";
+  key:
+    | "database"
+    | "workers_runtime"
+    | "storage"
+    | "email"
+    | "oauth"
+    | "payment"
+    | "bank_crypto"
+    | "telemetry";
   label: string;
   status: "healthy" | "dev_fallback" | "unconfigured" | "degraded";
   detail: string;
@@ -1946,6 +1954,69 @@ export type AdminDashboardReadingPointDto = {
   activeReaders: number;
   validSessions: number;
   prevActiveReaders: number;
+};
+
+export type AdminDashboardAppTrafficPointDto = {
+  date: string;
+  guestVisitors: number;
+  signedInActive: number;
+  guestConversions: number;
+  prevTotalVisitors: number;
+};
+
+export type AdminDashboardAppTrafficSummaryDto = {
+  totalAppVisitorsInPeriod: number;
+  guestVisitorsInPeriod: number;
+  newGuestVisitorsInPeriod: number;
+  returningGuestVisitorsInPeriod: number;
+  signedInActiveInPeriod: number;
+  guestToAccountConversionsInPeriod: number;
+  prevTotalAppVisitorsInPeriod: number;
+  prevGuestVisitorsInPeriod: number;
+  prevSignedInActiveInPeriod: number;
+  lastPresenceAt: string | null;
+};
+
+export type AdminRetentionSummaryMetricDto = {
+  ratePercent: number | null;
+  retainedCount: number;
+  eligibleCount: number;
+  previousRatePercent: number | null;
+};
+
+export type AdminRetentionBucketDto = {
+  offset: number;
+  label: string;
+  retainedCount: number | null;
+  ratePercent: number | null;
+};
+
+export type AdminRetentionCohortRowDto = {
+  cohortStartDate: string;
+  cohortLabel: string;
+  cohortSize: number;
+  buckets: AdminRetentionBucketDto[];
+};
+
+export type AdminRetentionDto = {
+  segment: "all" | "signed_in" | "guest";
+  granularity: "weekly" | "daily";
+  generatedAt: string;
+  trackingStartedAt: string | null;
+  summary: {
+    d1: AdminRetentionSummaryMetricDto;
+    d7: AdminRetentionSummaryMetricDto;
+    d30: AdminRetentionSummaryMetricDto;
+    guestConversion: {
+      newGuestsCount: number;
+      returningGuestsCount: number;
+      convertedCount: number;
+      conversionRatePercent: number | null;
+      returningRatePercent: number | null;
+    };
+  };
+  bucketLabels: string[];
+  cohorts: AdminRetentionCohortRowDto[];
 };
 
 export type AdminDashboardRevenuePointDto = {
@@ -1982,6 +2053,7 @@ export type AdminDashboardDto = {
     activeNakamaMembers: number;
     publishedBooksCount: number;
   };
+  appTraffic: AdminDashboardAppTrafficSummaryDto;
   previousPeriod: {
     newUsersInPeriod: number;
     activeReadersInPeriod: number;
@@ -2000,6 +2072,7 @@ export type AdminDashboardDto = {
   } | null;
   series: {
     readingGrowth: AdminDashboardReadingPointDto[];
+    appTraffic: AdminDashboardAppTrafficPointDto[];
     revenue: AdminDashboardRevenuePointDto[] | null;
   };
   funnel: AdminDashboardFunnelStepDto[];

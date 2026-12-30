@@ -15,7 +15,6 @@ import {
   Flag,
   MessageSquare,
   Newspaper,
-  RefreshCw,
   RotateCcw,
   Search,
   Star,
@@ -344,21 +343,6 @@ export function AdminModerationView({
       tabRefs.current[nextIndex]?.focus();
     }
   };
-
-  const handleRefresh = () => {
-    void summaryQuery.refetch();
-    if (subTab === "reports") void reportsQuery.refetch();
-    if (subTab === "reviews") void reviewsQuery.refetch();
-    if (subTab === "comments") void commentsQuery.refetch();
-    if (subTab === "posts") void postsQuery.refetch();
-  };
-
-  const isRefreshing =
-    summaryQuery.isFetching ||
-    (subTab === "reports" && reportsQuery.isFetching) ||
-    (subTab === "reviews" && reviewsQuery.isFetching) ||
-    (subTab === "comments" && commentsQuery.isFetching) ||
-    (subTab === "posts" && postsQuery.isFetching);
 
   const hasActiveFilter =
     Boolean(appliedSearch) ||
@@ -839,111 +823,68 @@ export function AdminModerationView({
 
   return (
     <div className="space-y-5">
-      {/* Intro & Refresh */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">
-          Tindak lanjuti laporan konten dari pembaca, moderasi ulasan buku,
-          komentar paragraf, dan seluruh jenis postingan feed publik secara
-          teraudit.
-        </p>
-        <button
-          type="button"
-          onClick={handleRefresh}
-          disabled={isRefreshing}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 self-start sm:self-auto rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-50"
-        >
-          <RefreshCw
-            className={`size-4 ${isRefreshing ? "animate-spin motion-reduce:animate-none" : ""}`}
-            aria-hidden="true"
-          />
-          <span>Muat Ulang</span>
-        </button>
-      </div>
+      <p className="text-sm text-muted-foreground max-w-2xl">
+        Tindak lanjuti laporan konten dari pembaca, moderasi ulasan buku,
+        komentar paragraf, dan seluruh jenis postingan feed publik secara
+        teraudit.
+      </p>
 
-      {/* 4 Interactive KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <button
-          type="button"
-          onClick={() =>
-            onSearchChange({ subtab: "reports", status: "open", offset: 0 })
-          }
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            subTab === "reports"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+      {/* 4 Static Display KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-rule)]">
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <Flag
-              className="size-3.5 text-[var(--color-error)]"
+              className="size-3.5 shrink-0 text-[var(--color-error)]"
               aria-hidden="true"
             />
-            <span>Laporan Terbuka</span>
+            <span className="truncate">Laporan Terbuka</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.openReportsCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.openReportsCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">Perlu keputusan staf</p>
-        </button>
+          <p className="text-xs text-muted-foreground truncate">
+            Perlu keputusan staf
+          </p>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => onSearchChange({ subtab: "reviews", offset: 0 })}
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            subTab === "reviews"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <BookOpen className="size-3.5" aria-hidden="true" />
-            <span>Ulasan Buku</span>
+            <BookOpen className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Ulasan Buku</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.reviewsCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.reviewsCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">Total ulasan tayang</p>
-        </button>
+          <p className="text-xs text-muted-foreground truncate">
+            Total ulasan tayang
+          </p>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => onSearchChange({ subtab: "comments", offset: 0 })}
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            subTab === "comments"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <MessageSquare className="size-3.5" aria-hidden="true" />
-            <span>Komentar Paragraf</span>
+            <MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Komentar Paragraf</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.commentsCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.commentsCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">Diskusi di E-Reader</p>
-        </button>
+          <p className="text-xs text-muted-foreground truncate">
+            Diskusi di E-Reader
+          </p>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => onSearchChange({ subtab: "posts", offset: 0 })}
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            subTab === "posts"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <Newspaper className="size-3.5" aria-hidden="true" />
-            <span>Feed Publik</span>
+            <Newspaper className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Feed Publik</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.publishedFeedCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.publishedFeedCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground truncate">
             Catatan, artikel, kutipan, sesi
           </p>
-        </button>
+        </div>
       </div>
 
       {feedback && (
@@ -1641,7 +1582,7 @@ export function AdminModerationView({
 
             {actionTarget.kind === "report" &&
               actionTarget.decision === "resolved" && (
-                <label className="flex items-start gap-2.5 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)]/60 p-3 text-xs font-medium text-foreground cursor-pointer">
+                <label className="flex items-start gap-2.5 rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper)] p-3 text-xs font-medium text-foreground cursor-pointer">
                   <input
                     type="checkbox"
                     checked={removeTargetOnResolve}

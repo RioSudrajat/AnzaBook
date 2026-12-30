@@ -66,22 +66,22 @@ const FILTER_OPTIONS: ReadonlyArray<{
 const ACQUISITION_CHART_CONFIG = {
   verifiedSignups: {
     label: "Pendaftar Terverifikasi",
-    color: "var(--color-green)",
+    color: "var(--admin-chart-ink)",
   },
   unverifiedSignups: {
     label: "Belum Verifikasi Email",
-    color: "var(--color-accent)",
+    color: "var(--admin-chart-tangerine)",
   },
   nakamaActivations: {
     label: "Aktivasi Nakama Baru",
-    color: "var(--color-water)",
+    color: "var(--admin-chart-stone)",
   },
 } satisfies ChartConfig;
 
 const SEGMENT_CHART_CONFIG = {
   count: {
     label: "Jumlah Akun",
-    color: "var(--color-accent-text)",
+    color: "var(--admin-chart-ink)",
   },
 } satisfies ChartConfig;
 
@@ -188,14 +188,6 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
     ? counts.emailUnverified + counts.drmSuspended + counts.banned
     : 0;
 
-  const attentionDefaultFilter: AdminUsersFilter = counts
-    ? counts.banned > 0
-      ? "banned"
-      : counts.drmSuspended > 0
-        ? "drm_suspended"
-        : "email_unverified"
-    : "email_unverified";
-
   const segmentBars = useMemo(() => {
     if (!counts) return [];
     const regularCount = Math.max(0, counts.all - counts.nakamaActive);
@@ -204,43 +196,43 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
         label: "Reguler",
         filter: "all" as AdminUsersFilter,
         count: regularCount,
-        fill: "var(--color-muted)",
+        fill: "var(--admin-chart-stone)",
       },
       {
         label: "Nakama Aktif",
         filter: "nakama_active" as AdminUsersFilter,
         count: counts.nakamaActive,
-        fill: "var(--color-accent)",
+        fill: "var(--admin-chart-tangerine)",
       },
       {
         label: "Penulis Resmi",
         filter: "verified_author" as AdminUsersFilter,
         count: counts.verifiedAuthor,
-        fill: "var(--color-green)",
+        fill: "var(--admin-chart-ink)",
       },
       {
         label: "Pengurus Mitra",
         filter: "partner_manager" as AdminUsersFilter,
         count: counts.partnerManager,
-        fill: "var(--color-water)",
+        fill: "var(--admin-chart-charcoal)",
       },
       {
         label: "Belum Verifikasi",
         filter: "email_unverified" as AdminUsersFilter,
         count: counts.emailUnverified,
-        fill: "var(--color-accent-text)",
+        fill: "var(--admin-chart-burnt)",
       },
       {
         label: "Beku DRM",
         filter: "drm_suspended" as AdminUsersFilter,
         count: counts.drmSuspended,
-        fill: "var(--color-error)",
+        fill: "var(--admin-chart-danger)",
       },
       {
         label: "Dibatasi",
         filter: "banned" as AdminUsersFilter,
         count: counts.banned,
-        fill: "var(--color-error)",
+        fill: "var(--admin-chart-danger)",
       },
     ];
   }, [counts]);
@@ -333,11 +325,8 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
         render: (row) =>
           row.isNakamaActive ? (
             <div className="space-y-0.5">
-              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--color-ink)]">
-                <Crown
-                  className="size-3 text-[var(--color-accent-text)]"
-                  aria-hidden="true"
-                />
+              <span className="inline-flex items-center gap-1 rounded-md bg-[var(--admin-chart-tangerine)] px-2 py-0.5 text-xs font-semibold text-[#151311]">
+                <Crown className="size-3" aria-hidden="true" />
                 Nakama Aktif
               </span>
               <p className="text-[11px] text-muted-foreground font-mono tabular-nums">
@@ -359,13 +348,12 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
               </span>
             )}
             {row.authorStatus === "verified" && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-verified)]/45 bg-[var(--color-verified-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink)]">
-                <VerifiedBadge entityType="author" size="xs" />
+              <span className="inline-flex items-center gap-1 rounded-md bg-[var(--admin-badge-verified)] px-2 py-0.5 text-[11px] font-semibold text-white">
                 Penulis Resmi
               </span>
             )}
             {row.isPartnerManager && (
-              <span className="inline-flex items-center rounded-md border border-[var(--color-water)]/35 bg-[var(--color-water-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink)]">
+              <span className="inline-flex items-center rounded-md bg-[var(--admin-chart-charcoal)] px-2 py-0.5 text-[11px] font-semibold text-[#faf7f0]">
                 Pengurus Mitra
               </span>
             )}
@@ -383,30 +371,24 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
         render: (row) => (
           <div className="flex flex-wrap gap-1.5">
             {row.banned && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--color-ink)]">
-                <UserX
-                  className="size-3 text-[var(--color-error)]"
-                  aria-hidden="true"
-                />
+              <span className="inline-flex items-center gap-1 rounded-md bg-[var(--admin-chart-danger)] px-2 py-0.5 text-xs font-semibold text-white">
+                <UserX className="size-3" aria-hidden="true" />
                 Dibatasi
               </span>
             )}
             {row.isDrmSuspended && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-error)]/35 bg-[var(--color-accent-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--color-ink)]">
-                <ShieldAlert
-                  className="size-3 text-[var(--color-error)]"
-                  aria-hidden="true"
-                />
+              <span className="inline-flex items-center gap-1 rounded-md bg-[var(--admin-chart-tangerine)] px-2 py-0.5 text-xs font-semibold text-[#151311]">
+                <ShieldAlert className="size-3" aria-hidden="true" />
                 Beku DRM
               </span>
             )}
             {!row.emailVerified && (
-              <span className="inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-3)] px-2 py-0.5 text-xs font-medium text-muted-foreground">
+              <span className="inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-3)] px-2 py-0.5 text-xs font-medium text-foreground">
                 Belum Verifikasi
               </span>
             )}
             {!row.banned && !row.isDrmSuspended && row.emailVerified && (
-              <span className="inline-flex items-center rounded-md border border-[var(--color-green)]/30 bg-[var(--color-green-soft)] px-2 py-0.5 text-xs font-medium text-[var(--color-ink)]">
+              <span className="inline-flex items-center rounded-md bg-foreground px-2 py-0.5 text-xs font-semibold text-background">
                 Normal
               </span>
             )}
@@ -440,9 +422,9 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
 
         <form
           onSubmit={handleSearchSubmit}
-          className="flex w-full sm:w-auto items-center gap-2"
+          className="flex w-full sm:w-auto sm:min-w-[360px] items-center gap-2"
         >
-          <div className="relative flex-1 sm:w-80">
+          <div className="relative flex-1 sm:w-80 lg:w-96">
             <Search
               className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground"
               aria-hidden="true"
@@ -453,7 +435,7 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Cari nama, email, atau @username…"
               aria-label="Cari pengguna berdasarkan nama, email, atau username"
-              className="w-full min-h-11 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] pl-10 pr-11 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              className={`w-full min-h-11 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] pl-10 ${searchInput ? "pr-11" : "pr-3.5"} text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring`}
             />
             {searchInput && (
               <button
@@ -478,121 +460,86 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
         </form>
       </div>
 
-      {/* U0: Strip 4 Kartu KPI Operasional (Klik = Filter Cepat) */}
+      {/* U0: Unified 4-Column Display KPI Strip (Non-selectable) */}
       <section
         aria-label="Ringkasan KPI pengguna"
-        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3"
+        className="grid grid-cols-2 xl:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-rule)]"
       >
-        <button
-          type="button"
-          onClick={() => handleFilterChange("all")}
-          className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            search.filter === "all"
-              ? "border-[var(--color-accent)] bg-[var(--color-paper-2)]"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/40"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>Total Pengguna</span>
+        <div className="bg-[var(--color-paper-2)] p-4">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+            <span className="truncate">Total Pengguna</span>
             <Users className="size-4 shrink-0" aria-hidden="true" />
           </div>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-foreground">
+          <p className="mt-1.5 font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
             {counts ? counts.all.toLocaleString("id-ID") : "—"}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground font-mono tabular-nums">
+          <p className="mt-1 text-xs text-muted-foreground tabular-nums truncate">
             {counts
               ? `+${counts.newLast30d.toLocaleString("id-ID")} baru 30 hari`
               : "Memuat ringkasan…"}
           </p>
-        </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => handleFilterChange("nakama_active")}
-          className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            search.filter === "nakama_active"
-              ? "border-[var(--color-accent)] bg-[var(--color-paper-2)]"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/40"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>Member Nakama Aktif</span>
+        <div className="bg-[var(--color-paper-2)] p-4">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+            <span className="truncate">Member Nakama Aktif</span>
             <Crown
               className="size-4 shrink-0 text-[var(--color-accent-text)]"
               aria-hidden="true"
             />
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
+            <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
               {counts ? counts.nakamaActive.toLocaleString("id-ID") : "—"}
             </p>
             {counts && (
-              <span className="font-mono text-xs tabular-nums text-[var(--color-accent-text)]">
+              <span className="font-sans text-xs font-semibold tabular-nums text-[var(--color-accent-text)]">
                 {formatPercent(counts.nakamaActive, counts.all)}
               </span>
             )}
           </div>
-          <p className="mt-1 text-xs text-muted-foreground font-mono tabular-nums">
+          <p className="mt-1 text-xs text-muted-foreground tabular-nums truncate">
             {counts
               ? `${counts.nakamaExpiring7d.toLocaleString("id-ID")} segera habis ≤ 7 hari`
               : "Memuat ringkasan…"}
           </p>
-        </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => handleFilterChange("verified_author")}
-          className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            search.filter === "verified_author" ||
-            search.filter === "partner_manager"
-              ? "border-[var(--color-accent)] bg-[var(--color-paper-2)]"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/40"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>Penulis Resmi</span>
+        <div className="bg-[var(--color-paper-2)] p-4">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+            <span className="truncate">Penulis Resmi</span>
             <UserCheck
-              className="size-4 shrink-0 text-[var(--color-green)]"
+              className="size-4 shrink-0 text-foreground"
               aria-hidden="true"
             />
           </div>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-foreground">
+          <p className="mt-1.5 font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
             {counts ? counts.verifiedAuthor.toLocaleString("id-ID") : "—"}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground font-mono tabular-nums">
+          <p className="mt-1 text-xs text-muted-foreground tabular-nums truncate">
             {counts
               ? `${counts.partnerManager.toLocaleString("id-ID")} pengurus mitra ekosistem`
               : "Memuat ringkasan…"}
           </p>
-        </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => handleFilterChange(attentionDefaultFilter)}
-          className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            search.filter === "email_unverified" ||
-            search.filter === "drm_suspended" ||
-            search.filter === "banned"
-              ? "border-[var(--color-accent)] bg-[var(--color-paper-2)]"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/40"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>Perlu Tindak Lanjut</span>
+        <div className="bg-[var(--color-paper-2)] p-4">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+            <span className="truncate">Perlu Tindak Lanjut</span>
             <AlertTriangle
               className="size-4 shrink-0 text-[var(--color-error)]"
               aria-hidden="true"
             />
           </div>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-foreground">
+          <p className="mt-1.5 font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
             {counts ? attentionCount.toLocaleString("id-ID") : "—"}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground font-mono tabular-nums">
+          <p className="mt-1 text-xs text-muted-foreground tabular-nums truncate">
             {counts
               ? `${counts.emailUnverified} belum verif · ${counts.drmSuspended} DRM · ${counts.banned} ban`
               : "Memuat ringkasan…"}
           </p>
-        </button>
+        </div>
       </section>
 
       {/* U1 & U2: Panel Ringkasan Visual Analitik (Collapsible) */}
@@ -616,7 +563,7 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
 
         <div className="border-t border-[var(--color-rule)] p-5">
           {summaryQuery.isError ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-error)]/35 bg-[var(--color-error-soft)] px-4 py-3 text-xs text-[var(--color-ink)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper)] px-4 py-3 text-xs text-foreground">
               <span>Gagal memuat grafik ringkasan pengguna.</span>
               <button
                 type="button"
@@ -738,21 +685,23 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       className="size-2.5 rounded-xs"
-                      style={{ backgroundColor: "var(--color-green)" }}
+                      style={{ backgroundColor: "var(--admin-chart-ink)" }}
                     />
                     Terverifikasi
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       className="size-2.5 rounded-xs"
-                      style={{ backgroundColor: "var(--color-accent)" }}
+                      style={{
+                        backgroundColor: "var(--admin-chart-tangerine)",
+                      }}
                     />
                     Belum Verifikasi
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       className="h-0.5 w-3"
-                      style={{ backgroundColor: "var(--color-water)" }}
+                      style={{ backgroundColor: "var(--admin-chart-stone)" }}
                     />
                     Aktivasi Nakama
                   </span>
@@ -863,7 +812,7 @@ export function AdminUsersView({ search }: { search: AdminUsersSearchState }) {
                   <span
                     className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums ${
                       active
-                        ? "bg-[var(--color-accent-soft)] text-[var(--color-ink)]"
+                        ? "bg-foreground text-background"
                         : "bg-[var(--color-paper-3)] text-muted-foreground"
                     }`}
                   >

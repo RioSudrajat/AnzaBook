@@ -87,26 +87,26 @@ const PAGE_LIMIT = 20;
 const TREND_CHART_CONFIG = {
   nakamaNetIdr: {
     label: "Neto Nakama",
-    color: "var(--color-accent)",
+    color: "var(--admin-chart-tangerine)",
   },
   bookNetIdr: {
     label: "Neto Buku Satuan",
-    color: "var(--color-green)",
+    color: "var(--admin-chart-ink)",
   },
   taxIdr: {
     label: "PPN Terkumpul",
-    color: "var(--color-water)",
+    color: "var(--admin-chart-stone)",
   },
   issueCount: {
     label: "Gagal / Pending",
-    color: "var(--color-error)",
+    color: "var(--admin-chart-danger)",
   },
 } satisfies ChartConfig;
 
 const STATUS_CHART_CONFIG = {
   count: {
     label: "Jumlah Order",
-    color: "var(--color-accent)",
+    color: "var(--admin-chart-tangerine)",
   },
 } satisfies ChartConfig;
 
@@ -399,37 +399,37 @@ export function AdminTransactionsView({
         status: "paid",
         label: "Lunas",
         count: s.paidCount,
-        color: "var(--color-green)",
+        color: "var(--admin-chart-ink)",
       },
       {
         status: "pending",
         label: "Menunggu",
         count: s.pendingCount,
-        color: "var(--color-accent)",
+        color: "var(--admin-chart-tangerine)",
       },
       {
         status: "failed",
         label: "Gagal",
         count: s.failedCount,
-        color: "var(--color-error)",
+        color: "var(--admin-chart-danger)",
       },
       {
         status: "expired",
         label: "Kedaluwarsa",
         count: s.expiredCount,
-        color: "var(--color-muted)",
+        color: "var(--admin-chart-sand)",
       },
       {
         status: "canceled",
         label: "Dibatalkan",
         count: s.canceledCount,
-        color: "var(--color-muted)",
+        color: "var(--admin-chart-stone)",
       },
       {
         status: "refunded",
         label: "Dikembalikan",
         count: s.refundedCount,
-        color: "var(--color-water)",
+        color: "var(--admin-chart-charcoal)",
       },
     ];
   }, [summaryQuery.data]);
@@ -464,7 +464,7 @@ export function AdminTransactionsView({
             {row.buyerEmail}
           </p>
           {row.isGift && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] px-2 py-0.5 text-[10px] font-medium">
+            <span className="inline-flex items-center gap-1 rounded-md bg-[var(--admin-chart-tangerine)] px-2 py-0.5 text-[10px] font-semibold text-[#151311]">
               <Gift className="size-3" aria-hidden="true" />
               Hadiah ke{" "}
               {row.beneficiaryUsername
@@ -484,7 +484,7 @@ export function AdminTransactionsView({
             {formatPlanId(row.planId)}
           </p>
           {row.affiliateCampaignCode ? (
-            <p className="font-mono text-[11px] text-[var(--color-green)]">
+            <p className="font-mono text-[11px] font-semibold text-[var(--color-accent-text)]">
               Ref: {row.affiliateCampaignCode} (
               {formatIdr(row.affiliateCommissionIdr)})
             </p>
@@ -577,7 +577,7 @@ export function AdminTransactionsView({
                   amountIdr: row.priceIdr,
                 })
               }
-              className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-3 text-xs font-semibold text-foreground hover:brightness-95 cursor-pointer"
+              className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[var(--admin-chart-danger)] px-3 text-xs font-semibold text-white hover:opacity-90 cursor-pointer"
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
               <span>Refund</span>
@@ -628,7 +628,7 @@ export function AdminTransactionsView({
               {row.bookTitle}
             </p>
             {row.affiliateCampaignCode ? (
-              <p className="font-mono text-[11px] text-[var(--color-green)]">
+              <p className="font-mono text-[11px] font-semibold text-[var(--color-accent-text)]">
                 Ref: {row.affiliateCampaignCode} (
                 {formatIdr(row.affiliateFeeIdr)})
               </p>
@@ -714,7 +714,7 @@ export function AdminTransactionsView({
                     amountIdr: row.priceIdr,
                   })
                 }
-                className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-3 text-xs font-semibold text-foreground hover:brightness-95 cursor-pointer"
+                className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[var(--admin-chart-danger)] px-3 text-xs font-semibold text-white hover:opacity-90 cursor-pointer"
               >
                 <RotateCcw className="size-3.5" aria-hidden="true" />
                 <span>Refund</span>
@@ -753,28 +753,6 @@ export function AdminTransactionsView({
               <option value="all">Semua Waktu</option>
             </select>
           )}
-
-          <button
-            type="button"
-            onClick={() => {
-              if (canReadSummary) void summaryQuery.refetch();
-              if (activeTab === "memberships") void membershipsQuery.refetch();
-              else void booksQuery.refetch();
-            }}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-medium hover:bg-[var(--color-paper-3)] cursor-pointer"
-          >
-            <RefreshCw
-              className={`size-3.5 ${
-                summaryQuery.isFetching ||
-                membershipsQuery.isFetching ||
-                booksQuery.isFetching
-                  ? "animate-spin"
-                  : ""
-              }`}
-              aria-hidden="true"
-            />
-            <span>Muat Ulang</span>
-          </button>
 
           {canReadSummary && (
             <button
@@ -817,7 +795,7 @@ export function AdminTransactionsView({
       ) : summaryQuery.isError ? (
         <div
           role="alert"
-          className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-4 flex items-center justify-between gap-3 text-xs"
+          className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-4 flex items-center justify-between gap-3 text-xs"
         >
           <span>Gagal memuat ringkasan keuangan transaksi.</span>
           <button
@@ -831,25 +809,25 @@ export function AdminTransactionsView({
       ) : (
         summaryQuery.data && (
           <div className="space-y-4">
-            {/* 4 KPI Strip */}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-1">
-                <p className="text-xs text-muted-foreground">
+            {/* 4 Static KPI Strip (matching Dashboard hairline dividers) */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-rule)]">
+              <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
                   Omzet Kotor (Bruto)
                 </p>
-                <p className="font-serif text-xl font-bold tabular-nums text-foreground">
+                <p className="font-sans text-xl font-bold tabular-nums tracking-tight text-foreground">
                   {formatIdr(summaryQuery.data.grossIdr)}
                 </p>
-                <p className="text-[11px] font-mono text-muted-foreground">
+                <p className="text-[11px] font-sans tabular-nums text-muted-foreground">
                   {summaryQuery.data.paidCount} order lunas
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)]/50 p-4 space-y-1">
-                <p className="text-xs font-semibold text-foreground">
+              <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
                   Pendapatan Bersih (Non-PPN)
                 </p>
-                <p className="font-serif text-xl font-bold tabular-nums text-foreground">
+                <p className="font-sans text-xl font-bold tabular-nums tracking-tight text-foreground">
                   {formatIdr(summaryQuery.data.netIdr)}
                 </p>
                 <p className="text-[11px] text-muted-foreground">
@@ -857,9 +835,11 @@ export function AdminTransactionsView({
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-1">
-                <p className="text-xs text-muted-foreground">PPN Terkumpul</p>
-                <p className="font-serif text-xl font-bold tabular-nums text-foreground">
+              <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
+                  PPN Terkumpul
+                </p>
+                <p className="font-sans text-xl font-bold tabular-nums tracking-tight text-foreground">
                   {formatIdr(summaryQuery.data.taxIdr)}
                 </p>
                 <p className="text-[11px] text-muted-foreground">
@@ -867,14 +847,14 @@ export function AdminTransactionsView({
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-1">
-                <p className="text-xs text-muted-foreground">
+              <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
                   Komisi Afiliasi Tercatat
                 </p>
-                <p className="font-serif text-xl font-bold tabular-nums text-foreground">
+                <p className="font-sans text-xl font-bold tabular-nums tracking-tight text-foreground">
                   {formatIdr(summaryQuery.data.affiliateCommissionIdr)}
                 </p>
-                <p className="text-[11px] font-mono text-muted-foreground">
+                <p className="text-[11px] font-sans tabular-nums text-muted-foreground">
                   Pending: {summaryQuery.data.pendingCount} · Refund:{" "}
                   {summaryQuery.data.refundedCount}
                 </p>
@@ -1042,10 +1022,10 @@ export function AdminTransactionsView({
       {feedback && (
         <div
           role={feedback.type === "error" ? "alert" : "status"}
-          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+          className={`flex items-center justify-between gap-3 rounded-xl border border-[var(--color-rule)] border-l-[3px] bg-[var(--color-paper-2)] px-4 py-3 text-xs text-foreground ${
             feedback.type === "error"
-              ? "border-[var(--color-error)]/40 bg-[var(--color-error-soft)] text-foreground"
-              : "border-[var(--color-green)]/40 bg-[var(--color-green-soft)] text-foreground"
+              ? "border-l-[var(--admin-chart-danger)]"
+              : "border-l-foreground"
           }`}
         >
           <span>{feedback.text}</span>
@@ -1298,7 +1278,7 @@ export function AdminTransactionsView({
             ) : detailQuery.isError || !detailQuery.data ? (
               <div
                 role="alert"
-                className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-4 text-center space-y-2"
+                className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-4 text-center space-y-2"
               >
                 <AlertCircle
                   className="mx-auto size-5 text-[var(--color-error)]"
@@ -1426,8 +1406,8 @@ export function AdminTransactionsView({
                             <span
                               className={`font-mono font-bold tabular-nums ${
                                 entry.amountIdr >= 0
-                                  ? "text-[var(--color-green)]"
-                                  : "text-[var(--color-error)]"
+                                  ? "text-foreground"
+                                  : "text-[var(--admin-chart-danger)]"
                               }`}
                             >
                               {entry.amountIdr >= 0 ? "+" : ""}
@@ -1529,7 +1509,7 @@ export function AdminTransactionsView({
             </button>
           </div>
 
-          <div className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3 text-xs leading-relaxed">
+          <div className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-3 text-xs leading-relaxed">
             Tindakan ini akan mencabut akses pembaca secara langsung dan menarik
             kembali entri saldo escrow atau saldo tersedia milik mitra/platform
             yang terkait dengan transaksi ini.
@@ -1538,7 +1518,7 @@ export function AdminTransactionsView({
           {refundError && (
             <div
               role="alert"
-              className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3 text-xs font-medium"
+              className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-3 text-xs font-medium"
             >
               {refundError}
             </div>

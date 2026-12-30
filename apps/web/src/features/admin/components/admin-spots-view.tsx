@@ -15,7 +15,6 @@ import {
   Flag,
   MapPin,
   Plus,
-  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -93,7 +92,7 @@ const FILTER_TABS: ReadonlyArray<{ id: AdminSpotsFilter; label: string }> = [
 const spotsCategoryChartConfig = {
   count: {
     label: "Jumlah Sudut Baca",
-    theme: { light: "#F06A24", dark: "#FF7A38" },
+    color: "var(--admin-chart-tangerine)",
   },
 } satisfies ChartConfig;
 
@@ -461,104 +460,71 @@ export function AdminSpotsView({
               <span>Tambah Sudut Baca Resmi</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => void spotsQuery.refetch()}
-            disabled={spotsQuery.isFetching}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`size-4 ${spotsQuery.isFetching ? "animate-spin motion-reduce:animate-none" : ""}`}
-              aria-hidden="true"
-            />
-            <span>Muat Ulang</span>
-          </button>
         </div>
       </div>
 
-      {/* 4 Interactive KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <button
-          type="button"
-          onClick={() =>
-            onSearchChange({ filter: "pending_review", offset: 0 })
-          }
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            filter === "pending_review"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+      {/* 4 Static Display KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-rule)]">
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <MapPin
-              className="size-3.5 text-[var(--color-accent)]"
+              className="size-3.5 shrink-0 text-[var(--color-accent)]"
               aria-hidden="true"
             />
-            <span>Menunggu Kurasi</span>
+            <span className="truncate">Menunggu Kurasi</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.pendingCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.pendingCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">Usulan baru masuk</p>
-        </button>
+          <p className="text-xs text-muted-foreground truncate">
+            Usulan baru masuk
+          </p>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => onSearchChange({ filter: "open_reports", offset: 0 })}
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            filter === "open_reports"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <AlertTriangle
-              className="size-3.5 text-[var(--color-error)]"
+              className="size-3.5 shrink-0 text-[var(--color-error)]"
               aria-hidden="true"
             />
-            <span>Laporan Terbuka</span>
+            <span className="truncate">Laporan Terbuka</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.openReportsCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.openReportsCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground truncate">
             Perlu verifikasi lokasi
           </p>
-        </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => onSearchChange({ filter: "published", offset: 0 })}
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            filter === "published"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <ShieldCheck
-              className="size-3.5 text-[var(--color-green)]"
+              className="size-3.5 shrink-0 text-foreground"
               aria-hidden="true"
             />
-            <span>Total Tayang</span>
+            <span className="truncate">Total Tayang</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.publishedCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.publishedCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground truncate">
             Aktif di {summary.countryBreakdown.length} negara
           </p>
-        </button>
+        </div>
 
-        <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-1.5">
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-            <span>Hasil Filter Aktif</span>
+            <SlidersHorizontal
+              className="size-3.5 shrink-0"
+              aria-hidden="true"
+            />
+            <span className="truncate">Hasil Filter Aktif</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {meta?.total ?? rows.length}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {(meta?.total ?? rows.length).toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground truncate">
             {summary.rejectedCount} ditolak · {summary.closedCount} tutup
           </p>
         </div>
@@ -642,14 +608,20 @@ export function AdminSpotsView({
                           offset: 0,
                         })
                       }
-                      className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3 text-xs font-medium cursor-pointer transition-colors ${
+                      className={`inline-flex min-h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium cursor-pointer transition-colors ${
                         selected
-                          ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-foreground"
+                          ? "border-foreground bg-foreground text-background"
                           : "border-[var(--color-rule)] bg-[var(--color-paper)] text-foreground hover:bg-muted"
                       }`}
                     >
                       <CountryFlagLabel code={entry.countryCode} size="sm" />
-                      <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                      <span
+                        className={`font-mono text-[11px] tabular-nums ${
+                          selected
+                            ? "text-background/80"
+                            : "text-muted-foreground"
+                        }`}
+                      >
                         {entry.count}
                       </span>
                     </button>
