@@ -1271,7 +1271,7 @@
 [data-preview-fade] {
   mask-image: linear-gradient(
     to bottom,
-    currentColor max(0px, calc(100% - 7rem)),
+    currentColor max(35%, calc(100% - 4.5rem)),
     transparent
   );
 }

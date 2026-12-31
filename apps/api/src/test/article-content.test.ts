@@ -507,5 +507,130 @@ describe("Shared article content utilities", () => {
     expect(truncateArticleDocForGuest(shortFreeDoc, "Pendek.").truncated).toBe(
       false,
     );
+
+    const imageLedEssayDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "image",
+          attrs: {
+            src: "https://assets.avens.my.id/images/cover.png",
+            alt: "",
+          },
+        },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "Paragraf pembuka yang seharusnya tetap terlihat oleh pembaca tamu meski ada gambar sampul di awal dokumen.",
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "Paragraf kedua yang ikut muncul sebentar sebagai lanjutan konteks sebelum batas cuplikan diterapkan.",
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "Paragraf ketiga yang disembunyikan sepenuhnya untuk pembaca tamu sampai mereka masuk ke akun.",
+            },
+          ],
+        },
+      ],
+    };
+    const imageLedCut = truncateArticleDocForGuest(
+      imageLedEssayDoc,
+      "Paragraf pembuka yang seharusnya tetap terlihat oleh pembaca tamu meski ada gambar sampul di awal dokumen.\n\nParagraf kedua yang ikut muncul sebentar sebagai lanjutan konteks sebelum batas cuplikan diterapkan.\n\nParagraf ketiga yang disembunyikan sepenuhnya untuk pembaca tamu sampai mereka masuk ke akun.",
+    );
+    expect(imageLedCut.truncated).toBe(true);
+    expect(imageLedCut.text).toContain("Paragraf pembuka");
+    expect(imageLedCut.text).not.toContain("Paragraf ketiga");
+
+    const imagePlusSingleLongParagraph = Array.from(
+      { length: 137 },
+      (_, idx) => `kata${idx + 1}`,
+    ).join(" ");
+    const singleLongDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "image",
+          attrs: { src: "https://assets.avens.my.id/images/hero.png", alt: "" },
+        },
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: imagePlusSingleLongParagraph }],
+        },
+      ],
+    };
+    const singleLongCut = truncateArticleDocForGuest(
+      singleLongDoc,
+      imagePlusSingleLongParagraph,
+    );
+    expect(singleLongCut.truncated).toBe(true);
+    expect(singleLongCut.text).toContain("kata1");
+    expect(singleLongCut.text).not.toContain("kata137");
+    expect(singleLongCut.text.endsWith("…")).toBe(true);
+    expect(countWords(singleLongCut.text)).toBeLessThanOrEqual(65);
+    expect(countWords(singleLongCut.text)).toBeGreaterThanOrEqual(25);
+
+    const imageHeadingEmptyDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "image",
+          attrs: { src: "https://assets.avens.my.id/images/hero.png", alt: "" },
+        },
+        {
+          type: "heading",
+          attrs: { level: 2 },
+          content: [{ type: "text", text: "Subjudul Awal" }],
+        },
+        { type: "paragraph", content: [] },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "Kalimat pembuka pertama yang wajib tampil setelah subjudul dan gambar sampul.",
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "Kalimat kedua yang menjadi penutup cuplikan singkat untuk tamu.",
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "Bagian rahasia ketiga yang harus disembunyikan dari tamu.",
+            },
+          ],
+        },
+      ],
+    };
+    const headingCut = truncateArticleDocForGuest(
+      imageHeadingEmptyDoc,
+      "Subjudul Awal\n\nKalimat pembuka pertama yang wajib tampil setelah subjudul dan gambar sampul.\n\nKalimat kedua yang menjadi penutup cuplikan singkat untuk tamu.\n\nBagian rahasia ketiga yang harus disembunyikan dari tamu.",
+    );
+    expect(headingCut.truncated).toBe(true);
+    expect(headingCut.text).toContain("Kalimat pembuka pertama");
+    expect(headingCut.text).not.toContain("Bagian rahasia ketiga");
   });
 });

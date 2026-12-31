@@ -48,6 +48,7 @@ import { VerifiedBadge } from "@/components/profile/verified-badge";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { Button } from "@/components/ui/button";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
+import { formatCompactMetric } from "@/features/books/book-metrics";
 import { BookCover } from "@/features/books/components/book-cover";
 import {
   useReaderDrmStatus,
@@ -1247,8 +1248,12 @@ export function ArticleReaderView({
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground mt-0.5">
-                      <span className="font-mono text-[11px] tabular-nums">
-                        {publishedDateLabel} · {readMinutes} mnt baca
+                      <span
+                        className="font-mono text-[11px] tabular-nums"
+                        title={`${post.viewCount.toLocaleString("id-ID")} kali dibaca`}
+                      >
+                        {publishedDateLabel} · {readMinutes} mnt baca ·{" "}
+                        {formatCompactMetric(post.viewCount)} dibaca
                       </span>
                       {post.topicTag && (
                         <>

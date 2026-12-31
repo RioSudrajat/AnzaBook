@@ -1803,10 +1803,21 @@ export type StudioAnalyticsTopArticleDto = {
   title: string;
   coverUrl: string | null;
   publishedAt: string | null;
+  viewCount: number;
   likeCount: number;
   commentCount: number;
   bookmarkCount: number;
   wordCount: number;
+};
+
+export type StudioAnalyticsTopNoteDto = {
+  id: string;
+  excerpt: string;
+  publishedAt: string | null;
+  viewCount: number;
+  likeCount: number;
+  commentCount: number;
+  bookmarkCount: number;
 };
 
 export type StudioAnalyticsBreakdownDto = {
@@ -1818,6 +1829,8 @@ export type StudioAnalyticsBreakdownDto = {
   totalReadingMinutesInPeriod: number;
   royaltyValidMinutesInPeriod: number;
   totalUniqueReadersInPeriod: number;
+  articleViews: number;
+  noteViews: number;
   articleLikes: number;
   articleComments: number;
   articleBookmarks: number;
@@ -1846,6 +1859,7 @@ export type StudioAnalyticsSummaryDto = {
   breakdown?: StudioAnalyticsBreakdownDto;
   topBooks?: StudioAnalyticsTopBookDto[];
   topArticles?: StudioAnalyticsTopArticleDto[];
+  topNotes?: StudioAnalyticsTopNoteDto[];
 };
 
 export type AdminPageMeta = {

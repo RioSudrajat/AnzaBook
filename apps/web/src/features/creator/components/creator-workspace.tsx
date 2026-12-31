@@ -5,6 +5,7 @@ import {
   Bookmark,
   BookOpen,
   ExternalLink,
+  Eye,
   EyeOff,
   FileText,
   Globe,
@@ -38,6 +39,7 @@ import {
   ItemActionDrawer,
   type ItemActionOption,
 } from "@/components/ui/item-action-drawer";
+import { formatCompactMetric } from "@/features/books/book-metrics";
 import { BookAccessBadge } from "@/features/books/components/book-access-badge";
 import { BookCover } from "@/features/books/components/book-cover";
 import { ManuscriptCoverPlaceholder } from "@/features/books/components/manuscript-cover-placeholder";
@@ -371,7 +373,11 @@ export function CreatorWorkspace({
             ? (post.publishedAt ?? post.createdAt)
             : post.updatedAt,
         ),
-        popularity: post.likeCount + post.commentCount + post.bookmarkCount,
+        popularity:
+          post.viewCount +
+          post.likeCount +
+          post.commentCount +
+          post.bookmarkCount,
         post,
       })),
       ...filteredPublishedBooks.map((book) => ({
@@ -1328,6 +1334,14 @@ export function CreatorWorkspace({
 
                         {post.status === "published" && (
                           <div className="flex items-center gap-3.5 pt-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                            <span
+                              className="inline-flex items-center gap-1 text-foreground"
+                              title={`${post.viewCount.toLocaleString("id-ID")} tayangan`}
+                              aria-label={`${post.viewCount.toLocaleString("id-ID")} tayangan`}
+                            >
+                              <Eye className="size-3" aria-hidden="true" />
+                              {formatCompactMetric(post.viewCount)}
+                            </span>
                             <span className="inline-flex items-center gap-1">
                               <Heart className="size-3" aria-hidden="true" />
                               {post.likeCount}
