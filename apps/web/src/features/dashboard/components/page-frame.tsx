@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { AnzaLogoMark } from "@/components/brand";
-import { SiteFooter } from "@/components/site-footer";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { AppShell } from "@/features/dashboard/components/app-shell";
 import type { AppTab } from "@/features/dashboard/components/app-sidebar";
@@ -63,7 +62,7 @@ export function PageFrame({
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col justify-between">
+    <div className="min-h-screen bg-background text-foreground flex flex-col">
       <header className="sticky top-0 z-30 border-b border-border/80 bg-background/90 backdrop-blur-md px-4 sm:px-8 py-2 flex items-center justify-between">
         {showBack ? (
           <SmartBackButton fallbackTo="/" label={backLabel} />
@@ -77,13 +76,12 @@ export function PageFrame({
       </header>
       <main
         id="main-content"
-        className={`w-full mx-auto px-4 sm:px-8 py-8 flex-1 ${
+        className={`w-full mx-auto px-4 sm:px-8 py-8 pb-12 flex-1 ${
           wide ? "max-w-6xl" : "max-w-5xl"
         }`}
       >
         {children}
       </main>
-      <SiteFooter />
     </div>
   );
 }

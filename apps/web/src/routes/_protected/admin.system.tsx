@@ -92,7 +92,7 @@ export const Route = createFileRoute("/_protected/admin/system")({
     to: search.to,
     offset: search.offset ?? 0,
   }),
-  loader: async ({ context, deps }) => {
+  loader: ({ context, deps }) => {
     const role = context.session?.user.role;
     const canReadTeam = roleHasPermission(role, { team: ["read"] });
     const canReadAudit = roleHasPermission(role, { audit: ["read"] });
@@ -136,7 +136,7 @@ export const Route = createFileRoute("/_protected/admin/system")({
     }
 
     if (tasks.length > 0) {
-      await Promise.allSettled(tasks);
+      return Promise.allSettled(tasks);
     }
   },
   component: AdminSystemRoute,
@@ -167,6 +167,7 @@ function AdminSystemRoute() {
             return next;
           },
           replace: true,
+          resetScroll: false,
         });
       }}
     />

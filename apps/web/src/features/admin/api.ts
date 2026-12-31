@@ -32,6 +32,7 @@ import type {
   AdminPartnersSummaryDto,
   AdminPayoutBankAccountDto,
   AdminPayoutDisbursementDto,
+  AdminRetentionDto,
   AdminRoyaltyPreviewDto,
   AdminSpotModerationItemDto,
   AdminSpotReviewModerationRowDto,
@@ -83,6 +84,7 @@ import type {
   AdminPayoutsQuery,
   AdminProcessPayoutInput,
   AdminRefundTransactionInput,
+  AdminRetentionQuery,
   AdminResolveContentReportInput,
   AdminResolveEventReportInput,
   AdminReviewAuthorApplicationInput,
@@ -142,6 +144,17 @@ export async function getAdminDashboard(
   const { data } = await apiFetch<DataResponse<AdminDashboardDto>>(
     "/api/admin/dashboard",
     { query: { period }, signal },
+  );
+  return data;
+}
+
+export async function getAdminRetention(
+  params?: Partial<AdminRetentionQuery>,
+  signal?: AbortSignal,
+): Promise<AdminRetentionDto> {
+  const { data } = await apiFetch<DataResponse<AdminRetentionDto>>(
+    "/api/admin/retention",
+    { query: params, signal },
   );
   return data;
 }

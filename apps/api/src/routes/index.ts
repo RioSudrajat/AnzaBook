@@ -14,12 +14,14 @@ import { readingRouter } from "./reading.routes";
 import { shelvesRouter } from "./shelves.routes";
 import { socialRouter } from "./social.routes";
 import { spotsRouter } from "./spots.routes";
+import { telemetryRouter } from "./telemetry.routes";
 
 // Mounted at /api. Add a router per resource and register it here.
 export const apiRouter = Router();
 
 apiRouter.use(noStore);
 apiRouter.use("/health", healthRouter);
+apiRouter.use("/telemetry", telemetryRouter);
 apiRouter.use("/admin", adminRouter);
 apiRouter.use("/books", booksRouter);
 apiRouter.use("/economics", economicsRouter);

@@ -27,7 +27,6 @@ import {
 import { roleHasPermission } from "@starter/shared/permissions";
 import { AnzaLogoMark } from "@/components/brand";
 import { EntityAvatar } from "@/components/profile/entity-avatar";
-import { SiteFooter } from "@/components/site-footer";
 import { useLocalStorageFlag } from "@/lib/use-local-storage-flag";
 import { resolveShellDisplayUser } from "@/lib/sync-profile-session";
 import {
@@ -78,7 +77,7 @@ type AppShellProps = {
   wide?: boolean;
   /** Uses full available width without centering max-w cap (for 3-column fluid layouts like Home). */
   fluid?: boolean;
-  /** Disables container padding and footer for fullscreen workspace views like /spots. */
+  /** Disables container padding for fullscreen workspace views like /spots. */
   fullBleed?: boolean;
   /** Hides mobile top header, bottom nav, and floating composer on detail/form sub-pages that render their own back button. */
   hideMobileChrome?: boolean;
@@ -420,22 +419,18 @@ export function AppShell({
                   fluid
                     ? `flex-1 min-h-[calc(100dvh-4.5rem)] w-full px-4 sm:px-6 lg:px-8 ${
                         hideMobileChrome
-                          ? "pt-4 md:pt-6 pb-10 md:pb-8"
-                          : "pt-6 pb-28 md:pb-8"
+                          ? "pt-4 md:pt-6 pb-12"
+                          : "pt-6 pb-[calc(env(safe-area-inset-bottom)+9rem)] md:pb-12"
                       }`
                     : `flex-1 min-h-[calc(100dvh-4.5rem)] w-full mx-auto px-4 sm:px-8 ${
                         hideMobileChrome
-                          ? "pt-4 md:pt-6 pb-10 md:pb-8"
-                          : "pt-6 pb-28 md:pb-8"
+                          ? "pt-4 md:pt-6 pb-12"
+                          : "pt-6 pb-[calc(env(safe-area-inset-bottom)+9rem)] md:pb-12"
                       } ${wide ? "max-w-6xl" : "max-w-5xl"}`
                 }
               >
                 {children}
               </main>
-
-              <div className={hideMobileChrome ? "pb-0" : "pb-24 md:pb-0"}>
-                <SiteFooter />
-              </div>
             </MobilePullToRefresh>
           )}
         </div>

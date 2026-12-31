@@ -3,6 +3,7 @@ import {
   adminAuditLogExportQuerySchema,
   adminAuditLogQuerySchema,
   adminDashboardQuerySchema,
+  adminRetentionQuerySchema,
   adminStaffSearchQuerySchema,
   adminUpdateStaffRolesSchema,
 } from "@starter/shared/validators/admin";
@@ -14,6 +15,7 @@ import {
   listAdminAuditLogs,
 } from "../../services/admin-audit.service";
 import { getAdminOverview } from "../../services/admin-cms.service";
+import { getAdminRetention } from "../../services/admin-retention.service";
 import {
   getAdminDashboard,
   listAdminStaffMembers,
@@ -49,6 +51,17 @@ adminDashboardSystemRouter.get(
       callerRole: userRole,
     });
     res.json({ data: dashboard });
+  },
+);
+
+adminDashboardSystemRouter.get(
+  "/retention",
+  requirePermission({ dashboard: ["read"] }),
+  limitSystemRead,
+  async (req, res) => {
+    const query = adminRetentionQuerySchema.parse(req.query);
+    const retention = await getAdminRetention(query);
+    res.json({ data: retention });
   },
 );
 

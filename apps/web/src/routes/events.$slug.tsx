@@ -1,6 +1,5 @@
 import { createFileRoute, notFound, Link } from "@tanstack/react-router";
 import { AnzaLogoMark } from "@/components/brand";
-import { SiteFooter } from "@/components/site-footer";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { ApiError } from "@/lib/api/client";
 import { AppShell } from "@/features/dashboard/components/app-shell";
@@ -102,7 +101,7 @@ function EventPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col justify-between">
+    <div className="min-h-screen bg-background text-foreground flex flex-col">
       <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-md px-4 sm:px-8 py-3 flex items-center justify-between">
         <SmartBackButton fallbackTo="/" />
         <Link
@@ -116,14 +115,10 @@ function EventPage() {
 
       <main
         id="main-content"
-        className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-8 sm:py-10"
+        className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-8 sm:py-10 pb-12"
       >
         <EventDetailView event={event} />
       </main>
-
-      <div className="border-t border-border mt-12">
-        <SiteFooter />
-      </div>
     </div>
   );
 }

@@ -62,7 +62,7 @@ export const Route = createFileRoute("/_protected/admin/transactions")({
     sortDir: search.sortDir ?? "desc",
     offset: search.offset ?? 0,
   }),
-  loader: async ({ context, deps }) => {
+  loader: ({ context, deps }) => {
     const canReadSummary = roleHasPermission(context.session?.user.role, {
       finance: ["read-summary"],
     });
@@ -99,7 +99,11 @@ export const Route = createFileRoute("/_protected/admin/transactions")({
           .catch(() => undefined),
       );
     }
-    await Promise.all(tasks);
+    const work = Promise.all(tasks);
+    if (typeof window === "undefined") {
+      return work;
+    }
+    void work;
   },
   head: () => ({
     meta: [{ title: `Transaksi & Order Masuk | ${siteConfig.name}` }],

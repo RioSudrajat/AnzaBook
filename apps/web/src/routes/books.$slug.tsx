@@ -28,7 +28,6 @@ import type {
 } from "@starter/shared/types";
 import { AnzaLogoMark } from "@/components/brand";
 import { AuthGateDialog } from "@/components/auth-gate-dialog";
-import { SiteFooter } from "@/components/site-footer";
 import { SmartBackButton } from "@/components/smart-back-button";
 import { AppShell } from "@/features/dashboard/components/app-shell";
 import { Button } from "@/components/ui/button";
@@ -1183,9 +1182,8 @@ function BookDetailPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-24">
+    <div className="min-h-screen bg-background text-foreground pb-16">
       <main id="main-content">{body}</main>
-      <SiteFooter />
     </div>
   );
 }

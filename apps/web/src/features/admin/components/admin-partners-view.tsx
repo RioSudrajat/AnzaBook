@@ -111,12 +111,12 @@ const PILLAR_TABS: ReadonlyArray<{ id: AdminPartnerPillar; label: string }> = [
 ];
 
 const partnersChartConfig = {
-  pending: { label: "Menunggu", color: "var(--color-accent)" },
+  pending: { label: "Menunggu", color: "var(--admin-chart-tangerine)" },
   verified: {
     label: "Terverifikasi",
-    theme: { light: "#1d9bf0", dark: "#38a8f5" },
+    color: "var(--admin-chart-ink)",
   },
-  rejected: { label: "Ditolak", color: "var(--color-error)" },
+  rejected: { label: "Ditolak", color: "var(--admin-chart-danger)" },
 } satisfies ChartConfig;
 
 function getErr(err: unknown): string {
@@ -986,30 +986,11 @@ export function AdminPartnersView({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground max-w-2xl">
-          Verifikasi legalitas global Penerbit Mitra, tinjau pengajuan Penulis
-          Resmi beserta klaim buku, verifikasi Komunitas Literasi, dan kelola
-          akses pengurus langsung dari dossier.
-        </p>
-
-        <button
-          type="button"
-          onClick={() => {
-            void summaryQuery.refetch();
-            if (pillar === "publishers") void publishersQuery.refetch();
-            else if (pillar === "authors") void authorsQuery.refetch();
-            else void communitiesQuery.refetch();
-          }}
-          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          <RefreshCw
-            className={`size-3.5 ${summaryQuery.isFetching || publishersQuery.isFetching || authorsQuery.isFetching || communitiesQuery.isFetching ? "animate-spin" : ""}`}
-            aria-hidden="true"
-          />
-          Muat Ulang
-        </button>
-      </div>
+      <p className="text-sm text-muted-foreground max-w-2xl">
+        Verifikasi legalitas global Penerbit Mitra, tinjau pengajuan Penulis
+        Resmi beserta klaim buku, verifikasi Komunitas Literasi, dan kelola
+        akses pengurus langsung dari dossier.
+      </p>
 
       {feedback && (
         <div
@@ -1053,51 +1034,34 @@ export function AdminPartnersView({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-rule)]">
         {[
           {
             label: "Antrean Menunggu",
             value: summary?.totalPendingQueue,
             sub: "Perlu ditinjau",
-            active: statusFilter === "pending",
-            onClick: () => onSearchChange({ status: "pending", offset: 0 }),
           },
           {
             label: "Penerbit Mitra",
             value: summary?.publishers.total,
             sub: `${summary?.publishers.verified ?? 0} terverifikasi · ${summary?.publishers.pending ?? 0} menunggu`,
-            active: pillar === "publishers" && statusFilter !== "pending",
-            onClick: () => switchPillar("publishers"),
           },
           {
             label: "Penulis Resmi",
             value: summary?.authors.total,
             sub: `${summary?.authors.verified ?? 0} terverifikasi · ${summary?.authors.pending ?? 0} menunggu`,
-            active: pillar === "authors" && statusFilter !== "pending",
-            onClick: () => switchPillar("authors"),
           },
           {
             label: "Komunitas Literasi",
             value: summary?.communities.total,
             sub: `${summary?.communities.verified ?? 0} terverifikasi · ${summary?.communities.pending ?? 0} menunggu`,
-            active: pillar === "communities" && statusFilter !== "pending",
-            onClick: () => switchPillar("communities"),
           },
         ].map((card) => (
-          <button
-            key={card.label}
-            type="button"
-            onClick={card.onClick}
-            className={`min-h-[84px] rounded-2xl border p-3.5 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-              card.active
-                ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/45"
-                : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:bg-[var(--color-paper-3)]"
-            }`}
-          >
-            <p className="text-xs font-medium text-muted-foreground">
+          <div key={card.label} className="bg-[var(--color-paper-2)] p-4">
+            <p className="text-xs font-medium text-muted-foreground truncate">
               {card.label}
             </p>
-            <p className="mt-1 font-mono text-xl font-bold tabular-nums text-foreground">
+            <p className="mt-1 font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
               {card.value !== undefined
                 ? card.value.toLocaleString("id-ID")
                 : "-"}
@@ -1105,7 +1069,7 @@ export function AdminPartnersView({
             <p className="mt-0.5 text-[11px] text-muted-foreground truncate">
               {card.sub}
             </p>
-          </button>
+          </div>
         ))}
       </div>
 
@@ -1225,7 +1189,7 @@ export function AdminPartnersView({
                               }
                               className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
                                 isSelected
-                                  ? "bg-[var(--color-accent-soft)]/50 text-foreground"
+                                  ? "bg-[var(--color-paper-3)] border-l-[3px] border-l-[var(--admin-chart-tangerine)] text-foreground"
                                   : "hover:bg-[var(--color-paper-2)]"
                               }`}
                             >
@@ -1298,7 +1262,7 @@ export function AdminPartnersView({
         </div>
 
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="relative flex-1 min-w-[220px] sm:max-w-sm">
+          <div className="relative flex-1 min-w-[280px] sm:max-w-md">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground"
               aria-hidden="true"
@@ -1315,7 +1279,7 @@ export function AdminPartnersView({
                     : "Cari komunitas, slug, kota, atau pengaju..."
               }
               aria-label="Cari mitra ekosistem"
-              className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] pl-9 pr-10 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              className={`min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] pl-9 ${searchInput ? "pr-10" : "pr-3.5"} text-xs text-foreground focus-visible:outline-2 focus-visible:outline-ring`}
             />
             {searchInput && (
               <button

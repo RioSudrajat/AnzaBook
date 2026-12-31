@@ -62,7 +62,7 @@ export const Route = createFileRoute("/_protected/admin/drm")({
     q: search.q,
     offset: search.offset ?? 0,
   }),
-  loader: async ({ context, deps }) => {
+  loader: ({ context, deps }) => {
     const tasks: Array<Promise<unknown>> = [
       context.queryClient
         .ensureQueryData(
@@ -98,7 +98,11 @@ export const Route = createFileRoute("/_protected/admin/drm")({
       );
     }
 
-    await Promise.all(tasks);
+    const work = Promise.all(tasks);
+    if (typeof window === "undefined") {
+      return work;
+    }
+    void work;
   },
   head: () => ({
     meta: [{ title: `Keamanan DRM | ${siteConfig.name}` }],
@@ -118,6 +122,7 @@ function AdminDrmRoute() {
         ...patch,
       }),
       replace: true,
+      resetScroll: false,
     });
   };
 

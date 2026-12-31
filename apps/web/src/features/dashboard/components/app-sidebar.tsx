@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  ArrowUpRight,
   Calendar,
   Home,
   Library,
@@ -375,11 +376,19 @@ export const AppSidebar = memo(function AppSidebar({
         {hasStaffAccess(user?.role) && (
           <Link
             to="/admin"
-            className="flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-400 px-3.5 py-2 text-xs font-semibold w-full text-left transition-colors duration-150 cursor-pointer"
+            className="flex items-center justify-between gap-2.5 rounded-xl border border-[var(--admin-rail-rule)] bg-[var(--admin-rail-bg)] hover:bg-[var(--admin-rail-surface)] text-[var(--admin-rail-ink)] px-3 py-2 text-xs font-semibold w-full text-left transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
             title="Panel Admin"
           >
-            <Shield className="size-4 shrink-0" aria-hidden="true" />
-            <span className="truncate whitespace-nowrap">Panel Admin</span>
+            <span className="flex items-center gap-2.5 min-w-0">
+              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-lg bg-[var(--admin-chart-tangerine)] text-[#151311]">
+                <Shield className="size-3.5" aria-hidden="true" />
+              </span>
+              <span className="truncate whitespace-nowrap">Panel Admin</span>
+            </span>
+            <ArrowUpRight
+              className="size-3.5 shrink-0 text-[var(--admin-rail-muted)]"
+              aria-hidden="true"
+            />
           </Link>
         )}
 

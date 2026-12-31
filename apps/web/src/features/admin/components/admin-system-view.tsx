@@ -72,11 +72,11 @@ const VALID_ASSIGNABLE_ROLES = new Set<string>(
 );
 
 const AUDIT_VOLUME_CHART_CONFIG = {
-  users: { label: "Pengguna", color: "var(--color-water)" },
-  partners: { label: "Mitra & Katalog", color: "var(--color-green)" },
-  finance: { label: "Keuangan", color: "var(--color-accent-text)" },
-  moderation: { label: "Moderasi & DRM", color: "var(--color-error)" },
-  system: { label: "Tim & Sistem", color: "var(--evt-accent-am)" },
+  users: { label: "Pengguna", color: "var(--admin-chart-ink)" },
+  partners: { label: "Mitra & Katalog", color: "var(--admin-chart-charcoal)" },
+  finance: { label: "Keuangan", color: "var(--admin-chart-tangerine)" },
+  moderation: { label: "Moderasi & DRM", color: "var(--admin-chart-danger)" },
+  system: { label: "Tim & Sistem", color: "var(--admin-chart-sand)" },
 } satisfies ChartConfig;
 
 const RBAC_MATRIX_CAPABILITIES: ReadonlyArray<{
@@ -518,7 +518,7 @@ export function AdminSystemView({
               <span
                 className={`size-2 rounded-full shrink-0 ${
                   count > 0
-                    ? "bg-[var(--color-green)]"
+                    ? "bg-[var(--admin-chart-tangerine)]"
                     : "bg-[var(--color-rule)]"
                 }`}
                 aria-hidden="true"
@@ -676,9 +676,6 @@ export function AdminSystemView({
   const activeSingleDay =
     auditFrom && auditTo && auditFrom === auditTo ? auditFrom : null;
 
-  const isCurrentRefetching =
-    subTab === "team" ? staffQuery.isFetching : auditQuery.isFetching;
-
   return (
     <div className="space-y-6">
       {/* Intro & Primary Utility Bar */}
@@ -690,25 +687,6 @@ export function AdminSystemView({
         </p>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              if (subTab === "team") {
-                void staffQuery.refetch();
-              } else {
-                void auditQuery.refetch();
-              }
-            }}
-            disabled={isCurrentRefetching}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`size-3.5 ${isCurrentRefetching ? "animate-spin motion-reduce:animate-none" : ""}`}
-              aria-hidden="true"
-            />
-            <span>Muat Ulang</span>
-          </button>
-
           {subTab === "team" && canManageTeam && (
             <button
               type="button"
@@ -829,7 +807,7 @@ export function AdminSystemView({
       {/* Tab 1: Team & Permissions */}
       {subTab === "team" && canReadTeam && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-rule)]">
             <SystemKpiCard
               label="Total Staf Internal"
               value={teamStats.totalStaff.toLocaleString("id-ID")}
@@ -1372,11 +1350,11 @@ function SystemKpiCard({
   sub?: string;
 }) {
   return (
-    <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-1">
+    <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
       <p className="text-xs font-medium text-muted-foreground truncate">
         {label}
       </p>
-      <p className="font-mono text-xl font-bold text-foreground tabular-nums">
+      <p className="font-sans text-2xl font-bold tracking-tight text-foreground tabular-nums">
         {value}
       </p>
       {sub && (
@@ -1570,7 +1548,7 @@ function StaffRoleDialog({
                   setSelectedRoles([]);
                   setConfirmRevokeAll(false);
                 }}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-destructive/30 px-3 text-xs font-semibold text-destructive hover:bg-destructive/10 cursor-pointer disabled:opacity-50"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--admin-chart-danger)] px-3 text-xs font-semibold text-white hover:opacity-90 cursor-pointer disabled:opacity-50"
               >
                 Cabut Semua Peran Staf
               </button>
@@ -1578,8 +1556,8 @@ function StaffRoleDialog({
           )}
 
         {willAutoRevokeSessions && (
-          <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 space-y-2 text-xs">
-            <div className="flex items-start gap-2 text-destructive font-semibold">
+          <div className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper)] p-3 space-y-2 text-xs">
+            <div className="flex items-start gap-2 text-[var(--admin-chart-danger)] font-semibold">
               <AlertTriangle
                 className="size-4 shrink-0 mt-0.5"
                 aria-hidden="true"
@@ -1629,7 +1607,7 @@ function StaffRoleDialog({
         {error && (
           <p
             role="alert"
-            className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            className="rounded-lg border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper)] px-3 py-2 text-xs text-foreground"
           >
             {error}
           </p>
@@ -2018,7 +1996,7 @@ function AuditLogDetailDrawer({
                 >
                   {copiedField === "targetId" ? (
                     <Check
-                      className="size-3.5 text-[var(--color-green)]"
+                      className="size-3.5 text-foreground"
                       aria-hidden="true"
                     />
                   ) : (
@@ -2064,7 +2042,7 @@ function AuditLogDetailDrawer({
                 >
                   {copiedField === "reqId" ? (
                     <Check
-                      className="size-3.5 text-[var(--color-green)]"
+                      className="size-3.5 text-foreground"
                       aria-hidden="true"
                     />
                   ) : (
@@ -2090,14 +2068,14 @@ function AuditLogDetailDrawer({
                       {d.field}
                     </p>
                     <div className="grid grid-cols-2 gap-2 text-[11px]">
-                      <div className="rounded-lg bg-destructive/10 px-2 py-1 text-destructive break-all">
-                        <span className="block text-[9.5px] opacity-75">
+                      <div className="rounded-lg border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] px-2 py-1 text-foreground break-all">
+                        <span className="block text-[9.5px] text-muted-foreground">
                           Sebelum
                         </span>
                         <span className="font-mono">{d.before}</span>
                       </div>
-                      <div className="rounded-lg bg-[var(--color-green-soft)] px-2 py-1 text-[var(--color-green)] break-all">
-                        <span className="block text-[9.5px] opacity-75">
+                      <div className="rounded-lg border border-[var(--color-rule)] border-l-[3px] border-l-foreground bg-[var(--color-paper-2)] px-2 py-1 text-foreground break-all">
+                        <span className="block text-[9.5px] text-muted-foreground">
                           Sesudah
                         </span>
                         <span className="font-mono">{d.after}</span>

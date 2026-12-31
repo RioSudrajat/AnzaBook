@@ -30,6 +30,7 @@ import type {
   AdminPayoutsQuery,
   AdminProcessPayoutInput,
   AdminRefundTransactionInput,
+  AdminRetentionQuery,
   AdminResolveContentReportInput,
   AdminResolveEventReportInput,
   AdminReviewAuthorApplicationInput,
@@ -154,6 +155,7 @@ import {
   adminPayoutDisbursementsQuery,
   adminPublisherMembersQuery,
   adminPublishersQuery,
+  adminRetentionQuery,
   adminRoyaltyPreviewQuery,
   adminSpotReviewsQuery,
   adminSpotsQuery,
@@ -180,6 +182,17 @@ export function useAdminDashboard(
 ) {
   return useQuery({
     ...adminDashboardQuery(period),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useAdminRetention(
+  params?: Partial<AdminRetentionQuery>,
+  enabled = true,
+) {
+  return useQuery({
+    ...adminRetentionQuery(params),
     enabled,
     placeholderData: keepPreviousData,
   });
@@ -235,11 +248,15 @@ export function useAdminUsers(
   return useQuery({
     ...adminUsersQuery(params),
     enabled,
+    placeholderData: keepPreviousData,
   });
 }
 
 export function useAdminUsersSummary(range: "14d" | "30d" = "30d") {
-  return useQuery(adminUsersSummaryQuery(range));
+  return useQuery({
+    ...adminUsersSummaryQuery(range),
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useAdminUserDossier(userId: string) {
@@ -416,7 +433,11 @@ export function useAdminAffiliateCampaigns(
   params?: Partial<AdminAffiliateCampaignsQuery>,
   enabled = true,
 ) {
-  return useQuery({ ...adminAffiliateCampaignsQuery(params), enabled });
+  return useQuery({
+    ...adminAffiliateCampaignsQuery(params),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useCreateAdminAffiliateCampaign() {
@@ -468,21 +489,33 @@ export function useAdminTransactionsSummary(
   params?: Partial<AdminTransactionsSummaryQuery>,
   enabled = true,
 ) {
-  return useQuery({ ...adminTransactionsSummaryQuery(params), enabled });
+  return useQuery({
+    ...adminTransactionsSummaryQuery(params),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useAdminMembershipOrders(
   params?: Partial<AdminTransactionsQuery>,
   enabled = true,
 ) {
-  return useQuery({ ...adminMembershipOrdersQuery(params), enabled });
+  return useQuery({
+    ...adminMembershipOrdersQuery(params),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useAdminBookPurchases(
   params?: Partial<AdminTransactionsQuery>,
   enabled = true,
 ) {
-  return useQuery({ ...adminBookPurchasesQuery(params), enabled });
+  return useQuery({
+    ...adminBookPurchasesQuery(params),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useAdminTransactionDetail(
@@ -611,7 +644,11 @@ export function useAdminCashReconciliation(enabled = true) {
 }
 
 export function useAdminRoyaltyPreview(periodMonth?: string, enabled = true) {
-  return useQuery({ ...adminRoyaltyPreviewQuery(periodMonth), enabled });
+  return useQuery({
+    ...adminRoyaltyPreviewQuery(periodMonth),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useLockAdminRoyaltyPeriod() {
@@ -644,7 +681,11 @@ export function useAdminWalletAccounts(
   params?: Partial<AdminWalletAccountsQuery>,
   enabled = true,
 ) {
-  return useQuery({ ...adminWalletAccountsQuery(params), enabled });
+  return useQuery({
+    ...adminWalletAccountsQuery(params),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useAdminWalletEntries(
@@ -655,6 +696,7 @@ export function useAdminWalletEntries(
   return useQuery({
     ...adminWalletEntriesQuery(walletId, params),
     enabled: Boolean(walletId) && enabled,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -686,7 +728,11 @@ export function useAdminPayoutBanks(
   params?: Partial<AdminBankAccountsQuery>,
   enabled = true,
 ) {
-  return useQuery({ ...adminPayoutBanksQuery(params), enabled });
+  return useQuery({
+    ...adminPayoutBanksQuery(params),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useVerifyAdminPayoutBank() {
@@ -720,7 +766,11 @@ export function useAdminPayoutDisbursements(
   params?: Partial<AdminPayoutsQuery>,
   enabled = true,
 ) {
-  return useQuery({ ...adminPayoutDisbursementsQuery(params), enabled });
+  return useQuery({
+    ...adminPayoutDisbursementsQuery(params),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useProcessAdminPayoutDisbursement() {
@@ -763,7 +813,10 @@ export function useAdminCatalogSummary() {
 }
 
 export function useAdminCatalogBooks(params?: Partial<AdminCatalogQuery>) {
-  return useQuery(adminCatalogBooksQuery(params));
+  return useQuery({
+    ...adminCatalogBooksQuery(params),
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useAdminCatalogBookDetail(bookId: string) {
@@ -805,6 +858,7 @@ export function useAdminPartnerPublishers(
   return useQuery({
     ...adminPartnerPublishersQuery(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -920,6 +974,7 @@ export function useAdminPartnerAuthors(
   return useQuery({
     ...adminPartnerAuthorsQuery(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -955,6 +1010,7 @@ export function useAdminPartnerCommunities(
   return useQuery({
     ...adminPartnerCommunitiesQuery(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -1051,6 +1107,7 @@ export function useAdminEvents(
   return useQuery({
     ...adminEventsQuery(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -1078,6 +1135,7 @@ export function useAdminEventReports(
   return useQuery({
     ...adminEventReportsQuery(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -1114,6 +1172,7 @@ export function useAdminModerationReports(
   return useQuery({
     ...adminModerationReportsQuery(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -1143,6 +1202,7 @@ export function useAdminModerationReviews(
   return useQuery({
     ...adminModerationReviewsQuery(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -1170,6 +1230,7 @@ export function useAdminModerationComments(
   return useQuery({
     ...adminModerationCommentsQuery(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -1197,6 +1258,7 @@ export function useAdminModerationPosts(
   return useQuery({
     ...adminModerationPostsQuery(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -1357,6 +1419,7 @@ export function useAdminDrmEvents(
   return useQuery({
     ...adminDrmEventsQuery(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -1377,6 +1440,7 @@ export function useAdminDrmSuspensions(
   return useQuery({
     ...adminDrmSuspensionsQuery(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -1408,6 +1472,7 @@ export function useAdminSpots(
   return useQuery({
     ...adminSpotsQuery(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -1464,6 +1529,7 @@ export function useAdminSpotReviews(
   return useQuery({
     ...adminSpotReviewsQuery(spotId, params),
     enabled: (options?.enabled ?? true) && Boolean(spotId),
+    placeholderData: keepPreviousData,
   });
 }
 

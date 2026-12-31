@@ -9,6 +9,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { siteConfig } from "@/config/site";
+import { AppPresenceTracker } from "@/components/app-presence-tracker";
 import { GlobalPostReadingHost } from "@/components/global-post-reading-host";
 import { Providers } from "@/components/providers";
 import { SiteFooter } from "@/components/site-footer";
@@ -89,9 +90,11 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 });
 
 function RootComponent() {
+  const { session } = Route.useRouteContext();
   return (
     <>
       <Outlet />
+      <AppPresenceTracker userId={session?.user?.id ?? null} />
       <GlobalPostReadingHost />
     </>
   );

@@ -92,11 +92,11 @@ const SUB_TABS: ReadonlyArray<{ id: DossierSubTab; label: string }> = [
 const READING_CHART_CONFIG = {
   validMinutes: {
     label: "Menit Valid Royalti",
-    color: "var(--color-green)",
+    color: "var(--admin-chart-ink)",
   },
   invalidMinutes: {
     label: "Menit Non-Valid",
-    color: "var(--color-water)",
+    color: "var(--admin-chart-sand)",
   },
 } satisfies ChartConfig;
 
@@ -224,6 +224,9 @@ export function AdminUserDossierView({
   const [actionError, setActionError] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyStatusText, setCopyStatusText] = useState("");
+  const copyTimerRef = useRef<number | null>(null);
+  const copyAnnounceCountRef = useRef(0);
 
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -298,15 +301,34 @@ export function AdminUserDossierView({
     setActionError(null);
   };
 
-  const handleCopyText = async (id: string) => {
+  const handleCopyText = async (id: string, label = "ID") => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyAnnounceCountRef.current += 1;
+    const suffix = copyAnnounceCountRef.current % 2 === 0 ? "\u00A0" : "";
     try {
       await navigator.clipboard.writeText(id);
       setCopiedId(id);
-      window.setTimeout(() => setCopiedId(null), 1600);
+      setCopyStatusText(`${label} disalin.${suffix}`);
     } catch {
-      // Clipboard API unavailable
+      setCopiedId(null);
+      setCopyStatusText(`Gagal menyalin ${label}.${suffix}`);
     }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedId(null);
+      setCopyStatusText("");
+      copyTimerRef.current = null;
+    }, 1800);
   };
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleModalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -467,7 +489,7 @@ export function AdminUserDossierView({
           <ArrowLeft className="size-4" aria-hidden="true" />
           Kembali ke Direktori Pengguna
         </Link>
-        <div className="rounded-2xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-6 text-sm text-[var(--color-ink)] space-y-3">
+        <div className="rounded-2xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-6 text-sm text-foreground space-y-3">
           <p className="font-semibold">
             {isNotFound
               ? "Pengguna tidak ditemukan."
@@ -606,14 +628,23 @@ export function AdminUserDossierView({
     modalMode === "revoke_all_sessions" ||
     (modalMode === "nakama" && nakamaAction === "revoke");
 
+  const securityAlertsCount =
+    (access.canViewDrm ? security.recentDrmEventsTotal : 0) +
+    (access.canViewAudit ? security.auditLogsTotal : 0);
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Live region for copy-button confirmations (MWG copy-button: sibling outside button) */}
+      <span role="status" className="sr-only">
+        {copyStatusText}
+      </span>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           to="/admin/users"
-          className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring rounded-lg px-1"
+          className="inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring rounded-lg px-1"
         >
-          <ArrowLeft className="size-4" aria-hidden="true" />
+          <ArrowLeft className="size-3.5" aria-hidden="true" />
           Kembali ke Direktori Pengguna
         </Link>
 
@@ -621,7 +652,7 @@ export function AdminUserDossierView({
           <Link
             to="/u/$username"
             params={{ username: profile.username }}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 text-xs font-semibold text-foreground hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-ring"
           >
             <span>Lihat Profil Publik</span>
             <ExternalLink className="size-3.5" aria-hidden="true" />
@@ -632,14 +663,14 @@ export function AdminUserDossierView({
       {feedbackMessage && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-green)]/40 bg-[var(--color-green-soft)] px-4 py-2 text-sm text-[var(--color-ink)]"
+          className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-foreground bg-[var(--color-paper-2)] px-4 py-2 text-sm text-foreground"
         >
           <span>{feedbackMessage}</span>
           <button
             type="button"
             onClick={() => setFeedbackMessage(null)}
             aria-label="Tutup pemberitahuan"
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-black/5 cursor-pointer"
+            className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--color-paper-3)] cursor-pointer"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -649,23 +680,23 @@ export function AdminUserDossierView({
       {actionError && !modalMode && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-4 py-2 text-sm text-[var(--color-ink)]"
+          className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] px-4 py-2 text-sm text-foreground"
         >
           <span>{actionError}</span>
           <button
             type="button"
             onClick={() => setActionError(null)}
             aria-label="Tutup peringatan"
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-black/5 cursor-pointer"
+            className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--color-paper-3)] cursor-pointer"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      {/* Header Dossier 360° */}
-      <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 sm:p-6">
-        <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
+      {/* Unified Identity Header + Executive KPI Strip */}
+      <section className="overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]">
+        <div className="p-5 sm:p-6 flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-start gap-4 min-w-0">
             <EntityAvatar
               src={profile.image}
@@ -675,100 +706,94 @@ export function AdminUserDossierView({
             />
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-serif text-xl font-bold text-foreground truncate">
+                <h1 className="font-serif text-2xl font-bold tracking-tight text-foreground truncate">
                   {profile.name}
-                </h2>
+                </h1>
                 {profile.authorStatus === "verified" && (
                   <VerifiedBadge entityType="author" size="sm" />
                 )}
                 {profile.banned && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--color-ink)]">
-                    <UserX
-                      className="size-3 text-[var(--color-error)]"
-                      aria-hidden="true"
-                    />
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[var(--admin-chart-danger)] px-2 py-0.5 text-[11px] font-semibold text-white">
+                    <UserX className="size-3" aria-hidden="true" />
                     Akun Dibatasi
                   </span>
                 )}
                 {profile.isDrmSuspended && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-error)]/35 bg-[var(--color-accent-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--color-ink)]">
-                    <ShieldAlert
-                      className="size-3 text-[var(--color-error)]"
-                      aria-hidden="true"
-                    />
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[var(--admin-chart-tangerine)] px-2 py-0.5 text-[11px] font-semibold text-[#151311]">
+                    <ShieldAlert className="size-3" aria-hidden="true" />
                     Beku DRM
                   </span>
                 )}
               </div>
 
-              <p className="text-sm text-muted-foreground break-all">
-                {profile.username ? (
-                  <>
-                    <span className="font-medium text-foreground">
-                      @{profile.username}
-                    </span>
-                    {" · "}
-                  </>
-                ) : null}
-                {profile.email}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-muted-foreground">
+                {profile.username && (
+                  <span className="font-semibold text-foreground">
+                    @{profile.username}
+                  </span>
+                )}
+                {profile.username && (
+                  <span aria-hidden="true" className="text-[var(--color-rule)]">
+                    ·
+                  </span>
+                )}
+                <span className="break-all">{profile.email}</span>
+                <span aria-hidden="true" className="text-[var(--color-rule)]">
+                  ·
+                </span>
                 {profile.emailVerified ? (
-                  <span className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground">
                     <MailCheck className="size-3.5" aria-hidden="true" />
-                    Email terverifikasi
+                    Terverifikasi
                   </span>
                 ) : (
-                  <span className="ml-2 inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-3)] px-1.5 py-0.5 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-3)] px-1.5 py-0.5 text-[11px] font-medium text-foreground">
                     Belum Verifikasi
                   </span>
                 )}
-              </p>
+              </div>
 
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
                 {profile.isNakamaActive ? (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--color-ink)]">
-                    <Crown
-                      className="size-3 text-[var(--color-accent-text)]"
-                      aria-hidden="true"
-                    />
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[var(--admin-chart-tangerine)] px-2.5 py-0.5 text-[11px] font-semibold text-[#151311]">
+                    <Crown className="size-3" aria-hidden="true" />
                     Nakama s.d. {formatShortIdDate(profile.nakamaExpiresAt)}
                     {profile.complimentaryDaysBalance > 0 && (
-                      <span className="font-mono text-[11px] opacity-80">
+                      <span className="tabular-nums opacity-85">
                         (+{profile.complimentaryDaysBalance}h komp.)
                       </span>
                     )}
                   </span>
                 ) : (
-                  <span className="inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-0.5 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                     Akun Reguler
                   </span>
                 )}
 
                 {hasStaffAccess(profile.role) && (
-                  <span className="inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-0.5 text-xs font-semibold text-foreground">
+                  <span className="inline-flex items-center rounded-md bg-foreground px-2.5 py-0.5 text-[11px] font-semibold text-background">
                     {formatStaffRolesSummary(profile.role)}
                   </span>
                 )}
 
                 {profile.authorStatus === "verified" && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-verified)]/45 bg-[var(--color-verified-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-ink)]">
-                    <VerifiedBadge entityType="author" size="xs" />
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[var(--admin-badge-verified)] px-2.5 py-0.5 text-[11px] font-semibold text-white">
                     Penulis Resmi
                   </span>
                 )}
 
-                {/* Auth provider indicators */}
                 {profile.authProviders.length > 0 ? (
                   profile.authProviders.map((prov) => (
                     <span
                       key={prov}
                       className="inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 text-[11px] text-muted-foreground"
                     >
-                      Masuk: {formatAuthProviderLabel(prov)}
+                      {formatAuthProviderLabel(prov)}
                     </span>
                   ))
                 ) : (
                   <span className="inline-flex items-center rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 text-[11px] text-muted-foreground">
-                    Masuk: Email OTP
+                    Email OTP
                   </span>
                 )}
               </div>
@@ -781,9 +806,9 @@ export function AdminUserDossierView({
                 <button
                   type="button"
                   onClick={() => openModal("verify_email")}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-semibold text-foreground hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
                 >
-                  <MailCheck className="size-4" aria-hidden="true" />
+                  <MailCheck className="size-3.5" aria-hidden="true" />
                   Verifikasi Email
                 </button>
               )}
@@ -792,9 +817,9 @@ export function AdminUserDossierView({
                 <button
                   type="button"
                   onClick={() => openModal("change_email")}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-semibold text-foreground hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
                 >
-                  <Mail className="size-4" aria-hidden="true" />
+                  <Mail className="size-3.5" aria-hidden="true" />
                   Ganti Email
                 </button>
               )}
@@ -803,10 +828,10 @@ export function AdminUserDossierView({
                 <button
                   type="button"
                   onClick={() => openModal("send_password_reset")}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-semibold text-foreground hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
                 >
-                  <KeyRound className="size-4" aria-hidden="true" />
-                  Kirim Reset Sandi
+                  <KeyRound className="size-3.5" aria-hidden="true" />
+                  Reset Sandi
                 </button>
               )}
 
@@ -814,9 +839,9 @@ export function AdminUserDossierView({
                 <button
                   type="button"
                   onClick={() => openModal("nakama")}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-semibold text-foreground hover:bg-[var(--color-paper-3)] focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
                 >
-                  <Crown className="size-4" aria-hidden="true" />
+                  <Crown className="size-3.5" aria-hidden="true" />
                   Atur Nakama
                 </button>
               )}
@@ -827,9 +852,9 @@ export function AdminUserDossierView({
                     type="button"
                     disabled={!canBanTarget}
                     onClick={() => openModal("unban")}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--color-green)] px-3.5 text-xs font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-foreground px-3.5 text-xs font-semibold text-background hover:opacity-90 focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
-                    <ShieldCheck className="size-4" aria-hidden="true" />
+                    <ShieldCheck className="size-3.5" aria-hidden="true" />
                     Cabut Pembatasan
                   </button>
                 ) : (
@@ -846,12 +871,9 @@ export function AdminUserDossierView({
                             : undefined
                     }
                     onClick={() => openModal("ban")}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-3.5 text-xs font-semibold text-[var(--color-ink)] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--admin-chart-danger)] px-3.5 text-xs font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
-                    <UserX
-                      className="size-4 text-[var(--color-error)]"
-                      aria-hidden="true"
-                    />
+                    <UserX className="size-3.5" aria-hidden="true" />
                     Batasi Akun
                   </button>
                 ))}
@@ -860,27 +882,97 @@ export function AdminUserDossierView({
         </div>
 
         {profile.banned && (
-          <div className="mt-4 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3.5 text-xs text-[var(--color-ink)] space-y-1">
+          <div className="mx-5 sm:mx-6 mb-5 rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper)] p-3.5 text-xs text-foreground space-y-1">
             <p className="font-semibold">Alasan pembatasan akun:</p>
             <p>{profile.banReason || "Tidak ada catatan."}</p>
-            <p className="font-mono tabular-nums text-muted-foreground">
+            <p className="font-sans tabular-nums text-muted-foreground">
               {profile.banExpires
                 ? `Berakhir pada: ${formatIdDateTime(profile.banExpires)} WIB`
                 : "Pembatasan permanen"}
             </p>
           </div>
         )}
+
+        {/* Unified 4-Column Display KPI Strip (Non-selectable) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-px border-t border-[var(--color-rule)] bg-[var(--color-rule)]">
+          <div className="bg-[var(--color-paper)] px-4 py-3.5 sm:px-5 space-y-0.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Keanggotaan
+            </p>
+            <p className="font-sans text-lg font-bold tabular-nums tracking-tight text-foreground">
+              {profile.isNakamaActive
+                ? `${nakamaRemainingDays} hari`
+                : "Reguler"}
+            </p>
+            <p className="text-[11px] text-muted-foreground truncate">
+              {profile.isNakamaActive
+                ? `Aktif s.d. ${formatShortIdDate(profile.nakamaExpiresAt)}`
+                : "Tanpa paket Nakama"}
+            </p>
+          </div>
+
+          <div className="bg-[var(--color-paper)] px-4 py-3.5 sm:px-5 space-y-0.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Total Belanja (LTV)
+            </p>
+            <p className="font-sans text-lg font-bold tabular-nums tracking-tight text-foreground">
+              {access.canViewOrders ? formatIdr(orders.ltvNetIdr) : "Terbatas"}
+            </p>
+            <p className="text-[11px] text-muted-foreground truncate">
+              {access.canViewOrders
+                ? `${orders.paidOrderCount.toLocaleString("id-ID")} order lunas`
+                : "Butuh izin keuangan"}
+            </p>
+          </div>
+
+          <div className="bg-[var(--color-paper)] px-4 py-3.5 sm:px-5 space-y-0.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Aktivitas Baca
+            </p>
+            <p className="font-sans text-lg font-bold tabular-nums tracking-tight text-foreground">
+              {reading.totalSessionCount.toLocaleString("id-ID")} sesi
+            </p>
+            <p className="text-[11px] text-muted-foreground truncate">
+              Valid {validSessionPercent}% · {reading.shelfCount} buku di rak
+            </p>
+          </div>
+
+          <div className="bg-[var(--color-paper)] px-4 py-3.5 sm:px-5 space-y-0.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Sesi &amp; Keamanan
+            </p>
+            <p className="font-sans text-lg font-bold tabular-nums tracking-tight text-foreground">
+              {access.canViewSessions
+                ? `${totalActiveSessions} sesi aktif`
+                : "Terbatas"}
+            </p>
+            <p className="text-[11px] text-muted-foreground truncate">
+              {access.canViewDrm
+                ? `${security.recentDrmEventsTotal} insiden DRM`
+                : "Akses DRM terbatas"}
+              {access.canViewAudit ? ` · ${security.auditLogsTotal} audit` : ""}
+            </p>
+          </div>
+        </div>
       </section>
 
-      {/* 5 Sub-Tabs Dossier (Underline 3px, Roving TabIndex, URL Deep-Linked) */}
+      {/* 5 Sub-Tabs Dossier (MWG Tabs with Anchor-Positioned Underline + Fallback) */}
       <div className="border-b border-[var(--color-rule)]">
         <div
           role="tablist"
           aria-label="Bagian detail pengguna"
-          className="flex items-center gap-1 overflow-x-auto scrollbar-none"
+          className="admin-tablist items-center gap-1"
         >
           {SUB_TABS.map((tab, idx) => {
             const active = activeSubTab === tab.id;
+            const badgeCount =
+              tab.id === "orders" && access.canViewOrders
+                ? orders.paidOrderCount
+                : tab.id === "sessions" && access.canViewSessions
+                  ? totalActiveSessions
+                  : tab.id === "security"
+                    ? securityAlertsCount
+                    : 0;
             return (
               <button
                 key={tab.id}
@@ -891,24 +983,27 @@ export function AdminUserDossierView({
                 type="button"
                 role="tab"
                 aria-selected={active}
-                aria-controls={`dossier-panel-${tab.id}`}
                 tabIndex={active ? 0 : -1}
                 onClick={() => handleSubTabChange(tab.id)}
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[3px] px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-ring cursor-pointer ${
+                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-ring cursor-pointer ${
                   active
-                    ? "border-[var(--color-accent)] text-foreground"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
+                    ? "text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 <span>{tab.label}</span>
-                {tab.id === "sessions" &&
-                  access.canViewSessions &&
-                  totalActiveSessions > 0 && (
-                    <span className="rounded-md bg-[var(--color-paper-3)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-foreground">
-                      {totalActiveSessions}
-                    </span>
-                  )}
+                {badgeCount > 0 && (
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 font-sans text-[11px] font-semibold tabular-nums ${
+                      active
+                        ? "bg-foreground text-background"
+                        : "bg-[var(--color-paper-3)] text-muted-foreground"
+                    }`}
+                  >
+                    {badgeCount.toLocaleString("id-ID")}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -924,41 +1019,75 @@ export function AdminUserDossierView({
           className="grid gap-4 lg:grid-cols-2"
         >
           <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-4">
-            <h3 className="text-sm font-semibold text-foreground">
+            <h2 className="font-serif text-base font-bold text-foreground">
               Informasi Profil &amp; Metode Masuk
-            </h3>
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
-              <div>
-                <dt className="text-xs text-muted-foreground">ID Pengguna</dt>
-                <dd className="font-mono text-xs text-foreground break-all mt-0.5">
-                  {profile.id}
+            </h2>
+            <dl className="divide-y divide-[var(--color-rule)] text-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3">
+                <dt className="text-xs font-medium text-muted-foreground shrink-0">
+                  ID Pengguna
+                </dt>
+                <dd className="flex items-center gap-1.5 min-w-0 max-w-full">
+                  <code className="rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-2.5 py-1 font-mono text-[11.5px] text-foreground truncate max-w-[260px] sm:max-w-[320px]">
+                    {profile.id}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopyText(profile.id, "ID Pengguna")
+                    }
+                    aria-label="Salin ID pengguna"
+                    title={
+                      copiedId === profile.id ? "Tersalin" : "Salin ID pengguna"
+                    }
+                    className="inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] text-muted-foreground hover:bg-[var(--color-paper-3)] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring cursor-pointer"
+                  >
+                    {copiedId === profile.id ? (
+                      <Check
+                        className="size-3.5 text-foreground"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Copy className="size-3.5" aria-hidden="true" />
+                    )}
+                  </button>
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Bergabung</dt>
-                <dd className="font-mono text-xs text-foreground mt-0.5 tabular-nums">
+
+              <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Bergabung
+                </dt>
+                <dd className="font-sans text-xs font-medium text-foreground tabular-nums">
                   {formatIdDateTime(profile.createdAt)} WIB
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Domisili</dt>
-                <dd className="text-sm text-foreground mt-0.5">
-                  {profile.locationCity || "-"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">
+
+              <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <dt className="text-xs font-medium text-muted-foreground">
                   Status Penulis
                 </dt>
-                <dd className="text-sm text-foreground mt-0.5">
+                <dd className="text-xs font-semibold text-foreground">
                   {formatAuthorStatusLabel(profile.authorStatus)}
                 </dd>
               </div>
-              <div className="sm:col-span-2">
-                <dt className="text-xs text-muted-foreground">
-                  Metode Autentikasi Terdaftar
+
+              {profile.locationCity && (
+                <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+                  <dt className="text-xs font-medium text-muted-foreground">
+                    Domisili Tercatat
+                  </dt>
+                  <dd className="text-xs font-medium text-foreground">
+                    {profile.locationCity}
+                  </dd>
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-3">
+                <dt className="text-xs font-medium text-muted-foreground shrink-0">
+                  Metode Autentikasi
                 </dt>
-                <dd className="mt-1 flex flex-wrap gap-1.5 text-xs">
+                <dd className="flex flex-wrap sm:justify-end gap-1.5 text-[11px]">
                   {profile.hasPasswordAccount && (
                     <span className="rounded-md border border-[var(--color-rule)] bg-[var(--color-paper)] px-2 py-0.5 font-medium text-foreground">
                       Email + Kata Sandi
@@ -979,25 +1108,29 @@ export function AdminUserDossierView({
                   </span>
                 </dd>
               </div>
-              <div className="sm:col-span-2">
-                <dt className="text-xs text-muted-foreground">Bio</dt>
-                <dd className="text-sm text-foreground mt-0.5 whitespace-pre-line">
+
+              <div className="pt-3 space-y-1.5">
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Bio
+                </dt>
+                <dd className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 py-2.5 text-xs leading-relaxed text-foreground whitespace-pre-line">
                   {profile.bio || "Belum mengisi bio."}
                 </dd>
               </div>
+
               {socialEntries.length > 0 && (
-                <div className="sm:col-span-2">
-                  <dt className="text-xs text-muted-foreground">
+                <div className="pt-3 space-y-2">
+                  <dt className="text-xs font-medium text-muted-foreground">
                     Tautan Sosial
                   </dt>
-                  <dd className="mt-1 flex flex-wrap gap-2">
+                  <dd className="flex flex-wrap gap-2">
                     {socialEntries.map((item) => (
                       <a
                         key={item.label}
                         href={item.href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-foreground hover:bg-muted"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 text-xs font-medium text-foreground hover:bg-[var(--color-paper-3)]"
                       >
                         <span>{item.label}</span>
                         <ExternalLink
@@ -1013,20 +1146,25 @@ export function AdminUserDossierView({
           </section>
 
           <section className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-5 space-y-5">
-            <h3 className="text-sm font-semibold text-foreground">
+            <h2 className="font-serif text-base font-bold text-foreground">
               Keterlibatan Mitra Ekosistem
-            </h3>
+            </h2>
 
             <div className="space-y-2">
-              <p className="text-xs font-medium text-muted-foreground">
-                Penerbit yang Dikelola ({profile.managedPublishers.length})
-              </p>
+              <div className="flex items-center justify-between text-xs">
+                <p className="font-semibold text-foreground">
+                  Penerbit yang Dikelola
+                </p>
+                <span className="rounded-md bg-[var(--color-paper-3)] px-1.5 py-0.5 font-sans text-[11px] font-semibold tabular-nums text-foreground">
+                  {profile.managedPublishers.length}
+                </span>
+              </div>
               {profile.managedPublishers.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
+                <p className="rounded-xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 py-3 text-xs text-muted-foreground">
                   Tidak terhubung ke penerbit mana pun.
                 </p>
               ) : (
-                <ul className="divide-y divide-[var(--color-rule)] border-y border-[var(--color-rule)]">
+                <ul className="divide-y divide-[var(--color-rule)] rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5">
                   {profile.managedPublishers.map((pub) => (
                     <li
                       key={pub.id}
@@ -1035,7 +1173,7 @@ export function AdminUserDossierView({
                       <Link
                         to="/p/$slug"
                         params={{ slug: pub.slug }}
-                        className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-foreground hover:underline"
+                        className="inline-flex min-h-9 items-center gap-1.5 font-semibold text-foreground hover:underline"
                       >
                         <span>{pub.name}</span>
                         <ExternalLink
@@ -1043,7 +1181,7 @@ export function AdminUserDossierView({
                           aria-hidden="true"
                         />
                       </Link>
-                      <span className="text-muted-foreground">
+                      <span className="rounded-md bg-[var(--color-paper-3)] px-2 py-0.5 text-[11px] font-medium text-foreground">
                         {formatPartnerRoleLabel(pub.role)}
                       </span>
                     </li>
@@ -1053,15 +1191,20 @@ export function AdminUserDossierView({
             </div>
 
             <div className="space-y-2">
-              <p className="text-xs font-medium text-muted-foreground">
-                Komunitas yang Dikelola ({profile.managedCommunities.length})
-              </p>
+              <div className="flex items-center justify-between text-xs">
+                <p className="font-semibold text-foreground">
+                  Komunitas yang Dikelola
+                </p>
+                <span className="rounded-md bg-[var(--color-paper-3)] px-1.5 py-0.5 font-sans text-[11px] font-semibold tabular-nums text-foreground">
+                  {profile.managedCommunities.length}
+                </span>
+              </div>
               {profile.managedCommunities.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
+                <p className="rounded-xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 py-3 text-xs text-muted-foreground">
                   Tidak terhubung sebagai pengurus komunitas literasi mana pun.
                 </p>
               ) : (
-                <ul className="divide-y divide-[var(--color-rule)] border-y border-[var(--color-rule)]">
+                <ul className="divide-y divide-[var(--color-rule)] rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5">
                   {profile.managedCommunities.map((com) => (
                     <li
                       key={com.id}
@@ -1070,7 +1213,7 @@ export function AdminUserDossierView({
                       <Link
                         to="/c/$slug"
                         params={{ slug: com.slug }}
-                        className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-foreground hover:underline"
+                        className="inline-flex min-h-9 items-center gap-1.5 font-semibold text-foreground hover:underline"
                       >
                         <span>{com.name}</span>
                         <ExternalLink
@@ -1078,7 +1221,7 @@ export function AdminUserDossierView({
                           aria-hidden="true"
                         />
                       </Link>
-                      <span className="text-muted-foreground">
+                      <span className="rounded-md bg-[var(--color-paper-3)] px-2 py-0.5 text-[11px] font-medium text-foreground">
                         {formatPartnerRoleLabel(com.role)}
                       </span>
                     </li>
@@ -1105,9 +1248,9 @@ export function AdminUserDossierView({
             />
           ) : (
             <>
-              {/* Strip 3 Kartu Nilai Pelanggan */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-1">
+              {/* Strip 3 Kartu Nilai Pelanggan (Unified Hairline Strip) */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-px overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-rule)]">
+                <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>Status &amp; Sisa Masa Aktif Nakama</span>
                     <Crown
@@ -1115,12 +1258,12 @@ export function AdminUserDossierView({
                       aria-hidden="true"
                     />
                   </div>
-                  <p className="font-mono text-xl font-bold tabular-nums text-foreground">
+                  <p className="font-sans text-xl font-bold tabular-nums tracking-tight text-foreground">
                     {profile.isNakamaActive
                       ? `${nakamaRemainingDays} hari tersisa`
                       : "Tidak Aktif"}
                   </p>
-                  <p className="text-xs text-muted-foreground font-mono tabular-nums">
+                  <p className="text-xs text-muted-foreground tabular-nums">
                     {profile.paidNakamaExpiresAt
                       ? `Berbayar s.d. ${formatShortIdDate(profile.paidNakamaExpiresAt)} (${paidRemainingDays}h)`
                       : "Tanpa paket berbayar aktif"}
@@ -1130,32 +1273,32 @@ export function AdminUserDossierView({
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-1">
+                <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>Akumulasi Belanja Bersih (LTV)</span>
                     <Wallet
-                      className="size-4 text-[var(--color-green)]"
+                      className="size-4 text-foreground"
                       aria-hidden="true"
                     />
                   </div>
-                  <p className="font-mono text-xl font-bold tabular-nums text-foreground">
+                  <p className="font-sans text-xl font-bold tabular-nums tracking-tight text-foreground">
                     {formatIdr(orders.ltvNetIdr)}
                   </p>
-                  <p className="text-xs text-muted-foreground font-mono tabular-nums">
+                  <p className="text-xs text-muted-foreground tabular-nums">
                     {orders.paidOrderCount.toLocaleString("id-ID")} transaksi
                     lunas
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-1">
+                <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>Aktivitas Hadiah Nakama</span>
                     <Gift
-                      className="size-4 text-[var(--color-water)]"
+                      className="size-4 text-muted-foreground"
                       aria-hidden="true"
                     />
                   </div>
-                  <p className="font-mono text-xl font-bold tabular-nums text-foreground">
+                  <p className="font-sans text-xl font-bold tabular-nums tracking-tight text-foreground">
                     {orders.giftsSentCount} dikirim ·{" "}
                     {orders.giftsReceivedCount} diterima
                   </p>
@@ -1225,14 +1368,17 @@ export function AdminUserDossierView({
                             <td className="py-2.5 pr-3 font-mono whitespace-nowrap">
                               <button
                                 type="button"
-                                onClick={() => void handleCopyText(ord.id)}
+                                onClick={() =>
+                                  void handleCopyText(ord.id, "ID Order")
+                                }
+                                aria-label={`Salin ID Order ${ord.id.slice(0, 8)}`}
                                 title={`Salin ID Order ${ord.id}`}
                                 className="inline-flex min-h-11 items-center gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
                               >
                                 <span>{ord.id.slice(0, 8)}</span>
                                 {copiedId === ord.id ? (
                                   <Check
-                                    className="size-3.5 text-[var(--color-green)]"
+                                    className="size-3.5 text-foreground"
                                     aria-hidden="true"
                                   />
                                 ) : (
@@ -1248,7 +1394,7 @@ export function AdminUserDossierView({
                                 )}
                               </div>
                               {ord.giftDirection === "sent" && (
-                                <span className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-[var(--color-water)]/35 bg-[var(--color-water-soft)] px-1.5 py-0.5 text-[11px] text-[var(--color-ink)]">
+                                <span className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-[var(--admin-chart-charcoal)] px-1.5 py-0.5 text-[11px] font-medium text-[#faf7f0]">
                                   Hadiah untuk{" "}
                                   {ord.beneficiaryUsername
                                     ? `@${ord.beneficiaryUsername}`
@@ -1256,7 +1402,7 @@ export function AdminUserDossierView({
                                 </span>
                               )}
                               {ord.giftDirection === "received" && (
-                                <span className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--color-ink)]">
+                                <span className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-[var(--admin-chart-tangerine)] px-1.5 py-0.5 text-[11px] font-semibold text-[#151311]">
                                   Hadiah dari{" "}
                                   {ord.buyerUsername
                                     ? `@${ord.buyerUsername}`
@@ -1362,53 +1508,53 @@ export function AdminUserDossierView({
           aria-labelledby="dossier-tab-reading"
           className="space-y-4"
         >
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-px overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-rule)]">
+            <div className="bg-[var(--color-paper-2)] p-4">
               <p className="text-xs text-muted-foreground">Buku di Rak</p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
+              <p className="mt-1 font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
                 {reading.shelfCount}
               </p>
-              <p className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums">
+              <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                 {reading.shelfBreakdown.reading} baca ·{" "}
                 {reading.shelfBreakdown.finished} tamat
               </p>
             </div>
-            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4">
+            <div className="bg-[var(--color-paper-2)] p-4">
               <p className="text-xs text-muted-foreground">Validitas Royalti</p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
+              <p className="mt-1 font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
                 {validSessionPercent}%
               </p>
-              <p className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums">
+              <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                 {reading.validRoyaltySessionCount}/{reading.totalSessionCount}{" "}
                 sesi valid
               </p>
             </div>
-            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4">
+            <div className="bg-[var(--color-paper-2)] p-4">
               <p className="text-xs text-muted-foreground">Kecepatan Baca</p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
+              <p className="mt-1 font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
                 {reading.avgWpm ? `${reading.avgWpm} WPM` : "—"}
               </p>
               <p className="mt-1 text-[11px] text-muted-foreground">
                 Batas normal 80–600 WPM
               </p>
             </div>
-            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4">
+            <div className="bg-[var(--color-paper-2)] p-4">
               <p className="text-xs text-muted-foreground">
                 Kutipan &amp; Ulasan
               </p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
+              <p className="mt-1 font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
                 {reading.highlightCount + reading.reviewCount}
               </p>
-              <p className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums">
+              <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                 {reading.highlightCount} kutipan · {reading.reviewCount} ulasan
               </p>
             </div>
-            <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 col-span-2 lg:col-span-1">
+            <div className="bg-[var(--color-paper-2)] p-4 col-span-2 lg:col-span-1">
               <p className="text-xs text-muted-foreground">Tulisan Kreator</p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
+              <p className="mt-1 font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
                 {reading.creatorPostCount}
               </p>
-              <p className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums">
+              <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                 {reading.publishedPostCount} terbit · {reading.draftPostCount}{" "}
                 draf
               </p>
@@ -1435,19 +1581,19 @@ export function AdminUserDossierView({
               <div
                 style={{
                   width: `${(reading.shelfBreakdown.wantToRead / shelfTotal) * 100}%`,
-                  backgroundColor: "var(--color-water)",
+                  backgroundColor: "var(--admin-chart-sand)",
                 }}
               />
               <div
                 style={{
                   width: `${(reading.shelfBreakdown.reading / shelfTotal) * 100}%`,
-                  backgroundColor: "var(--color-accent)",
+                  backgroundColor: "var(--admin-chart-tangerine)",
                 }}
               />
               <div
                 style={{
                   width: `${(reading.shelfBreakdown.finished / shelfTotal) * 100}%`,
-                  backgroundColor: "var(--color-green)",
+                  backgroundColor: "var(--admin-chart-ink)",
                 }}
               />
             </div>
@@ -1472,14 +1618,14 @@ export function AdminUserDossierView({
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     className="size-2.5 rounded-xs"
-                    style={{ backgroundColor: "var(--color-green)" }}
+                    style={{ backgroundColor: "var(--admin-chart-ink)" }}
                   />
                   Valid Royalti
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     className="size-2.5 rounded-xs"
-                    style={{ backgroundColor: "var(--color-water)" }}
+                    style={{ backgroundColor: "var(--admin-chart-sand)" }}
                   />
                   Non-Valid
                 </span>
@@ -1575,11 +1721,11 @@ export function AdminUserDossierView({
                           {ses.bookTitle}
                         </Link>
                         {ses.isValidForRoyalty ? (
-                          <span className="rounded-md border border-[var(--color-green)]/35 bg-[var(--color-green-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-ink)]">
+                          <span className="rounded-md bg-foreground px-1.5 py-0.5 text-[11px] font-semibold text-background">
                             Valid Royalti
                           </span>
                         ) : (
-                          <span className="rounded-md border border-[var(--color-water)]/35 bg-[var(--color-water-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-ink)]">
+                          <span className="rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-3)] px-1.5 py-0.5 text-[11px] font-medium text-foreground">
                             Non-Valid
                           </span>
                         )}
@@ -1702,12 +1848,9 @@ export function AdminUserDossierView({
                       type="button"
                       disabled={revokeSessionsMutation.isPending}
                       onClick={() => openModal("revoke_all_sessions")}
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-3.5 text-xs font-semibold text-[var(--color-ink)] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--admin-chart-danger)] px-3.5 text-xs font-semibold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-50"
                     >
-                      <LogOut
-                        className="size-4 text-[var(--color-error)]"
-                        aria-hidden="true"
-                      />
+                      <LogOut className="size-4" aria-hidden="true" />
                       Paksa Keluar Semua Perangkat
                     </button>
                   )}
@@ -1735,9 +1878,9 @@ export function AdminUserDossierView({
                               {parseUserAgentSummary(ses.userAgent)}
                             </p>
                             {ses.impersonatedBy && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-ink)]">
+                              <span className="inline-flex items-center gap-1 rounded-md bg-[var(--admin-chart-danger)] px-2 py-0.5 text-[11px] font-semibold text-white">
                                 <AlertTriangle
-                                  className="size-3 text-[var(--color-error)]"
+                                  className="size-3"
                                   aria-hidden="true"
                                 />
                                 Sesi Impersonasi (
@@ -1787,7 +1930,7 @@ export function AdminUserDossierView({
           className="space-y-4"
         >
           {access.canViewDrm && security.activeDrmSuspension && (
-            <section className="rounded-2xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-5 space-y-2 text-sm text-[var(--color-ink)]">
+            <section className="rounded-2xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-5 space-y-2 text-sm text-foreground">
               <div className="flex flex-wrap items-center gap-2 font-semibold">
                 <ShieldAlert
                   className="size-4 text-[var(--color-error)]"
@@ -2171,7 +2314,7 @@ export function AdminUserDossierView({
                 {nakamaAction === "revoke" &&
                   profile.paidNakamaExpiresAt &&
                   !profile.hasActiveComplimentaryNakama && (
-                    <div className="rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] p-3 text-xs text-[var(--color-ink)] space-y-1">
+                    <div className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-tangerine)] bg-[var(--color-paper)] p-3 text-xs text-foreground space-y-1">
                       <p className="font-semibold">
                         Tidak ada hari komplementer untuk dicabut.
                       </p>
@@ -2215,7 +2358,7 @@ export function AdminUserDossierView({
 
             {(modalMode === "revoke_session" ||
               modalMode === "revoke_all_sessions") && (
-              <p className="rounded-xl border border-[var(--color-error)]/35 bg-[var(--color-error-soft)] p-3 text-xs text-[var(--color-ink)]">
+              <p className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper)] p-3 text-xs text-foreground">
                 {modalMode === "revoke_session"
                   ? "Perangkat terpilih akan langsung keluar dari akun AnzaBook dan harus masuk ulang."
                   : `Seluruh ${totalActiveSessions} sesi perangkat aktif milik ${profile.name} akan langsung dihentikan.`}
@@ -2245,7 +2388,7 @@ export function AdminUserDossierView({
             {actionError && (
               <p
                 role="alert"
-                className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-3 py-2 text-xs text-[var(--color-ink)]"
+                className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper)] px-3 py-2 text-xs text-foreground"
               >
                 {actionError}
               </p>

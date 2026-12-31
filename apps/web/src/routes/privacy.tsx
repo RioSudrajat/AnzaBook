@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 
-const LAST_UPDATED = "19 Desember 2026";
+const LAST_UPDATED = "31 Desember 2026";
 const CONTACT_EMAIL = "riosudrajat139@gmail.com";
 
 export const Route = createFileRoute("/privacy")({
@@ -79,8 +79,12 @@ function PrivacyPage() {
                 (Midtrans); AnzaBook tidak menyimpan nomor kartu Anda.
               </li>
               <li>
-                <strong>Data teknis dasar:</strong> cookie sesi untuk menjaga
-                status login, alamat IP untuk pembatasan laju permintaan (rate
+                <strong>Data teknis dasar &amp; kehadiran aplikasi:</strong>{" "}
+                cookie sesi untuk menjaga status login, identitas perangkat
+                anonim pihak pertama (<code>anzabook_vid</code>, disimpan dalam
+                bentuk hash satu arah) untuk mengukur kunjungan harian serta
+                retensi di dalam area aplikasi tanpa mencatat riwayat klik per
+                halaman, alamat IP untuk pembatasan laju permintaan (rate
                 limiting) dan keamanan, serta log error sistem.
               </li>
             </ul>
@@ -150,9 +154,14 @@ function PrivacyPage() {
               5. Cookie
             </h2>
             <p>
-              AnzaBook menggunakan cookie sesi yang aman untuk menjaga Anda
-              tetap masuk saat berpindah halaman. Kami tidak menanamkan cookie
-              pelacakan iklan lintas situs.
+              AnzaBook menggunakan dua jenis cookie pihak pertama yang aman:
+              cookie sesi untuk menjaga Anda tetap masuk saat berpindah halaman,
+              serta cookie analitik produk anonim (<code>anzabook_vid</code>,
+              berlaku di area aplikasi dengan atribut <code>HttpOnly</code>)
+              untuk menghitung jumlah pengunjung harian dan retensi secara
+              agregat. Cookie ini tidak digunakan untuk iklan, tidak melacak
+              aktivitas Anda di situs lain, dan tidak dibagikan kepada pihak
+              ketiga.
             </p>
           </section>
 

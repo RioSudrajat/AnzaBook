@@ -14,7 +14,6 @@ import {
   Clock,
   ExternalLink,
   Flag,
-  RefreshCw,
   RotateCcw,
   Search,
   X,
@@ -259,9 +258,6 @@ export function AdminEventsView({
     Boolean(appliedSearch) ||
     (subTab === "events" && (eventStatus !== "all" || eventFormat !== "all")) ||
     (subTab === "reports" && reportStatus !== "open");
-
-  const isRefreshing =
-    subTab === "events" ? eventsQuery.isFetching : reportsQuery.isFetching;
 
   const eventColumns = useMemo<
     ReadonlyArray<AdminTableColumn<AdminEventRowDto>>
@@ -570,147 +566,71 @@ export function AdminEventsView({
 
   return (
     <div className="space-y-5">
-      {/* Intro & Refresh Bar (Shell already renders page H1) */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">
-          Awasi acara komunitas lintas penyelenggara, kelola kurasi penayangan,
-          dan tindak lanjuti laporan pembaca secara teraudit.
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            if (subTab === "events") {
-              void eventsQuery.refetch();
-            } else {
-              void Promise.all([
-                reportsQuery.refetch(),
-                eventsSummaryFallbackQuery.refetch(),
-              ]);
-            }
-          }}
-          disabled={isRefreshing}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 self-start sm:self-auto rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-50"
-        >
-          <RefreshCw
-            className={`size-4 ${isRefreshing ? "animate-spin motion-reduce:animate-none" : ""}`}
-            aria-hidden="true"
-          />
-          <span>Muat Ulang</span>
-        </button>
-      </div>
+      {/* Intro Bar */}
+      <p className="text-sm text-muted-foreground max-w-2xl">
+        Awasi acara komunitas lintas penyelenggara, kelola kurasi penayangan,
+        dan tindak lanjuti laporan pembaca secara teraudit.
+      </p>
 
-      {/* 4 Interactive KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <button
-          type="button"
-          onClick={() =>
-            onSearchChange({
-              subtab: "events",
-              status: "all",
-              format: "all",
-              offset: 0,
-            })
-          }
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            subTab === "events" && eventStatus === "all"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+      {/* 4 Static Display KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-rule)]">
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <Calendar className="size-3.5" aria-hidden="true" />
-            <span>Total Acara</span>
+            <Calendar className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Total Acara</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.totalEvents}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.totalEvents.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground truncate">
             {summary.publishedCount} sedang tayang
           </p>
-        </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            onSearchChange({
-              subtab: "events",
-              status: "pending_review",
-              offset: 0,
-            })
-          }
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            subTab === "events" && eventStatus === "pending_review"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <Clock
-              className="size-3.5 text-[var(--color-accent)]"
+              className="size-3.5 shrink-0 text-[var(--color-accent)]"
               aria-hidden="true"
             />
-            <span>Menunggu Kurasi</span>
+            <span className="truncate">Menunggu Kurasi</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.pendingReviewCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.pendingReviewCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">Perlu tinjauan tayang</p>
-        </button>
+          <p className="text-xs text-muted-foreground truncate">
+            Perlu tinjauan tayang
+          </p>
+        </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            onSearchChange({
-              subtab: "reports",
-              reportStatus: "open",
-              offset: 0,
-            })
-          }
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            subTab === "reports" && reportStatus === "open"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <Flag
-              className="size-3.5 text-[var(--color-error)]"
+              className="size-3.5 shrink-0 text-[var(--color-error)]"
               aria-hidden="true"
             />
-            <span>Laporan Terbuka</span>
+            <span className="truncate">Laporan Terbuka</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.openReportsCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.openReportsCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">Antrean tindak lanjut</p>
-        </button>
+          <p className="text-xs text-muted-foreground truncate">
+            Antrean tindak lanjut
+          </p>
+        </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            onSearchChange({
-              subtab: "events",
-              status: "canceled",
-              offset: 0,
-            })
-          }
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            subTab === "events" && eventStatus === "canceled"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <XCircle className="size-3.5" aria-hidden="true" />
-            <span>Acara Dibatalkan</span>
+            <XCircle className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Acara Dibatalkan</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.canceledCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.canceledCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground truncate">
             Dinonaktifkan atau batal
           </p>
-        </button>
+        </div>
       </div>
 
       {feedback && (
@@ -1004,7 +924,7 @@ export function AdminEventsView({
 
             {reportAction?.status === "resolved" &&
               reportAction.row.eventStatus !== "canceled" && (
-                <label className="flex items-start gap-2.5 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)]/60 p-3 text-xs font-medium text-foreground cursor-pointer">
+                <label className="flex items-start gap-2.5 rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper)] p-3 text-xs font-medium text-foreground cursor-pointer">
                   <input
                     type="checkbox"
                     checked={cancelEventOnResolve}

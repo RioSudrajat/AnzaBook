@@ -15,7 +15,6 @@ import {
   Download,
   Eye,
   Lock,
-  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -88,24 +87,33 @@ export type AdminPayoutsSearchState = {
 const PAGE_LIMIT = 20;
 
 const CUSTODY_CHART_CONFIG = {
-  platform: { label: "Pendapatan Platform", color: "var(--color-ink)" },
-  nakamaPool: { label: "Cadangan Nakama Pool", color: "var(--color-accent)" },
-  pendingEscrow: { label: "Kliring Escrow Mitra", color: "var(--color-water)" },
-  available: { label: "Siap Tarik Mitra", color: "var(--color-green)" },
-  held: { label: "Tertahan Pencairan WD", color: "var(--color-error)" },
+  platform: { label: "Pendapatan Platform", color: "var(--admin-chart-ink)" },
+  nakamaPool: {
+    label: "Cadangan Nakama Pool",
+    color: "var(--admin-chart-tangerine)",
+  },
+  pendingEscrow: {
+    label: "Kliring Escrow Mitra",
+    color: "var(--admin-chart-stone)",
+  },
+  available: {
+    label: "Siap Tarik Mitra",
+    color: "var(--admin-chart-charcoal)",
+  },
+  held: { label: "Tertahan Pencairan WD", color: "var(--admin-chart-danger)" },
 } satisfies ChartConfig;
 
 const ROYALTY_CHART_CONFIG = {
   nakamaShareIdr: {
     label: "Estimasi Royalti (IDR)",
-    color: "var(--color-accent)",
+    color: "var(--admin-chart-tangerine)",
   },
 } satisfies ChartConfig;
 
 const MATURITY_CHART_CONFIG = {
   amountIdr: {
     label: "Nominal Escrow (IDR)",
-    color: "var(--color-green)",
+    color: "var(--admin-chart-ink)",
   },
 } satisfies ChartConfig;
 
@@ -320,17 +328,17 @@ export function AdminPayoutsView({
       {
         bucket: "Siap Rilis Sekarang",
         amountIdr: recon.escrowMaturity.maturedNowIdr,
-        color: "var(--color-green)",
+        color: "var(--admin-chart-ink)",
       },
       {
         bucket: "Jatuh Tempo <= 24 Jam",
         amountIdr: recon.escrowMaturity.dueWithin24hIdr,
-        color: "var(--color-accent)",
+        color: "var(--admin-chart-tangerine)",
       },
       {
         bucket: "Jatuh Tempo > 24 Jam",
         amountIdr: recon.escrowMaturity.dueLaterIdr,
-        color: "var(--color-water)",
+        color: "var(--admin-chart-stone)",
       },
     ];
   }, [recon]);
@@ -602,7 +610,7 @@ export function AdminPayoutsView({
       align: "right",
       numeric: true,
       render: (row) => (
-        <span className="font-mono text-xs font-bold tabular-nums text-[var(--color-green)]">
+        <span className="font-mono text-xs font-bold tabular-nums text-foreground">
           {formatIdr(row.nakamaShareIdr)}
         </span>
       ),
@@ -659,7 +667,7 @@ export function AdminPayoutsView({
         align: "right",
         numeric: true,
         render: (row) => (
-          <span className="font-mono text-xs font-bold tabular-nums text-[var(--color-green)]">
+          <span className="font-mono text-xs font-bold tabular-nums text-foreground">
             {formatIdr(row.availableBalanceIdr)}
           </span>
         ),
@@ -784,7 +792,7 @@ export function AdminPayoutsView({
                   setBankError(null);
                   setBankActionTarget({ bank: row, status: "verified" });
                 }}
-                className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[var(--color-green)]/50 bg-[var(--color-green-soft)] px-3 text-xs font-semibold text-foreground hover:brightness-95 cursor-pointer"
+                className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-foreground px-3 text-xs font-semibold text-background hover:opacity-90 cursor-pointer"
               >
                 <Check className="size-3.5" aria-hidden="true" />
                 <span>Verifikasi</span>
@@ -798,7 +806,7 @@ export function AdminPayoutsView({
                   setBankError(null);
                   setBankActionTarget({ bank: row, status: "rejected" });
                 }}
-                className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-3 text-xs font-semibold text-foreground hover:brightness-95 cursor-pointer"
+                className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[var(--admin-chart-danger)] px-3 text-xs font-semibold text-white hover:opacity-90 cursor-pointer"
               >
                 <X className="size-3.5" aria-hidden="true" />
                 <span>Tolak</span>
@@ -848,7 +856,7 @@ export function AdminPayoutsView({
               </p>
             )}
             {needsTwoStaff && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)] px-2 py-0.5 text-[10px] font-semibold">
+              <span className="inline-flex items-center gap-1 rounded-md bg-[var(--admin-chart-tangerine)] px-2 py-0.5 text-[10px] font-semibold text-[#151311]">
                 <ShieldCheck className="size-3" aria-hidden="true" />
                 Perlu 2 Staf
               </span>
@@ -926,7 +934,7 @@ export function AdminPayoutsView({
                 setPayoutError(null);
                 setPayoutActionTarget({ row, action: "recover_failed" });
               }}
-              className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)] px-3 text-xs font-semibold cursor-pointer"
+              className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[var(--admin-chart-tangerine)] px-3 text-xs font-semibold text-[#151311] hover:opacity-90 cursor-pointer"
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
               <span>Pulihkan Status</span>
@@ -950,7 +958,7 @@ export function AdminPayoutsView({
                   setPayoutError(null);
                   setPayoutActionTarget({ row, action: "approve" });
                 }}
-                className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[var(--color-accent)]/50 bg-[var(--color-accent-soft)] px-3 text-xs font-semibold cursor-pointer"
+                className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-foreground px-3 text-xs font-semibold text-background hover:opacity-90 cursor-pointer"
               >
                 <ShieldCheck className="size-3.5" aria-hidden="true" />
                 <span>Setujui (1/2)</span>
@@ -987,7 +995,7 @@ export function AdminPayoutsView({
                 setPayoutError(null);
                 setPayoutActionTarget({ row, action: "reject" });
               }}
-              className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] px-3 text-xs font-semibold cursor-pointer"
+              className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[var(--admin-chart-danger)] px-3 text-xs font-semibold text-white hover:opacity-90 cursor-pointer"
             >
               <X className="size-3.5" aria-hidden="true" />
               <span>Tolak</span>
@@ -1006,31 +1014,11 @@ export function AdminPayoutsView({
   return (
     <div className="space-y-6">
       {/* Context Strip */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
-          Rekonsiliasi dana kustodian, kunci distribusi royalti Nakama Pool
-          bulanan, rilis kliring escrow, verifikasi rekening bank, dan eksekusi
-          pencairan mitra dengan kontrol 2 staf.
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            void reconQuery.refetch();
-            if (activeTab === "royalties") void royaltyQuery.refetch();
-            if (activeTab === "wallets") void walletsQuery.refetch();
-            if (activeTab === "banks") void banksQuery.refetch();
-            if (activeTab === "disbursements")
-              void disbursementsQuery.refetch();
-          }}
-          className="inline-flex min-h-11 items-center gap-1.5 self-start sm:self-auto rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-3.5 text-xs font-medium hover:bg-[var(--color-paper-3)] cursor-pointer"
-        >
-          <RefreshCw
-            className={`size-3.5 ${reconQuery.isFetching ? "animate-spin" : ""}`}
-            aria-hidden="true"
-          />
-          <span>Muat Ulang</span>
-        </button>
-      </div>
+      <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
+        Rekonsiliasi dana kustodian, kunci distribusi royalti Nakama Pool
+        bulanan, rilis kliring escrow, verifikasi rekening bank, dan eksekusi
+        pencairan mitra dengan kontrol 2 staf.
+      </p>
 
       {/* Cash Reconciliation 5-Bucket Custody Card + Chart P1 */}
       {reconQuery.isLoading ? (
@@ -1038,7 +1026,7 @@ export function AdminPayoutsView({
       ) : reconQuery.isError || !recon ? (
         <div
           role="alert"
-          className="rounded-2xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-5 flex items-center justify-between gap-3 text-xs"
+          className="rounded-2xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-5 flex items-center justify-between gap-3 text-xs"
         >
           <span>Gagal memuat rekonsiliasi saldo kas kustodian.</span>
           <button
@@ -1065,7 +1053,7 @@ export function AdminPayoutsView({
               <p className="text-[11px] text-muted-foreground">
                 Total Dana Kustodian
               </p>
-              <p className="font-serif text-2xl font-bold font-mono tabular-nums text-foreground">
+              <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
                 {formatIdr(recon.totalCustodyIdr)}
               </p>
             </div>
@@ -1076,27 +1064,27 @@ export function AdminPayoutsView({
               {
                 label: "Pendapatan Platform",
                 val: recon.platformRevenueIdr,
-                dot: "bg-[var(--color-ink)]",
+                dot: "bg-[var(--admin-chart-ink)]",
               },
               {
                 label: "Cadangan Nakama Pool",
                 val: recon.nakamaPoolReserveIdr,
-                dot: "bg-[var(--color-accent)]",
+                dot: "bg-[var(--admin-chart-tangerine)]",
               },
               {
                 label: "Kliring Escrow Mitra",
                 val: recon.partnerPendingEscrowIdr,
-                dot: "bg-[var(--color-water)]",
+                dot: "bg-[var(--admin-chart-stone)]",
               },
               {
                 label: "Siap Tarik Mitra",
                 val: recon.partnerAvailableBalanceIdr,
-                dot: "bg-[var(--color-green)]",
+                dot: "bg-[var(--admin-chart-charcoal)]",
               },
               {
                 label: "Tertahan Pencairan WD",
                 val: recon.partnerHeldForPayoutIdr,
-                dot: "bg-[var(--color-error)]",
+                dot: "bg-[var(--admin-chart-danger)]",
               },
             ].map((bucket) => (
               <div
@@ -1107,7 +1095,7 @@ export function AdminPayoutsView({
                   <span className={`size-2 rounded-full ${bucket.dot}`} />
                   <span>{bucket.label}</span>
                 </p>
-                <p className="font-mono text-sm font-bold tabular-nums text-foreground">
+                <p className="font-sans text-sm font-bold tabular-nums text-foreground">
                   {formatIdr(bucket.val)}
                 </p>
               </div>
@@ -1171,10 +1159,10 @@ export function AdminPayoutsView({
       {feedback && (
         <div
           role={feedback.type === "error" ? "alert" : "status"}
-          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+          className={`flex items-center justify-between gap-3 rounded-xl border border-[var(--color-rule)] border-l-[3px] bg-[var(--color-paper-2)] px-4 py-3 text-xs text-foreground ${
             feedback.type === "error"
-              ? "border-[var(--color-error)]/40 bg-[var(--color-error-soft)] text-foreground"
-              : "border-[var(--color-green)]/40 bg-[var(--color-green-soft)] text-foreground"
+              ? "border-l-[var(--admin-chart-danger)]"
+              : "border-l-foreground"
           }`}
         >
           <span>{feedback.text}</span>
@@ -1344,7 +1332,7 @@ export function AdminPayoutsView({
                     {formatIdr(royaltyQuery.data.netNakamaRevenueIdr)}
                   </p>
                 </div>
-                <div className="rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)]/50 p-4 space-y-1">
+                <div className="rounded-xl border border-[var(--color-rule)] border-t-[3px] border-t-[var(--admin-chart-tangerine)] bg-[var(--color-paper-2)] p-4 space-y-1">
                   <p className="text-xs font-semibold">
                     Creator Pool (
                     {(
@@ -1836,7 +1824,7 @@ export function AdminPayoutsView({
                     {formatIdr(inspectedWallet.pendingEscrowIdr)}
                   </p>
                 </div>
-                <div className="rounded-xl border border-[var(--color-green)]/40 bg-[var(--color-green-soft)] p-3">
+                <div className="rounded-xl border border-[var(--color-rule)] border-t-[3px] border-t-foreground bg-[var(--color-paper-2)] p-3">
                   <p className="text-[11px]">Siap Tarik</p>
                   <p className="font-mono font-bold tabular-nums">
                     {formatIdr(inspectedWallet.availableBalanceIdr)}
@@ -1858,7 +1846,7 @@ export function AdminPayoutsView({
             ) : walletEntriesQuery.isError ? (
               <div
                 role="alert"
-                className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-4 text-center space-y-2"
+                className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-4 text-center space-y-2"
               >
                 <AlertCircle
                   className="mx-auto size-5 text-[var(--color-error)]"
@@ -1889,8 +1877,8 @@ export function AdminPayoutsView({
                         <span
                           className={`font-mono font-bold tabular-nums ${
                             entry.amountIdr >= 0
-                              ? "text-[var(--color-green)]"
-                              : "text-[var(--color-error)]"
+                              ? "text-foreground"
+                              : "text-[var(--admin-chart-danger)]"
                           }`}
                         >
                           {entry.amountIdr >= 0 ? "+" : ""}
@@ -1992,7 +1980,7 @@ export function AdminPayoutsView({
           {lockError && (
             <div
               role="alert"
-              className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3 text-xs"
+              className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-3 text-xs"
             >
               {lockError}
             </div>
@@ -2078,7 +2066,7 @@ export function AdminPayoutsView({
           {escrowError && (
             <div
               role="alert"
-              className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3 text-xs"
+              className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-3 text-xs"
             >
               {escrowError}
             </div>
@@ -2162,7 +2150,7 @@ export function AdminPayoutsView({
           {bankError && (
             <div
               role="alert"
-              className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3 text-xs"
+              className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-3 text-xs"
             >
               {bankError}
             </div>
@@ -2266,7 +2254,7 @@ export function AdminPayoutsView({
           {payoutError && (
             <div
               role="alert"
-              className="rounded-xl border border-[var(--color-error)]/40 bg-[var(--color-error-soft)] p-3 text-xs"
+              className="rounded-xl border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-danger)] bg-[var(--color-paper-2)] p-3 text-xs"
             >
               {payoutError}
             </div>

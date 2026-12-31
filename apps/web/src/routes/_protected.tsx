@@ -7,7 +7,6 @@ import {
 } from "@tanstack/react-router";
 import { hasStaffAccess } from "@starter/shared/permissions";
 import { Brand } from "@/components/brand";
-import { SiteFooter } from "@/components/site-footer";
 import { SignOutButton } from "@/components/sign-out-button";
 import { authDestination } from "@/lib/auth-destination";
 
@@ -79,7 +78,6 @@ function ProtectedLayout() {
       >
         <Outlet />
       </main>
-      <SiteFooter />
     </div>
   );
 }

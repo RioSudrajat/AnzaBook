@@ -34,13 +34,12 @@ export const Route = createFileRoute("/_protected/admin/")({
   loaderDeps: ({ search }) => ({
     period: search.period ?? ("30d" as AdminDashboardPeriod),
   }),
-  loader: async ({ context, deps }) => {
+  loader: ({ context, deps }) => {
     const query = adminDashboardQuery(deps.period);
     if (typeof window === "undefined") {
-      await Promise.allSettled([context.queryClient.ensureQueryData(query)]);
-    } else {
-      void context.queryClient.prefetchQuery(query);
+      return Promise.allSettled([context.queryClient.ensureQueryData(query)]);
     }
+    void context.queryClient.prefetchQuery(query);
   },
   component: AdminDashboardRoute,
 });
@@ -58,6 +57,7 @@ function AdminDashboardRoute() {
         void navigate({
           search: nextPeriod === "30d" ? {} : { period: nextPeriod },
           replace: true,
+          resetScroll: false,
         });
       }}
     />

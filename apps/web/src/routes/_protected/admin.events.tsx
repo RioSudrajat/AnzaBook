@@ -51,44 +51,47 @@ export const Route = createFileRoute("/_protected/admin/events")({
     q: search.q,
     offset: search.offset ?? 0,
   }),
-  loader: async ({ context, deps }) => {
-    if (deps.subtab === "reports") {
-      await Promise.all([
-        context.queryClient
-          .ensureQueryData(
-            adminEventReportsQuery({
-              status: deps.reportStatus,
-              search: deps.q || undefined,
-              limit: 25,
-              offset: deps.offset,
-            }),
-          )
-          .catch(() => undefined),
-        context.queryClient
-          .ensureQueryData(
-            adminEventsQuery({
-              status: "all",
-              format: "all",
-              limit: 1,
-              offset: 0,
-            }),
-          )
-          .catch(() => undefined),
-      ]);
-      return;
-    }
+  loader: ({ context, deps }) => {
+    const work =
+      deps.subtab === "reports"
+        ? Promise.all([
+            context.queryClient
+              .ensureQueryData(
+                adminEventReportsQuery({
+                  status: deps.reportStatus,
+                  search: deps.q || undefined,
+                  limit: 25,
+                  offset: deps.offset,
+                }),
+              )
+              .catch(() => undefined),
+            context.queryClient
+              .ensureQueryData(
+                adminEventsQuery({
+                  status: "all",
+                  format: "all",
+                  limit: 1,
+                  offset: 0,
+                }),
+              )
+              .catch(() => undefined),
+          ])
+        : context.queryClient
+            .ensureQueryData(
+              adminEventsQuery({
+                status: deps.status,
+                format: deps.format,
+                search: deps.q || undefined,
+                limit: 25,
+                offset: deps.offset,
+              }),
+            )
+            .catch(() => undefined);
 
-    await context.queryClient
-      .ensureQueryData(
-        adminEventsQuery({
-          status: deps.status,
-          format: deps.format,
-          search: deps.q || undefined,
-          limit: 25,
-          offset: deps.offset,
-        }),
-      )
-      .catch(() => undefined);
+    if (typeof window === "undefined") {
+      return work;
+    }
+    void work;
   },
   head: () => ({
     meta: [{ title: `Agenda & Laporan Acara | ${siteConfig.name}` }],
@@ -108,6 +111,7 @@ function AdminEventsRoute() {
         ...patch,
       }),
       replace: true,
+      resetScroll: false,
     });
   };
 

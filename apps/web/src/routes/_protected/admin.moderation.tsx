@@ -58,7 +58,7 @@ export const Route = createFileRoute("/_protected/admin/moderation")({
     q: search.q,
     offset: search.offset ?? 0,
   }),
-  loader: async ({ context, deps }) => {
+  loader: ({ context, deps }) => {
     const tasks: Array<Promise<unknown>> = [
       context.queryClient
         .ensureQueryData(adminModerationSummaryQuery())
@@ -123,7 +123,11 @@ export const Route = createFileRoute("/_protected/admin/moderation")({
       );
     }
 
-    await Promise.all(tasks);
+    const work = Promise.all(tasks);
+    if (typeof window === "undefined") {
+      return work;
+    }
+    void work;
   },
   head: () => ({
     meta: [{ title: `Moderasi Konten | ${siteConfig.name}` }],
@@ -143,6 +147,7 @@ function AdminModerationRoute() {
         ...patch,
       }),
       replace: true,
+      resetScroll: false,
     });
   };
 

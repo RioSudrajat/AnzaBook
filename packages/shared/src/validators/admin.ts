@@ -118,6 +118,27 @@ export const adminDashboardQuerySchema = z
   })
   .strict();
 
+export const adminRetentionSegmentSchema = z.enum([
+  "all",
+  "signed_in",
+  "guest",
+]);
+export type AdminRetentionSegment = z.infer<typeof adminRetentionSegmentSchema>;
+
+export const adminRetentionGranularitySchema = z.enum(["weekly", "daily"]);
+export type AdminRetentionGranularity = z.infer<
+  typeof adminRetentionGranularitySchema
+>;
+
+export const adminRetentionQuerySchema = z
+  .object({
+    segment: adminRetentionSegmentSchema.default("all"),
+    granularity: adminRetentionGranularitySchema.default("weekly"),
+    lookback: z.coerce.number().int().min(4).max(30).optional(),
+  })
+  .strict();
+export type AdminRetentionQuery = z.infer<typeof adminRetentionQuerySchema>;
+
 export const staffRoleValueSchema = z.enum([
   "super_admin",
   "finance_ops",

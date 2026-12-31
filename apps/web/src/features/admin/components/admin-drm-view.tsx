@@ -18,7 +18,6 @@ import {
   FileSearch,
   LoaderCircle,
   Lock,
-  RefreshCw,
   RotateCcw,
   Search,
   ShieldAlert,
@@ -109,14 +108,14 @@ const RISK_FILTERS: ReadonlyArray<{
 const drmRiskChartConfig = {
   count: {
     label: "Jumlah Insiden",
-    theme: { light: "#C93B2B", dark: "#E86354" },
+    color: "var(--admin-chart-danger)",
   },
 } satisfies ChartConfig;
 
 const RISK_BAR_COLORS = {
-  high: "var(--color-error)",
-  medium: "var(--color-accent)",
-  low: "var(--color-muted)",
+  high: "var(--admin-chart-danger)",
+  medium: "var(--admin-chart-tangerine)",
+  low: "var(--admin-chart-stone)",
 } as const;
 
 type FreezeDialogTarget = {
@@ -509,7 +508,7 @@ export function AdminDrmView({
               </p>
             )}
             {row.appealMessage && (
-              <p className="rounded-lg border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)]/40 px-2.5 py-1.5 text-foreground">
+              <p className="rounded-lg border border-[var(--color-rule)] border-l-[3px] border-l-[var(--admin-chart-tangerine)] bg-[var(--color-paper)] px-2.5 py-1.5 text-foreground">
                 <strong className="font-semibold">Banding pembaca: </strong>
                 {row.appealMessage}
               </p>
@@ -724,128 +723,80 @@ export function AdminDrmView({
     [canManage, canTrace, jumpToTraceCode],
   );
 
-  const isRefreshing = eventsQuery.isFetching || suspensionsQuery.isFetching;
   const hasEventFilters = Boolean(
     appliedEventSearch || riskFilter !== "all" || eventTypeFilter !== "all",
   );
 
   return (
     <div className="space-y-6">
-      {/* Intro & Refresh Bar */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">
-          Pantau pelanggaran DRM di E-Reader berdasarkan prioritas risiko, lacak
-          sidik jari watermark sesi, ekspor bukti forensik, dan tinjau pembekuan
-          akses pembaca.
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            void eventsQuery.refetch();
-            void suspensionsQuery.refetch();
-            if (canTrace && activeTraceCode) void traceQuery.refetch();
-          }}
-          disabled={isRefreshing}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 self-start sm:self-auto rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring cursor-pointer disabled:opacity-50"
-        >
-          <RefreshCw
-            className={`size-4 ${isRefreshing ? "animate-spin motion-reduce:animate-none" : ""}`}
-            aria-hidden="true"
-          />
-          <span>Muat Ulang</span>
-        </button>
-      </div>
+      <p className="text-sm text-muted-foreground max-w-2xl">
+        Pantau pelanggaran DRM di E-Reader berdasarkan prioritas risiko, lacak
+        sidik jari watermark sesi, ekspor bukti forensik, dan tinjau pembekuan
+        akses pembaca.
+      </p>
 
-      {/* 4 Sentence-Case Interactive KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <button
-          type="button"
-          onClick={() => onSearchChange({ riskLevel: "high", offset: 0 })}
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            riskFilter === "high"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+      {/* 4 Static Display KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-rule)]">
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <ShieldAlert
-              className="size-3.5 text-[var(--color-error)]"
+              className="size-3.5 shrink-0 text-[var(--color-error)]"
               aria-hidden="true"
             />
-            <span>Risiko Tinggi (24 Jam)</span>
+            <span className="truncate">Risiko Tinggi (24 Jam)</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.last24hHighRiskCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.last24hHighRiskCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground truncate">
             Total risiko tinggi: {summary.highRiskCount}
           </p>
-        </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => onSearchChange({ riskLevel: "medium", offset: 0 })}
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            riskFilter === "medium"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <AlertTriangle
-              className="size-3.5 text-[var(--color-accent)]"
+              className="size-3.5 shrink-0 text-[var(--color-accent)]"
               aria-hidden="true"
             />
-            <span>Risiko Sedang</span>
+            <span className="truncate">Risiko Sedang</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.mediumRiskCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.mediumRiskCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground truncate">
             Klik kanan &amp; seret konten
           </p>
-        </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => onSearchChange({ riskLevel: "low", offset: 0 })}
-          className={`text-left rounded-2xl border p-4 space-y-1.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-ring ${
-            riskFilter === "low"
-              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/50"
-              : "border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-foreground/30"
-          }`}
-        >
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <Eye className="size-3.5" aria-hidden="true" />
-            <span>Risiko Rendah</span>
+            <Eye className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Risiko Rendah</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.lowRiskCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.lowRiskCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground truncate">
             Pindah tab &amp; fokus jendela
           </p>
-        </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => onSearchChange({ riskLevel: "all", offset: 0 })}
-          className="text-left rounded-2xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4 space-y-1.5 transition-colors hover:border-foreground/30 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-        >
+        <div className="bg-[var(--color-paper-2)] p-4 space-y-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <ShieldCheck
-              className="size-3.5 text-[var(--color-green)]"
+              className="size-3.5 shrink-0 text-foreground"
               aria-hidden="true"
             />
-            <span>Akun Risiko Tinggi Unik</span>
+            <span className="truncate">Akun Risiko Tinggi Unik</span>
           </span>
-          <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
-            {summary.uniqueFlaggedUsersCount}
+          <p className="font-sans text-2xl font-bold tabular-nums tracking-tight text-foreground">
+            {summary.uniqueFlaggedUsersCount.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground truncate">
             Dari {summary.totalEvents} total insiden
           </p>
-        </button>
+        </div>
       </div>
 
       {/* Collapsible Risk Breakdown Chart */}
@@ -1221,7 +1172,7 @@ export function AdminDrmView({
             </p>
           </div>
 
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-80">
             <label htmlFor={suspensionSearchId} className="sr-only">
               Cari akun dalam antrean pembekuan
             </label>
@@ -1235,7 +1186,7 @@ export function AdminDrmView({
               value={suspensionSearchInput}
               onChange={(e) => setSuspensionSearchInput(e.target.value)}
               placeholder="Cari nama, @username, email..."
-              className="min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] pl-9 pr-9 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              className={`min-h-11 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] pl-9 ${suspensionSearchInput ? "pr-9" : "pr-3.5"} text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring`}
             />
             {suspensionSearchInput && (
               <button
@@ -1432,7 +1383,7 @@ export function AdminDrmView({
                 value={eventSearchInput}
                 onChange={(e) => setEventSearchInput(e.target.value)}
                 placeholder="Cari pembaca, ANZ-..., buku..."
-                className="min-h-11 w-56 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] pl-9 pr-8 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                className={`min-h-11 w-full sm:w-72 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] pl-9 ${eventSearchInput ? "pr-9" : "pr-3.5"} text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring`}
               />
               {eventSearchInput && (
                 <button

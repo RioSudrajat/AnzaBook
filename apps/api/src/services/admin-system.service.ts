@@ -8,6 +8,7 @@ import {
   roleHasPermission,
 } from "@starter/shared/permissions";
 import type {
+  AdminDashboardAppTrafficPointDto,
   AdminDashboardCatalogBreakdownDto,
   AdminDashboardDto,
   AdminDashboardFunnelStepDto,
@@ -28,6 +29,7 @@ import { HttpError } from "../lib/http-error";
 import { getEmailDeliveryHealth } from "../lib/mailer";
 import { escapeLikePattern } from "../lib/sql-utils";
 import { getStorageDriverHealth } from "../lib/storage";
+import { getWorkerContext } from "../lib/worker-context";
 import { hydrateAuditLogs, recordAdminAudit } from "./admin-audit.service";
 
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -170,6 +172,16 @@ type SummaryQueryRow = {
   funnel_valid_read: number;
   funnel_converted: number;
   nakama_platform_fee_bps: number;
+  total_app_visitors: number;
+  guest_visitors: number;
+  new_guest_visitors: number;
+  returning_guest_visitors: number;
+  signed_in_active: number;
+  guest_conversions: number;
+  prev_total_app_visitors: number;
+  prev_guest_visitors: number;
+  prev_signed_in_active: number;
+  last_presence_at: Date | string | null;
 };
 
 type SlaQueryRow = {
@@ -187,6 +199,10 @@ type ReadingSeriesRow = {
   active_readers: number;
   valid_sessions: number;
   prev_active_readers: number;
+  guest_visitors: number;
+  signed_in_active: number;
+  guest_conversions: number;
+  prev_total_visitors: number;
 };
 
 type CatalogBreakdownRow = {
@@ -247,18 +263,27 @@ export async function getAdminDashboard(
     ? sql`date_trunc('hour', ${win.startDate}::timestamptz AT TIME ZONE 'Asia/Jakarta') + interval '23 hours'`
     : sql`date_trunc('day', ${nowIso}::timestamptz AT TIME ZONE 'Asia/Jakarta')`;
   const shiftSeconds = Math.round(win.shiftMs / 1000);
+  const startWibDate = new Date(win.startDate.getTime() + WIB_OFFSET_MS)
+    .toISOString()
+    .slice(0, 10);
+  const prevStartWibDate = new Date(win.prevStartDate.getTime() + WIB_OFFSET_MS)
+    .toISOString()
+    .slice(0, 10);
+  const dbQueryStartMs = Date.now();
 
   // Consolidated into <= 6 parallel DB calls to stay well within pg.Pool(max: 10).
   const [
-    summaryResult,
+    summaryMeasured,
     slaResult,
     readingSeriesResult,
     catalogResult,
     financeResult,
     recentAuditRows,
   ] = await Promise.all([
-    // Query 1: Core KPIs + Previous Period + Platform Funnel + Active Fee Config
-    db.execute<SummaryQueryRow>(sql`
+    // Query 1: Core KPIs + App Guest/Active Traffic + Previous Period + Funnel + Fee Config
+    db
+      .execute<SummaryQueryRow>(
+        sql`
       WITH user_stats AS (
         SELECT
           count(*)::int AS total_users,
@@ -281,6 +306,56 @@ export async function getAdminDashboard(
           count(distinct user_id)::int AS funnel_started_reading,
           count(distinct user_id) FILTER (WHERE is_valid_for_royalty = true)::int AS funnel_valid_read
         FROM reading_sessions
+      ),
+      app_presence_period AS (
+        SELECT
+          count(distinct CASE
+            WHEN p.actor_type = 'user' AND p.user_id IS NOT NULL THEN 'u:' || p.user_id
+            WHEN v.linked_user_id IS NOT NULL THEN 'u:' || v.linked_user_id
+            ELSE p.actor_key
+          END) FILTER (WHERE p.activity_date >= ${startWibDate}::date)::int AS total_app_visitors,
+          count(distinct p.visitor_hash) FILTER (
+            WHERE p.actor_type = 'guest' AND p.activity_date >= ${startWibDate}::date
+          )::int AS guest_visitors,
+          count(distinct p.visitor_hash) FILTER (
+            WHERE p.actor_type = 'guest'
+              AND p.activity_date >= ${startWibDate}::date
+              AND v.first_seen_date >= ${startWibDate}::date
+          )::int AS new_guest_visitors,
+          count(distinct p.visitor_hash) FILTER (
+            WHERE p.actor_type = 'guest'
+              AND p.activity_date >= ${startWibDate}::date
+              AND (v.first_seen_date < ${startWibDate}::date OR v.active_days_count >= 2)
+          )::int AS returning_guest_visitors,
+          count(distinct p.user_id) FILTER (
+            WHERE p.actor_type = 'user' AND p.activity_date >= ${startWibDate}::date
+          )::int AS signed_in_active,
+          count(distinct CASE
+            WHEN p.actor_type = 'user' AND p.user_id IS NOT NULL THEN 'u:' || p.user_id
+            WHEN v.linked_user_id IS NOT NULL THEN 'u:' || v.linked_user_id
+            ELSE p.actor_key
+          END) FILTER (
+            WHERE p.activity_date >= ${prevStartWibDate}::date
+              AND p.activity_date < ${startWibDate}::date
+              AND p.first_seen_at < ${prevCompareEndIso}::timestamptz
+          )::int AS prev_total_app_visitors,
+          count(distinct p.visitor_hash) FILTER (
+            WHERE p.actor_type = 'guest'
+              AND p.activity_date >= ${prevStartWibDate}::date
+              AND p.activity_date < ${startWibDate}::date
+              AND p.first_seen_at < ${prevCompareEndIso}::timestamptz
+          )::int AS prev_guest_visitors,
+          count(distinct p.user_id) FILTER (
+            WHERE p.actor_type = 'user'
+              AND p.activity_date >= ${prevStartWibDate}::date
+              AND p.activity_date < ${startWibDate}::date
+              AND p.first_seen_at < ${prevCompareEndIso}::timestamptz
+          )::int AS prev_signed_in_active
+        FROM app_daily_presence p
+        LEFT JOIN app_visitors v ON v.visitor_hash = p.visitor_hash
+        WHERE p.is_staff = false
+          AND COALESCE(v.is_staff_device, false) = false
+          AND p.activity_date >= ${prevStartWibDate}::date
       )
       SELECT
         us.total_users,
@@ -305,11 +380,27 @@ export async function getAdminDashboard(
         COALESCE(
           (SELECT nakama_platform_fee_bps FROM platform_economic_configs WHERE is_active = true ORDER BY created_at DESC LIMIT 1),
           ${DEFAULT_NAKAMA_PLATFORM_FEE_BPS}
-        )::int AS nakama_platform_fee_bps
+        )::int AS nakama_platform_fee_bps,
+        ap.total_app_visitors,
+        ap.guest_visitors,
+        ap.new_guest_visitors,
+        ap.returning_guest_visitors,
+        ap.signed_in_active,
+        (SELECT count(*)::int FROM app_visitors WHERE is_staff_device = false AND linked_user_id IS NOT NULL AND linked_at >= ${startIso}::timestamptz) AS guest_conversions,
+        ap.prev_total_app_visitors,
+        ap.prev_guest_visitors,
+        ap.prev_signed_in_active,
+        (SELECT max(first_seen_at) FROM app_daily_presence) AS last_presence_at
       FROM user_stats us
       CROSS JOIN reading_period rp
       CROSS JOIN reading_funnel rf
-    `),
+      CROSS JOIN app_presence_period ap
+    `,
+      )
+      .then((result) => ({
+        result,
+        latencyMs: Math.max(1, Date.now() - dbQueryStartMs),
+      })),
 
     // Query 2: Consolidated SLA Queues + Age Buckets (<24h, 24-72h, >72h)
     db.execute<SlaQueryRow>(sql`
@@ -380,17 +471,70 @@ export async function getAdminDashboard(
         WHERE created_at >= ${prevStartIso}::timestamptz
           AND created_at < ${prevSeriesEndIso}::timestamptz
         GROUP BY 1
+      ),
+      curr_presence AS (
+        SELECT
+          ${
+            win.isHourly
+              ? sql`date_trunc('hour', p.first_seen_at AT TIME ZONE 'Asia/Jakarta')`
+              : sql`p.activity_date::timestamp`
+          } AS b,
+          count(distinct p.visitor_hash) FILTER (WHERE p.actor_type = 'guest')::int AS guest_visitors,
+          count(distinct p.user_id) FILTER (WHERE p.actor_type = 'user')::int AS signed_in_active
+        FROM app_daily_presence p
+        LEFT JOIN app_visitors v ON v.visitor_hash = p.visitor_hash
+        WHERE p.is_staff = false
+          AND COALESCE(v.is_staff_device, false) = false
+          AND p.activity_date >= ${startWibDate}::date
+        GROUP BY 1
+      ),
+      curr_conversions AS (
+        SELECT
+          date_trunc(${bucketTrunc}, linked_at AT TIME ZONE 'Asia/Jakarta') AS b,
+          count(*)::int AS guest_conversions
+        FROM app_visitors
+        WHERE is_staff_device = false
+          AND linked_user_id IS NOT NULL
+          AND linked_at >= ${startIso}::timestamptz
+        GROUP BY 1
+      ),
+      prev_presence AS (
+        SELECT
+          ${
+            win.isHourly
+              ? sql`date_trunc('hour', (p.first_seen_at + make_interval(secs => ${shiftSeconds})) AT TIME ZONE 'Asia/Jakarta')`
+              : sql`(p.activity_date::timestamp + make_interval(secs => ${shiftSeconds}))`
+          } AS b,
+          count(distinct CASE
+            WHEN p.actor_type = 'user' AND p.user_id IS NOT NULL THEN 'u:' || p.user_id
+            WHEN v.linked_user_id IS NOT NULL THEN 'u:' || v.linked_user_id
+            ELSE p.actor_key
+          END)::int AS prev_total_visitors
+        FROM app_daily_presence p
+        LEFT JOIN app_visitors v ON v.visitor_hash = p.visitor_hash
+        WHERE p.is_staff = false
+          AND COALESCE(v.is_staff_device, false) = false
+          AND p.activity_date >= ${prevStartWibDate}::date
+          AND p.activity_date < ${startWibDate}::date
+        GROUP BY 1
       )
       SELECT
         to_char(bk.bucket_wib, ${bucketFmt}) AS bucket_label,
         COALESCE(reg.new_users, 0)::int AS new_users,
         COALESCE(curr_read.active_readers, 0)::int AS active_readers,
         COALESCE(curr_read.valid_sessions, 0)::int AS valid_sessions,
-        COALESCE(prev_read.prev_active_readers, 0)::int AS prev_active_readers
+        COALESCE(prev_read.prev_active_readers, 0)::int AS prev_active_readers,
+        COALESCE(curr_presence.guest_visitors, 0)::int AS guest_visitors,
+        COALESCE(curr_presence.signed_in_active, 0)::int AS signed_in_active,
+        COALESCE(curr_conversions.guest_conversions, 0)::int AS guest_conversions,
+        COALESCE(prev_presence.prev_total_visitors, 0)::int AS prev_total_visitors
       FROM buckets bk
       LEFT JOIN reg ON reg.b = bk.bucket_wib
       LEFT JOIN curr_read ON curr_read.b = bk.bucket_wib
       LEFT JOIN prev_read ON prev_read.b = bk.bucket_wib
+      LEFT JOIN curr_presence ON curr_presence.b = bk.bucket_wib
+      LEFT JOIN curr_conversions ON curr_conversions.b = bk.bucket_wib
+      LEFT JOIN prev_presence ON prev_presence.b = bk.bucket_wib
       ORDER BY bk.bucket_wib ASC
     `),
 
@@ -547,6 +691,8 @@ export async function getAdminDashboard(
       : Promise.resolve([]),
   ]);
 
+  const summaryResult = summaryMeasured.result;
+  const dbLatencyMs = summaryMeasured.latencyMs;
   const summary = summaryResult.rows[0];
   const totalUsers = Number(summary?.total_users ?? 0);
   const newUsersInPeriod = Number(summary?.new_users ?? 0);
@@ -698,6 +844,15 @@ export async function getAdminDashboard(
       prevActiveReaders: Number(row.prev_active_readers ?? 0),
     }));
 
+  const appTrafficSeries: AdminDashboardAppTrafficPointDto[] =
+    readingSeriesResult.rows.map((row) => ({
+      date: row.bucket_label,
+      guestVisitors: Number(row.guest_visitors ?? 0),
+      signedInActive: Number(row.signed_in_active ?? 0),
+      guestConversions: Number(row.guest_conversions ?? 0),
+      prevTotalVisitors: Number(row.prev_total_visitors ?? 0),
+    }));
+
   const funnelRegistered = totalUsers;
   const funnelVerified = Math.min(
     funnelRegistered,
@@ -799,19 +954,148 @@ export async function getAdminDashboard(
 
   const emailHealth = getEmailDeliveryHealth();
   const storageHealth = getStorageDriverHealth();
+  const workerCtx = getWorkerContext();
+  const hasHttpsWeb = env.WEB_URL.startsWith("https://");
+  const hasCookieDomain = Boolean(env.COOKIE_DOMAIN);
+
+  // 1. Database & Hyperdrive
+  let databaseStatus: AdminServiceHealthItemDto["status"] = "healthy";
+  let databaseDetail = `PostgreSQL terhubung (${dbLatencyMs} ms)`;
+  if (workerCtx?.hyperdriveFreshUrl) {
+    if (workerCtx.hasHyperdriveCached) {
+      databaseStatus = "healthy";
+      databaseDetail = `Neon + Hyperdrive Fresh/Cached (${dbLatencyMs} ms)`;
+    } else {
+      databaseStatus = env.isProduction ? "degraded" : "healthy";
+      databaseDetail = `Neon + Hyperdrive Fresh tanpa cache (${dbLatencyMs} ms)`;
+    }
+  }
+
+  // 2. Cloudflare Workers API Runtime
+  let workersStatus: AdminServiceHealthItemDto["status"];
+  let workersDetail: string;
+  if (workerCtx) {
+    const hasWaitUntil = typeof workerCtx.waitUntil === "function";
+    if (
+      hasWaitUntil &&
+      (!env.isProduction || (hasCookieDomain && hasHttpsWeb))
+    ) {
+      workersStatus = "healthy";
+      workersDetail = env.COOKIE_DOMAIN
+        ? `Workers aktif · waitUntil siap (${env.COOKIE_DOMAIN})`
+        : "Workers aktif · waitUntil siap";
+    } else {
+      workersStatus = "degraded";
+      workersDetail =
+        "Konfigurasi Workers atau COOKIE_DOMAIN produksi belum lengkap";
+    }
+  } else if (env.isProduction) {
+    workersStatus = hasCookieDomain && hasHttpsWeb ? "healthy" : "degraded";
+    workersDetail = hasCookieDomain
+      ? `Runtime Node produksi (${env.COOKIE_DOMAIN})`
+      : "COOKIE_DOMAIN belum diset di produksi";
+  } else {
+    workersStatus = "dev_fallback";
+    workersDetail = "Runtime Node.js lokal (non-Workers)";
+  }
+
+  // 3. Storage (Cloudflare R2 + CDN Public Domain)
+  let resolvedStorageStatus: AdminServiceHealthItemDto["status"] =
+    storageHealth.status;
+  let resolvedStorageDetail = storageHealth.detail;
+  if (storageHealth.status === "healthy") {
+    if (env.R2_PUBLIC_DOMAIN) {
+      const publicHost = new URL(env.R2_PUBLIC_DOMAIN).host;
+      resolvedStorageDetail = `${storageHealth.detail} · ${publicHost}`;
+    } else if (env.isProduction) {
+      resolvedStorageStatus = "degraded";
+      resolvedStorageDetail = `${storageHealth.detail} tanpa R2_PUBLIC_DOMAIN`;
+    }
+  }
+
+  // 5. Google OAuth
+  const hasGoogleId = Boolean(env.GOOGLE_CLIENT_ID);
+  const hasGoogleSecret = Boolean(env.GOOGLE_CLIENT_SECRET);
+  let oauthStatus: AdminServiceHealthItemDto["status"];
+  let oauthDetail: string;
+  if (hasGoogleId && hasGoogleSecret) {
+    oauthStatus = "healthy";
+    oauthDetail = "Google OAuth aktif";
+  } else if (hasGoogleId !== hasGoogleSecret) {
+    oauthStatus = "degraded";
+    oauthDetail = "Kredensial Google OAuth tidak lengkap";
+  } else if (env.isProduction && !env.enableEmailPasswordAuth) {
+    oauthStatus = "degraded";
+    oauthDetail = "Google OAuth belum dikonfigurasi di produksi";
+  } else {
+    oauthStatus = "unconfigured";
+    oauthDetail = "Belum dikonfigurasi (mode email lokal)";
+  }
+
+  // 7. Bank Account Encryption Key
+  const hasBankKey = Boolean(
+    env.BANK_ENCRYPTION_KEY && env.BANK_ENCRYPTION_KEY.length >= 32,
+  );
+  let bankCryptoStatus: AdminServiceHealthItemDto["status"];
+  let bankCryptoDetail: string;
+  if (hasBankKey) {
+    bankCryptoStatus = "healthy";
+    bankCryptoDetail = "Kunci AES-256 rekening mitra aktif";
+  } else if (env.isProduction) {
+    bankCryptoStatus = "degraded";
+    bankCryptoDetail = "BANK_ENCRYPTION_KEY belum dikonfigurasi di produksi";
+  } else {
+    bankCryptoStatus = "dev_fallback";
+    bankCryptoDetail = "Memakai turunan kunci lokal (dev)";
+  }
+
+  // 8. Telemetry Presence & Retention
+  const lastPresenceIso = toIsoOrNull(summary?.last_presence_at);
+  let telemetryStatus: AdminServiceHealthItemDto["status"];
+  let telemetryDetail: string;
+  if (env.isProduction && !hasCookieDomain) {
+    telemetryStatus = "degraded";
+    telemetryDetail = "COOKIE_DOMAIN belum diset untuk cookie tamu produksi";
+  } else if (lastPresenceIso) {
+    const ageMin = Math.max(
+      0,
+      Math.floor(
+        (now.getTime() - new Date(lastPresenceIso).getTime()) / 60_000,
+      ),
+    );
+    const freshness =
+      ageMin < 1
+        ? "baru saja"
+        : ageMin < 60
+          ? `${ageMin} mnt lalu`
+          : ageMin < 1440
+            ? `${Math.floor(ageMin / 60)} jam lalu`
+            : `${Math.floor(ageMin / 1440)} hari lalu`;
+    telemetryStatus = "healthy";
+    telemetryDetail = `Aktif · ping terakhir ${freshness}`;
+  } else {
+    telemetryStatus = "healthy";
+    telemetryDetail = "Siap menerima kunjungan app pertama";
+  }
 
   const serviceHealth: AdminServiceHealthItemDto[] = [
     {
       key: "database",
-      label: "PostgreSQL",
-      status: "healthy",
-      detail: "Terhubung & migrasi sinkron",
+      label: "PostgreSQL & Hyperdrive",
+      status: databaseStatus,
+      detail: databaseDetail,
     },
     {
-      key: "payment",
-      label: "Gateway Midtrans",
-      status: paymentStatus,
-      detail: paymentDetail,
+      key: "workers_runtime",
+      label: "Cloudflare Workers API",
+      status: workersStatus,
+      detail: workersDetail,
+    },
+    {
+      key: "storage",
+      label: "Penyimpanan Media (R2)",
+      status: resolvedStorageStatus,
+      detail: resolvedStorageDetail,
     },
     {
       key: "email",
@@ -820,10 +1104,28 @@ export async function getAdminDashboard(
       detail: emailHealth.detail,
     },
     {
-      key: "storage",
-      label: "Penyimpanan Media",
-      status: storageHealth.status,
-      detail: storageHealth.detail,
+      key: "oauth",
+      label: "Autentikasi Google OAuth",
+      status: oauthStatus,
+      detail: oauthDetail,
+    },
+    {
+      key: "payment",
+      label: "Gateway Midtrans",
+      status: paymentStatus,
+      detail: paymentDetail,
+    },
+    {
+      key: "bank_crypto",
+      label: "Enkripsi Rekening Mitra",
+      status: bankCryptoStatus,
+      detail: bankCryptoDetail,
+    },
+    {
+      key: "telemetry",
+      label: "Telemetri Pengunjung & Retensi",
+      status: telemetryStatus,
+      detail: telemetryDetail,
     },
   ];
 
@@ -837,6 +1139,24 @@ export async function getAdminDashboard(
       validFirstReadRatePercent,
       activeNakamaMembers: Number(summary?.active_nakama ?? 0),
       publishedBooksCount: Number(summary?.published_books ?? 0),
+    },
+    appTraffic: {
+      totalAppVisitorsInPeriod: Number(summary?.total_app_visitors ?? 0),
+      guestVisitorsInPeriod: Number(summary?.guest_visitors ?? 0),
+      newGuestVisitorsInPeriod: Number(summary?.new_guest_visitors ?? 0),
+      returningGuestVisitorsInPeriod: Number(
+        summary?.returning_guest_visitors ?? 0,
+      ),
+      signedInActiveInPeriod: Number(summary?.signed_in_active ?? 0),
+      guestToAccountConversionsInPeriod: Number(
+        summary?.guest_conversions ?? 0,
+      ),
+      prevTotalAppVisitorsInPeriod: Number(
+        summary?.prev_total_app_visitors ?? 0,
+      ),
+      prevGuestVisitorsInPeriod: Number(summary?.prev_guest_visitors ?? 0),
+      prevSignedInActiveInPeriod: Number(summary?.prev_signed_in_active ?? 0),
+      lastPresenceAt: lastPresenceIso,
     },
     previousPeriod: {
       newUsersInPeriod: prevNewUsers,
@@ -853,6 +1173,7 @@ export async function getAdminDashboard(
     finance,
     series: {
       readingGrowth,
+      appTraffic: appTrafficSeries,
       revenue: revenueSeries,
     },
     funnel,

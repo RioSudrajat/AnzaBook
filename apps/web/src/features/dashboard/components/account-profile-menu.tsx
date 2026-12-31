@@ -442,9 +442,12 @@ function AccountStudioSwitcher({
           to="/admin"
           role="menuitem"
           onClick={onNavigate}
-          className="flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium text-red-700 dark:text-red-400 transition-colors hover:bg-red-500/10 focus-visible:outline-2 focus-visible:outline-ring"
+          className="flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring"
         >
-          <Shield className="size-4 shrink-0" aria-hidden="true" />
+          <Shield
+            className="size-4 shrink-0 text-[var(--color-accent-text)]"
+            aria-hidden="true"
+          />
           <span className="truncate flex-1">Panel Admin</span>
         </Link>
       )}

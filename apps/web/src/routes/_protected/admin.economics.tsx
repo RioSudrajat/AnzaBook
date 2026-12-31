@@ -40,31 +40,40 @@ export const Route = createFileRoute("/_protected/admin/economics")({
     fundedBy: search.fundedBy,
     offset: search.offset ?? 0,
   }),
-  loader: async ({ context, deps }) => {
-    await context.queryClient
-      .ensureQueryData(adminEconomicConfigQuery())
-      .catch(() => undefined);
+  loader: ({ context, deps }) => {
+    const tasks: Array<Promise<unknown>> = [
+      context.queryClient
+        .ensureQueryData(adminEconomicConfigQuery())
+        .catch(() => undefined),
+    ];
     if (deps.subtab === "affiliates") {
-      await context.queryClient
-        .ensureQueryData(
-          adminAffiliateCampaignsQuery({
-            search: deps.q || undefined,
-            scope:
-              deps.campaignScope && deps.campaignScope !== "all"
-                ? deps.campaignScope
-                : undefined,
-            status:
-              deps.status && deps.status !== "all" ? deps.status : undefined,
-            fundedBy:
-              deps.fundedBy && deps.fundedBy !== "all"
-                ? deps.fundedBy
-                : undefined,
-            limit: 20,
-            offset: deps.offset,
-          }),
-        )
-        .catch(() => undefined);
+      tasks.push(
+        context.queryClient
+          .ensureQueryData(
+            adminAffiliateCampaignsQuery({
+              search: deps.q || undefined,
+              scope:
+                deps.campaignScope && deps.campaignScope !== "all"
+                  ? deps.campaignScope
+                  : undefined,
+              status:
+                deps.status && deps.status !== "all" ? deps.status : undefined,
+              fundedBy:
+                deps.fundedBy && deps.fundedBy !== "all"
+                  ? deps.fundedBy
+                  : undefined,
+              limit: 20,
+              offset: deps.offset,
+            }),
+          )
+          .catch(() => undefined),
+      );
     }
+    const work = Promise.all(tasks);
+    if (typeof window === "undefined") {
+      return work;
+    }
+    void work;
   },
   head: () => ({
     meta: [{ title: `Ekonomi & Afiliasi | ${siteConfig.name}` }],

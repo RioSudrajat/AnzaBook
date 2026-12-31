@@ -90,7 +90,7 @@ export const Route = createFileRoute("/_protected/admin/partners")({
     offset: search.offset ?? 0,
     partnerId: search.partnerId,
   }),
-  loader: async ({ context, deps }) => {
+  loader: ({ context, deps }) => {
     const activePillar =
       deps.pillar ?? resolveDefaultPillar(context.session?.user.role);
 
@@ -171,7 +171,11 @@ export const Route = createFileRoute("/_protected/admin/partners")({
       }
     }
 
-    await Promise.all(tasks);
+    const work = Promise.all(tasks);
+    if (typeof window === "undefined") {
+      return work;
+    }
+    void work;
   },
   head: () => ({
     meta: [{ title: `Mitra Ekosistem | ${siteConfig.name}` }],
@@ -192,6 +196,7 @@ function AdminPartnersRoute() {
         ...patch,
       }),
       replace: true,
+      resetScroll: false,
     });
   };
 

@@ -59,7 +59,7 @@ export const Route = createFileRoute("/_protected/admin/catalog")({
     offset: search.offset ?? 0,
     bookId: search.bookId,
   }),
-  loader: async ({ context, deps }) => {
+  loader: ({ context, deps }) => {
     const tasks: Array<Promise<unknown>> = [
       context.queryClient
         .ensureQueryData(adminCatalogSummaryQuery())
@@ -88,7 +88,11 @@ export const Route = createFileRoute("/_protected/admin/catalog")({
           .catch(() => undefined),
       );
     }
-    await Promise.all(tasks);
+    const work = Promise.all(tasks);
+    if (typeof window === "undefined") {
+      return work;
+    }
+    void work;
   },
   head: () => ({
     meta: [{ title: `Katalog Buku & Buletin | ${siteConfig.name}` }],
@@ -108,6 +112,7 @@ function AdminCatalogRoute() {
         ...patch,
       }),
       replace: true,
+      resetScroll: false,
     });
   };
 
