@@ -137,4 +137,6 @@ test("kanban-automation workflow gates public issue triggers to trusted collabor
   assert.match(workflow, /author_association/);
   assert.match(workflow, /OWNER/);
   assert.match(workflow, /COLLABORATOR/);
+  assert.match(workflow, /^\s+pull_request:/m);
+  assert.doesNotMatch(workflow, /pull_request_target/);
 });
