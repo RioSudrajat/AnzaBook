@@ -23,6 +23,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
+import { formatCompactMetric } from "@/features/books/book-metrics";
 import { BookAccessBadge } from "@/features/books/components/book-access-badge";
 import { BookCover } from "@/features/books/components/book-cover";
 import { useStudioAnalytics } from "../hooks";
@@ -225,10 +226,10 @@ export function StudioAnalyticsPanel({
                 icon: <BookOpen className="size-4" aria-hidden="true" />,
               },
               {
-                label: "Interaksi Artikel",
-                value: articleEngagementTotal.toLocaleString("id-ID"),
+                label: "Tayangan Artikel",
+                value: breakdown.articleViews.toLocaleString("id-ID"),
                 sub: `${breakdown.articlesCount} artikel · ${breakdown.articleLikes} suka · ${breakdown.articleComments} balasan`,
-                icon: <Heart className="size-4" aria-hidden="true" />,
+                icon: <Eye className="size-4" aria-hidden="true" />,
               },
               {
                 label: `Menit Baca (${days}H)`,
@@ -246,12 +247,16 @@ export function StudioAnalyticsPanel({
                 icon: <Users className="size-4" aria-hidden="true" />,
               },
               {
-                label: "Artikel Terbit",
-                value: (
-                  breakdown?.articlesCount ?? data.totals.publishedPosts
-                ).toLocaleString("id-ID"),
-                sub: "Tersedia untuk pembaca",
-                icon: <FileText className="size-4" aria-hidden="true" />,
+                label: "Tayangan Artikel",
+                value: (breakdown?.articleViews ?? 0).toLocaleString("id-ID"),
+                sub: `${(breakdown?.articlesCount ?? data.totals.publishedPosts).toLocaleString("id-ID")} artikel terbit`,
+                icon: <Eye className="size-4" aria-hidden="true" />,
+              },
+              {
+                label: "Tayangan Cerita",
+                value: (breakdown?.noteViews ?? 0).toLocaleString("id-ID"),
+                sub: `${(breakdown?.notesCount ?? 0).toLocaleString("id-ID")} cerita terbit`,
+                icon: <MessageCircle className="size-4" aria-hidden="true" />,
               },
               {
                 label: "Interaksi Artikel",
@@ -263,12 +268,6 @@ export function StudioAnalyticsPanel({
                   ? `${breakdown.articleLikes} suka · ${breakdown.articleComments} balasan · ${breakdown.articleBookmarks} simpan`
                   : "Suka dan balasan",
                 icon: <Heart className="size-4" aria-hidden="true" />,
-              },
-              {
-                label: "Cerita Terbit",
-                value: (breakdown?.notesCount ?? 0).toLocaleString("id-ID"),
-                sub: "Tampil di tab Aktivitas",
-                icon: <MessageCircle className="size-4" aria-hidden="true" />,
               },
             ];
 
@@ -306,6 +305,7 @@ export function StudioAnalyticsPanel({
 
   const topBooks = data.topBooks ?? [];
   const topArticles = data.topArticles ?? [];
+  const topNotes = data.topNotes ?? [];
 
   return (
     <section aria-label={heading} className="space-y-6">
@@ -576,7 +576,7 @@ export function StudioAnalyticsPanel({
                 <span>Performa Artikel ({topArticles.length})</span>
               </h3>
               <span className="font-mono text-[11px] text-[var(--color-muted)]">
-                Interaksi total
+                Tayangan · Interaksi
               </span>
             </div>
 
@@ -606,6 +606,14 @@ export function StudioAnalyticsPanel({
                       </div>
 
                       <div className="flex shrink-0 items-center gap-3 font-mono text-xs tabular-nums text-[var(--color-muted)]">
+                        <span
+                          className="inline-flex items-center gap-1 text-[var(--color-ink)]"
+                          title={`${art.viewCount.toLocaleString("id-ID")} tayangan`}
+                          aria-label={`${art.viewCount.toLocaleString("id-ID")} tayangan`}
+                        >
+                          <Eye className="size-3.5" aria-hidden="true" />
+                          {formatCompactMetric(art.viewCount)}
+                        </span>
                         <span
                           className="inline-flex items-center gap-1"
                           title="Suka"
@@ -640,6 +648,89 @@ export function StudioAnalyticsPanel({
         </div>
       )}
 
+      {isCreatorMode && (
+        <section className="space-y-3">
+          <div className="flex min-h-8 items-center justify-between gap-2">
+            <h3 className="font-serif text-base font-bold text-[var(--color-ink)] inline-flex items-center gap-2">
+              <MessageCircle
+                className="size-4 text-[var(--color-accent)]"
+                aria-hidden="true"
+              />
+              <span>Performa Cerita ({topNotes.length})</span>
+            </h3>
+            <span className="font-mono text-[11px] tabular-nums text-[var(--color-muted)]">
+              {(breakdown?.noteViews ?? 0).toLocaleString("id-ID")} total
+              tayangan
+            </span>
+          </div>
+
+          {topNotes.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] p-6 text-center text-xs text-[var(--color-muted)]">
+              Belum ada cerita terbit. Bagikan cerita singkat dari beranda untuk
+              memantau tayangannya di sini.
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--color-rule)] rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)]">
+              {topNotes.map((note) => (
+                <li key={note.id}>
+                  <Link
+                    to="/notes/$id"
+                    params={{ id: note.id }}
+                    className="flex items-center justify-between gap-3 p-3.5 hover:bg-[var(--color-paper-3)]/50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-focus)]"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="truncate text-sm font-medium text-[var(--color-ink)]">
+                        {note.excerpt}
+                      </p>
+                      <p className="text-[11px] font-mono tabular-nums text-[var(--color-muted)]">
+                        {note.publishedAt
+                          ? formatPublishDate(note.publishedAt)
+                          : "Terbit"}
+                      </p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-3 font-mono text-xs tabular-nums text-[var(--color-muted)]">
+                      <span
+                        className="inline-flex items-center gap-1 text-[var(--color-ink)]"
+                        title={`${note.viewCount.toLocaleString("id-ID")} tayangan`}
+                        aria-label={`${note.viewCount.toLocaleString("id-ID")} tayangan`}
+                      >
+                        <Eye className="size-3.5" aria-hidden="true" />
+                        {formatCompactMetric(note.viewCount)}
+                      </span>
+                      <span
+                        className="inline-flex items-center gap-1"
+                        title="Suka"
+                      >
+                        <Heart className="size-3.5" aria-hidden="true" />
+                        {note.likeCount}
+                      </span>
+                      <span
+                        className="inline-flex items-center gap-1"
+                        title="Balasan"
+                      >
+                        <MessageCircle
+                          className="size-3.5"
+                          aria-hidden="true"
+                        />
+                        {note.commentCount}
+                      </span>
+                      <span
+                        className="inline-flex items-center gap-1"
+                        title="Disimpan"
+                      >
+                        <Bookmark className="size-3.5" aria-hidden="true" />
+                        {note.bookmarkCount}
+                      </span>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       {/* Compact Content Inventory & Earnings Summary */}
       {isCreatorMode && breakdown && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-rule)] pt-4 text-xs text-[var(--color-muted)]">
@@ -648,7 +739,10 @@ export function StudioAnalyticsPanel({
               <span>{breakdown.booksCount} buku terbit</span>
             )}
             <span>{breakdown.articlesCount} artikel terbit</span>
-            <span>{breakdown.notesCount} cerita</span>
+            <span>
+              {breakdown.notesCount} cerita (
+              {breakdown.noteViews.toLocaleString("id-ID")} tayangan)
+            </span>
           </div>
           {entityType === "author" &&
             breakdown.royaltyRevenueInPeriodIdr > 0 && (

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db";
-import { user, userReports } from "../db/schema";
+import { analyticsDailyRollups, user, userReports } from "../db/schema";
 import { agent, originHeader, signUp } from "./helpers";
 
 describe("story view counts and user mute/report moderation", () => {
@@ -58,6 +58,89 @@ describe("story view counts and user mute/report moderation", () => {
     );
     expect(draftView.status).toBe(200);
     expect(draftView.body.data.viewCount).toBe(0);
+  });
+
+  it("exposes article and note view counts plus daily rollups in studio analytics", async () => {
+    const creator = agent();
+    const viewer = agent();
+    const creatorEmail = await signUp(creator, "Penulis Analitik Tayangan");
+    await signUp(viewer, "Pembaca Analitik Tayangan");
+
+    const [creatorRow] = await db
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, creatorEmail));
+    expect(creatorRow).toBeDefined();
+    const creatorId = creatorRow!.id;
+
+    await db
+      .update(user)
+      .set({ authorStatus: "verified" })
+      .where(eq(user.id, creatorId));
+
+    const articleRes = await creator
+      .post("/api/creator/posts")
+      .set(originHeader)
+      .send({
+        postType: "article",
+        status: "published",
+        accessTier: "free",
+        title: "Artikel Uji Tayangan",
+        excerpt: "Ringkasan uji tayangan artikel.",
+        bodyText: "Isi artikel uji tayangan untuk memeriksa metrik pembaca.",
+      });
+    expect(articleRes.status).toBe(201);
+    const articleId = articleRes.body.data.id as string;
+
+    const noteRes = await creator
+      .post("/api/creator/posts")
+      .set(originHeader)
+      .send({
+        postType: "note",
+        status: "published",
+        bodyText: "Cerita singkat uji tayangan untuk analitik studio.",
+      });
+    expect(noteRes.status).toBe(201);
+    const noteId = noteRes.body.data.id as string;
+
+    // 2 article views + 1 note view
+    expect(
+      (await viewer.get(`/api/creator/discussions/article/${articleId}`))
+        .status,
+    ).toBe(200);
+    expect(
+      (await viewer.get(`/api/creator/discussions/article/${articleId}`))
+        .status,
+    ).toBe(200);
+    expect(
+      (await viewer.get(`/api/creator/discussions/note/${noteId}`)).status,
+    ).toBe(200);
+
+    const [authorRollup] = await db
+      .select()
+      .from(analyticsDailyRollups)
+      .where(
+        and(
+          eq(analyticsDailyRollups.entityType, "author"),
+          eq(analyticsDailyRollups.entityId, creatorId),
+        ),
+      );
+    expect(authorRollup?.viewsCount).toBe(3);
+
+    const analyticsRes = await creator.get(
+      "/api/creator/analytics?entityType=author&days=30",
+    );
+    expect(analyticsRes.status).toBe(200);
+    expect(analyticsRes.body.data.breakdown.articleViews).toBe(2);
+    expect(analyticsRes.body.data.breakdown.noteViews).toBe(1);
+    expect(analyticsRes.body.data.topArticles[0]).toMatchObject({
+      id: articleId,
+      viewCount: 2,
+    });
+    expect(analyticsRes.body.data.topNotes[0]).toMatchObject({
+      id: noteId,
+      viewCount: 1,
+    });
   });
 
   it("hides muted authors from home feeds while keeping their profile accessible", async () => {

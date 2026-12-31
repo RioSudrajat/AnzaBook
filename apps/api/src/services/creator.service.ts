@@ -47,6 +47,7 @@ import type {
   StudioAnalyticsSummaryDto,
   StudioAnalyticsTopArticleDto,
   StudioAnalyticsTopBookDto,
+  StudioAnalyticsTopNoteDto,
 } from "@starter/shared/types";
 import {
   NOTE_MAX_IMAGES,
@@ -780,6 +781,7 @@ export async function getDiscussionDetail(
       .select({
         post: creatorPosts,
         authorBanned: user.banned,
+        authorStatus: user.authorStatus,
       })
       .from(creatorPosts)
       .innerJoin(user, eq(creatorPosts.authorUserId, user.id))
@@ -832,6 +834,23 @@ export async function getDiscussionDetail(
         .returning({ viewCount: creatorPosts.viewCount });
       if (bumped) {
         postRow = { ...row, viewCount: bumped.viewCount };
+        const rollupWrites = [
+          incrementAnalyticsRollup(db, {
+            entityType: "user",
+            entityId: row.authorUserId,
+            viewsCount: 1,
+          }),
+        ];
+        if (joined?.authorStatus === "verified") {
+          rollupWrites.push(
+            incrementAnalyticsRollup(db, {
+              entityType: "author",
+              entityId: row.authorUserId,
+              viewsCount: 1,
+            }),
+          );
+        }
+        await Promise.all(rollupWrites);
       }
     }
     const hasPaidAccess =
@@ -3392,6 +3411,7 @@ export async function getStudioAnalytics(
   let breakdown: StudioAnalyticsBreakdownDto | undefined;
   let topBooks: StudioAnalyticsTopBookDto[] | undefined;
   let topArticles: StudioAnalyticsTopArticleDto[] | undefined;
+  let topNotes: StudioAnalyticsTopNoteDto[] | undefined;
 
   if (query.entityType === "user" || query.entityType === "author") {
     const [
@@ -3399,6 +3419,7 @@ export async function getStudioAnalytics(
       postRow,
       postSplitRows,
       topArticleRows,
+      topNoteRows,
       authorBooks,
       walletRevRow,
     ] = await Promise.all([
@@ -3420,6 +3441,7 @@ export async function getStudioAnalytics(
         .select({
           postType: creatorPosts.postType,
           count: sql<number>`count(*)::int`,
+          views: sql<number>`coalesce(sum(${creatorPosts.viewCount}), 0)::int`,
           likes: sql<number>`coalesce(sum(${creatorPosts.likeCount}), 0)::int`,
           comments: sql<number>`coalesce(sum(${creatorPosts.commentCount}), 0)::int`,
           bookmarks: sql<number>`coalesce(sum(${creatorPosts.bookmarkCount}), 0)::int`,
@@ -3438,6 +3460,7 @@ export async function getStudioAnalytics(
           title: creatorPosts.title,
           coverUrl: creatorPosts.coverUrl,
           publishedAt: creatorPosts.publishedAt,
+          viewCount: creatorPosts.viewCount,
           likeCount: creatorPosts.likeCount,
           commentCount: creatorPosts.commentCount,
           bookmarkCount: creatorPosts.bookmarkCount,
@@ -3452,6 +3475,33 @@ export async function getStudioAnalytics(
           ),
         )
         .orderBy(
+          desc(creatorPosts.viewCount),
+          desc(
+            sql`${creatorPosts.likeCount} + ${creatorPosts.commentCount} + ${creatorPosts.bookmarkCount}`,
+          ),
+          desc(creatorPosts.publishedAt),
+        )
+        .limit(5),
+      db
+        .select({
+          id: creatorPosts.id,
+          bodyText: creatorPosts.bodyText,
+          publishedAt: creatorPosts.publishedAt,
+          viewCount: creatorPosts.viewCount,
+          likeCount: creatorPosts.likeCount,
+          commentCount: creatorPosts.commentCount,
+          bookmarkCount: creatorPosts.bookmarkCount,
+        })
+        .from(creatorPosts)
+        .where(
+          and(
+            eq(creatorPosts.authorUserId, userId),
+            eq(creatorPosts.postType, "note"),
+            eq(creatorPosts.status, "published"),
+          ),
+        )
+        .orderBy(
+          desc(creatorPosts.viewCount),
           desc(
             sql`${creatorPosts.likeCount} + ${creatorPosts.commentCount} + ${creatorPosts.bookmarkCount}`,
           ),
@@ -3511,6 +3561,8 @@ export async function getStudioAnalytics(
     const noteAgg = postSplitRows.find((r) => r.postType === "note");
     const articlesCount = articleAgg?.count ?? 0;
     const notesCount = noteAgg?.count ?? 0;
+    const articleViews = articleAgg?.views ?? 0;
+    const noteViews = noteAgg?.views ?? 0;
     const articleLikes = articleAgg?.likes ?? 0;
     const articleComments = articleAgg?.comments ?? 0;
     const articleBookmarks = articleAgg?.bookmarks ?? 0;
@@ -3520,11 +3572,29 @@ export async function getStudioAnalytics(
       title: a.title?.trim() || "Artikel Tanpa Judul",
       coverUrl: a.coverUrl,
       publishedAt: a.publishedAt ? a.publishedAt.toISOString() : null,
+      viewCount: a.viewCount,
       likeCount: a.likeCount,
       commentCount: a.commentCount,
       bookmarkCount: a.bookmarkCount,
       wordCount: a.wordCount,
     }));
+
+    topNotes = topNoteRows.map((n) => {
+      const normalized = n.bodyText.replace(/\s+/g, " ").trim();
+      const excerpt =
+        normalized.length > 96
+          ? `${normalized.slice(0, 95).trimEnd()}…`
+          : normalized || "Cerita dengan lampiran";
+      return {
+        id: n.id,
+        excerpt,
+        publishedAt: n.publishedAt ? n.publishedAt.toISOString() : null,
+        viewCount: n.viewCount,
+        likeCount: n.likeCount,
+        commentCount: n.commentCount,
+        bookmarkCount: n.bookmarkCount,
+      };
+    });
 
     const totalBookReads = authorBooks.reduce(
       (sum, b) => sum + (b.readCount ?? 0),
@@ -3684,6 +3754,8 @@ export async function getStudioAnalytics(
       totalReadingMinutesInPeriod,
       royaltyValidMinutesInPeriod,
       totalUniqueReadersInPeriod,
+      articleViews,
+      noteViews,
       articleLikes,
       articleComments,
       articleBookmarks,
@@ -3894,6 +3966,7 @@ export async function getStudioAnalytics(
     ...(breakdown ? { breakdown } : {}),
     ...(topBooks ? { topBooks } : {}),
     ...(topArticles ? { topArticles } : {}),
+    ...(topNotes ? { topNotes } : {}),
   };
 }
 
