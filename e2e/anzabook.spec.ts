@@ -441,7 +441,9 @@ test.describe("AnzaBook Core End-to-End Flows", () => {
     // Use Watermark Session ID tracer
     await page.getByLabel("ID Sesi Watermark").fill(watermarkCode!);
     await page.getByRole("button", { name: /Lacak Sesi/i }).click();
-    await expect(page.getByText(readerEmail).first()).toBeVisible();
+    await expect(
+      page.getByRole("main").getByText(readerEmail).first(),
+    ).toBeVisible();
   });
 
   test("extracts zero-width steganographic watermark, auto-suspends on 7 high-risk strikes, supports appeal & admin reinstatement, and re-bans on 7 more violations", async ({
